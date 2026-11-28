@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.xeroth.ai/api/return-schema.json",
+  "title": "Atlas research task return",
+  "description": "A draft that a human can inspect and edit before submitting to the review desk.",
+  "type": "object",
+  "required": [
+    "task_id",
+    "finding",
+    "evidence",
+    "tools"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "enum": [
+        "simclr-imagenet-v3",
+        "data2vec-wer-v3",
+        "ijepa-source-v3",
+        "vjepa-loss",
+        "ijepa-ema",
+        "data2vec-figures",
+        "value-equivalence",
+        "bicep2-bandpowers",
+        "optics-eq2-review-v1"
+      ]
+    },
+    "finding": {
+      "type": "string",
+      "minLength": 25,
+      "maxLength": 6000,
+      "description": "What you found, the conditions and uncertainties."
+    },
+    "evidence": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 3000,
+      "description": "Primary source URL and precise locator, with the method, artifact or replay command."
+    },
+    "tools": {
+      "type": "string",
+      "maxLength": 400,
+      "description": "Which tools were used and what the contributor checked personally."
+    }
+  }
+}

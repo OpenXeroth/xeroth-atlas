@@ -1,0 +1,432 @@
+{
+  "source_commit": "a1a202692df3741ce9c58c0387c2a185772b8c9b",
+  "tasks": [
+    {
+      "id": "simclr-imagenet-v3",
+      "kind": "reading",
+      "title": "Which supervised model did SimCLR match?",
+      "summary": "Check the encoder width, training protocol and ImageNet scores behind the comparison.",
+      "question": "Which model and evaluation protocol support each comparison in the abstract, Figure 1, Table 6 and Appendix B.8?",
+      "status": "Independent reading",
+      "steps": [
+        "Read the relevant passage in the versioned PDF. Record the section, figure or table, the claim and the conditions attached to it.",
+        "Inspect the authors’ source. Check the numbers, units and comparison, and identify any observation that would change your reading.",
+        "If the claim can be checked from the TeX, use the source-check instructions below to attach a reproducible check to the contribution form."
+      ],
+      "deliverable": "Return a source-backed reading, its precise locator, the calculation or comparison you made, and any remaining uncertainty.",
+      "scope": "A source check establishes what the paper reports. A claim about model performance needs the relevant experimental evidence.",
+      "sources": [
+        {
+          "title": "Paper 2002.05709v3",
+          "url": "https://arxiv.org/pdf/2002.05709v3",
+          "sha256": "e1b10db76adeb0d21a014b9abcf42f6a6af928540c223f010fa1d8c293d9d105"
+        },
+        {
+          "title": "Authors’ TeX archive",
+          "url": "https://arxiv.org/src/2002.05709v3",
+          "sha256": "cedfe141d027a7424b961ae320dd4404d9ff1dcb3e2d8988ebbbe9a850df5ba0"
+        },
+        {
+          "title": "Source-check instructions",
+          "url": "https://atlas.xeroth.ai/source-checks/simclr-imagenet-v3/brief.md"
+        },
+        {
+          "title": "Try a source check",
+          "url": "https://atlas.xeroth.ai/source-checks/simclr-imagenet-v3"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:bf1cb43d-1892-5fbc-8648-5e598adf57d4",
+      "submission_kind": "Independent review",
+      "topic": "simclr-imagenet-v3",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/simclr-imagenet-v3",
+      "brief_url": "https://atlas.xeroth.ai/work/simclr-imagenet-v3/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/simclr-imagenet-v3/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/simclr-imagenet-v3",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/simclr-imagenet-v3/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:bf1cb43d-1892-5fbc-8648-5e598adf57d4",
+      "source_sha256": "36ac5c175c6a627a56b9a135e86a81532999596ffea451c2aeb177b1223170c6",
+      "atlas_id": "urn:xeroth-atlas:source:bf1cb43d-1892-5fbc-8648-5e598adf57d4",
+      "original_record_url": "https://aether.xeroth.ai/papers/2002.05709v3"
+    },
+    {
+      "id": "data2vec-wer-v3",
+      "kind": "reading",
+      "title": "Which speech result does data2vec report in Figure 2?",
+      "summary": "Follow the authors’ figure code to identify the word error rate for the first teacher layer.",
+      "question": "Which value belongs to the first point of the speech series in Figure 2, and which source lines select it?",
+      "status": "Independent reading",
+      "steps": [
+        "Read the relevant passage in the versioned PDF. Record the section, figure or table, the claim and the conditions attached to it.",
+        "Inspect the authors’ source. Check the numbers, units and comparison, and identify any observation that would change your reading.",
+        "If the claim can be checked from the TeX, use the source-check instructions below to attach a reproducible check to the contribution form."
+      ],
+      "deliverable": "Return a source-backed reading, its precise locator, the calculation or comparison you made, and any remaining uncertainty.",
+      "scope": "A source check establishes what the paper reports. A claim about model performance needs the relevant experimental evidence.",
+      "sources": [
+        {
+          "title": "Paper 2202.03555v3",
+          "url": "https://arxiv.org/pdf/2202.03555v3",
+          "sha256": "9ab545577568481959f5ba5596385cdf1e6344f5b1a5a821a9779996ebeb0e18"
+        },
+        {
+          "title": "Authors’ TeX archive",
+          "url": "https://arxiv.org/src/2202.03555v3",
+          "sha256": "e6c6a20369caa683eda4a12b6f2b23ed5a276da28f1a6b8d292397a303553cb3"
+        },
+        {
+          "title": "Source-check instructions",
+          "url": "https://atlas.xeroth.ai/source-checks/data2vec-wer-v3/brief.md"
+        },
+        {
+          "title": "Try a source check",
+          "url": "https://atlas.xeroth.ai/source-checks/data2vec-wer-v3"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:fd995ce0-24dd-57f4-a619-2dc3915d4c6f",
+      "submission_kind": "Independent review",
+      "topic": "data2vec-wer-v3",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/data2vec-wer-v3",
+      "brief_url": "https://atlas.xeroth.ai/work/data2vec-wer-v3/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/data2vec-wer-v3/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/data2vec-wer-v3",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/data2vec-wer-v3/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:fd995ce0-24dd-57f4-a619-2dc3915d4c6f",
+      "source_sha256": "5cfde754b902a81ef187627ee379a38cff79058ed9e9ed9a91669dbf3e30ef5f",
+      "atlas_id": "urn:xeroth-atlas:source:fd995ce0-24dd-57f4-a619-2dc3915d4c6f",
+      "original_record_url": "https://aether.xeroth.ai/papers/2202.03555v3"
+    },
+    {
+      "id": "ijepa-source-v3",
+      "kind": "reading",
+      "title": "What evidence supports I-JEPA’s choice of teacher?",
+      "summary": "Trace what the authors report about the target encoder and which comparisons test its role.",
+      "question": "What evidence in the text, tables and ablations supports the authors’ claim about the moving-average target encoder?",
+      "status": "Independent reading",
+      "steps": [
+        "Read the relevant passage in the versioned PDF. Record the section, figure or table, the claim and the conditions attached to it.",
+        "Inspect the authors’ source. Check the numbers, units and comparison, and identify any observation that would change your reading.",
+        "If the claim can be checked from the TeX, use the source-check instructions below to attach a reproducible check to the contribution form."
+      ],
+      "deliverable": "Return a source-backed reading, its precise locator, the calculation or comparison you made, and any remaining uncertainty.",
+      "scope": "A source check establishes what the paper reports. A claim about model performance needs the relevant experimental evidence.",
+      "sources": [
+        {
+          "title": "Paper 2301.08243v3",
+          "url": "https://arxiv.org/pdf/2301.08243v3",
+          "sha256": "eddbdc093eb4d48662bcf4fbd1c6735ccd606205cc9070977ce317d68aff3941"
+        },
+        {
+          "title": "Authors’ TeX archive",
+          "url": "https://arxiv.org/src/2301.08243v3",
+          "sha256": "dc71586c1fd97c9e5dae862109f4ec3edd693c4b3cd71205cd3598c232b29984"
+        },
+        {
+          "title": "Source-check instructions",
+          "url": "https://atlas.xeroth.ai/source-checks/ijepa-source-v3/brief.md"
+        },
+        {
+          "title": "Try a source check",
+          "url": "https://atlas.xeroth.ai/source-checks/ijepa-source-v3"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:da0dade9-c74d-5f53-ae59-93785e588b3f",
+      "submission_kind": "Independent review",
+      "topic": "ijepa-source-v3",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/ijepa-source-v3",
+      "brief_url": "https://atlas.xeroth.ai/work/ijepa-source-v3/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/ijepa-source-v3/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/ijepa-source-v3",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/ijepa-source-v3/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:da0dade9-c74d-5f53-ae59-93785e588b3f",
+      "source_sha256": "a772440d9c7fe2d7b8e1a10f42c243515d07da96cdd9bfa8c2ea4fd7638a880e",
+      "atlas_id": "urn:xeroth-atlas:source:da0dade9-c74d-5f53-ae59-93785e588b3f",
+      "original_record_url": "https://aether.xeroth.ai/papers/2301.08243v3"
+    },
+    {
+      "id": "vjepa-loss",
+      "kind": "proof",
+      "title": "What does a world model’s loss measure?",
+      "summary": "A binary channel separates two quantities in V-JEPA’s explanation of its training objective. Can you turn the calculation into a precise theorem?",
+      "status": "Draft theorem",
+      "question": "Does the finite counterexample preserve the conditioning and scope of the paper’s mathematical claim?",
+      "steps": [
+        "Read §3.1. Identify the predictor, the expectation and both uses of a median. Record the equation and surrounding assumptions.",
+        "Use the same conditional distribution for both calculations. Show optimality over all real predictions and give the unconditional optimal expected loss.",
+        "Search for an existing formal statement. Translate a candidate Lean statement back into mathematics and identify any extra assumptions before asking a mission captain to submit it."
+      ],
+      "deliverable": "Return a proposed statement, a source locator, a proof sketch or counterexample, and the smallest claim it establishes. A reviewer will compare the target with the source before a Prove2Me mission is opened.",
+      "scope": "This calculation concerns the scalar loss. Its implications for encoder gradients and benchmark performance remain open.",
+      "sources": [
+        {
+          "title": "Bardes et al., 2404.08471v1, §3.1, Training objective",
+          "url": "https://arxiv.org/abs/2404.08471v1"
+        },
+        {
+          "title": "Exact binary calculation",
+          "url": "https://atlas.xeroth.ai/assets/vjepa_loss_check.py",
+          "sha256": "e6f43a3aaab4e7b172c8dd288f96634647ae105d998ae6c7c5c84734af385469"
+        },
+        {
+          "title": "Prove2Me mission process",
+          "url": "https://prove2.me/faq"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:d8f4e126-e5ed-562e-b1ba-e1b8aa5893a7",
+      "submission_kind": "Theorem proposal",
+      "topic": "vjepa-loss",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/vjepa-loss",
+      "brief_url": "https://atlas.xeroth.ai/work/vjepa-loss/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/vjepa-loss/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/vjepa-loss",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/vjepa-loss/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:d8f4e126-e5ed-562e-b1ba-e1b8aa5893a7",
+      "source_sha256": "90462c5e7fbdbc3cdc70fd4d4f636ea828093edf12b69a38df4a035020c56172",
+      "atlas_id": "urn:xeroth-atlas:source:d8f4e126-e5ed-562e-b1ba-e1b8aa5893a7",
+      "original_record_url": "https://aether.xeroth.ai/investigations/vjepa-loss"
+    },
+    {
+      "id": "ijepa-ema",
+      "kind": "experiment",
+      "title": "Does I-JEPA need a moving-average teacher?",
+      "summary": "The authors call the moving-average teacher essential. A paired experiment could show which part of that claim holds at smaller scale.",
+      "status": "Proposed experiment",
+      "question": "Under one frozen small-image training protocol, does removing EMA increase representation collapse or reduce linear-probe accuracy?",
+      "steps": [
+        "Time a pilot on CIFAR-100. Publish the compute budget, image and patch sizes, mask geometry, optimizer, duration and seed list. Fix a stratified 45,000/5,000 train/validation split from the 50,000 training images. Keep the test split held out.",
+        "Pair at least three seeds across two arms. Reuse initialization, image order and masks. Keep target gradients stopped in both. After each optimizer step, either update the target with the specified EMA schedule or directly copy the context weights for the next step.",
+        "Before outcomes are visible, define collapse thresholds, effective rank and between-image feature variance on fixed validation images. Freeze the linear-probe recipe and primary endpoint. Check the probe against an untrained encoder and a label-shuffle control in the pilot. Retain predictions keyed by held-out image and seed. Record per-seed differences, uncertainty, failed runs, hardware and elapsed time. Open the test split only after choices are frozen."
+      ],
+      "deliverable": "Return the frozen protocol, commit, split and seed manifests, logs from both arms, per-seed results, and a command to reproduce them. A timed pilot or a design critique can be submitted separately.",
+      "scope": "A CIFAR-100 result would apply to the chosen small-image regime. Extending it to the original ImageNet setup would require a separate test. Compute cost awaits the timed pilot.",
+      "sources": [
+        {
+          "title": "Assran et al., 2301.08243v3, §3, Target encoder",
+          "url": "https://arxiv.org/abs/2301.08243v3"
+        },
+        {
+          "title": "Dataset and access notes",
+          "url": "https://www.cs.toronto.edu/~kriz/cifar.html"
+        },
+        {
+          "title": "Authors’ implementation",
+          "url": "https://github.com/facebookresearch/ijepa"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:48cb3d88-3d4f-5df5-bbe0-cb563dc2a7ef",
+      "submission_kind": "Experiment design",
+      "topic": "ijepa-ema",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/ijepa-ema",
+      "brief_url": "https://atlas.xeroth.ai/work/ijepa-ema/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/ijepa-ema/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/ijepa-ema",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/ijepa-ema/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:48cb3d88-3d4f-5df5-bbe0-cb563dc2a7ef",
+      "source_sha256": "8de1d662865e769a66556ebf95f1ec943d9634ede28fe26a3fa27222015fcb53",
+      "atlas_id": "urn:xeroth-atlas:source:48cb3d88-3d4f-5df5-bbe0-cb563dc2a7ef",
+      "original_record_url": "https://aether.xeroth.ai/investigations/ijepa-ema"
+    },
+    {
+      "id": "data2vec-figures",
+      "kind": "dataset",
+      "title": "Recover the numbers behind five published curves.",
+      "summary": "A second extraction can test all 50 coordinates against the source that actually drew the figures.",
+      "status": "Independent check open",
+      "question": "Can an independent extraction reproduce every row and explain the axes, units and excluded material?",
+      "steps": [
+        "Start with the versioned arXiv source. Follow the layer and context ablation macros from paper.tex into tables.tex. Identify which data each active plot selects.",
+        "Rebuild the five series before opening the catalogued CSV. For Figure 2 use the number of teacher layers averaged. For Figure 3 use the displayed teacher context percentage at each plotted position.",
+        "Compare all rows and their decimal values, preserving series order. Document differences, units and the unused table with its source location."
+      ],
+      "deliverable": "Return your extraction script, source version, a row-by-row comparison and any corrected metadata. An exact reproduction is a result worth recording.",
+      "scope": "These are published ablation outcomes. Per-run predictions, random seeds and uncertainty cannot be reconstructed from the curve coordinates.",
+      "sources": [
+        {
+          "title": "Baevski et al., 2202.03555v3, Figures 2 and 3",
+          "url": "https://arxiv.org/abs/2202.03555v3"
+        },
+        {
+          "title": "Check the authors’ TeX with your assistant",
+          "url": "https://atlas.xeroth.ai/source-checks/data2vec-wer-v3"
+        },
+        {
+          "title": "Catalogued figure data",
+          "url": "https://aether.xeroth.ai/assets/plot-values.csv"
+        },
+        {
+          "title": "Frozen TeX source",
+          "url": "https://arxiv.org/src/2202.03555v3"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:15c89ea1-cfb8-5636-8b41-0a65021f2b74",
+      "submission_kind": "Dataset",
+      "topic": "data2vec-figures",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/data2vec-figures",
+      "brief_url": "https://atlas.xeroth.ai/work/data2vec-figures/brief.md",
+      "source_only_url": "https://atlas.xeroth.ai/work/data2vec-figures/source-only.md",
+      "return_url": "https://atlas.xeroth.ai/work/data2vec-figures/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/data2vec-figures",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/data2vec-figures/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:15c89ea1-cfb8-5636-8b41-0a65021f2b74",
+      "source_sha256": "d64e534afd7834d9a6928cd55d88ce46358c63e5e9564af7c7b1fcdec75a386c",
+      "atlas_id": "urn:xeroth-atlas:source:15c89ea1-cfb8-5636-8b41-0a65021f2b74",
+      "original_record_url": "https://aether.xeroth.ai/investigations/data2vec-figures"
+    },
+    {
+      "id": "value-equivalence",
+      "kind": "proof",
+      "title": "Does the checked proof capture Property 3?",
+      "summary": "A Prove2Me proof by Secousses has returned to Aether. The remaining scientific question is whether the checked statement matches the paper.",
+      "status": "Proof returned · interpretation open",
+      "question": "What restrictions does the formalization place on states, actions, policies and discount factors? Do they preserve the source claim?",
+      "steps": [
+        "Read Property 3 and its appendix proof. List the domains and inclusions with their directions.",
+        "Compare the returned statement and its definitions with the paper. Inspect the finite state and action assumptions and discount interval. Identify a case the source allows but the theorem excludes, if one exists.",
+        "Return a line-by-line correspondence with the source. Document any strengthening, weakening or definition needed for scientific interpretation."
+      ],
+      "deliverable": "Return a source-to-statement comparison, assumptions and a reasoned verdict for each clause. Credit remains attached to the original proof contributor.",
+      "scope": "The proof receipt records acceptance of the Lean statement. The correspondence between that statement and the scientific claim is still under review.",
+      "sources": [
+        {
+          "title": "Grimm et al., 2011.03506v1, §3.1, Property 3 and Appendix A.1.1",
+          "url": "https://arxiv.org/abs/2011.03506v1"
+        },
+        {
+          "title": "Returned statement and receipt",
+          "url": "https://atlas.xeroth.ai/assets/value-equivalence-receipt.json",
+          "sha256": "bc8bf40f5d6e9fc448f32c376d6acfd4f4defab4bab54c251a5e7025a6ec52c0"
+        },
+        {
+          "title": "Current Prove2Me return",
+          "url": "https://atlas.xeroth.ai/proof-returns/f8fde2c5-60ea-485f-9894-d0da96ef8c2b"
+        },
+        {
+          "title": "Returned Lean proof",
+          "url": "https://atlas.xeroth.ai/assets/ValueEquivalence.lean",
+          "sha256": "e0394ebf6236c53c042d6afb26724568fab6621b9e1f1bf71535d40098d31815"
+        },
+        {
+          "title": "Proof credit and license",
+          "url": "https://atlas.xeroth.ai/assets/proof-attribution.txt",
+          "sha256": "79736d84ada6a8b9a34e4e7d49f15c8a838a6ee60f1bbcaa483cb50afc0c0f89"
+        },
+        {
+          "title": "Formal definitions",
+          "url": "https://atlas.xeroth.ai/assets/Definitions/Def_ValueEquivalence_Basic.lean",
+          "sha256": "656462a508de58c22931e6001f9f3242291996314907952f0fcddbfa44476a5c"
+        },
+        {
+          "title": "Original Prove2Me mission",
+          "url": "https://prove2.me/missions/The_Value_Equivalence_Principle_for_Model-Based_RL_(Grimm%2C_Barreto%2C_Singh%2C_Silver%2C_2020)"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:c23ef87f-3110-5b70-895d-0046333f63af",
+      "submission_kind": "Independent review",
+      "topic": "value-equivalence",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/value-equivalence",
+      "brief_url": "https://atlas.xeroth.ai/work/value-equivalence/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/value-equivalence/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/value-equivalence",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/value-equivalence/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:c23ef87f-3110-5b70-895d-0046333f63af",
+      "source_sha256": "c2b283fc554fca4666932f35a03819585881c79b99764bdf7480b2bc5b095db2",
+      "atlas_id": "urn:xeroth-atlas:source:c23ef87f-3110-5b70-895d-0046333f63af",
+      "original_record_url": "https://aether.xeroth.ai/investigations/value-equivalence"
+    },
+    {
+      "id": "bicep2-bandpowers",
+      "kind": "dataset",
+      "title": "What can nine B-mode bandpowers tell us?",
+      "summary": "Reconstruct the published observations, then trace how later frequency information changed their physical interpretation.",
+      "status": "Reanalysis open",
+      "question": "Which statements can be reproduced from the original bandpowers, and which conclusions depend on a foreground model and additional frequencies?",
+      "steps": [
+        "Retrieve the angular power spectrum from NASA LAMBDA. Preserve the release identifier and file checksum. Plot the BB column in microkelvin squared against the bin centres and show the released statistical errors.",
+        "Compare the plot with Figure 2. To compare a theoretical spectrum, use the released bandpower window functions. Distinguish diagonal errors from a covariance or a likelihood, and state what sample variance the release includes.",
+        "Read the later joint analysis independently. Identify the additional observations and assumptions needed to separate components. Trace one claim that survives and one whose attribution changes."
+      ],
+      "deliverable": "Return the versioned inputs, executable plotting command, comparison with the original figure and source locations for each interpretation. A quantitative parameter limit needs a specified likelihood and foreground model.",
+      "scope": "The nine single-frequency values alone cannot identify the primordial and dust contributions. The joint analysis reuses BICEP2 observations, so the two papers share data.",
+      "sources": [
+        {
+          "title": "BICEP2 Collaboration, 1403.3985v1, Figure 2 and March 2014 data release",
+          "url": "https://arxiv.org/abs/1403.3985v1"
+        },
+        {
+          "title": "Dataset and provenance",
+          "url": "https://lambda.gsfc.nasa.gov/product/bicepkeck/bicep2_2014_doi.html"
+        },
+        {
+          "title": "NASA LAMBDA release",
+          "url": "https://lambda.gsfc.nasa.gov/product/bicepkeck/bicep2_2014_doi.html"
+        },
+        {
+          "title": "Later joint analysis",
+          "url": "https://arxiv.org/abs/1502.00612v1"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:af3c9102-43ae-5cbd-aafa-28a65cd857a2",
+      "submission_kind": "Dataset",
+      "topic": "bicep2-bandpowers",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/bicep2-bandpowers",
+      "brief_url": "https://atlas.xeroth.ai/work/bicep2-bandpowers/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/bicep2-bandpowers/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/bicep2-bandpowers",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/bicep2-bandpowers/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:af3c9102-43ae-5cbd-aafa-28a65cd857a2",
+      "source_sha256": "92361368ac5668091ed94cf80f65776725411a583470ae7a77576df3c78b1f65",
+      "atlas_id": "urn:xeroth-atlas:source:af3c9102-43ae-5cbd-aafa-28a65cd857a2",
+      "original_record_url": "https://aether.xeroth.ai/investigations/bicep2-bandpowers"
+    },
+    {
+      "id": "optics-eq2-review-v1",
+      "kind": "proof",
+      "title": "Does the optics proof recover the paper’s Equation (2)?",
+      "summary": "Check the averaging assumption that connects a replayed Lean result to the optical measurements.",
+      "status": "Independent proof review",
+      "question": "Does equal mean speckle intensity for each input suffice to recover normalized reference amplitude at every output pixel?",
+      "steps": [
+        "Read Equation (2) and identify the measured quantity, indices and axis of each average.",
+        "Derive the equalities or give a numerical counterexample. State any ensemble or finite-sample assumptions.",
+        "Compare your derivation with the Lean declaration. Check the current proof record and replay status before using the returned artifact."
+      ],
+      "deliverable": "Return the source-to-proof comparison with the assumptions that support or limit each step.",
+      "scope": "The replay establishes the Lean statement under its premises. The optical interpretation requires a separate check against the paper.",
+      "sources": [
+        {
+          "title": "Versioned equation and surrounding text",
+          "url": "https://arxiv.org/html/1904.10695v1#S1.E2"
+        },
+        {
+          "title": "Detailed review brief",
+          "url": "https://atlas.xeroth.ai/assets/optics-eq2-review-v1.md",
+          "sha256": "8f6f0f28dfe8592ffda0256b19c013ff5b11bcfa68e30ed42b93b1d825c2d6f0"
+        },
+        {
+          "title": "Current proof and replay record",
+          "url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:evidence:885ead9e-43b0-5a03-8576-cb24f816912e"
+        }
+      ],
+      "record_url": "https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:645cb847-579b-59bf-a65b-a66701d0d140",
+      "submission_kind": "Independent review",
+      "topic": "optics-eq2-review-v1",
+      "credit": "Record your chosen name, your contribution and the assistant you used. Accepted work carries contributor credit. Authorship is agreed for each manuscript.",
+      "url": "https://atlas.xeroth.ai/work/optics-eq2-review-v1",
+      "brief_url": "https://atlas.xeroth.ai/work/optics-eq2-review-v1/brief.md",
+      "return_url": "https://atlas.xeroth.ai/work/optics-eq2-review-v1/return",
+      "api_url": "https://atlas.xeroth.ai/api/work/optics-eq2-review-v1",
+      "reviews_url": "https://atlas.xeroth.ai/api/work/optics-eq2-review-v1/reviews",
+      "submit_url": "https://atlas.xeroth.ai/contribute?record=urn:xeroth-atlas:source:645cb847-579b-59bf-a65b-a66701d0d140",
+      "source_sha256": "be54da48041b78b3dcbe24d493b8cff9ee3b6b3af71d25422d1d7e23c133cce7",
+      "atlas_id": "urn:xeroth-atlas:source:645cb847-579b-59bf-a65b-a66701d0d140",
+      "original_record_url": "https://aether.xeroth.ai/proofs/1904.10695/p001"
+    }
+  ]
+}

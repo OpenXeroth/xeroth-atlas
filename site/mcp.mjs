@@ -65,6 +65,8 @@ export async function mcp(req, env) {
     get_task_brief: [{ id }, "questions/:id/brief"],
     search_catalogue: [{ q }, "records"],
   };
+  reads.search_collections=reads.search_aether;
+  reads.read_collection=reads.read_aether_collection;
   for (const [name, [schema, path]] of Object.entries(reads))
     server.registerTool(
       name,
@@ -97,10 +99,11 @@ export async function mcp(req, env) {
           !args.field &&
           (!args.kind || ["statement", "definition"].includes(args.kind))
         ) {
-          value.aether = await corpus(
+          value.collections = await corpus(
             env,
             new URLSearchParams({ q: args.q || "" }),
           );
+          value.aether = value.collections;
           value.formalpedia = await librarySearch(
             env,
             new URLSearchParams({ ...args, limit: "10" }),

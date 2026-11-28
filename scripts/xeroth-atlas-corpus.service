@@ -1,5 +1,5 @@
 [Unit]
-Description=Publish Aether paper records, research collections and the Aether1 archive to Atlas
+Description=Refresh Atlas papers, research collections and historical records
 After=network-online.target
 
 [Service]
@@ -7,4 +7,5 @@ Type=oneshot
 User=root
 UMask=0077
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /mnt/data/work/xeroth-atlas-preservation/code/scripts/sync_aether.py --repository /mnt/data/work/aether-commons-return/source.git --scratch /mnt/data/work --key /mnt/data/work/xeroth-atlas-preservation/proof-feed.key
+ExecStart=/usr/bin/python3 /mnt/data/work/xeroth-atlas-preservation/code/scripts/sync_aether.py --repository /mnt/data/work/xeroth-atlas-preservation/source.git --scratch /mnt/data/work --key /mnt/data/work/xeroth-atlas-preservation/proof-feed.key
+ExecStart=/usr/bin/python3 /mnt/data/work/xeroth-atlas-preservation/code/scripts/sync_work_history.py --key /mnt/data/work/xeroth-atlas-preservation/proof-feed.key

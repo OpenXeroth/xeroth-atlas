@@ -195,7 +195,7 @@ function item(g, r, snapshot) {
     kind: r.kind,
     withdrawal: r.fields.withdrawal || null,
     url:
-      "/aether/" +
+      "/collections/" +
       url(g.slug) +
       "?record=" +
       url(r.key) +
@@ -393,6 +393,8 @@ export async function corpus(env, params, slug) {
       record: {
         ...item(g, row, snapshot),
         fields: row.fields,
+        ...(row.file ? { file: row.file } : {}),
+        ...(row.upstream ? { upstream: row.upstream } : {}),
         ...(row.fields.theorem_ids?.length ||
         row.kind === "proof" ||
         row.kind === "claim" ||
@@ -457,13 +459,21 @@ export async function corpus(env, params, slug) {
   }
   return { ...common, results, next: position < g.count ? position : null };
 }
+function familyLabel(family) {
+  return (
+    {
+      "Aether1 archive": "Historical collections",
+      "Captain reviews": "Mission reviews",
+    }[family] || family
+  );
+}
 export function collectionLinks(data, q = "", kind = "") {
   function destination(g) {
     const params = new URLSearchParams({ snapshot: data.snapshot });
     if (q && !(g.title + " " + g.slug).toLowerCase().includes(q.toLowerCase()))
       params.set("q", q);
     if (kind) params.set("kind", kind);
-    return "/aether/" + url(g.slug) + "?" + params;
+    return "/collections/" + url(g.slug) + "?" + params;
   }
   return (
     "<ul class=listing>" +
@@ -476,7 +486,7 @@ export function collectionLinks(data, q = "", kind = "") {
           esc(
             g.slug +
               " · " +
-              g.family +
+              familyLabel(g.family) +
               " · " +
               g.count.toLocaleString() +
               " records",
@@ -491,25 +501,25 @@ export function coverage(d) {
   if (!d.available) return "";
   return (
     "<p>" +
-    link("/aether?view=changes", "Latest Aether changes") +
+    link("/collections?view=changes", "Latest research changes") +
     " · " +
-    link("/aether/work-research--areas", "Browse research by field") +
+    link("/collections/work-research--areas", "Browse research by field") +
     " · " +
     link(
-      "/aether/work-research?record=research%2FINDEX.md",
+      "/collections/work-research?record=research%2FINDEX.md",
       "Experiment index",
     ) +
     " · " +
     link(
-      "/aether/work-research?record=research%2FCANDIDATES.md",
+      "/collections/work-research?record=research%2FCANDIDATES.md",
       "Candidate decisions",
     ) +
     "</p><p>" +
     Object.entries(d.families)
       .map(([s, n]) =>
         link(
-          "/aether?family=" + url(s),
-          n.toLocaleString() + " " + s.toLowerCase(),
+          "/collections?family=" + url(s),
+          n.toLocaleString() + " " + familyLabel(s).toLowerCase(),
         ),
       )
       .join(" · ") +
@@ -519,9 +529,9 @@ export function coverage(d) {
     d.counts.results_files.toLocaleString() +
     " result-register entries, including withdrawn work.</p>" +
     (d.checked_at
-      ? "<p class=dim>Last checked against Aether on " +
-        esc(d.checked_at) +
-        " UTC.</p>"
+      ? "<p class=dim>Last checked on " +
+        esc(new Date(d.checked_at).toUTCString()) +
+        "</p>"
       : "")
   );
 }
@@ -545,7 +555,7 @@ function sourceLink(href, doc, snapshot, groups) {
   const paper = /^aether2\/records\/([^/]+)\/(.+)$/.exec(path);
   if (paper)
     return (
-      "/aether/" +
+      "/collections/" +
       url(paper[1]) +
       "?snapshot=" +
       snapshot +
@@ -565,7 +575,7 @@ function sourceLink(href, doc, snapshot, groups) {
       .sort((a, b) => b.slug.length - a.slug.length)[0];
     if (g)
       return (
-        "/aether/" +
+        "/collections/" +
         url(g.slug) +
         "?snapshot=" +
         snapshot +
@@ -573,13 +583,7 @@ function sourceLink(href, doc, snapshot, groups) {
         target.hash
       );
   }
-  return (
-    "https://github.com/OpenXeroth/aether/blob/" +
-    doc.commit +
-    "/" +
-    path +
-    target.hash
-  );
+  return null;
 }
 function researchAccount(text, doc, snapshot, groups) {
   const inline = (s) =>
@@ -655,9 +659,9 @@ export async function corpusPage(env, params, slug) {
   next.set("after", d.next);
   if (params.get("view") === "changes" && !g) {
     return page(
-      "Aether collection changes",
-      heading("Aether collection changes") +
-        "<p>Published Aether revision " +
+      "Research collection changes",
+      heading("Research collection changes") +
+        "<p>Source revision " +
         esc(d.commit) +
         (d.previous_commit ? " compared with " + esc(d.previous_commit) : "") +
         ".</p>" +
@@ -670,7 +674,7 @@ export async function corpusPage(env, params, slug) {
             (x) =>
               "<li>" +
               link(
-                "/aether/" +
+                "/collections/" +
                   url(x.slug) +
                   "?snapshot=" +
                   (x.change === "removed" ? d.previous_snapshot : d.snapshot),
@@ -689,12 +693,44 @@ export async function corpusPage(env, params, slug) {
         (d.next !== null ? link("?" + next, "Next changes") : ""),
     );
   }
-  const title = r?.title || g?.title || "Aether research collections";
+  const title = r?.title || g?.title || "Research collections";
   let body =
-    link("/aether", "Research collections") +
-    (g ? " / " + link("/aether/" + url(slug), slug) : "") +
+    link("/collections", "Research collections") +
+    (g ? " / " + link("/collections/" + url(slug), slug) : "") +
     heading(title);
   if (r) {
+    if (params.has("download")) {
+      insist(
+        r.file && (await sha(r.file.text)) === r.file.sha256,
+        "No retained file for this record",
+        404,
+      );
+      return new Response(r.file.text, {
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff",
+          "content-disposition":
+            'attachment; filename="' +
+            r.path
+              .split("/")
+              .pop()
+              .replace(/[^a-z0-9_.-]/gi, "_") +
+            '"',
+        },
+      });
+    }
+    if (r.file)
+      body +=
+        "<p>" +
+        link(r.url + "&download=1", "Download " + r.path.split("/").pop()) +
+        " · " +
+        esc(r.file.license) +
+        "</p>";
+    if (r.upstream)
+      body +=
+        "<p>" +
+        link(r.upstream.url, "Read the matching proof submission on Prove2Me") +
+        "</p>";
     body +=
       "<p>" +
       esc(r.key + " · " + r.kind) +
@@ -702,6 +738,9 @@ export async function corpusPage(env, params, slug) {
       (r.withdrawal
         ? "<p><strong>Withdrawn</strong> " + esc(r.withdrawal) + "</p>"
         : "") +
+      (Object.keys(r.fields).length || r.file || r.upstream
+        ? ""
+        : "<p>This entry preserves the file location and Git digest. File contents are unavailable here.</p>") +
       dl(
         Object.fromEntries(
           Object.entries(r.fields).filter(([k]) => k !== "account"),
@@ -745,7 +784,7 @@ export async function corpusPage(env, params, slug) {
     if (g.family === "Papers") {
       const local = (key, label) =>
         link(
-          "/aether/" +
+          "/collections/" +
             url(slug) +
             "?record=" +
             url(key) +
@@ -763,7 +802,7 @@ export async function corpusPage(env, params, slug) {
         body +=
           "<p>" +
           link(
-            "/aether/" +
+            "/collections/" +
               url(slug) +
               "?q=" +
               url(r.key.split("/")[1]) +
@@ -791,15 +830,20 @@ export async function corpusPage(env, params, slug) {
       link("/contribute?record=" + url(r.id), "Contribute a finding") +
       "</p><p>" +
       link(
-        "https://github.com/OpenXeroth/aether/blob/" + d.commit + "/" + r.path,
-        "Aether source at " + d.commit.slice(0, 10),
+        "/api/v1/collections/" +
+          url(slug) +
+          "?record=" +
+          url(r.key) +
+          "&snapshot=" +
+          d.snapshot,
+        "Download this record (JSON)",
       ) +
       "</p>";
   } else {
     body += g
       ? "<p>" +
         esc(
-          g.family +
+          familyLabel(g.family) +
             " · " +
             g.count.toLocaleString() +
             " records · " +
@@ -821,7 +865,7 @@ export async function corpusPage(env, params, slug) {
             (r) =>
               "<li>" +
               link(
-                "/aether/" +
+                "/collections/" +
                   url(g.slug) +
                   "?record=" +
                   url(r.key) +

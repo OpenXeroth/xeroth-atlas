@@ -1,0 +1,27 @@
+# Check a passage in SimCLR
+
+Use your own assistant. Start with the frozen paper and TeX. Read the cited context before looking at previous findings. Return one falsifiable reading with the dataset, metric, comparator, model width and training protocol where relevant. Identify what the source leaves unspecified.
+
+PDF https://arxiv.org/pdf/2002.05709v3
+Source https://arxiv.org/src/2002.05709v3
+Archive SHA-256 cedfe141d027a7424b961ae320dd4404d9ff1dcb3e2d8988ebbbe9a850df5ba0
+main.tex SHA-256 0bf5939c98ea5424b70dc4939f7c7fa9af3e57886da24fd7449fdd3417940d32
+
+Before proposing contact with an author, inspect the paper, release announcement, linked assets, earlier reports and corrections. Record each source and its date or locator. State what follows directly, what the chronology strongly supports, and what requires an experiment. Only propose a question if the author could supply missing information that would change the scientific record.
+
+To attach a replay, return a JSON object with paper, op and expect. Line numbers start at 1 in the original TeX. Each input file must be listed above.
+For difference (percentage points) or relative (percent change), give left, right and reported. Each has file, line and after (the unique literal immediately before the decimal). Relative change uses the right-hand value as the baseline and rounds to the precision of the reported value. Set expect to agrees or differs. Establish comparable units, direction, rounding and training conditions in your finding.
+For literal, give file, line, where (a separate context anchor on that line) and text. For standalone-call, give file, definition (the file containing the newcommand definition) and a TeX command name without the backslash. Set expect to present or absent. Presence on a source line alone cannot establish that text appeared in the rendered paper. Inspect the rendered PDF and any indirect macro calls yourself.
+
+Example syntax (replace the line and text from your own reading)
+{
+  "paper": "2002.05709v3",
+  "op": "literal",
+  "file": "main.tex",
+  "line": 1,
+  "where": "context at that line",
+  "text": "replace with the source text you want to check",
+  "expect": "present"
+}
+
+Try your own check at https://atlas.xeroth.ai/source-checks/simclr-imagenet-v3. Return the JSON with your finding, credit and AI disclosure. A source check that disagrees with your reading is kept as evidence.

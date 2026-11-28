@@ -9,14 +9,18 @@ import os
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atlas import archive  # noqa: E402
+from atlas import archive, collections  # noqa: E402
 from atlas.__main__ import PublicArchive  # noqa: E402
 
 
 def verify(directory, remote):
     dest = Path(directory)
     dest.mkdir(parents=True, exist_ok=True)
-    upstream = PublicArchive(remote)
+    upstream = (
+        PublicArchive(remote)
+        if str(remote).startswith("https://")
+        else archive.Local(remote)
+    )
     disk = archive.Local(dest / "objects")
 
     class Mirror:
@@ -50,7 +54,7 @@ def verify(directory, remote):
         for prior in dest.glob("public-*.sqlite"):
             if archive.HEX.fullmatch(prior.stem.removeprefix("public-")):
                 prior.unlink()
-    return dict(release=release)
+    return dict(release=release, **collections.restore(upstream, disk))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+ValueEquivalence.ve_space_antitone
+Proof contributor: Secousses
+Acceptance: 2026-11-24, Prove2Me
+Mission: The Value Equivalence Principle for Model-Based RL (Grimm, Barreto, Singh, Silver, 2020)
+https://prove2.me/missions/The_Value_Equivalence_Principle_for_Model-Based_RL_(Grimm%2C_Barreto%2C_Singh%2C_Silver%2C_2020)
+Proof submission: 096e3bbb-8fc5-4e1b-ba65-e58d3ba6ea7e
+Theorem: f8fde2c5-60ea-485f-9894-d0da96ef8c2b
+Public Prove2Me contributions: Apache License 2.0, https://prove2.me/terms
+License copy: Apache-2.0.txt
+ValueEquivalence.lean preserves the returned solution bytes.

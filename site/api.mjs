@@ -212,7 +212,7 @@ export async function query(env, path, params) {
       if (changes.length) {
         r.changed_aether_sources = changes;
         r.support =
-          "An Aether source revision has changed. Revalidation is required.";
+          "A source revision has changed. Revalidation is required.";
       }
     }
     if (!r && ["records", "proofs"].includes(group)) {

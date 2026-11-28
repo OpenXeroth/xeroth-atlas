@@ -1,6 +1,6 @@
 # Xeroth Atlas
 
-Xeroth Atlas is a public record of Aether's scientific work and the investigations that build on it. Browse paper claims, measurement comparisons, calculations, proof receipts, corrections and unresolved gaps. Explore Aether's own experiments, candidate decisions and historical field maps. Each source record can receive a credited investigation or correction through the Atlas contribution desk. [Research collections](https://atlas.xeroth.ai/aether) · [Atlas publications](https://atlas.xeroth.ai/explore) · [Live theorem returns](https://atlas.xeroth.ai/proof-returns)
+Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Live theorem results](https://atlas.xeroth.ai/proof-returns)
 
 ## Run the record locally
 

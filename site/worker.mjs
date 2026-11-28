@@ -1,4 +1,12 @@
 import {
+  workRoute,
+  taskList,
+  legacyCatalogue,
+  saveWorkHistory,
+  importTaskReturn,
+  catalogueEntry,
+} from "./work.mjs";
+import {
   syncCorpus,
   corpus,
   corpusPage,
@@ -138,6 +146,7 @@ async function site(req, env, ctx) {
     req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
   )
     return new Response("Restricted preview", { status: 403 });
+  if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
   if (p === "/internal/proof-returns") return syncReturns(req, env);
@@ -178,6 +187,8 @@ async function site(req, env, ctx) {
     else if (!req.headers.has("authorization") && p !== "/mcp")
       throw new Failure(403, "Origin or account authorization required");
     if (p === "/mcp") return mcp(req, env);
+    const taskReturn = /^\/work\/([a-z0-9-]+)\/return$/.exec(p);
+    if (taskReturn) return importTaskReturn(req, env, taskReturn[1]);
     insist(p.startsWith("/actions/"), "Unknown write route", 404);
     if (env.INTAKE_LIMIT) {
       const ok = await env.INTAKE_LIMIT.limit({
@@ -235,20 +246,29 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nSearch Aether papers, experiments and historical collections at /api/v1/aether?q=. Read each /api/v1/aether/{slug} and its record keys. Search Atlas publications at /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
-  if (p === "/api/return-schema.json")
-    return Response.redirect(
-      "https://aether.xeroth.ai/api/return-schema.json",
-      307,
-    );
+  if (
+    p.startsWith("/work") ||
+    p.startsWith("/api/work") ||
+    p === "/api/return-schema.json" ||
+    p.startsWith("/source-checks/")
+  ) {
+    const result = await workRoute(env, u);
+    if (result) return result;
+  }
   if (p === "/api/v1/return-schema.json") return json(returnSchema);
   if (p === "/api/v1/account") {
     const a = await account(req, env);
     insist(a, "Sign in to view your account", 401);
     return json(a);
   }
-  const corpusRoute = /^\/(api\/v1\/)?aether(?:\/([^/]+))?$/.exec(p);
+  if (/^\/aether(?:\/|$)/.test(p)) {
+    u.pathname = p.replace(/^\/aether/, "/collections");
+    return Response.redirect(u.href, 308);
+  }
+  const corpusRoute =
+    /^\/(api\/v1\/)?(?:collections|aether)(?:\/([^/]+))?$/.exec(p);
   if (corpusRoute) {
     const slug = corpusRoute[2] && decodeURIComponent(corpusRoute[2]);
     return corpusRoute[1]
@@ -298,22 +318,17 @@ async function site(req, env, ctx) {
       query(env, "records", sp),
       corpus(env, new URLSearchParams({ q: sp.get("q") || "" })),
     ]);
-    return json({
-      ...records,
-      aether: {
-        url: "/api/v1/aether",
-        snapshot: research.snapshot,
-        counts: research.counts,
-        families: research.families,
-        matching_collections: research.total,
-      },
-    });
+    const collections = {
+      url: "/api/v1/collections",
+      snapshot: research.snapshot,
+      counts: research.counts,
+      families: research.families,
+      matching_collections: research.total,
+    };
+    return json({ ...records, collections, aether: collections });
   }
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
-  if (["/api/catalogue", "/api/work"].includes(p))
-    return json(
-      await query(env, p.endsWith("work") ? "questions" : "records", sp),
-    );
+  if (p === "/api/catalogue") return legacyCatalogue(env, u);
   if (p === "/") {
     const [d, work] = await Promise.all([
       corpus(env, new URLSearchParams()),
@@ -321,13 +336,13 @@ async function site(req, env, ctx) {
     ]);
     return page(
       "Xeroth Atlas",
-      heading("Xeroth Atlas") +
-        "<p>Explore the claims Aether extracted from papers, the measurements and calculations that tested them, and the questions researchers are pursuing in Atlas.</p>" +
+      heading("Explore the research") +
+        "<p>Trace a claim from its paper to the proof, measurement or calculation that tests it. Read the open questions or contribute a finding.</p>" +
+        "<form action=/explore><label>Find a paper, result or study<input type=search name=q></label><button>Search Atlas</button></form>" +
         "<h2>" +
-        link("/aether", "Aether research collections") +
+        link("/collections", "Research collections") +
         "</h2>" +
         coverage(d) +
-        "<form action=/aether><label>Find a paper, result or study<input name=q></label><button>Search Aether</button></form>" +
         "<h2>" +
         link("/explore", "Atlas publications") +
         "</h2>" +
@@ -390,18 +405,20 @@ async function site(req, env, ctx) {
       heading(title) +
         (p === "/questions"
           ? "<p>" +
-            link("/aether?kind=gap", "Explore gaps recorded in Aether papers") +
+            link("/collections?kind=gap", "Gaps recorded in papers") +
             " · " +
             link(
-              "/aether/work-research?record=research%2FCANDIDATES.md",
+              "/collections/work-research?record=research%2FCANDIDATES.md",
               "Research candidates and revival conditions",
             ) +
-            "</p>"
+            "</p><h2>Research tasks</h2>" +
+            taskList(sp) +
+            "<h2>Reviewed questions and candidates</h2>"
           : p === "/investigations"
             ? "<p>" +
               link(
-                "/aether/work-research?record=research%2FINDEX.md",
-                "Aether experiment index",
+                "/collections/work-research?record=research%2FINDEX.md",
+                "Experiment index",
               ) +
               " · " +
               link("/contribute?record=new", "Start a new investigation") +
@@ -410,8 +427,8 @@ async function site(req, env, ctx) {
         (aether?.available
           ? "<h2>" +
             link(
-              "/aether" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
-              "Aether research collections",
+              "/collections" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
+              "Research collections",
             ) +
             "</h2>" +
             (sp.get("q")
@@ -605,7 +622,7 @@ async function site(req, env, ctx) {
             "</p>"
           : "") +
         "<p>" +
-        link("/proof-returns", "Live Prove2Me results for Aether papers") +
+        link("/proof-returns", "Live proof results for papers") +
         "</p>" +
         listing(result.results) +
         (result.next ? link("?" + next, "Next library records") : ""),
@@ -663,11 +680,13 @@ async function site(req, env, ctx) {
     );
   if (p.startsWith("/work/") && p.endsWith("/brief.md")) {
     let id = decodeURIComponent(p.split("/")[2]);
-    if (id === "optics-eq2-review-v1")
-      return Response.redirect("https://aether.xeroth.ai" + p, 302);
     return txt(
       (await query(env, "questions/" + url(id) + "/brief", sp)).markdown,
     );
+  }
+  if (/^\/(papers|datasets|proofs|investigations)\//.test(p)) {
+    const historical = await catalogueEntry(env, u);
+    if (historical) return historical;
   }
   if (/^\/(records|questions|investigations|proofs)\//.test(p)) {
     const alias = await first(env, "SELECT id FROM aliases WHERE path=?", p);
@@ -1057,21 +1076,22 @@ async function site(req, env, ctx) {
         (p === "/changes"
           ? "<p>" +
             link(
-              "/aether?view=changes",
-              "Aether paper and research collection changes",
+              "/collections?view=changes",
+              "Changes to papers and research collections",
             ) +
             " · " +
             link("/proof-returns?view=changes", "Theorem status changes") +
             "</p>"
           : research?.available
-            ? "<h2>Aether research corpus</h2><p>" +
+            ? "<h2>Research archive</h2><p>" +
               link(
                 research.manifest_url,
                 "Download the compressed corpus manifest",
               ) +
               " · " +
-              link("/api/v1/aether", "Read the corpus API") +
-              "</p>"
+              link("/api/v1/collections", "Browse the collections API") +
+              "</p><p>Restore the publications, research collections and current theorem observations together.</p>" +
+              pre("python scripts/verify_archive.py --directory atlas-recovery")
             : "") +
         (p === "/downloads"
           ? (run

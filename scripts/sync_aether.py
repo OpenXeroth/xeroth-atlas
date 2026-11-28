@@ -293,6 +293,13 @@ def project(root, commit, paper_index, store, previous_titles=None):
         proc.stdout.read(1)
         return b.decode(errors="replace")
 
+    # Exact first-party implementations accompanying the null-cone calculation and local proof.
+    retained_code = {
+        "daeea5bd09f7463f7b478212c2dc8f086ac7aa43",
+        "9017118abb3500f51f93e3e9b80367db18048575",
+        "afe3b112719fbd49fcad280b18eebd1eb28c0301",
+    }
+
     try:
         for historical, tree in ((False, files), (True, archived)):
             for path, oid in tree.items():
@@ -447,6 +454,45 @@ def project(root, commit, paper_index, store, previous_titles=None):
                     if body:
                         f["account"] = body
                 add(slug, key, path, oid, kind, title, f)
+                row = rows[slug][key]
+                if oid in retained_code:
+                    text = blob(oid)
+                    row["file"] = dict(
+                        text=text, sha256=digest(text.encode()), license="Apache-2.0"
+                    )
+                if not historical and p.name == "Solution.lean":
+                    refs = []
+                    inputs = files.get(str(p.with_name("inputs.json")))
+                    if inputs:
+                        candidates = json.loads(blob(inputs))
+                        if isinstance(candidates, list):
+                            refs.extend(
+                                (v.get("submission"), v.get("sha256"))
+                                for v in candidates
+                                if isinstance(v, dict)
+                            )
+                    receipt = files.get(str(p.with_name("receipt.json")))
+                    if receipt:
+                        v = json.loads(blob(receipt))
+                        if isinstance(v, dict):
+                            refs.append(
+                                (v.get("submission_id"), v.get("solution_sha256"))
+                            )
+                    for submission, sha256 in refs:
+                        if (
+                            re.fullmatch(
+                                r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+                                submission or "",
+                            )
+                            and re.fullmatch(r"[0-9a-f]{64}", sha256 or "")
+                            and digest(blob(oid).encode()) == sha256
+                        ):
+                            row["upstream"] = dict(
+                                url="https://prove2.me/submissions/" + submission,
+                                sha256=sha256,
+                            )
+                            break
+
     finally:
         proc.stdin.close()
         proc.wait()

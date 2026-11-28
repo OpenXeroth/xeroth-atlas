@@ -409,7 +409,7 @@ export function returnPage(data, params) {
               link("https://arxiv.org/abs/" + p.paper, p.paper) +
               " · " +
               link(
-                "/aether/" +
+                "/collections/" +
                   url(p.paper.replace(/v[0-9]+$/, "").replace("/", "_")) +
                   "?record=" +
                   url("results/" + p.result),
@@ -425,7 +425,7 @@ export function returnPage(data, params) {
             (s) =>
               "<li>" +
               link(
-                "/aether/" + url(s.group) + "?record=" + url(s.record),
+                "/collections/" + url(s.group) + "?record=" + url(s.record),
                 s.record,
               ) +
               "</li>",
@@ -481,7 +481,7 @@ export function returnPage(data, params) {
   return page(
     "Live proof returns",
     heading("Live proof returns") +
-      "<p>Public Prove2Me theorems linked to Aether paper records, Captain missions and retained proofs. " +
+      "<p>Public theorem outcomes linked to papers, missions and proof records. " +
       (data.checked_at
         ? "Last checked " +
           esc(data.checked_at) +

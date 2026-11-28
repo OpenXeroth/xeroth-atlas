@@ -62,7 +62,7 @@ export function page(title, body, code = 200, headers = {}) {
   return new Response(
     '<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>' +
       esc(title) +
-      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/>Xeroth Atlas</a><nav><a href=/aether>Aether</a><a href=/explore>Explore</a><a href=/questions>Questions</a><a href=/proofs>Proofs</a><a href=/contribute>Contribute</a></nav></header><main id=main>" +
+      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/>Xeroth Atlas</a><nav><a href=/collections>Research</a><a href=/explore>Explore</a><a href=/questions>Questions</a><a href=/proofs>Proofs</a><a href=/contribute>Contribute</a></nav></header><main id=main>" +
       body +
       "</main><footer><nav><a href=/changes>Changes</a><a href=/downloads>Downloads</a><a href=/assistants>For assistants</a><a href=/review-desk>Review desk</a><a href=/governance>Governance</a><a href=/licensing>Licensing</a></nav></footer></body></html>",
     {
@@ -176,7 +176,7 @@ export function showRecord(v) {
     heading(c.title) +
     (v.corpus_url
       ? "<p>" +
-        link(v.corpus_url, "Read the Aether source and its qualifications") +
+        link(v.corpus_url, "Read the source and its qualifications") +
         "</p>"
       : "") +
     "<p class=line>" +
@@ -280,7 +280,7 @@ export function showRecord(v) {
         listing(v.earlier_contributions)
       : "") +
     (v.changed_aether_sources?.length
-      ? "<h2>Changed Aether sources</h2>" + dl(v.changed_aether_sources)
+      ? "<h2>Changed source records</h2>" + dl(v.changed_aether_sources)
       : "") +
     (v.related_contributions?.length
       ? "<h2>Work using this revision</h2>" + listing(v.related_contributions)
@@ -352,7 +352,19 @@ export function showRecord(v) {
     c.sources
       .map(
         (s) =>
-          "<li>" + link(s.url, s.locator) + " · " + esc(s.version) + "</li>",
+          "<li>" +
+          link(
+            v.corpus_url &&
+              s.url.startsWith(
+                "https://api.github.com/repos/OpenXeroth/aether/git/blobs/",
+              )
+              ? v.corpus_url
+              : s.url,
+            s.locator,
+          ) +
+          " · " +
+          esc(s.version) +
+          "</li>",
       )
       .join("") +
     c.relations

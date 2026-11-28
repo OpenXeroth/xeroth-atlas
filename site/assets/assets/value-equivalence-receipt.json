@@ -1,0 +1,12 @@
+{
+  "theorem": "ValueEquivalence.ve_space_antitone",
+  "theorem_id": "f8fde2c5-60ea-485f-9894-d0da96ef8c2b",
+  "submission_id": "096e3bbb-8fc5-4e1b-ba65-e58d3ba6ea7e",
+  "contributor": "Secousses",
+  "accepted_at": "2026-11-24T00:29:34.875857+00:00",
+  "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+  "toolchain": "leanprover/lean4:v4.33.1",
+  "preamble": "import Mathlib\nimport Definitions.Def_ValueEquivalence_Basic\n\nopen Filter Topology",
+  "statement": "namespace ValueEquivalence\n\ntheorem ve_space_antitone {S A : Type*} [Fintype S] [Fintype A]\n    (\u03b3 : \u211d) (h\u03b30 : 0 \u2264 \u03b3) (h\u03b31 : \u03b3 < 1) (M : Set (Model S A)) (mstar : Model S A)\n    (Pol Pol' : Set (S \u2192 A \u2192 \u211d)) (V V' : Set (S \u2192 \u211d)) (hPol : Pol \u2286 policies)\n    (hPol' : Pol' \u2286 Pol) (hV' : V' \u2286 V) :\n    veSpace \u03b3 M mstar Pol V \u2286 veSpace \u03b3 M mstar Pol' V' := by sorry\n\nend ValueEquivalence",
+  "solution_sha256": "e0394ebf6236c53c042d6afb26724568fab6621b9e1f1bf71535d40098d31815"
+}
