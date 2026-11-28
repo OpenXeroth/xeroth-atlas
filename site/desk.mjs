@@ -92,9 +92,73 @@ async function resolveTarget(env, id, revision) {
   imports.push({ r: lib.record, base: null, status: lib.status });
   return { record: lib.record, imports };
 }
+async function citedSource(source, locator) {
+  const digest = await sha(canonical(["Atlas source", source, locator]));
+  const uuid = [
+    digest.slice(0, 8),
+    digest.slice(8, 12),
+    digest.slice(12, 16),
+    digest.slice(16, 20),
+    digest.slice(20, 32),
+  ].join("-");
+  return make("source", "urn:xeroth-atlas:source:" + uuid, {
+    title: locator,
+    body: source,
+    created_at: null,
+    authors: [],
+    contributors: [],
+    sources: [
+      {
+        url: source,
+        version: locator,
+        locator,
+        correspondence: "as submitted",
+      },
+    ],
+    relations: [],
+    artifacts: [],
+    supersedes: [],
+    licensing: "CC-BY-4.0 for the Atlas citation",
+    field: "Source references",
+    citation: source,
+    version: locator,
+    provenance: {
+      origin: "native_atlas",
+      snapshot: digest,
+      locator,
+      tool_version: "xeroth-atlas/0.1",
+      assistance: "Bibliographic record supplied with an Atlas investigation",
+    },
+  });
+}
+async function submissionTarget(env, f) {
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision);
+  const r = await citedSource(f.source, f.locator);
+  insist(
+    r.id === f.target.id && r.revision === f.target.revision,
+    "Citation changed since preview",
+    409,
+  );
+  const head = await first(env, "SELECT revision FROM heads WHERE id=?", r.id);
+  insist(
+    !head || head.revision === r.revision,
+    "Cited source has changed",
+    409,
+  );
+  return {
+    record: r,
+    imports: head
+      ? []
+      : [{ r, base: null, status: { ...status, review: "unreviewed" } }],
+  };
+}
 async function prepared(env, d, a) {
-  const { record: target } = await resolveTarget(env, d.target, d.revision);
   const evidence = external(d.evidence);
+  const locator = words(d.locator, "source locator", 500);
+  const newSource = d.target === "new";
+  const target = newSource
+    ? await citedSource(evidence, locator)
+    : (await resolveTarget(env, d.target, d.revision)).record;
   const files = await attachments(d);
   const fields = {
     title: words(d.title, "title", 180),
@@ -104,7 +168,10 @@ async function prepared(env, d, a) {
     next_inference: words(d.next, "next action"),
     credit: a.credit,
     source: evidence,
-    locator: words(d.locator, "source locator", 500),
+    locator,
+    ...(newSource
+      ? { new_source: true, field: words(d.field, "research field", 120) }
+      : {}),
     assistance: words(d.assistance, "assistance", 1000),
     target: pin(target),
     mode: d.mode === "correction" ? "correction" : "investigation",
@@ -677,11 +744,7 @@ export async function action(req, env, path, d, ctx) {
     409,
   );
   const f = JSON.parse(draft.proposal);
-  const { record: t, imports } = await resolveTarget(
-    env,
-    f.target.id,
-    f.target.revision,
-  );
+  const { record: t, imports } = await submissionTarget(env, f);
   const time = now(),
     id = () => crypto.randomUUID();
   const c = {
@@ -713,7 +776,7 @@ export async function action(req, env, path, d, ctx) {
       tool_version: "xeroth-atlas/0.1",
       assistance: f.assistance,
     },
-    field: t.content.field,
+    field: f.field || t.content.field,
     licensing: "CC-BY-4.0",
     supersedes: [],
   };

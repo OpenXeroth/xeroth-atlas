@@ -180,6 +180,41 @@ export async function query(env, path, params) {
           checkpoint: cp,
         };
     }
+    if (r?.corpus_url && !sub) {
+      r.earlier_contributions = await all(
+        env,
+        "SELECT DISTINCT v.id,v.revision,v.title,v.kind FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision WHERE e.target=? AND e.consumed<>? AND v.kind IN ('investigation','interpretation','review_decision','mission_link') ORDER BY v.seq DESC LIMIT 20",
+        id,
+        r.record.revision,
+      );
+    }
+    if (
+      r?.record &&
+      !sub &&
+      ["investigation", "interpretation"].includes(r.record.kind)
+    ) {
+      const premises = await all(
+        env,
+        "SELECT DISTINCT e.target,e.consumed FROM relations e JOIN revisions src ON src.id=e.target AND src.revision=e.consumed WHERE e.id=? AND e.revision=? AND json_extract(src.body,'$.content.provenance.tool_version')='aether-corpus/1'",
+        id,
+        r.record.revision,
+      );
+      const changes = [];
+      for (const premise of premises) {
+        const source = await aetherRecord(env, premise.target);
+        if (source?.record.revision !== premise.consumed)
+          changes.push({
+            id: premise.target,
+            consumed: premise.consumed,
+            current: source?.record.revision || null,
+          });
+      }
+      if (changes.length) {
+        r.changed_aether_sources = changes;
+        r.support =
+          "An Aether source revision has changed. Revalidation is required.";
+      }
+    }
     if (!r && ["records", "proofs"].includes(group)) {
       const imported = await libraryRecord(
         env,

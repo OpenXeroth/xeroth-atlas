@@ -1,4 +1,7 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { corpus, corpusPage, aetherRecord, syncCorpus } from "./aether.mjs";
@@ -12,7 +15,14 @@ async function fixture() {
       head: async (k) => objects.get(k),
       get: async (k) => {
         const o = objects.get(k);
-        return o && { ...o, body: new Response(o.bytes).body };
+        return (
+          o && {
+            ...o,
+            body: new Response(o.bytes).body,
+            json: () => new Response(o.bytes).json(),
+            arrayBuffer: () => new Response(o.bytes).arrayBuffer(),
+          }
+        );
       },
       put: async (k, bytes, opts) => {
         const old = objects.get(k);
@@ -133,4 +143,131 @@ test("stale refresh and incorrect content address cannot change the public head"
   await assert.rejects(put("head", head), /changed during refresh/);
   await assert.rejects(put("objects/" + snapshot, "different"), /digest/);
   assert.equal((await corpus(env, new URLSearchParams())).snapshot, snapshot);
+});
+test("review publishes work on a migrated record and on a new source with portable revision pins", async () => {
+  const { env } = await fixture(),
+    db = new DatabaseSync(":memory:");
+  for (const name of ["public", "desk", "library"])
+    db.exec(
+      readFileSync(
+        new URL("../migrations/" + name + ".sql", import.meta.url),
+        "utf8",
+      ),
+    );
+  env.SOFTWARE_COMMIT = "a".repeat(40);
+  env.DB = {
+    prepare(query) {
+      return {
+        bind(...values) {
+          const statement = db.prepare(query);
+          return {
+            first: () => statement.get(...values),
+            all: () => ({ results: statement.all(...values) }),
+            run: () => ({ meta: statement.run(...values) }),
+          };
+        },
+      };
+    },
+    batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const r = statements.map((s) => s.run());
+        db.exec("COMMIT");
+        return r;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+  };
+  const waits = [];
+  const act = async (path, d, key = "") =>
+    (
+      await action(
+        new Request("https://atlas.test/actions/" + path, {
+          headers: { Authorization: "Bearer " + key },
+        }),
+        env,
+        path,
+        d,
+        { waitUntil: (p) => waits.push(p) },
+      )
+    ).data;
+  try {
+    const writer = (await act("register", { credit: "Fixture contributor" }))
+      .personal_key;
+    const reviewer = (await act("register", { credit: "Fixture reviewer" }))
+      .personal_key;
+    db.prepare("UPDATE desk_accounts SET role='editor' WHERE key_hash=?").run(
+      await sha(reviewer),
+    );
+    const page = await corpus(env, new URLSearchParams(), "1234.56789");
+    const existing = (await aetherRecord(env, page.results[0].id)).record;
+    for (const target of [
+      { target: existing.id, revision: existing.revision },
+      { target: "new", field: "Optics" },
+    ]) {
+      const d = {
+        ...target,
+        title: "Finite gain calculation",
+        finding: "The two gains differ.",
+        method: "Compare the two column means.",
+        limits: "Two pixels.",
+        next: "Check the unequal gain case.",
+        assistance: "Local integration fixture.",
+        evidence: "https://example.org/fixture",
+        locator: "Equation 2, revision 1",
+      };
+      const preview = await act("preview", d, writer);
+      const draft = await act(
+        "submit",
+        { ...d, preview: preview.preview, attest: "yes" },
+        writer,
+      );
+      const review = await act(
+        "assess",
+        {
+          draft: draft.id,
+          reason: "The arithmetic agrees.",
+          inspected: d.locator,
+        },
+        reviewer,
+      );
+      const decision = await act(
+        "decide",
+        {
+          draft: draft.id,
+          decision: "accepted",
+          proposal_sha: preview.preview,
+          assessment: review.assessment,
+          reason: "Accept for two pixels.",
+        },
+        reviewer,
+      );
+      await Promise.all(waits);
+      const manifest = await (
+        await env.ARCHIVE.get(
+          "releases/" + decision.publication + "/manifest.json",
+        )
+      ).json();
+      assert.ok(manifest);
+      const pinned = preview.public_fields.target;
+      assert.equal(
+        db
+          .prepare("SELECT consumed FROM relations WHERE id=? AND target=?")
+          .get(decision.record.id, pinned.id).consumed,
+        pinned.revision,
+      );
+      const archive = await env.ARCHIVE.get(
+        "records/" +
+          encodeURIComponent(pinned.id) +
+          "/" +
+          pinned.revision +
+          ".json",
+      );
+      assert.equal((await archive.json()).revision, pinned.revision);
+    }
+  } finally {
+    db.close();
+  }
 });

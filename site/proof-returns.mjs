@@ -178,6 +178,30 @@ async function readFeed(env) {
   cache.set(env.ARCHIVE, { feed, at: Date.now() });
   return feed;
 }
+export async function proofsForSource(env, group, key, version) {
+  const feed = await readFeed(env);
+  const [register, id] = key.split("/");
+  const rows = feed.rows.filter(
+    (r) =>
+      r.sources?.some((s) => s.group === group && s.record === key) ||
+      r.papers.some(
+        (p) =>
+          p.paper === version &&
+          (register === "claims"
+            ? p.claims.includes(id)
+            : register === "results" && p.result === id),
+      ),
+  );
+  return {
+    checked_at: feed.checked_at,
+    results: rows.map(({ id, title, status, environment }) => ({
+      id,
+      title,
+      status,
+      environment,
+    })),
+  };
+}
 export async function linkedReturn(env, formal) {
   if (!formal?.theorem_id) return null;
   const feed = await readFeed(env);

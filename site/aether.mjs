@@ -1,3 +1,4 @@
+import { proofsForSource } from "./proof-returns.mjs";
 import { esc, heading, link, dl, page, url } from "./views.mjs";
 import { insist, sha, hex, make } from "./record.mjs";
 
@@ -32,6 +33,38 @@ export async function syncCorpus(req, env, path) {
     "Feed credential required",
     403,
   );
+  if (path === "storage" && req.method === "GET") {
+    const qs = new URL(req.url).searchParams;
+    const bucket = qs.get("bucket") === "staging" ? env.STAGING : env.ARCHIVE;
+    const batch = await bucket.list({
+      cursor: qs.get("cursor") || undefined,
+      limit: 1000,
+    });
+    const totals = {};
+    for (const o of batch.objects) {
+      const kind = o.key.startsWith(prefix) ? "aether" : "other";
+      totals[kind] = (totals[kind] || 0) + o.size;
+    }
+    return Response.json({
+      count: batch.objects.length,
+      bytes: totals,
+      next: batch.truncated ? batch.cursor : null,
+    });
+  }
+  if (path === "observed" && req.method === "PUT") {
+    const snapshot = req.headers.get("x-atlas-base");
+    const head = await env.ARCHIVE.head(headKey);
+    insist(
+      snapshot && head?.customMetadata?.snapshot === snapshot,
+      "Corpus changed since observation",
+      409,
+    );
+    await env.ARCHIVE.put(
+      prefix + "observation.json",
+      JSON.stringify({ snapshot, checked_at: new Date().toISOString() }),
+    );
+    return Response.json({ snapshot });
+  }
   if (path === "titles" && req.method === "GET") {
     const c = await catalogue(env);
     return Response.json(
@@ -78,6 +111,7 @@ export async function syncCorpus(req, env, path) {
     const required = new Set([
       h.snapshot,
       ...Object.values(manifest.index),
+      ...manifest.groups.map((g) => g.search).filter(Boolean),
       ...manifest.groups.flatMap((g) => g.parts.map((p) => p[1])),
     ]);
     insist(
@@ -87,7 +121,10 @@ export async function syncCorpus(req, env, path) {
     );
     const result = await env.ARCHIVE.put(headKey, JSON.stringify(h), {
       onlyIf: old ? { etagMatches: old.etag } : { etagDoesNotMatch: "*" },
-      customMetadata: { snapshot: h.snapshot },
+      customMetadata: {
+        snapshot: h.snapshot,
+        published_at: new Date().toISOString(),
+      },
     });
     insist(result, "Concurrent publication", 409);
     return Response.json({ snapshot: h.snapshot });
@@ -106,8 +143,8 @@ export async function syncCorpus(req, env, path) {
   return Response.json({ stored: m[1] });
 }
 async function catalogue(env, pin) {
-  const snapshot =
-    pin || (await env.ARCHIVE.head(headKey))?.customMetadata?.snapshot;
+  const head = pin ? null : await env.ARCHIVE.head(headKey);
+  const snapshot = pin || head?.customMetadata?.snapshot;
   if (!snapshot) return null;
   const m = await object(env, snapshot, true);
   insist(
@@ -115,7 +152,19 @@ async function catalogue(env, pin) {
     "Unknown corpus snapshot",
     404,
   );
-  return { m, snapshot };
+  const observation =
+    !pin && (await env.ARCHIVE.get(prefix + "observation.json"));
+  const o = observation ? await observation.json() : null;
+  const checked_at =
+    o?.snapshot === snapshot
+      ? o.checked_at
+      : head?.customMetadata?.published_at;
+  return {
+    m,
+    snapshot,
+    checked_at,
+    published_at: head?.customMetadata?.published_at,
+  };
 }
 const tokens = (s) => [
   ...new Set(s.toLowerCase().match(/[a-z0-9]{2,40}/g) || []),
@@ -135,7 +184,7 @@ function sourceId(g, r) {
   );
 }
 function groupInfo(g) {
-  const { identity, parts, ...info } = g;
+  const { identity, parts, search, ...info } = g;
   return info;
 }
 function item(g, r, snapshot) {
@@ -172,18 +221,22 @@ export async function aetherRecord(env, id, revision, pin) {
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite =
     "https://api.github.com/repos/OpenXeroth/aether/git/blobs/" + r.blob;
+  const fullBody =
+    Object.entries(f)
+      .map(
+        ([k, v]) =>
+          k.replaceAll("_", " ") + ": " + (Array.isArray(v) ? v.join("\n") : v),
+      )
+      .join("\n\n") || locator;
+  const body =
+    fullBody.length > 60000
+      ? fullBody.slice(0, 60000).toWellFormed() +
+        "\n\n[Excerpt. The full account is in the Aether collection.]"
+      : fullBody;
   const record = await make("source", id, {
     created_at: null,
     title: r.title,
-    body:
-      Object.entries(f)
-        .map(
-          ([k, v]) =>
-            k.replaceAll("_", " ") +
-            ": " +
-            (Array.isArray(v) ? v.join("\n") : v),
-        )
-        .join("\n\n") || locator,
+    body,
     authors: [{ name: "Aether", role: "Source collection" }],
     contributors: [],
     sources: [
@@ -213,7 +266,11 @@ export async function aetherRecord(env, id, revision, pin) {
       publication: "imported_public_record",
       atlas_proof_check: "not_requested",
       source_correspondence: "not_reviewed",
-      review: f.withdrawal ? "superseded" : "unreviewed",
+      review: !f.withdrawal
+        ? "unreviewed"
+        : f.withdrawal.startsWith("superseded by ")
+          ? "superseded"
+          : "challenged",
       novelty: "not_assessed",
     },
     observations: [],
@@ -237,7 +294,8 @@ export async function corpus(env, params, slug) {
       const matches = await Promise.all(
         terms.map(async (w) => {
           const shard = m.index[(await sha(w)).slice(0, 2)];
-          return new Set(shard ? (await object(env, shard))[w] || [] : []);
+          const index = shard ? await object(env, shard) : {};
+          return new Set(Object.hasOwn(index, w) ? index[w] : []);
         }),
       );
       groups = groups
@@ -259,6 +317,8 @@ export async function corpus(env, params, slug) {
       families[g.family] = (families[g.family] || 0) + 1;
     return {
       available: true,
+      checked_at: c.checked_at,
+      published_at: c.published_at,
       snapshot,
       commit: m.commit,
       archive: m.archive,
@@ -286,6 +346,20 @@ export async function corpus(env, params, slug) {
       record: {
         ...item(g, row, snapshot),
         fields: row.fields,
+        ...(row.kind === "proof" ||
+        row.kind === "claim" ||
+        row.kind === "proof receipt" ||
+        row.key.endsWith("/paper.txt") ||
+        row.key.endsWith("/description.txt")
+          ? {
+              live_proofs: await proofsForSource(
+                env,
+                slug,
+                key,
+                row.fields.paper?.replace(/^arXiv:/, ""),
+              ),
+            }
+          : {}),
         blob: row.blob,
         path: row.path,
       },
@@ -295,13 +369,25 @@ export async function corpus(env, params, slug) {
     batch = 96;
   let position = offset,
     results = [];
-  const max = Math.min(g.count, offset + batch * 4);
-  while (position < max && results.length < n) {
+  const filters = [...terms];
+  if (params.get("kind")) filters.push("kind:" + params.get("kind"));
+  if (params.get("state")) filters.push("state:" + params.get("state"));
+  const index = filters.length && g.search ? await object(env, g.search) : null;
+  let pagesRead = 0;
+  while (position < g.count && pagesRead < 4 && results.length < n) {
     const part = Math.floor(position / batch);
+    if (
+      index &&
+      filters.some((w) => !Object.hasOwn(index, w) || !index[w].includes(part))
+    ) {
+      position = Math.min(g.count, (part + 1) * batch);
+      continue;
+    }
+    pagesRead++;
     const chunk = await object(env, g.parts[part][1]);
     for (
       let j = position % batch;
-      j < chunk.length && position < max && results.length < n;
+      j < chunk.length && position < g.count && results.length < n;
       j++
     ) {
       const r = chunk[j];
@@ -374,8 +460,132 @@ export function coverage(d) {
     d.counts.claims_files.toLocaleString() +
     " claim-register entries and " +
     d.counts.results_files.toLocaleString() +
-    " result-register entries, including withdrawn work.</p>"
+    " result-register entries, including withdrawn work.</p>" +
+    (d.checked_at
+      ? "<p class=dim>Last checked against Aether on " +
+        esc(d.checked_at) +
+        " UTC.</p>"
+      : "")
   );
+}
+function sourceLink(href, doc, snapshot, groups) {
+  if (href.startsWith("#")) return href;
+  const base = new URL("https://source.invalid/" + doc.path);
+  let target;
+  try {
+    target = new URL(href, base);
+  } catch {
+    return null;
+  }
+  if (target.protocol !== "https:" && target.protocol !== "http:") return null;
+  if (target.origin !== base.origin) return target.href;
+  let path;
+  try {
+    path = decodeURIComponent(target.pathname).slice(1);
+  } catch {
+    return null;
+  }
+  const paper = /^aether2\/records\/([^/]+)\/(.+)$/.exec(path);
+  if (paper)
+    return (
+      "/aether/" +
+      url(paper[1]) +
+      "?snapshot=" +
+      snapshot +
+      "&record=" +
+      url(paper[2].replace(/^((?:claims|results)\/[a-z]\d+)\.txt$/, "$1")) +
+      target.hash
+    );
+  for (const prefix of doc.historical ? ["archive-", "work-"] : ["work-"]) {
+    const g = groups
+      .filter(
+        (g) =>
+          g.slug.startsWith(prefix) &&
+          (path + "/").startsWith(
+            g.slug.slice(prefix.length).replaceAll("--", "/") + "/",
+          ),
+      )
+      .sort((a, b) => b.slug.length - a.slug.length)[0];
+    if (g)
+      return (
+        "/aether/" +
+        url(g.slug) +
+        "?snapshot=" +
+        snapshot +
+        (path.split("/").pop().includes(".") ? "&record=" + url(path) : "") +
+        target.hash
+      );
+  }
+  return (
+    "https://github.com/OpenXeroth/aether/blob/" +
+    doc.commit +
+    "/" +
+    path +
+    target.hash
+  );
+}
+function researchAccount(text, doc, snapshot, groups) {
+  const inline = (s) =>
+    s
+      .split(/(\[[^\]\n]+\]\([^)\s]+\))/g)
+      .map((part) => {
+        const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+        if (!m) return esc(part);
+        const to = sourceLink(m[2], doc, snapshot, groups);
+        return to ? link(to, m[1]) : esc(m[1]);
+      })
+      .join("");
+  return text
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const h = /^#{1,6} (.+)$/.exec(block);
+      if (h)
+        return (
+          '<h3 id="' +
+          esc(
+            h[1]
+              .toLowerCase()
+              .replace(/[^\p{L}\p{N} -]/gu, "")
+              .replaceAll(" ", "-"),
+          ) +
+          '">' +
+          inline(h[1]) +
+          "</h3>"
+        );
+      const lines = block.trim().split("\n");
+      if (lines.every((l) => l.startsWith("- ")))
+        return (
+          "<ul>" +
+          lines.map((l) => "<li>" + inline(l.slice(2)) + "</li>").join("") +
+          "</ul>"
+        );
+      if (lines.length > 1 && lines.every((l) => l.trim().startsWith("|"))) {
+        const rows = lines.filter((l) => !/^\s*\|[| :\-]+\|?\s*$/.test(l));
+        return (
+          "<table>" +
+          rows
+            .map(
+              (l, i) =>
+                "<tr>" +
+                l
+                  .trim()
+                  .replace(/^\||\|$/g, "")
+                  .split("|")
+                  .map((c) =>
+                    i
+                      ? "<td>" + inline(c.trim()) + "</td>"
+                      : "<th>" + inline(c.trim()) + "</th>",
+                  )
+                  .join("") +
+                "</tr>",
+            )
+            .join("") +
+          "</table>"
+        );
+      }
+      return "<p class=line>" + inline(block) + "</p>";
+    })
+    .join("");
 }
 export async function corpusPage(env, params, slug) {
   const d = await corpus(env, params, slug);
@@ -399,7 +609,46 @@ export async function corpusPage(env, params, slug) {
       (r.withdrawal
         ? "<p><strong>Withdrawn</strong> " + esc(r.withdrawal) + "</p>"
         : "") +
-      dl(r.fields);
+      dl(
+        Object.fromEntries(
+          Object.entries(r.fields).filter(([k]) => k !== "account"),
+        ),
+      );
+    if (r.fields.account)
+      body += researchAccount(
+        r.fields.account,
+        {
+          path: r.path,
+          commit: d.commit,
+          historical: g.family === "Aether1 archive",
+        },
+        d.snapshot,
+        (await catalogue(env, d.snapshot)).m.groups,
+      );
+    if (r.live_proofs?.results.length)
+      body +=
+        "<h2>Live proof returns</h2><p>Prove2Me observation " +
+        esc(r.live_proofs.checked_at) +
+        "</p><ul>" +
+        r.live_proofs.results
+          .map(
+            (p) =>
+              "<li>" +
+              link("/proof-returns/" + p.id, p.title) +
+              " · " +
+              esc(p.status) +
+              "</li>",
+          )
+          .join("") +
+        "</ul>";
+    if (r.fields.theorem && !r.live_proofs?.results.length)
+      body +=
+        "<p>" +
+        link(
+          "/proof-returns?q=" + url(r.fields.theorem),
+          "Check live theorem returns",
+        ) +
+        "</p>";
     if (g.family === "Papers") {
       const local = (key, label) =>
         link(
@@ -496,6 +745,20 @@ export async function corpusPage(env, params, slug) {
               (params.get("kind") === k ? "selected" : "") +
               ">" +
               esc(k + " (" + n + ")") +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>" +
+        '<label>Source status<select name=state><option value="">All records</option>' +
+        ["current", "withdrawn"]
+          .map(
+            (v) =>
+              '<option value="' +
+              v +
+              '" ' +
+              (params.get("state") === v ? "selected" : "") +
+              ">" +
+              v +
               "</option>",
           )
           .join("") +

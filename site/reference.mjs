@@ -1,4 +1,4 @@
-import reference from "../examples/formalpedia-reference.json";
+import reference from "../examples/formalpedia-reference.json" with { type: "json" };
 import { catalogueControl, first } from "./record.mjs";
 export function hostedReference(env) {
   return env.REFERENCE_MODE === "upstream" ? reference : null;

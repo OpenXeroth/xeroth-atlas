@@ -336,6 +336,8 @@ async function site(req, env, ctx) {
         link("/questions", "Research questions") +
         " · " +
         link("/investigations", "Published investigations") +
+        " · " +
+        link("/contribute?record=new", "Start an investigation") +
         "</p>" +
         "<h2>" +
         link("/proof-returns", "Latest proof returns") +
@@ -683,11 +685,12 @@ async function site(req, env, ctx) {
     insist(!sp.has("revise") || edit, "No editable submission", 404);
     const old = edit ? JSON.parse(edit.proposal) : {};
     const id =
-      old.target?.id ||
+      (old.new_source ? "new" : old.target?.id) ||
       sp.get("record") ||
       (await query(env, "questions", sp)).results[0]?.id;
     insist(id, "Choose a record", 404);
-    const { record: r } = await query(env, "records/" + url(id), sp);
+    const r =
+      id === "new" ? null : (await query(env, "records/" + url(id), sp)).record;
     const following = await all(
       env,
       "SELECT r.id,r.title,r.kind,r.seq,EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=r.id AND q.revision=r.revision) AS needs_review FROM followers f JOIN heads h ON h.id=f.record JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE f.account=? ORDER BY r.seq DESC LIMIT 50",
@@ -704,11 +707,20 @@ async function site(req, env, ctx) {
     return page(
       "Contribute",
       heading("Contribute a finding") +
-        "<p>Working from " +
-        entry(r.id, r.content.title) +
+        (r
+          ? "<p>Working from " + entry(r.id, r.content.title)
+          : "<p>Starting an investigation from a cited source") +
         " as " +
         esc(a.credit) +
         ".</p>" +
+        (r
+          ? "<p>" +
+            link(
+              "/contribute?record=new",
+              "Start an investigation from a new source",
+            ) +
+            "</p>"
+          : "") +
         form(
           "preview",
           (edit
@@ -718,8 +730,10 @@ async function site(req, env, ctx) {
               hidden("revise", edit.id) +
               hidden("previous", edit.nonce)
             : "") +
-            hidden("target", r.id) +
-            hidden("revision", r.revision) +
+            hidden("target", r?.id || "new") +
+            (r
+              ? hidden("revision", r.revision)
+              : field("field", "Research field", false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction>Correction</option></select></label>" +
             field("title", "Title", false, old.title || "") +
             field(

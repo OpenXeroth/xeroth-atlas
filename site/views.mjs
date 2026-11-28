@@ -275,6 +275,13 @@ export function showRecord(v) {
           .map((k) => [k, c[k]]),
       ),
     ) +
+    (v.earlier_contributions?.length
+      ? "<h2>Work using earlier revisions</h2>" +
+        listing(v.earlier_contributions)
+      : "") +
+    (v.changed_aether_sources?.length
+      ? "<h2>Changed Aether sources</h2>" + dl(v.changed_aether_sources)
+      : "") +
     (v.related_contributions?.length
       ? "<h2>Work using this revision</h2>" + listing(v.related_contributions)
       : "") +

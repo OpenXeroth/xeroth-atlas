@@ -99,6 +99,16 @@ def words(s):
 def clean(text):
     text = re.sub(r"(?ms)^\s*\x60\x60\x60[^\n]*\n.*?^\s*\x60\x60\x60[^\n]*", "", text)
     text = re.sub(r"(?m)^>.*$", "", text)
+    text = re.sub(
+        r"(?m)^(?:\s*[-+\d.eE]+[,\t]){2,}\s*[-+\d.eE]+\s*$",
+        "[Numerical data retained at source.]",
+        text,
+    )
+    text = re.sub(
+        r"\[\s*(?:[-+\d.eE]+\s*,\s*){8,}[-+\d.eE]+\s*\]",
+        "[Numerical data retained at source.]",
+        text,
+    )
     return "\n".join(
         l
         for l in text.splitlines()
@@ -216,6 +226,8 @@ def project(root, commit, paper_index, store, previous_titles=None):
             for r in found:
                 path = Path(r["file"]).relative_to(root).as_posix()
                 f = {k: v for k, v in r.items() if k in FIELDS and v}
+                if f.get("withdrawal"):
+                    f["withdrawal"] = f["withdrawal"].replace(str(root) + "/", "")
                 typ = r.get("type") or (
                     "gap"
                     if r["id"].startswith("g")
@@ -413,12 +425,14 @@ def project(root, commit, paper_index, store, previous_titles=None):
         meta["count"] = len(group_rows)
         meta["parts"] = []
         vocab = words(slug + " " + meta["title"] + " " + meta["family"])
+        page_index = defaultdict(list)
         for j in range(0, len(group_rows), 96):
             page = group_rows[j : j + 96]
             obj = store(page)
             meta["parts"].append([page[-1]["suffix"], obj, len(page)])
+            page_words = set()
             for r in page:
-                vocab.update(
+                page_words.update(
                     words(
                         r["path"]
                         + " "
@@ -429,6 +443,18 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         + " ".join(str(v) for v in r["fields"].values())
                     )
                 )
+            vocab.update(page_words)
+            if len(group_rows) > 384:
+                page_words.update("kind:" + r["kind"] for r in page)
+                page_words.update(
+                    "state:"
+                    + ("withdrawn" if r["fields"].get("withdrawal") else "current")
+                    for r in page
+                )
+                for w in page_words:
+                    page_index[w].append(j // 96)
+        if page_index:
+            meta["search"] = store(page_index)
         for w in vocab:
             tokens[w].add(i)
         packed.append(meta)
@@ -556,6 +582,14 @@ def main():
     if head.get("commit") == commit and head.get("exporter") == digest(
         Path(__file__).read_bytes()
     ):
+        req = Request(
+            origin + "/internal/aether/observed",
+            method="PUT",
+            data=b"",
+            headers={**headers, "x-atlas-base": head["snapshot"]},
+        )
+        with urlopen(req, timeout=60) as response:
+            response.read()
         print("Atlas corpus current at", commit, flush=True)
         return
     with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
