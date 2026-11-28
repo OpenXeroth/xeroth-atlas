@@ -11,7 +11,16 @@ export async function mcp(req, env) {
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
   const reads = {
-    search_aether: [{ q, family: q, after: q, snapshot: q }, "aether"],
+    search_aether: [
+      {
+        q,
+        family: q,
+        view: z.enum(["changes"]).optional(),
+        after: q,
+        snapshot: q,
+      },
+      "aether",
+    ],
     read_aether_collection: [
       {
         slug: id,

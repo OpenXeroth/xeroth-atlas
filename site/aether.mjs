@@ -288,6 +288,43 @@ export async function corpus(env, params, slug) {
   const q = (params.get("q") || "").trim();
   insist(q.length <= 150, "Search is too long", 400);
   const terms = tokens(q);
+  if (!slug && params.get("view") === "changes") {
+    const before = m.previous && (await object(env, m.previous, true));
+    const prior = new Map((before?.groups || []).map((g) => [g.slug, g]));
+    const changes = [];
+    if (before) {
+      for (const g of m.groups) {
+        const old = prior.get(g.slug);
+        prior.delete(g.slug);
+        if (!old || JSON.stringify(old.parts) !== JSON.stringify(g.parts))
+          changes.push({
+            slug: g.slug,
+            title: g.title,
+            change: old ? "updated" : "added",
+            previous_count: old?.count || 0,
+            count: g.count,
+          });
+      }
+      for (const g of prior.values())
+        changes.push({
+          slug: g.slug,
+          title: g.title,
+          change: "removed",
+          previous_count: g.count,
+          count: 0,
+        });
+    }
+    return {
+      available: true,
+      snapshot,
+      commit: m.commit,
+      previous_commit: before?.commit || null,
+      previous_snapshot: m.previous || null,
+      total: changes.length,
+      results: changes.slice(offset, offset + 35),
+      next: offset + 35 < changes.length ? offset + 35 : null,
+    };
+  }
   if (!slug) {
     let groups = m.groups;
     if (terms.length) {
@@ -319,6 +356,10 @@ export async function corpus(env, params, slug) {
       available: true,
       checked_at: c.checked_at,
       published_at: c.published_at,
+      manifest_url:
+        "https://archive.atlas.xeroth.ai/collections/aether/" +
+        snapshot +
+        ".gz",
       snapshot,
       commit: m.commit,
       archive: m.archive,
@@ -436,6 +477,8 @@ export function coverage(d) {
   if (!d.available) return "";
   return (
     "<p>" +
+    link("/aether?view=changes", "Latest Aether changes") +
+    " · " +
     link("/aether/work-research--areas", "Browse research by field") +
     " · " +
     link(
@@ -596,6 +639,42 @@ export async function corpusPage(env, params, slug) {
   const next = new URLSearchParams(params);
   next.set("snapshot", d.snapshot);
   next.set("after", d.next);
+  if (params.get("view") === "changes" && !g) {
+    return page(
+      "Aether collection changes",
+      heading("Aether collection changes") +
+        "<p>Published Aether revision " +
+        esc(d.commit) +
+        (d.previous_commit ? " compared with " + esc(d.previous_commit) : "") +
+        ".</p>" +
+        (d.previous_snapshot
+          ? "<p>" + d.total + " collections with changed records.</p>"
+          : "<p>Initial published comparison.</p>") +
+        "<ul>" +
+        d.results
+          .map(
+            (x) =>
+              "<li>" +
+              link(
+                "/aether/" +
+                  url(x.slug) +
+                  "?snapshot=" +
+                  (x.change === "removed" ? d.previous_snapshot : d.snapshot),
+                x.title,
+              ) +
+              " · " +
+              esc(x.change) +
+              " · " +
+              x.previous_count +
+              " → " +
+              x.count +
+              " records</li>",
+          )
+          .join("") +
+        "</ul>" +
+        (d.next !== null ? link("?" + next, "Next changes") : ""),
+    );
+  }
   const title = r?.title || g?.title || "Aether research collections";
   let body =
     link("/aether", "Research collections") +

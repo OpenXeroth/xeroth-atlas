@@ -525,6 +525,7 @@ def sync(root, commit, origin, headers):
             store,
             json.loads(request("titles")),
         )
+        manifest["previous"] = prior.get("snapshot")
         manifest["exporter"] = version
         snapshot = store(manifest)
         old = set(prior.get("objects", []))

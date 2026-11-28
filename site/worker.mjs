@@ -1030,9 +1030,30 @@ async function site(req, env, ctx) {
       sp,
     );
     const run = p === "/downloads" ? await currentLibrary(env) : null;
+    const research =
+      p === "/downloads" ? await corpus(env, new URLSearchParams()) : null;
     return page(
       p.slice(1),
       heading(p === "/changes" ? "Public changes" : "Download the record") +
+        (p === "/changes"
+          ? "<p>" +
+            link(
+              "/aether?view=changes",
+              "Aether paper and research collection changes",
+            ) +
+            " · " +
+            link("/proof-returns?view=changes", "Theorem status changes") +
+            "</p>"
+          : research?.available
+            ? "<h2>Aether research corpus</h2><p>" +
+              link(
+                research.manifest_url,
+                "Download the compressed corpus manifest",
+              ) +
+              " · " +
+              link("/api/v1/aether", "Read the corpus API") +
+              "</p>"
+            : "") +
         (p === "/downloads"
           ? (run
               ? "<h2>Formalpedia source</h2>" +
