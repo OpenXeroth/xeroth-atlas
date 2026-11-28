@@ -1,4 +1,4 @@
-import { catalogue, libraryRecord } from "./library.mjs";
+import { formalTarget, libraryRecord } from "./library.mjs";
 import { attachments, stage, admit } from "./attachments.mjs";
 import {
   sha,
@@ -121,7 +121,31 @@ export async function action(req, env, path, d, ctx) {
   insist(a, "Sign in to contribute", 401);
   if (path === "preview" || path === "submit") {
     const { fields, files } = await prepared(env, d, a);
-    const preview = await sha(canonical(fields));
+    const prior = d.revise
+      ? await first(
+          env,
+          "SELECT * FROM drafts WHERE id=? AND owner=?",
+          d.revise,
+          a.id,
+        )
+      : null;
+    const preview = await sha(
+      canonical(
+        d.revise ? { fields, revise: d.revise, previous: d.previous } : fields,
+      ),
+    );
+    if (d.revise) {
+      insist(prior, "Unknown draft", 404);
+      if (path === "submit" && prior.nonce === preview)
+        return { data: { id: prior.id, status: prior.status } };
+      insist(
+        prior.status === "revision requested" &&
+          prior.nonce === d.previous &&
+          fields.target.id === JSON.parse(prior.proposal).target.id,
+        "The previous submission or decision changed",
+        409,
+      );
+    }
     if (path === "preview") return { data: { preview, public_fields: fields } };
     insist(
       d.preview === preview && d.attest === "yes",
@@ -129,6 +153,29 @@ export async function action(req, env, path, d, ctx) {
     );
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
+    if (prior) {
+      const updated = await env.DB.batch([
+        sql(
+          env,
+          "INSERT OR IGNORE INTO draft_versions SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND nonce=? AND status='revision requested'",
+          prior.id,
+          a.id,
+          d.previous,
+        ),
+        sql(
+          env,
+          "UPDATE drafts SET nonce=?,proposal=?,status='received',feedback='',contact=? WHERE id=? AND owner=? AND status='revision requested' AND nonce=?",
+          preview,
+          canonical(fields),
+          d.contact?.slice(0, 320) || prior.contact,
+          prior.id,
+          a.id,
+          d.previous,
+        ),
+      ]);
+      insist(updated[1].meta.changes, "The submission changed", 409);
+      return { data: { id: prior.id, status: "received" } };
+    }
     await sql(
       env,
       "INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,?,?,?,'received') ON CONFLICT(owner,nonce) DO NOTHING",
@@ -169,6 +216,78 @@ export async function action(req, env, path, d, ctx) {
       d.record,
     ).run();
     return { data: { following: d.record } };
+  }
+  if (path === "report-draft" || path === "close-request") {
+    const m = await first(
+      env,
+      "SELECT m.*,s.steward FROM mission_requests m LEFT JOIN stewardship s ON s.request=m.id WHERE m.id=?",
+      d.request,
+    );
+    insist(
+      m && (a.id === m.owner || a.id === m.steward),
+      "Unknown private request",
+      404,
+    );
+    if (path === "close-request") {
+      const closed = await sql(
+        env,
+        "UPDATE mission_requests SET state='closed' WHERE id=? AND state IN ('prepared','steward requested','steward accepted') AND NOT EXISTS(SELECT 1 FROM draft_handoffs WHERE request=?)",
+        m.id,
+        m.id,
+      ).run();
+      insist(
+        closed.meta.changes,
+        "An upstream draft or public link already exists",
+        409,
+      );
+      return { data: { state: "closed" } };
+    }
+    insist(
+      (m.captain === "contributor" && a.id === m.owner) ||
+        (m.captain === "steward" && a.id === m.steward),
+      "The captain must report the draft",
+      403,
+    );
+    const states = [
+      "draft created",
+      "awaiting human action",
+      "upstream review",
+      "changes requested",
+      "unconfirmed outcome",
+    ];
+    insist(
+      states.includes(d.state) &&
+        !["closed", "public target linked"].includes(m.state),
+      "Invalid draft handoff",
+    );
+    insist(
+      d.state === "unconfirmed outcome" ||
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(d.proposal),
+      "Supply the private proposal UUID",
+    );
+    const old = await first(
+      env,
+      "SELECT proposal FROM draft_handoffs WHERE request=?",
+      m.id,
+    );
+    insist(
+      !old?.proposal || old.proposal === d.proposal,
+      "Reconcile the existing proposal before changing its identity",
+      409,
+    );
+    await env.DB.batch([
+      sql(
+        env,
+        "INSERT INTO draft_handoffs VALUES(?,?,?,?,?) ON CONFLICT(request) DO UPDATE SET proposal=coalesce(excluded.proposal,draft_handoffs.proposal),state=excluded.state,reported_at=excluded.reported_at,reporter=excluded.reporter",
+        m.id,
+        d.proposal || null,
+        d.state,
+        now(),
+        a.id,
+      ),
+      sql(env, "UPDATE mission_requests SET state=? WHERE id=?", d.state, m.id),
+    ]);
+    return { data: { state: d.state, basis: "reported by the captain" } };
   }
   if (path === "accept-stewardship") {
     insist(
@@ -227,13 +346,11 @@ export async function action(req, env, path, d, ctx) {
       );
       const imported =
         verified ||
-        (await first(
-          await catalogue(env),
-          "SELECT atlas_id FROM library_items WHERE uid=? AND environment=? AND snapshot=?",
-          d.target,
+        (await formalTarget(
+          env,
+          (await first(env, "SELECT snapshot FROM library_current"))?.snapshot,
           d.environment,
-          (await first(env, "SELECT snapshot FROM library_current"))
-            ?.snapshot || "",
+          d.target,
         ));
       insist(
         imported,

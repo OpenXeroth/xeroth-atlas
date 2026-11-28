@@ -1,4 +1,6 @@
-import { catalogue, libraryRecord, graph } from "./library.mjs";
+import { portable, browse } from "./portable.mjs";
+import { prefixSearch } from "./search-index.mjs";
+import { catalogue, libraryRecord, graph, solutions } from "./library.mjs";
 import {
   all,
   first,
@@ -124,14 +126,7 @@ export async function query(env, path, params) {
     insist(r, "Unknown public record or revision", 404);
     if (sub === "solutions" && r.snapshot) {
       const after = params.get("after") || "";
-      const rows = await all(
-        await catalogue(env, r.snapshot),
-        "SELECT atlas_id AS id,sid FROM library_solutions WHERE snapshot=? AND item=? AND sid>? ORDER BY sid LIMIT ?",
-        r.snapshot,
-        r.number,
-        after,
-        n + 1,
-      );
+      const rows = await solutions(env, r.snapshot, r.number, after, n + 1);
       return {
         snapshot: r.snapshot,
         results: rows.slice(0, n),
@@ -370,7 +365,9 @@ export async function librarySearch(env, params) {
   const q = params.get("q") || "",
     after = Number(params.get("after") || 0);
   insist(
-    q.length <= 100 && Number.isSafeInteger(after) && after >= 0,
+    q.length <= 100 &&
+      ((q && (params.get("after") || "").length <= 10000) ||
+        (Number.isSafeInteger(after) && after >= 0)),
     "Invalid library search",
     400,
   );
@@ -393,6 +390,13 @@ export async function librarySearch(env, params) {
     "Invalid page size",
     400,
   );
+  if (q && !(after > 0)) {
+    const indexed = await prefixSearch(env, snapshot, params, limit);
+    if (indexed) return indexed;
+  }
+  insist(Number.isSafeInteger(after) && after >= 0, "Invalid cursor", 400);
+  const store = await portable(env, snapshot);
+  if (store && !q) return browse(env, store, params, limit);
   const conditions = ["snapshot=?", "n>?"],
     args = [snapshot, after];
   for (const k of ["kind", "environment"]) {

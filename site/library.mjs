@@ -1,3 +1,10 @@
+import {
+  portable,
+  byId,
+  byTarget,
+  evidenceIds,
+  neighbours,
+} from "./portable.mjs";
 import { all, first, insist, make, edge, pin } from "./record.mjs";
 
 export async function catalogue(env, snapshot) {
@@ -107,6 +114,35 @@ export async function project(item, d, env, solutionId, requested) {
     relations: [edge(statement, rel, "exact formal target")],
   });
 }
+export async function formalTarget(env, snapshot, mathlib, theorem) {
+  if (!snapshot) return null;
+  const m = await portable(env, snapshot);
+  if (m) {
+    const tag = Object.keys(m.environments).find(
+      (k) => m.environments[k] === mathlib,
+    );
+    return tag ? byTarget(env, m, tag, theorem) : null;
+  }
+  return first(
+    await catalogue(env, snapshot),
+    "SELECT * FROM library_items WHERE snapshot=? AND environment=? AND uid=?",
+    snapshot,
+    mathlib,
+    theorem,
+  );
+}
+export async function solutions(env, snapshot, item, after, limit) {
+  const m = await portable(env, snapshot);
+  if (m) return evidenceIds(env, m, item, after, limit);
+  return all(
+    await catalogue(env, snapshot),
+    "SELECT atlas_id AS id,sid FROM library_solutions WHERE snapshot=? AND item=? AND sid>? ORDER BY sid LIMIT ?",
+    snapshot,
+    item,
+    after,
+    limit,
+  );
+}
 export async function libraryRecord(env, id, revision, snapshot) {
   const core = env;
   const runs = snapshot
@@ -121,23 +157,31 @@ export async function libraryRecord(env, id, revision, snapshot) {
         revision ? 16 : 1,
       );
   for (const run of runs) {
-    env = await catalogue(core, run.snapshot);
-    let item = await first(
+    const m = await portable(core, run.snapshot);
+    let item = null,
+      sid = null;
+    if (m) {
+      const result = await byId(core, m, id);
+      if (!result) continue;
+      ({ item, sid } = result);
+    } else {
+      env = await catalogue(core, run.snapshot);
+      item = await first(
         env,
         "SELECT * FROM library_items WHERE snapshot=? AND atlas_id=?",
         run.snapshot,
         id,
-      ),
-      sid = null;
-    if (!item) {
-      item = await first(
-        env,
-        "SELECT i.*,s.sid FROM library_solutions s JOIN library_items i ON i.snapshot=s.snapshot AND i.n=s.item WHERE s.snapshot=? AND s.atlas_id=?",
-        run.snapshot,
-        id,
       );
-      if (!item) continue;
-      sid = item.sid;
+      if (!item) {
+        item = await first(
+          env,
+          "SELECT i.*,s.sid FROM library_solutions s JOIN library_items i ON i.snapshot=s.snapshot AND i.n=s.item WHERE s.snapshot=? AND s.atlas_id=?",
+          run.snapshot,
+          id,
+        );
+        if (!item) continue;
+        sid = item.sid;
+      }
     }
     const d = await new Response(
       new Blob([new Uint8Array(item.body)])
@@ -169,31 +213,30 @@ export async function libraryRecord(env, id, revision, snapshot) {
       support: "Imported public export",
       snapshot: run.snapshot,
       number: item.n,
-      solutions: await all(
-        env,
-        "SELECT atlas_id AS id,sid FROM library_solutions WHERE snapshot=? AND item=? LIMIT 100",
-        run.snapshot,
-        item.n,
-      ),
+      solutions: await solutions(core, run.snapshot, item.n, "", 100),
     };
   }
   return null;
 }
 export async function graph(env, r, params, n) {
-  env = await catalogue(env, r.snapshot);
+  const m = await portable(env, r.snapshot),
+    core = env;
+  env = m ? env : await catalogue(env, r.snapshot);
   const inbound = params.get("direction") === "in",
     key = inbound ? "child" : "parent",
     other = inbound ? "parent" : "child";
   const after = Number(params.get("after") || 0);
   insist(Number.isSafeInteger(after) && after >= 0, "Invalid cursor", 400);
-  const rows = await all(
-    env,
-    `SELECT i.n AS cursor,i.atlas_id AS id,i.name,e.via FROM library_edges e JOIN library_items i ON i.snapshot=e.snapshot AND i.n=e.${other} WHERE e.snapshot=? AND e.${key}=? AND e.${other}>? ORDER BY e.${other} LIMIT ?`,
-    r.snapshot,
-    r.number,
-    after,
-    n + 1,
-  );
+  const rows = m
+    ? await neighbours(core, m, r.number, inbound, after, n + 1)
+    : await all(
+        env,
+        `SELECT i.n AS cursor,i.atlas_id AS id,i.name,e.via FROM library_edges e JOIN library_items i ON i.snapshot=e.snapshot AND i.n=e.${other} WHERE e.snapshot=? AND e.${key}=? AND e.${other}>? ORDER BY e.${other} LIMIT ?`,
+        r.snapshot,
+        r.number,
+        after,
+        n + 1,
+      );
   return {
     depth: 1,
     snapshot: r.snapshot,

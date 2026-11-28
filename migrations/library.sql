@@ -13,3 +13,5 @@ CREATE TABLE IF NOT EXISTS library_completed(snapshot TEXT PRIMARY KEY,observed_
 CREATE TRIGGER IF NOT EXISTS complete_generation AFTER INSERT ON library_runs WHEN NEW.coverage='complete metadata'
 BEGIN INSERT INTO library_completed VALUES(NEW.snapshot,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END;
 CREATE TABLE IF NOT EXISTS library_locations(snapshot TEXT PRIMARY KEY,generated TEXT NOT NULL,slot TEXT NOT NULL CHECK(slot IN ('DB','CATALOGUE_A','CATALOGUE_B')));
+CREATE TABLE IF NOT EXISTS library_search_index(snapshot TEXT PRIMARY KEY,sha TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS library_portable(snapshot TEXT PRIMARY KEY,sha TEXT NOT NULL);

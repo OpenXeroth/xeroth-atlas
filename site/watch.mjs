@@ -1,4 +1,4 @@
-import { catalogue } from "./library.mjs";
+import { formalTarget, solutions } from "./library.mjs";
 import { all, canonical, first, insist, now, sha, sql } from "./record.mjs";
 import { publish, flush } from "./publication.mjs";
 const raw = "https://raw.githubusercontent.com/prove2me/formalpedia/";
@@ -12,18 +12,32 @@ async function get(url) {
 }
 export async function observe(env) {
   const result = await get(
-    "https://api.github.com/repos/prove2me/formalpedia/commits/HEAD",
+    "https://github.com/prove2me/formalpedia.git/info/refs?service=git-upload-pack",
   );
-  const snap = (await result.json()).sha;
-  insist(/^[a-f0-9]{40}$/.test(snap), "Invalid public export commit", 503);
+  const reader = result.body.getReader();
+  let advertised = "";
+  try {
+    while (advertised.length < 4096 && !advertised.includes(" HEAD\0")) {
+      const part = await reader.read();
+      if (part.done) break;
+      advertised += new TextDecoder().decode(
+        part.value.subarray(0, 4096 - advertised.length),
+      );
+    }
+  } finally {
+    await reader.cancel();
+  }
+  const snap = advertised.match(
+    /(?:^|\n)(?:0000)?[0-9a-f]{4}([0-9a-f]{40}) HEAD\0/,
+  )?.[1];
+  insist(snap, "No pinned public HEAD in Git advertisement", 503);
   const manifest = await (await get(raw + snap + "/MANIFEST.json")).json();
   const targets = await all(
     env,
     "SELECT r.id,r.revision,r.body,w.attempted FROM heads JOIN revisions r USING(id,revision) LEFT JOIN watch_attempts w ON w.id=r.id WHERE r.kind IN ('statement','mission_link') AND json_extract(r.body,'$.content.formal.theorem_id') IS NOT NULL ORDER BY coalesce(w.attempted,'') LIMIT 12",
   );
   const completed = await first(env, "SELECT snapshot FROM library_current");
-  const index =
-    completed?.snapshot === snap ? await catalogue(env, snap) : null;
+  const index = completed?.snapshot === snap;
   const observations = [],
     when = now();
   for (const r of targets) {
@@ -53,13 +67,7 @@ export async function observe(env) {
       insist(id === f.theorem_id && status, "Public identity mismatch");
       let returns = {};
       if (index) {
-        const item = await first(
-          index,
-          "SELECT n,body FROM library_items WHERE snapshot=? AND environment=? AND uid=?",
-          snap,
-          e.mathlib_rev,
-          id,
-        );
+        const item = await formalTarget(env, snap, e.mathlib_rev, id);
         if (item) {
           const row = await new Response(
             new Blob([new Uint8Array(item.body)])
@@ -72,12 +80,7 @@ export async function observe(env) {
               row.theorem_name === f.theorem_name,
             "Mismatched formal target",
           );
-          const selected = await all(
-            index,
-            "SELECT sid,atlas_id FROM library_solutions WHERE snapshot=? AND item=? ORDER BY sid LIMIT 100",
-            snap,
-            item.n,
-          );
+          const selected = await solutions(env, snap, item.n, "", 100);
           const metadata = new Map(row.solutions.map((s) => [s.id, s]));
           returns = {
             submission_count: row.solutions.length,
@@ -85,7 +88,7 @@ export async function observe(env) {
               const s = metadata.get(x.sid);
               return {
                 id: s.id,
-                record: x.atlas_id,
+                record: x.id,
                 url: s.url,
                 author: s.author,
                 proof_type: s.proof_type,

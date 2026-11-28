@@ -88,14 +88,8 @@ def sync(config, store):
                 wr("d1", "execute", "DB", "--remote", "--command", statement, "--json")
             )[0]["results"]
 
-        routes = select(
-            "SELECT snapshot,slot FROM library_locations ORDER BY generated DESC LIMIT 1"
-        )
-        if not routes:
-            routes = select("SELECT snapshot,'DB' AS slot FROM library_current")
+        routes = select("SELECT snapshot FROM library_current")
         old = routes[0]["snapshot"] if routes else None
-        old_slot = routes[0]["slot"] if routes else "DB"
-        slot = "CATALOGUE_B" if old_slot == "CATALOGUE_A" else "CATALOGUE_A"
         if old == snap:
             return dict(state="current", snapshot=snap)
         args = argparse.Namespace(
@@ -165,32 +159,19 @@ def sync(config, store):
                     "application/json",
                     "--remote",
                 )
-        subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts/install_library.py"),
-                "--config",
-                str(config),
-                "--binding",
-                slot,
-                "--store",
-                str(store),
-                "--snapshot",
-                snap,
-                "--remote",
-            ],
-            check=True,
-            cwd=ROOT,
-        )
+        from atlas.catalogue_index import build as build_catalogue_index
+
+        catalogue_hash = build_catalogue_index(store, snap, config)
+        from atlas.search_index import build
+
+        search_hash = build(store, snap, config)
         generated = archive["source_manifest"]["generated_at"]
         datetime.fromisoformat(generated.replace("Z", "+00:00"))
         stmt = (
-            "INSERT OR IGNORE INTO library_locations VALUES('"
+            "INSERT OR IGNORE INTO library_portable VALUES('"
             + snap
             + "','"
-            + generated.replace("'", "''")
-            + "','"
-            + slot
+            + catalogue_hash
             + "')"
         )
         from install_library import lit
@@ -211,7 +192,11 @@ def sync(config, store):
                 )
                 + ");\n"
                 + stmt
-                + ";"
+                + ";INSERT OR IGNORE INTO library_search_index VALUES("
+                + lit(snap)
+                + ","
+                + lit(search_hash)
+                + ");"
             )
             f.flush()
             wr("d1", "execute", "DB", "--remote", "--file", f.name, "--yes")

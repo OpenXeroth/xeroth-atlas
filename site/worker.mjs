@@ -329,7 +329,7 @@ async function site(req, env, ctx) {
                   "/library?q=" +
                     url(sp.get("q") || "") +
                     "&after=" +
-                    lib.next +
+                    url(lib.next) +
                     "&snapshot=" +
                     lib.snapshot,
                   "More library records",
@@ -432,8 +432,20 @@ async function site(req, env, ctx) {
   if (p === "/contribute") {
     const a = await account(req, env);
     if (!a) return page("Contribute", login());
+    const edit = sp.get("revise")
+      ? await first(
+          env,
+          "SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND status='revision requested'",
+          sp.get("revise"),
+          a.id,
+        )
+      : null;
+    insist(!sp.has("revise") || edit, "No editable submission", 404);
+    const old = edit ? JSON.parse(edit.proposal) : {};
     const id =
-      sp.get("record") || (await query(env, "questions", sp)).results[0]?.id;
+      old.target?.id ||
+      sp.get("record") ||
+      (await query(env, "questions", sp)).results[0]?.id;
     insist(id, "Choose a record", 404);
     const { record: r } = await query(env, "records/" + url(id), sp);
     const following = await all(
@@ -456,20 +468,38 @@ async function site(req, env, ctx) {
         ".</p>" +
         form(
           "preview",
-          hidden("target", r.id) +
+          (edit
+            ? "<p>" +
+              esc(edit.feedback) +
+              ". Reattach any files for this revision.</p>" +
+              hidden("revise", edit.id) +
+              hidden("previous", edit.nonce)
+            : "") +
+            hidden("target", r.id) +
             hidden("revision", r.revision) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction>Correction</option></select></label>" +
-            field("title", "Title") +
-            field("finding", "Mathematical conclusion", true) +
-            field("method", "Method and assumptions", true) +
-            field("evidence", "Public HTTPS evidence link") +
-            field("locator", "Version and source locator") +
-            field("limits", "Limits", true) +
-            field("next", "Next inference", true) +
+            field("title", "Title", false, old.title || "") +
+            field("finding", "Mathematical conclusion", true, old.body || "") +
+            field("method", "Method and assumptions", true, old.method || "") +
+            field(
+              "evidence",
+              "Public HTTPS evidence link",
+              false,
+              old.source || "",
+            ) +
+            field(
+              "locator",
+              "Version and source locator",
+              false,
+              old.locator || "",
+            ) +
+            field("limits", "Limits", true, old.limits || "") +
+            field("next", "Next inference", true, old.next_inference || "") +
             field(
               "assistance",
               "Material assistance and prior exposure",
               true,
+              old.assistance || "",
             ) +
             Array.from(
               { length: 6 },
@@ -489,11 +519,38 @@ async function site(req, env, ctx) {
         (
           await all(
             env,
-            "SELECT m.id,m.record,m.state,a.credit AS steward FROM mission_requests m LEFT JOIN stewardship s ON s.request=m.id LEFT JOIN desk_accounts a ON a.id=s.steward WHERE m.owner=? ORDER BY m.rowid DESC LIMIT 24",
+            "SELECT m.id,m.record,m.captain,m.state,a.credit AS steward FROM mission_requests m LEFT JOIN stewardship s ON s.request=m.id LEFT JOIN desk_accounts a ON a.id=s.steward WHERE m.owner=? OR s.steward=? ORDER BY m.rowid DESC LIMIT 24",
+            a.id,
             a.id,
           )
         )
-          .map(dl)
+          .map(
+            (m) =>
+              dl(m) +
+              (!["public target linked", "closed"].includes(m.state)
+                ? form(
+                    "report-draft",
+                    hidden("request", m.id) +
+                      "<label>Private proposal UUID<input name=proposal></label><label>Captain-reported state<select name=state>" +
+                      [
+                        "draft created",
+                        "awaiting human action",
+                        "upstream review",
+                        "changes requested",
+                        "unconfirmed outcome",
+                      ]
+                        .map((s) => "<option>" + s + "</option>")
+                        .join("") +
+                      "</select></label>",
+                    "Record private handoff",
+                  ) +
+                  form(
+                    "close-request",
+                    hidden("request", m.id),
+                    "Close unsubmitted request",
+                  )
+                : ""),
+          )
           .join("") +
         (following.length
           ? "<h2>Updates to records you follow</h2>" +
@@ -513,6 +570,12 @@ async function site(req, env, ctx) {
           .map(
             (x) =>
               dl(x) +
+              (x.status === "revision requested"
+                ? link(
+                    "/contribute?revise=" + url(x.id),
+                    "Revise this submission",
+                  )
+                : "") +
               (!["accepted", "closed", "withdrawn"].includes(x.status)
                 ? form("withdraw", hidden("draft", x.id), "Withdraw")
                 : ""),
@@ -723,6 +786,6 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(observe(env));
+    ctx.waitUntil(observe(env).finally(() => flush(env)));
   },
 };

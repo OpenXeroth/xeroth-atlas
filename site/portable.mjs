@@ -1,0 +1,147 @@
+import { first, insist, sha } from "./record.mjs";
+const prefix = "imports/formalpedia/index-v1/",
+  jsonCache = new Map();
+async function index(env, h) {
+  if (jsonCache.has(h)) return jsonCache.get(h);
+  const obj = await env.ARCHIVE.get(prefix + h + ".json");
+  insist(obj, "Catalogue manifest missing", 503);
+  const raw = await obj.arrayBuffer();
+  insist((await sha(raw)) === h, "Catalogue manifest differs", 503);
+  const value = JSON.parse(new TextDecoder().decode(raw));
+  if (jsonCache.size >= 24) jsonCache.clear();
+  jsonCache.set(h, value);
+  return value;
+}
+export async function portable(env, snap) {
+  const key = await first(
+    env,
+    "SELECT sha FROM library_portable WHERE snapshot=?",
+    snap,
+  );
+  if (!key) return null;
+  const m = await index(env, key.sha);
+  insist(m.snapshot === snap, "Wrong catalogue snapshot", 503);
+  return m;
+}
+const number = (n) => String(n).padStart(12, "0");
+async function read(env, m, table, start, end, limit, exclusive = false) {
+  const blocks = await index(env, m.indexes[table]);
+  let lo = 0,
+    hi = blocks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid][1] < start) lo = mid + 1;
+    else hi = mid;
+  }
+  const result = [];
+  for (let i = lo; i < blocks.length && blocks[i][0] <= end; i++) {
+    const [, , offset, length, digest, h] = blocks[i];
+    const object = await env.ARCHIVE.get(prefix + h + ".bin", {
+      range: { offset, length },
+    });
+    insist(object, "Catalogue block missing", 503);
+    const data = await object.arrayBuffer();
+    insist(
+      data.byteLength === length && (await sha(data)) === digest,
+      "Catalogue block differs",
+      503,
+    );
+    const lines = await new Response(
+      new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip")),
+    ).text();
+    for (const line of lines.split("\n")) {
+      const row = JSON.parse(line);
+      if (row[0] > end) return result;
+      if (row[0] < start || (exclusive && row[0] === start)) continue;
+      result.push(row);
+      if (result.length === limit) return result;
+    }
+  }
+  return result;
+}
+async function item(env, m, n) {
+  const key = number(n),
+    r = (await read(env, m, "items", key, key, 1))[0];
+  if (!r) return null;
+  return {
+    snapshot: m.snapshot,
+    n: r[1],
+    atlas_id: r[2],
+    kind: r[3],
+    name: r[4],
+    title: r[5],
+    environment: m.environments[r[6]],
+    body: Uint8Array.from(atob(r[7]), (c) => c.charCodeAt(0)),
+  };
+}
+export async function byId(env, m, id) {
+  const r = (await read(env, m, "identities", id, id, 1))[0];
+  return r ? { item: await item(env, m, r[1]), sid: r[2] } : null;
+}
+export async function byTarget(env, m, tag, id) {
+  const key = tag + ":" + id,
+    r = (await read(env, m, "targets", key, key, 1))[0];
+  return r ? item(env, m, r[1]) : null;
+}
+export async function evidenceIds(env, m, n, after, limit) {
+  const base = number(n) + ":";
+  return (
+    await read(env, m, "solutions", base + after, base + "~", limit, !!after)
+  ).map((r) => ({ id: r[1], sid: r[2] }));
+}
+export async function neighbours(env, m, n, incoming, after, limit) {
+  const base = number(n) + ":";
+  return (
+    await read(
+      env,
+      m,
+      incoming ? "incoming" : "outgoing",
+      base + number(after),
+      base + "~",
+      limit,
+      true,
+    )
+  ).map((r) => ({
+    cursor: r[1],
+    id: r[2],
+    name: r[3],
+    via: r[4],
+    type: "upstream_import",
+  }));
+}
+export async function browse(env, m, params, limit) {
+  const after = Number(params.get("after") || 0),
+    kind = params.get("kind"),
+    rev = params.get("environment");
+  const rows = [];
+  let cursor = after;
+  for (let i = 0; i < 8; i++) {
+    const source = await read(
+      env,
+      m,
+      "items",
+      number(cursor),
+      "999999999999",
+      limit + 1,
+      true,
+    );
+    for (const r of source) {
+      if ((!kind || kind === r[3]) && (!rev || rev === m.environments[r[6]])) {
+        if (rows.length === limit)
+          return { snapshot: m.snapshot, results: rows, next: cursor };
+        rows.push({
+          n: r[1],
+          id: r[2],
+          kind: r[3],
+          name: r[4],
+          title: r[5],
+          environment: m.environments[r[6]],
+        });
+      }
+      cursor = r[1];
+    }
+    if (source.length <= limit)
+      return { snapshot: m.snapshot, results: rows, next: null };
+  }
+  return { snapshot: m.snapshot, results: rows, next: cursor };
+}

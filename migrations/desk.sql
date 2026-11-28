@@ -16,3 +16,11 @@ BEGIN SELECT RAISE(ABORT,'reviewed base revision conflict'); END;
 CREATE TABLE IF NOT EXISTS watch_attempts(id TEXT PRIMARY KEY,attempted TEXT NOT NULL,last_success TEXT,error TEXT);
 CREATE TABLE IF NOT EXISTS stewardship(request TEXT PRIMARY KEY REFERENCES mission_requests,steward TEXT NOT NULL REFERENCES desk_accounts,accepted_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS linked_targets(request TEXT PRIMARY KEY REFERENCES mission_requests,id TEXT NOT NULL REFERENCES heads,revision TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS draft_versions(draft TEXT REFERENCES drafts,nonce TEXT,proposal TEXT,feedback TEXT,PRIMARY KEY(draft,nonce));
+CREATE TABLE IF NOT EXISTS draft_handoffs(request TEXT PRIMARY KEY REFERENCES mission_requests,proposal TEXT,state TEXT NOT NULL,reported_at TEXT NOT NULL,reporter TEXT NOT NULL REFERENCES desk_accounts);
+CREATE TRIGGER IF NOT EXISTS handoff_identity BEFORE UPDATE OF proposal ON draft_handoffs
+WHEN OLD.proposal IS NOT NULL AND NEW.proposal IS NOT OLD.proposal
+BEGIN SELECT RAISE(ABORT,'private proposal identity conflict'); END;
+CREATE TRIGGER IF NOT EXISTS closed_mission BEFORE UPDATE OF state ON mission_requests
+WHEN OLD.state IN ('closed','public target linked') AND NEW.state<>OLD.state
+BEGIN SELECT RAISE(ABORT,'mission request already closed'); END;

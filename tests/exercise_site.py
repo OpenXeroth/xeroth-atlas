@@ -204,6 +204,33 @@ def run(args):
             key=reviewer,
         )["record"]
 
+    edit_fields = {**d, "title": "Revision exercise"}
+    pre = act("preview", edit_fields, key=user)
+    edit = act(
+        "submit", {**edit_fields, "preview": pre["preview"], "attest": "yes"}, key=user
+    )
+    act(
+        "decide",
+        dict(
+            draft=edit["id"],
+            decision="revision requested",
+            reason="Specify positive gains",
+        ),
+        key=reviewer,
+    )
+    edit_fields.update(
+        revise=edit["id"],
+        previous=pre["preview"],
+        limits="Both gains must be positive.",
+    )
+    revised = act("preview", edit_fields, key=user)
+    acknowledged = act(
+        "submit",
+        {**edit_fields, "preview": revised["preview"], "attest": "yes"},
+        key=user,
+    )
+    assert acknowledged["id"] == edit["id"] and acknowledged["status"] == "received"
+    act("withdraw", dict(draft=edit["id"]), key=user)
     first_correction = correct(result["record"])
     second_correction = correct(first_correction)
     assert (
