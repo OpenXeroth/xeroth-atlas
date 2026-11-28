@@ -248,8 +248,17 @@ async function site(req, env, ctx) {
         data.record.id,
         data.record.environment,
       );
-      const library = await currentLibrary(env);
-      if (library) {
+      const native = await first(
+        env,
+        `SELECT v.id FROM heads h JOIN revisions v USING(id,revision)
+        WHERE v.kind='statement' AND json_extract(v.body,'$.content.formal.theorem_id')=?
+        AND json_extract(v.body,'$.content.formal.environment.mathlib')=? LIMIT 1`,
+        data.record.id,
+        data.record.environment,
+      );
+      if (native) data.atlas_record = native.id;
+      else if (env.REFERENCE_MODE === "upstream") {
+        const library = await currentLibrary(env);
         const item = await formalTarget(
           env,
           library.snapshot,
