@@ -808,6 +808,32 @@ export async function corpusPage(env, params, slug) {
         ) +
         "</p>"
       : coverage(d);
+    if (g?.readings?.length) {
+      const readings = [...g.readings].sort(
+        (a, b) =>
+          Number(b.key === "REPORT.md") - Number(a.key === "REPORT.md") ||
+          a.key.localeCompare(b.key),
+      );
+      body +=
+        "<h2>Research reports and reviews</h2><ul>" +
+        readings
+          .map(
+            (r) =>
+              "<li>" +
+              link(
+                "/aether/" +
+                  url(g.slug) +
+                  "?record=" +
+                  url(r.key) +
+                  "&snapshot=" +
+                  d.snapshot,
+                r.title,
+              ) +
+              "</li>",
+          )
+          .join("") +
+        "</ul>";
+    }
     if (g?.family === "Papers")
       body +=
         "<p>" +

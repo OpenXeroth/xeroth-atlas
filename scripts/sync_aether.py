@@ -375,30 +375,45 @@ def project(root, commit, paper_index, store, previous_titles=None):
                     kind = "historical source" if historical else "research source"
                 f = {}
                 title = key
-                if kind == "paper review":
-                    # Share editorial decisions. Article excerpts and embedded numerical tables stay at source.
-                    account = clean(blob(oid))
-                    lines = account.splitlines()
-                    cited = re.findall(
-                        r"https://prove2\.me/theorems/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b",
-                        account,
-                    )
-                    if cited:
-                        f["theorem_ids"] = sorted(set(cited))
-                        if p.name == "PROVE2ME.md":
-                            f["account"] = account
-                    editorial = [
-                        line
-                        for line in lines
-                        if not line.startswith(("|", ">"))
-                        and re.match(
-                            r"^[ *#0-9.()_-]*(?:DEFECT|ACCEPTED|REJECTED|OBJECTION|CORRECTION|DISPOSITION|VERDICT|WITHDRAW|RESPONSE)\b",
-                            line,
-                            re.I,
+                if (
+                    kind in ("paper review", "paper artifact")
+                    and p.suffix.lower() == ".md"
+                ):
+                    # These are Aether's assessments. Source manuscripts, quoted passages and data files remain at source.
+                    if not set(part[3:-1]).intersection(
+                        {"tex", "sources", "upstream", "papers", "pdf"}
+                    ):
+                        account = clean(blob(oid))
+                        account = re.sub(
+                            r"(?ms)^--- quote[^\n]*\n.*?^--- end quote[^\n]*",
+                            "[Source quotation omitted.]",
+                            account,
                         )
-                    ]
-                    if editorial:
-                        f["decisions"] = "\n".join(editorial)
+                        account = re.sub(
+                            r'“[^”]{160,}”|(?<!\w)"[^"\n]{160,}"',
+                            "[Source quotation omitted.]",
+                            account,
+                        )
+                        if account:
+                            title = heading(account, key)
+                            f["account"] = account
+                            if kind == "paper artifact":
+                                kind = "research report"
+                if kind == "paper review" and f.get("account"):
+                    groups[slug].setdefault("readings", []).append(
+                        {"key": key, "title": title}
+                    )
+                if kind == "paper artifact" and p.name == "source.json":
+                    metadata = json.loads(blob(oid))
+                    if isinstance(metadata, dict) and "arxiv" in metadata:
+                        f.update(
+                            {
+                                k: v
+                                for k, v in metadata.items()
+                                if isinstance(v, str)
+                                and (k == "arxiv" or re.fullmatch(r"[a-f0-9]{64}", v))
+                            }
+                        )
                 if p.name == "receipt.json":
                     rec = json.loads(blob(oid))
                     if isinstance(rec, dict) and rec.get("theorem_id"):
@@ -423,7 +438,8 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         kind = "proof receipt"
                 elif (
                     (p.suffix.lower() == ".md" or p.name in ("FIX.txt", "VERIFY.txt"))
-                    and kind not in ("paper artifact", "paper review")
+                    and kind
+                    not in ("paper artifact", "paper review", "research report")
                     and "/rb/" not in path
                 ):
                     body = clean(blob(oid))
