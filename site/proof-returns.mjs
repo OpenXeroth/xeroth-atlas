@@ -41,7 +41,8 @@ export function validateFeed(feed) {
         typeof r.title === "string" &&
         typeof r.theorem === "string" &&
         statuses.includes(r.status) &&
-        date(r.submissions_checked_at) &&
+        (date(r.submissions_checked_at) ||
+          (r.submissions_checked_at === null && r.submissions.length === 0)) &&
         date(r.changed_at) &&
         date(r.first_seen_at) &&
         (r.previous_status === undefined
@@ -268,8 +269,10 @@ export function returnPage(data, params) {
               "</li>",
           )
           .join("") +
-        "</ul><h2>Upstream submissions</h2><p>Checked " +
-        esc(r.submissions_checked_at) +
+        "</ul><h2>Upstream submissions</h2><p>" +
+        (r.submissions_checked_at
+          ? "Checked " + esc(r.submissions_checked_at)
+          : "Submission check pending") +
         "</p><ul>" +
         r.submissions
           .map(

@@ -1,3 +1,4 @@
+import { exportedTheorem } from "./exported-submissions.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
 import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
 import { currentLibrary, hostedReference } from "./reference.mjs";
@@ -14,6 +15,42 @@ import {
   sha,
   pin,
 } from "./record.mjs";
+async function observedExport(env) {
+  const o = await env.ARCHIVE.get("feeds/formalpedia-export.json");
+  if (o) {
+    const view = await o.json();
+    if (view.environments.every((e) => e.dir)) return view;
+  }
+  const lib = await currentLibrary(env);
+  if (!lib) return null;
+  const manifest = JSON.parse(lib.manifest);
+  return {
+    snapshot: lib.snapshot,
+    generated_at: manifest.generated_at,
+    environments: manifest.environments,
+  };
+}
+export async function latestTheorems(env, params) {
+  const gen = await observedExport(env);
+  insist(gen, "No observed export", 503);
+  const name = params.get("theorem"),
+    mathlib = params.get("environment");
+  insist(
+    !mathlib || /^[0-9a-f]{40}$/.test(mathlib),
+    "Use the full Mathlib revision",
+    400,
+  );
+  const results = await Promise.all(
+    gen.environments
+      .filter((e) => !mathlib || e.mathlib_rev === mathlib)
+      .map((e) => exportedTheorem(gen, e, name)),
+  );
+  return {
+    snapshot: gen.snapshot,
+    generated_at: gen.generated_at,
+    results: results.filter(Boolean),
+  };
+}
 export async function checkpoint(env) {
   const row = await first(
     env,
@@ -137,6 +174,39 @@ export async function query(env, path, params) {
     if (!sub || sub === "revisions" || sub === "brief") {
       const live = await linkedReturn(env, r.record?.content?.formal);
       if (live) r.live_proof_return = live;
+    }
+    if (
+      !sub &&
+      !params.has("import_snapshot") &&
+      r.snapshot &&
+      r.record?.kind === "statement"
+    ) {
+      const gen = await observedExport(env);
+      if (gen && gen.snapshot !== r.snapshot) {
+        const formal = r.record.content.formal;
+        const e = gen.environments.find(
+          (e) => e.mathlib_rev === formal.environment.mathlib,
+        );
+        try {
+          const observed =
+            e &&
+            (await exportedTheorem(
+              gen,
+              e,
+              formal.theorem_name,
+              formal.theorem_id,
+            ));
+          r.latest_export = observed || {
+            snapshot: gen.snapshot,
+            availability: "missing_from_export",
+          };
+        } catch {
+          r.latest_export = {
+            snapshot: gen.snapshot,
+            availability: "unavailable",
+          };
+        }
+      }
     }
     if (sub === "solutions" && r.snapshot) {
       const after = params.get("after") || "";

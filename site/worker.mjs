@@ -14,7 +14,7 @@ import legacy from "../examples/legacy-routes.json";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
-import { query, librarySearch, checkpoint } from "./api.mjs";
+import { query, librarySearch, latestTheorems, checkpoint } from "./api.mjs";
 import { account, action } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { mcp } from "./mcp.mjs";
@@ -252,6 +252,7 @@ async function site(req, env, ctx) {
     }
     return returnsRoute[1] ? json(data) : returnPage(data, sp);
   }
+  if (p === "/api/v1/library/live") return json(await latestTheorems(env, sp));
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
   if (["/api/catalogue", "/api/work"].includes(p))
@@ -427,6 +428,50 @@ async function site(req, env, ctx) {
     );
   }
   if (p === "/library") {
+    const search =
+      '<form><label>Exact Lean theorem name in the latest export<input name=theorem required value="' +
+      esc(sp.get("theorem") || "") +
+      '"></label><button>Find theorem</button></form>';
+    if (sp.has("theorem")) {
+      const live = await latestTheorems(env, sp);
+      return page(
+        "Latest Formalpedia theorem",
+        heading("Latest Formalpedia theorem") +
+          search +
+          "<p>Exported " +
+          esc(live.generated_at) +
+          "</p>" +
+          (live.results.length
+            ? live.results
+                .map(
+                  (r) =>
+                    "<h2>" +
+                    link("https://prove2.me/theorems/" + r.id, r.theorem) +
+                    "</h2><p>" +
+                    esc(r.status) +
+                    " · Mathlib " +
+                    esc(r.environment) +
+                    " · " +
+                    link(r.source, "Statement") +
+                    "</p><ul>" +
+                    r.returned_submissions
+                      .map(
+                        (s) =>
+                          "<li>" +
+                          link(s.url, s.author || s.id) +
+                          " · " +
+                          esc(s.raw_status) +
+                          " · " +
+                          link(s.exported_file, "Lean proof") +
+                          "</li>",
+                      )
+                      .join("") +
+                    "</ul>",
+                )
+                .join("")
+            : "<p>No exact theorem in the selected export.</p>"),
+      );
+    }
     const result = await librarySearch(env, sp);
     const coverage = await query(
       env,
@@ -439,6 +484,7 @@ async function site(req, env, ctx) {
     return page(
       "Formalpedia",
       heading("Formalpedia") +
+        search +
         (coverage.completed
           ? "<p>Search index from " +
             esc(coverage.completed.manifest.generated_at) +

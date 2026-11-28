@@ -185,6 +185,19 @@ export function showRecord(v) {
           .join("<br>") +
         "</p>"
       : "") +
+    (v.latest_export
+      ? "<p>" +
+        link(
+          "/library?theorem=" +
+            url(c.formal.theorem_name) +
+            "&environment=" +
+            url(c.formal.environment.mathlib),
+          "Latest Formalpedia export",
+        ) +
+        " · " +
+        esc(v.latest_export.status || v.latest_export.availability) +
+        "</p>"
+      : "") +
     (v.live_proof_return
       ? "<p>" +
         link(

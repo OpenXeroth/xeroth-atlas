@@ -60,3 +60,26 @@ test("transport failures and mismatched proof identities cannot report a success
     /mismatch/,
   );
 });
+
+test("latest export joins the header UUID and name in the selected Mathlib environment", async () => {
+  const { exportedTheorem } = await import("./exported-submissions.mjs");
+  const env = { dir: "1234567", mathlib_rev: "1234567" + "0".repeat(33) };
+  const gen = { snapshot, generated_at: "2026-01-01T00:00:00Z" };
+  const read = async (u) =>
+    u.includes("/Theorems/")
+      ? new Response(
+          "-- name    : Example.x\n-- status  : Proved\n-- url     : https://prove2.me/theorems/" +
+            uid(1) +
+            "\n\nstatement",
+        )
+      : u.endsWith("_2.lean")
+        ? new Response(null, { status: 404 })
+        : solution(1);
+  const row = await exportedTheorem(gen, env, "Example.x", uid(1), read);
+  assert.equal(row.returned_submissions[0].solution_sha256, await sha(proof));
+  assert.equal(
+    await exportedTheorem(gen, env, "Example.x", uid(2), read),
+    null,
+  );
+  assert.equal(await exportedTheorem(gen, env, "Example_x", null, read), null);
+});

@@ -40,7 +40,8 @@ export async function observe(env) {
     generated_at: manifest.generated_at,
     checked_at: now(),
     environments: manifest.environments.map(
-      ({ mathlib_rev, theorems, definitions, solutions }) => ({
+      ({ dir, mathlib_rev, theorems, definitions, solutions }) => ({
+        dir,
         mathlib_rev,
         theorems,
         definitions,

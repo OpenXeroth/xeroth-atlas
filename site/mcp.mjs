@@ -2,7 +2,7 @@ import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { librarySearch, query } from "./api.mjs";
+import { librarySearch, latestTheorems, query } from "./api.mjs";
 export async function mcp(req, env) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
@@ -13,6 +13,10 @@ export async function mcp(req, env) {
     find_proof_returns: [
       { q, status: q, paper: q, after: q, snapshot: q },
       "proof-returns",
+    ],
+    get_latest_exported_theorem: [
+      { theorem: z.string().min(1).max(300), environment: q },
+      "library/live",
     ],
     search_formalpedia: [
       { q, after: z.string().optional(), snapshot: z.string().optional() },
@@ -47,13 +51,15 @@ export async function mcp(req, env) {
         const value =
           path === "proof-returns"
             ? await proofReturns(env, new URLSearchParams(args))
-            : path === "library"
-              ? await librarySearch(env, new URLSearchParams(args))
-              : await query(
-                  env,
-                  path.replace(":id", encodeURIComponent(args.id || "")),
-                  new URLSearchParams(args),
-                );
+            : path === "library/live"
+              ? await latestTheorems(env, new URLSearchParams(args))
+              : path === "library"
+                ? await librarySearch(env, new URLSearchParams(args))
+                : await query(
+                    env,
+                    path.replace(":id", encodeURIComponent(args.id || "")),
+                    new URLSearchParams(args),
+                  );
         if (
           ["search_atlas", "search_catalogue"].includes(name) &&
           !args.field &&

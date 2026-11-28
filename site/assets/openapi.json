@@ -1262,6 +1262,37 @@
           }
         }
       }
+    },
+    "/api/v1/library/live": {
+      "get": {
+        "summary": "Read the exact theorem and credited solutions from the latest observed Formalpedia export",
+        "parameters": [
+          {
+            "name": "theorem",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest observed release pin and exact matches by environment"
+          },
+          "503": {
+            "description": "Export unavailable"
+          }
+        }
+      }
     }
   },
   "components": {

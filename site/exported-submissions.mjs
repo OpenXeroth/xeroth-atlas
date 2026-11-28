@@ -76,3 +76,65 @@ export async function exportedSubmissions(
   }
   return { returned_submissions };
 }
+
+// A newly exported theorem has a public statement path before Atlas has search
+// offsets for that generation. Confirm the identity in its own provenance header.
+export async function exportedTheorem(
+  generation,
+  environment,
+  name,
+  expectedId = null,
+  read = fetch,
+) {
+  insist(
+    /^[0-9a-f]{40}$/.test(generation.snapshot) &&
+      /^[0-9a-f]{7,40}$/.test(environment.dir) &&
+      /^[0-9a-f]{40}$/.test(environment.mathlib_rev) &&
+      environment.mathlib_rev.startsWith(environment.dir),
+    "Invalid upstream environment",
+    503,
+  );
+  insist(
+    typeof name === "string" &&
+      name.length > 0 &&
+      name.length <= 300 &&
+      !/[\/\\?#\u0000-\u001f]/u.test(name) &&
+      !name.includes(".."),
+    "Invalid Lean name",
+    400,
+  );
+  const slug = name.replaceAll(".", "_"),
+    path = "envs/" + environment.dir + "/Theorems/Thm_" + slug + ".lean";
+  const source =
+    "https://raw.githubusercontent.com/prove2me/formalpedia/" +
+    generation.snapshot +
+    "/envs/" +
+    environment.dir +
+    "/Theorems/Thm_" +
+    encodeURIComponent(slug) +
+    ".lean";
+  const response = await read(source, { signal: AbortSignal.timeout(15000) });
+  if (response.status === 404) return null;
+  insist(response.ok, "Upstream theorem unavailable", 503);
+  const header = (await response.text()).split("\n\n", 1)[0];
+  const id = header.match(
+    /^-- url\s*:\s*https:\/\/prove2\.me\/theorems\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\s*$/m,
+  )?.[1];
+  const status = header.match(/^-- status\s*:\s*(.+)$/m)?.[1].trim();
+  if (
+    header.match(/^-- name\s*:\s*(.+)$/m)?.[1].trim() !== name ||
+    (expectedId && expectedId !== id)
+  )
+    return null;
+  insist(id && status, "Missing theorem provenance", 503);
+  return {
+    id,
+    theorem: name,
+    environment: environment.mathlib_rev,
+    status,
+    source,
+    snapshot: generation.snapshot,
+    generated_at: generation.generated_at,
+    ...(await exportedSubmissions(generation.snapshot, path, name, read)),
+  };
+}

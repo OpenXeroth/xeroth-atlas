@@ -172,7 +172,7 @@ def collect(root, revision, previous):
             before = old.get(row["id"], {})
             if (
                 before.get("status") == row["status"]
-                and before.get("submissions_checked_at", "") > refresh
+                and (before.get("submissions_checked_at") or "") > refresh
             ):
                 proofs = before["submissions"]
                 checked = before["submissions_checked_at"]
