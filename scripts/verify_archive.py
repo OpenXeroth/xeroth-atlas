@@ -32,7 +32,8 @@ def verify(directory, remote):
             return data
 
     mirror = Mirror()
-    stable = json.loads(mirror.get("channels/stable.json"))
+    pointer = upstream.get("channels/stable.json")
+    stable = json.loads(pointer)
     release = stable["release"]
     if not archive.HEX.fullmatch(release):
         raise ValueError("Invalid public checkpoint")
@@ -40,7 +41,15 @@ def verify(directory, remote):
         path = Path(tmp) / "public.sqlite"
         if archive.restore(mirror, path, release) != release:
             raise ValueError("Wrong public checkpoint")
-        os.replace(path, dest / ("public-" + release + ".sqlite"))
+        if archive.digest(disk.get(archive.releasekey(release))) != stable["sha256"]:
+            raise ValueError("Independent manifest digest differs")
+        os.replace(path, dest / "public.sqlite")
+        key = "channels/stable.json"
+        previous = disk.get(key) if disk.path(key).exists() else None
+        disk.put(key, pointer, previous)
+        for prior in dest.glob("public-*.sqlite"):
+            if archive.HEX.fullmatch(prior.stem.removeprefix("public-")):
+                prior.unlink()
     return dict(release=release)
 
 
