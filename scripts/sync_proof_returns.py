@@ -27,7 +27,79 @@ def stamp():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def collect(root, revision, previous):
+def historical_targets(root, captain):
+    """Find retained receipts and public proposal locators for the Captain missions."""
+    base = root / "lean-agent/captain"
+    receipts = []
+    proposals = []
+    for path in sorted((root / "lean-agent").glob("**/receipt.json")):
+        name = path.relative_to(root).as_posix()
+        if not (
+            name.startswith("lean-agent/proofs/")
+            or name.startswith("lean-agent/captain/missions/")
+        ):
+            continue
+        d = json.loads(path.read_bytes())
+        if not all(
+            d.get(k) for k in ("theorem", "theorem_id", "mathlib", "solution_sha256")
+        ):
+            continue
+        solution = path.parent / "Solution.lean"
+        if (
+            not solution.is_file()
+            or hashlib.sha256(solution.read_bytes()).hexdigest() != d["solution_sha256"]
+        ):
+            continue
+        if name.startswith("lean-agent/proofs/"):
+            group = "work-lean-agent--proofs"
+        else:
+            folder = path.parents[2]
+            if not (folder / "paper.txt").is_file():
+                continue
+            group = re.sub(
+                r"v[0-9]+$",
+                "",
+                (folder / "paper.txt").read_text().strip().replace("/", "_"),
+            )
+        receipts.append(
+            (
+                d["theorem"],
+                d["theorem_id"],
+                d["mathlib"],
+                {"group": group, "record": name},
+            )
+        )
+    for directory in sorted((base / "missions").iterdir()):
+        paper = directory / "paper.txt"
+        if not paper.is_file():
+            continue
+        group = re.sub(r"v[0-9]+$", "", paper.read_text().strip().replace("/", "_"))
+        proposal = directory / "proposal.json"
+        if not proposal.is_file() and captain:
+            proposal = captain / "batch" / directory.name / "proposal.json"
+        if proposal.is_file():
+            pid = str(UUID(json.loads(proposal.read_text())["proposal"]))
+            proposals.append(
+                (pid, {"group": group, "record": paper.relative_to(root).as_posix()})
+            )
+    for description in sorted((base / "reviews").glob("m[0-9]*/description.txt")):
+        proposal = (
+            captain / description.parent.name / "proposal.json" if captain else None
+        )
+        if proposal and proposal.is_file():
+            proposals.append(
+                (
+                    str(UUID(json.loads(proposal.read_text())["proposal"])),
+                    {
+                        "group": "captain-" + description.parent.name,
+                        "record": description.relative_to(root).as_posix(),
+                    },
+                )
+            )
+    return receipts, proposals
+
+
+def collect(root, revision, previous, captain=None):
     sys.path[:0] = [str(root / "aether"), str(root / "lean-agent")]
     import dependencies
     import p2m
@@ -58,7 +130,8 @@ def collect(root, revision, previous):
                 row.get("type") != "proof"
                 or row.get("withdrawal")
                 or not re.fullmatch(
-                    r"[0-9]{4}\.[0-9]{4,5}v[0-9]+", row.get("paper", "")
+                    r"(?:[0-9]{4}\.[0-9]{4,5}|[a-z.-]+/[0-9]{7})v[0-9]+",
+                    row.get("paper", ""),
                 )
             ):
                 continue
@@ -75,9 +148,11 @@ def collect(root, revision, previous):
             if rec or row.get("proposal"):
                 candidates.append((row, rec))
 
+    receipts, captain_proposals = historical_targets(root, captain)
     with ThreadPoolExecutor(max_workers=4) as pool:
         proposals = sorted(
             {str(UUID(r["proposal"])) for r, rec in candidates if not rec}
+            | {pid for pid, _ in captain_proposals}
         )
 
         def mission(pid):
@@ -119,6 +194,18 @@ def collect(root, revision, previous):
                     claims=re.findall(r"\bc[0-9]+\b", r.get("claim", "")),
                 )
             )
+        for pid, source in captain_proposals:
+            for name, (uid, env) in missions[pid].items():
+                receipts.append((name, uid, env, source))
+        for name, uid, env, source in receipts:
+            target = targets.setdefault(
+                str(UUID(uid)), dict(theorem=name, environment=env, papers=[])
+            )
+            if (target["theorem"], target["environment"]) != (name, env):
+                raise ValueError("Conflicting retained theorem identity")
+            sources = target.setdefault("sources", [])
+            if source not in sources:
+                sources.append(source)
         ids = sorted(targets)
         batches = [ids[i : i + 4] for i in range(0, len(ids), 4)]
 
@@ -222,7 +309,7 @@ def collect(root, revision, previous):
                 row["status_changed_at"] = before["status_changed_at"]
             same = all(
                 before.get(k) == row.get(k)
-                for k in ["status", "title", "papers", "submissions"]
+                for k in ["status", "title", "papers", "sources", "submissions"]
             )
             row["changed_at"] = before["changed_at"] if same else now
             if before:
@@ -274,7 +361,7 @@ def run(args):
             commit,
         )
         try:
-            feed = collect(checkout, commit, prior)
+            feed = collect(checkout, commit, prior, args.captain)
         finally:
             git(args.repository, "worktree", "remove", "--force", str(checkout))
     headers["Content-Type"] = "application/json"
@@ -293,6 +380,11 @@ def run(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--captain",
+        type=Path,
+        help="Operating Captain directory containing published proposal locators",
+    )
     p.add_argument("--repository", type=Path, required=True)
     p.add_argument("--scratch", type=Path, required=True)
     p.add_argument("--key", type=Path, required=True)

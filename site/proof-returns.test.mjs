@@ -103,3 +103,34 @@ test("describe a newly proved target separately from a newly tracked one", async
   assert.deepEqual(changes.entries[0].added_submissions, ["accepted"]);
   assert.equal(changes.entries[0].previous_status, "Open");
 });
+test("Captain targets without a paper-map result remain discoverable at their retained source", async () => {
+  const candidate = {
+    ...row,
+    papers: [],
+    sources: [
+      {
+        group: "2406.06129",
+        record: "lean-agent/captain/missions/a001/paper.txt",
+      },
+    ],
+  };
+  const batch = { ...feed, rows: [candidate] };
+  validateFeed(batch);
+  const environment = {
+    ARCHIVE: { get: async () => ({ json: async () => batch }) },
+  };
+  const data = await proofReturns(
+    environment,
+    new URLSearchParams({ paper: "2406.06129" }),
+  );
+  assert.equal(data.total, 1);
+  assert.deepEqual(data.results[0].sources, candidate.sources);
+  assert.throws(() =>
+    validateFeed({
+      ...feed,
+      rows: [
+        { ...candidate, sources: [{ group: "fake", record: "../../private" }] },
+      ],
+    }),
+  );
+});

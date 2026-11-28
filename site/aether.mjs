@@ -350,6 +350,18 @@ export function coverage(d) {
   if (!d.available) return "";
   return (
     "<p>" +
+    link("/aether/work-research--areas", "Browse research by field") +
+    " · " +
+    link(
+      "/aether/work-research?record=research%2FINDEX.md",
+      "Experiment index",
+    ) +
+    " · " +
+    link(
+      "/aether/work-research?record=research%2FCANDIDATES.md",
+      "Candidate decisions",
+    ) +
+    "</p><p>" +
     Object.entries(d.families)
       .map(([s, n]) =>
         link(
@@ -429,7 +441,10 @@ export async function corpusPage(env, params, slug) {
         "</p>";
     body +=
       "<p>" +
-      link("/records/" + url(r.id), "Atlas record and revision history") +
+      link(
+        "/records/" + url(r.id) + "?corpus_snapshot=" + d.snapshot,
+        "Atlas record and revision history",
+      ) +
       " · " +
       link("/contribute?record=" + url(r.id), "Contribute a finding") +
       "</p><p>" +

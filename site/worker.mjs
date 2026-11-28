@@ -293,6 +293,22 @@ async function site(req, env, ctx) {
   }
   if (p === "/api/v1/library/live") return json(await latestTheorems(env, sp));
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
+  if (p === "/api/v1/records") {
+    const [records, research] = await Promise.all([
+      query(env, "records", sp),
+      corpus(env, new URLSearchParams({ q: sp.get("q") || "" })),
+    ]);
+    return json({
+      ...records,
+      aether: {
+        url: "/api/v1/aether",
+        snapshot: research.snapshot,
+        counts: research.counts,
+        families: research.families,
+        matching_collections: research.total,
+      },
+    });
+  }
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
   if (["/api/catalogue", "/api/work"].includes(p))
     return json(
@@ -706,7 +722,12 @@ async function site(req, env, ctx) {
             hidden("revision", r.revision) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction>Correction</option></select></label>" +
             field("title", "Title", false, old.title || "") +
-            field("finding", "Mathematical conclusion", true, old.body || "") +
+            field(
+              "finding",
+              "Scientific finding or suggested correction",
+              true,
+              old.body || "",
+            ) +
             field("method", "Method and assumptions", true, old.method || "") +
             field(
               "evidence",

@@ -69,6 +69,11 @@ async function resolveTarget(env, id, revision) {
   }
   if (head) {
     const r = JSON.parse(head.body);
+    insist(
+      r.content.provenance.tool_version !== "aether-corpus/1",
+      "This source has left the current Aether corpus",
+      409,
+    );
     insist(r.revision === revision, "Target changed since review", 409);
     return { record: r, imports: [] };
   }

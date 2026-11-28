@@ -27,6 +27,7 @@ export function validateFeed(feed) {
         "theorem",
         "title",
         "papers",
+        "sources",
         "status",
         "submissions",
         "submissions_checked_at",
@@ -53,11 +54,22 @@ export function validateFeed(feed) {
     ids.add(r.id);
     insist(
       Array.isArray(r.papers) &&
-        r.papers.length &&
+        (r.papers.length || r.sources?.length) &&
+        (!r.sources ||
+          (Array.isArray(r.sources) &&
+            r.sources.every(
+              (s) =>
+                only(s, ["group", "record"]) &&
+                /^[a-zA-Z0-9_.-]+$/.test(s.group) &&
+                /^lean-agent\/(?:captain\/(?:missions|reviews)|proofs)\/[a-zA-Z0-9_.+/-]+$/.test(
+                  s.record,
+                ) &&
+                !s.record.split("/").includes(".."),
+            ))) &&
         r.papers.every(
           (p) =>
             only(p, ["paper", "result", "claims"]) &&
-            /^\d{4}\.\d{4,5}v\d+$/.test(p.paper) &&
+            /^(?:\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})v\d+$/.test(p.paper) &&
             /^p\d+$/.test(p.result) &&
             Array.isArray(p.claims) &&
             p.claims.every((c) => /^c\d+$/.test(c)),
@@ -238,6 +250,7 @@ export async function proofReturns(env, params, id) {
     (r) =>
       (!status || r.status === status) &&
       (!paper ||
+        r.sources?.some((s) => s.group === paper) ||
         r.papers.some(
           (p) => p.paper === paper || p.paper.replace(/v[0-9]+$/, "") === paper,
         )) &&
@@ -246,6 +259,7 @@ export async function proofReturns(env, params, id) {
           r.title,
           r.theorem,
           ...r.papers.map((p) => p.paper),
+          ...(r.sources || []).map((s) => s.group + " " + s.record),
           ...r.submissions.map((s) => s.author || ""),
         ].some((v) => v.toLowerCase().includes(q))),
   );
@@ -278,7 +292,14 @@ export function returnList(data) {
           " · " +
           esc(r.status) +
           " · " +
-          esc(r.papers.map((p) => p.paper).join(", ")) +
+          esc(
+            [
+              ...new Set([
+                ...r.papers.map((p) => p.paper),
+                ...(r.sources || []).map((s) => s.group),
+              ]),
+            ].join(", "),
+          ) +
           "</li>",
       )
       .join("") +
@@ -365,9 +386,26 @@ export function returnPage(data, params) {
               "<li>" +
               link("https://arxiv.org/abs/" + p.paper, p.paper) +
               " · " +
-              esc([p.result, ...p.claims].join(", ")) +
+              link(
+                "/aether/" +
+                  url(p.paper.replace(/v[0-9]+$/, "").replace("/", "_")) +
+                  "?record=" +
+                  url("results/" + p.result),
+                [p.result, ...p.claims].join(", "),
+              ) +
               " · " +
               link("/proof-returns?paper=" + url(p.paper), "Related theorems") +
+              "</li>",
+          )
+          .join("") +
+        (r.sources || [])
+          .map(
+            (s) =>
+              "<li>" +
+              link(
+                "/aether/" + url(s.group) + "?record=" + url(s.record),
+                s.record,
+              ) +
               "</li>",
           )
           .join("") +
@@ -421,7 +459,7 @@ export function returnPage(data, params) {
   return page(
     "Live proof returns",
     heading("Live proof returns") +
-      "<p>Public Prove2Me theorems linked to Aether papers. " +
+      "<p>Public Prove2Me theorems linked to Aether paper records, Captain missions and retained proofs. " +
       (data.checked_at
         ? "Last checked " +
           esc(data.checked_at) +

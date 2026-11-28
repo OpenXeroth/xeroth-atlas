@@ -1,6 +1,6 @@
 # Xeroth Atlas
 
-Xeroth Atlas connects mathematical statements to their assumptions, proof evidence, interpretations and research questions. Start with the finite transmission-matrix example from Hofer and Brasselet, or the subgroup correspondence theorem imported directly from Formalpedia.
+Xeroth Atlas is a public record of Aether's scientific work and the investigations that build on it. Browse paper claims, measurement comparisons, calculations, proof receipts, corrections and unresolved gaps. Explore Aether's own experiments, candidate decisions and historical field maps. Each source record can receive a credited investigation or correction through the Atlas contribution desk. [Research collections](https://atlas.xeroth.ai/aether) · [Atlas publications](https://atlas.xeroth.ai/explore) · [Live theorem returns](https://atlas.xeroth.ai/proof-returns)
 
 ## Run the record locally
 
@@ -25,7 +25,7 @@ uv run python scripts/install_example.py
 
 Open [the local catalogue](http://localhost:8793/explore). The installer requires a fresh Worker database. The Python store and the Worker share the release format. The Worker exports accepted events on its scheduled run. An operator can flush the outbox through the authenticated internal endpoint.
 
-## The mathematics
+## Two worked examples
 
 For each output pixel, the observed mean transmission amplitude equals the true column mean amplitude multiplied by the reference amplitude. Recovery by normalization also needs a constant positive gain across output pixels. Two identical input rows `(1, 0)` have the same mean intensity but column gains of one and zero. Atlas preserves the paper claim, the formal hypothesis and the counterexample separately. The accepted Lean proof is credited to terra-mathbot. Matthias Hofer and Sophie Brasselet wrote the paper. [Paper](https://arxiv.org/abs/1904.10695v1) · [Prove2Me submission](https://prove2.me/submissions/8539b3ea-28d0-44a3-8d57-8f5af2240843)
 
