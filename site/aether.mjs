@@ -1,0 +1,516 @@
+import { esc, heading, link, dl, page, url } from "./views.mjs";
+import { insist, sha, hex, make } from "./record.mjs";
+
+const prefix = "collections/aether/";
+const headKey = prefix + "current.json";
+const cached = new Map();
+const spaces = new WeakMap();
+let space = 0;
+function keyFor(env, hash) {
+  if (!spaces.has(env.ARCHIVE)) spaces.set(env.ARCHIVE, ++space);
+  return spaces.get(env.ARCHIVE) + ":" + hash;
+}
+async function object(env, hash, cache = false) {
+  insist(hex(hash), "Invalid corpus snapshot", 400);
+  const k = keyFor(env, hash);
+  if (cache && cached.has(k)) return cached.get(k);
+  const o = await env.ARCHIVE.get(prefix + hash + ".gz");
+  insist(o, "Corpus object unavailable", 404);
+  const data = await new Response(
+    o.body.pipeThrough(new DecompressionStream("gzip")),
+  ).json();
+  if (cache) {
+    if (cached.size >= 5) cached.delete(cached.keys().next().value);
+    cached.set(k, data);
+  }
+  return data;
+}
+export async function syncCorpus(req, env, path) {
+  insist(
+    env.PROOF_FEED_KEY &&
+      req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
+    "Feed credential required",
+    403,
+  );
+  if (path === "titles" && req.method === "GET") {
+    const c = await catalogue(env);
+    return Response.json(
+      Object.fromEntries(
+        (c?.m.groups || [])
+          .filter((g) => g.bibliographic_title)
+          .map((g) => [g.paper_version, g.bibliographic_title]),
+      ),
+    );
+  }
+  if (path === "head") {
+    const old = await env.ARCHIVE.get(headKey);
+    if (req.method === "GET")
+      return old
+        ? new Response(old.body, {
+            headers: { "content-type": "application/json" },
+          })
+        : Response.json({});
+    insist(req.method === "PUT", "Use PUT", 405);
+    insist(
+      (req.headers.get("x-atlas-base") || "") ===
+        (old?.customMetadata?.snapshot || ""),
+      "Corpus changed during refresh",
+      409,
+    );
+    const h = await req.json();
+    insist(
+      hex(h.snapshot) &&
+        hex(h.exporter) &&
+        /^[a-f0-9]{40}$/.test(h.commit) &&
+        Array.isArray(h.objects),
+      "Invalid corpus release",
+    );
+    const manifest = await object(env, h.snapshot);
+    insist(
+      manifest.commit === h.commit &&
+        manifest.exporter === h.exporter &&
+        manifest.version === 1 &&
+        manifest.groups.length &&
+        manifest.counts.claims_files &&
+        manifest.counts.results_files,
+      "Incomplete corpus",
+    );
+    const required = new Set([
+      h.snapshot,
+      ...Object.values(manifest.index),
+      ...manifest.groups.flatMap((g) => g.parts.map((p) => p[1])),
+    ]);
+    insist(
+      h.objects.length === required.size &&
+        h.objects.every((k) => required.delete(k)),
+      "Corpus inventory mismatch",
+    );
+    const result = await env.ARCHIVE.put(headKey, JSON.stringify(h), {
+      onlyIf: old ? { etagMatches: old.etag } : { etagDoesNotMatch: "*" },
+      customMetadata: { snapshot: h.snapshot },
+    });
+    insist(result, "Concurrent publication", 409);
+    return Response.json({ snapshot: h.snapshot });
+  }
+  const m = /^objects\/([0-9a-f]{64})$/.exec(path);
+  insist(req.method === "PUT" && m, "Unknown corpus operation", 404);
+  const data = await req.arrayBuffer();
+  insist(
+    data.byteLength <= 15 * 1024 * 1024 && (await sha(data)) === m[1],
+    "Incorrect object digest",
+  );
+  await env.ARCHIVE.put(prefix + m[1] + ".gz", data, {
+    onlyIf: { etagDoesNotMatch: "*" },
+    httpMetadata: { contentType: "application/gzip" },
+  });
+  return Response.json({ stored: m[1] });
+}
+async function catalogue(env, pin) {
+  const snapshot =
+    pin || (await env.ARCHIVE.head(headKey))?.customMetadata?.snapshot;
+  if (!snapshot) return null;
+  const m = await object(env, snapshot, true);
+  insist(
+    m.version === 1 && Array.isArray(m.groups),
+    "Unknown corpus snapshot",
+    404,
+  );
+  return { m, snapshot };
+}
+const tokens = (s) => [
+  ...new Set(s.toLowerCase().match(/[a-z0-9]{2,40}/g) || []),
+];
+const idPrefix = "urn:xeroth-atlas:source:";
+function sourceId(g, r) {
+  const s = g.identity + r.suffix;
+  return (
+    idPrefix +
+    [
+      s.slice(0, 8),
+      s.slice(8, 12),
+      s.slice(12, 16),
+      s.slice(16, 20),
+      s.slice(20),
+    ].join("-")
+  );
+}
+function groupInfo(g) {
+  const { identity, parts, ...info } = g;
+  return info;
+}
+function item(g, r, snapshot) {
+  return {
+    id: sourceId(g, r),
+    key: r.key,
+    title: r.title,
+    kind: r.kind,
+    withdrawal: r.fields.withdrawal || null,
+    url:
+      "/aether/" +
+      url(g.slug) +
+      "?record=" +
+      url(r.key) +
+      "&snapshot=" +
+      snapshot,
+  };
+}
+async function rowAt(env, g, suffix) {
+  const part = g.parts.find(([end]) => end >= suffix);
+  return part && (await object(env, part[1])).find((r) => r.suffix === suffix);
+}
+export async function aetherRecord(env, id, revision, pin) {
+  if (!id.startsWith(idPrefix)) return null;
+  const s = id.slice(idPrefix.length).replaceAll("-", "");
+  const cat = await catalogue(env, pin);
+  const g = cat?.m.groups.find((g) => g.identity === s.slice(0, 24));
+  if (!g) return null;
+  const r = await rowAt(env, g, s.slice(24));
+  if (!r || sourceId(g, r) !== id) return null;
+  const f = r.fields;
+  const locator = r.path;
+  const evidence = "https://atlas.xeroth.ai" + item(g, r, cat.snapshot).url;
+  // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
+  const cite =
+    "https://api.github.com/repos/OpenXeroth/aether/git/blobs/" + r.blob;
+  const record = await make("source", id, {
+    created_at: null,
+    title: r.title,
+    body:
+      Object.entries(f)
+        .map(
+          ([k, v]) =>
+            k.replaceAll("_", " ") +
+            ": " +
+            (Array.isArray(v) ? v.join("\n") : v),
+        )
+        .join("\n\n") || locator,
+    authors: [{ name: "Aether", role: "Source collection" }],
+    contributors: [],
+    sources: [
+      { url: cite, version: r.blob, locator, correspondence: "Aether source" },
+    ],
+    relations: [],
+    artifacts: [],
+    supersedes: [],
+    licensing:
+      "CC BY 4.0 for original Aether prose. Referenced material retains its source terms.",
+    field: g.family,
+    citation: locator,
+    version: r.blob,
+    provenance: {
+      origin: "migrated_aether",
+      snapshot: r.blob,
+      locator,
+      tool_version: "aether-corpus/1",
+      assistance: "Recorded by Aether",
+    },
+  });
+  if (revision && revision !== record.revision) return null;
+  return {
+    record,
+    status: {
+      origin: "migrated_aether",
+      publication: "imported_public_record",
+      atlas_proof_check: "not_requested",
+      source_correspondence: "not_reviewed",
+      review: f.withdrawal ? "superseded" : "unreviewed",
+      novelty: "not_assessed",
+    },
+    observations: [],
+    support: f.withdrawal || "Source record",
+    corpus_url: evidence,
+    corpus_snapshot: cat.snapshot,
+  };
+}
+export async function corpus(env, params, slug) {
+  const c = await catalogue(env, params.get("snapshot"));
+  if (!c) return { available: false, results: [], next: null };
+  const { m, snapshot } = c;
+  const offset = Number(params.get("after") || 0);
+  insist(Number.isSafeInteger(offset) && offset >= 0, "Invalid page", 400);
+  const q = (params.get("q") || "").trim();
+  insist(q.length <= 150, "Search is too long", 400);
+  const terms = tokens(q);
+  if (!slug) {
+    let groups = m.groups;
+    if (terms.length) {
+      const matches = await Promise.all(
+        terms.map(async (w) => {
+          const shard = m.index[(await sha(w)).slice(0, 2)];
+          return new Set(shard ? (await object(env, shard))[w] || [] : []);
+        }),
+      );
+      groups = groups
+        .filter((_, i) => matches.every((x) => x.has(i)))
+        .sort(
+          (a, b) =>
+            Number(
+              (b.title + " " + b.slug).toLowerCase().includes(q.toLowerCase()),
+            ) -
+            Number(
+              (a.title + " " + a.slug).toLowerCase().includes(q.toLowerCase()),
+            ),
+        );
+    }
+    if (params.get("family"))
+      groups = groups.filter((g) => g.family === params.get("family"));
+    const families = {};
+    for (const g of m.groups)
+      families[g.family] = (families[g.family] || 0) + 1;
+    return {
+      available: true,
+      snapshot,
+      commit: m.commit,
+      archive: m.archive,
+      counts: m.counts,
+      families,
+      total: groups.length,
+      results: groups.slice(offset, offset + 35).map(groupInfo),
+      next: offset + 35 < groups.length ? offset + 35 : null,
+    };
+  }
+  const g = m.groups.find((x) => x.slug === slug);
+  insist(g, "Unknown collection", 404);
+  const common = {
+    available: true,
+    snapshot,
+    commit: g.family === "Aether1 archive" ? m.archive : m.commit,
+    group: groupInfo(g),
+  };
+  if (params.has("record")) {
+    const key = params.get("record");
+    const row = await rowAt(env, g, (await sha(key)).slice(0, 8));
+    insist(row && row.key === key, "Unknown source record", 404);
+    return {
+      ...common,
+      record: {
+        ...item(g, row, snapshot),
+        fields: row.fields,
+        blob: row.blob,
+        path: row.path,
+      },
+    };
+  }
+  const n = 24,
+    batch = 96;
+  let position = offset,
+    results = [];
+  const max = Math.min(g.count, offset + batch * 4);
+  while (position < max && results.length < n) {
+    const part = Math.floor(position / batch);
+    const chunk = await object(env, g.parts[part][1]);
+    for (
+      let j = position % batch;
+      j < chunk.length && position < max && results.length < n;
+      j++
+    ) {
+      const r = chunk[j];
+      position++;
+      if (params.get("kind") && params.get("kind") !== r.kind) continue;
+      if (params.get("state") === "withdrawn" && !r.fields.withdrawal) continue;
+      if (terms.length) {
+        const matched = new Set(
+          tokens(
+            [r.key, r.path, r.kind, r.title, ...Object.values(r.fields)].join(
+              " ",
+            ),
+          ),
+        );
+        if (!terms.every((w) => matched.has(w))) continue;
+      }
+      results.push(item(g, r, snapshot));
+    }
+  }
+  return { ...common, results, next: position < g.count ? position : null };
+}
+export function collectionLinks(data, q = "") {
+  return (
+    "<ul class=listing>" +
+    data.results
+      .map(
+        (g) =>
+          "<li>" +
+          link("/aether/" + url(g.slug) + (q ? "?q=" + url(q) : ""), g.title) +
+          "<div class=dim>" +
+          esc(
+            g.slug +
+              " · " +
+              g.family +
+              " · " +
+              g.count.toLocaleString() +
+              " records",
+          ) +
+          "</div></li>",
+      )
+      .join("") +
+    "</ul>"
+  );
+}
+export function coverage(d) {
+  if (!d.available) return "";
+  return (
+    "<p>" +
+    Object.entries(d.families)
+      .map(([s, n]) =>
+        link(
+          "/aether?family=" + url(s),
+          n.toLocaleString() + " " + s.toLowerCase(),
+        ),
+      )
+      .join(" · ") +
+    "</p><p>" +
+    d.counts.claims_files.toLocaleString() +
+    " claim-register entries and " +
+    d.counts.results_files.toLocaleString() +
+    " result-register entries, including withdrawn work.</p>"
+  );
+}
+export async function corpusPage(env, params, slug) {
+  const d = await corpus(env, params, slug);
+  insist(d.available, "The research collection is being published", 503);
+  const g = d.group,
+    r = d.record,
+    q = params.get("q") || "";
+  const next = new URLSearchParams(params);
+  next.set("snapshot", d.snapshot);
+  next.set("after", d.next);
+  const title = r?.title || g?.title || "Aether research collections";
+  let body =
+    link("/aether", "Research collections") +
+    (g ? " / " + link("/aether/" + url(slug), slug) : "") +
+    heading(title);
+  if (r) {
+    body +=
+      "<p>" +
+      esc(r.key + " · " + r.kind) +
+      "</p>" +
+      (r.withdrawal
+        ? "<p><strong>Withdrawn</strong> " + esc(r.withdrawal) + "</p>"
+        : "") +
+      dl(r.fields);
+    if (g.family === "Papers") {
+      const local = (key, label) =>
+        link(
+          "/aether/" +
+            url(slug) +
+            "?record=" +
+            url(key) +
+            "&snapshot=" +
+            d.snapshot,
+          label,
+        );
+      body +=
+        "<p>" +
+        (r.fields.claim?.match(/\bc\d+\b/g) || [])
+          .map((k) => local("claims/" + k, k))
+          .join(" · ") +
+        "</p>";
+      if (r.key.startsWith("claims/"))
+        body +=
+          "<p>" +
+          link(
+            "/aether/" +
+              url(slug) +
+              "?q=" +
+              url(r.key.split("/")[1]) +
+              "&snapshot=" +
+              d.snapshot,
+            "Find related results and corrections",
+          ) +
+          "</p>";
+    }
+    if (/^[0-9a-f-]{36}$/.test(r.fields.theorem_id || ""))
+      body +=
+        "<p>" +
+        link(
+          "https://prove2.me/theorems/" + r.fields.theorem_id,
+          "Theorem on Prove2Me",
+        ) +
+        "</p>";
+    body +=
+      "<p>" +
+      link("/records/" + url(r.id), "Atlas record and revision history") +
+      " · " +
+      link("/contribute?record=" + url(r.id), "Contribute a finding") +
+      "</p><p>" +
+      link(
+        "https://github.com/OpenXeroth/aether/blob/" + d.commit + "/" + r.path,
+        "Aether source at " + d.commit.slice(0, 10),
+      ) +
+      "</p>";
+  } else {
+    body += g
+      ? "<p>" +
+        esc(
+          g.family +
+            " · " +
+            g.count.toLocaleString() +
+            " records · " +
+            g.withdrawn.toLocaleString() +
+            " withdrawn",
+        ) +
+        "</p>"
+      : coverage(d);
+    if (g?.family === "Papers")
+      body +=
+        "<p>" +
+        link(
+          "https://arxiv.org/abs/" +
+            (g.paper_version || g.slug.replace("_", "/")),
+          "Source paper",
+        ) +
+        " · " +
+        link("/proof-returns?paper=" + url(g.slug), "Live proof returns") +
+        "</p>";
+    body +=
+      "<form><label>Search " +
+      (g ? "this collection" : "all research collections") +
+      '<input name=q value="' +
+      esc(q) +
+      '"></label>';
+    if (g)
+      body +=
+        '<label>Record type<select name=kind><option value="">All types</option>' +
+        Object.entries(g.counts)
+          .sort()
+          .map(
+            ([k, n]) =>
+              '<option value="' +
+              esc(k) +
+              '" ' +
+              (params.get("kind") === k ? "selected" : "") +
+              ">" +
+              esc(k + " (" + n + ")") +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>";
+    if (params.get("family"))
+      body +=
+        '<input type=hidden name=family value="' +
+        esc(params.get("family")) +
+        '">';
+    body +=
+      "<button>Search</button></form>" +
+      (g
+        ? "<ul class=listing>" +
+          d.results
+            .map(
+              (r) =>
+                "<li>" +
+                link(r.url, r.title) +
+                "<div class=dim>" +
+                esc(
+                  r.key + " · " + r.kind + (r.withdrawal ? " · withdrawn" : ""),
+                ) +
+                "</div></li>",
+            )
+            .join("") +
+          "</ul>"
+        : collectionLinks(d, q));
+    if (!d.results.length) body += "<p>No matches on this page.</p>";
+    if (d.next !== null) body += link("?" + next, "Next page");
+    body += "<p>Source revision " + esc(d.commit) + ".</p>";
+  }
+  return page(title, body);
+}

@@ -62,7 +62,7 @@ export function page(title, body, code = 200, headers = {}) {
   return new Response(
     '<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>' +
       esc(title) +
-      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/>Xeroth Atlas</a><nav><a href=/explore>Explore</a><a href=/questions>Questions</a><a href=/proofs>Proofs</a><a href=/contribute>Contribute</a></nav></header><main id=main>" +
+      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/>Xeroth Atlas</a><nav><a href=/aether>Aether</a><a href=/explore>Explore</a><a href=/questions>Questions</a><a href=/proofs>Proofs</a><a href=/contribute>Contribute</a></nav></header><main id=main>" +
       body +
       "</main><footer><nav><a href=/changes>Changes</a><a href=/downloads>Downloads</a><a href=/assistants>For assistants</a><a href=/review-desk>Review desk</a><a href=/governance>Governance</a><a href=/licensing>Licensing</a></nav></footer></body></html>",
     {
@@ -163,13 +163,22 @@ export function showRecord(v) {
       base +
       "/revisions/" +
       r.revision +
-      (v.snapshot ? "?import_snapshot=" + url(v.snapshot) : "");
+      (v.corpus_snapshot
+        ? "?corpus_snapshot=" + url(v.corpus_snapshot)
+        : v.snapshot
+          ? "?import_snapshot=" + url(v.snapshot)
+          : "");
   const authors = [...c.authors, ...c.contributors];
   return (
     "<article><div class=dim>" +
     esc(c.field + " · " + r.kind) +
     "</div>" +
     heading(c.title) +
+    (v.corpus_url
+      ? "<p>" +
+        link(v.corpus_url, "Read the Aether source and its qualifications") +
+        "</p>"
+      : "") +
     "<p class=line>" +
     mathText(c.body) +
     "</p>" +
@@ -377,7 +386,7 @@ export function showRecord(v) {
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
     link("/contribute?record=" + url(r.id), "Contribute a finding") +
-    (!v.snapshot
+    (!v.snapshot && !v.corpus_url
       ? form(
           "follow",
           hidden("record", r.id),

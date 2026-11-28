@@ -1,4 +1,11 @@
 import {
+  syncCorpus,
+  corpus,
+  corpusPage,
+  collectionLinks,
+  coverage,
+} from "./aether.mjs";
+import {
   syncReturns,
   proofReturns,
   returnPage,
@@ -71,16 +78,17 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = () =>
+const login = (record = "") =>
   heading("Contributor account") +
   form(
     "register",
-    field("credit", "Public credit"),
+    field("credit", "Public credit") + hidden("record", record),
     "Create contributor account",
   ) +
   form(
     "login",
-    "<label>Existing account key<input type=password name=key required autocomplete=current-password></label>",
+    "<label>Existing account key<input type=password name=key required autocomplete=current-password></label>" +
+      hidden("record", record),
     "Sign in",
   );
 const archivePath =
@@ -130,6 +138,8 @@ async function site(req, env, ctx) {
     req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
   )
     return new Response("Restricted preview", { status: 403 });
+  if (p.startsWith("/internal/aether/"))
+    return syncCorpus(req, env, p.slice("/internal/aether/".length));
   if (p === "/internal/proof-returns") return syncReturns(req, env);
   if (p.startsWith("/internal/native/"))
     return json(await manage(req, env, p.slice("/internal/native/".length)));
@@ -206,7 +216,11 @@ async function site(req, env, ctx) {
           ? "<p>Keep this key privately to sign in again.</p>" +
             pre(data.personal_key)
           : dl(data)) +
-        link("/contribute", "Contribution desk"),
+        link(
+          "/contribute" +
+            (cookie && d.record ? "?record=" + url(d.record) : ""),
+          "Contribution desk",
+        ),
       200,
       headers,
     );
@@ -221,7 +235,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nSearch /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nSearch Aether papers, experiments and historical collections at /api/v1/aether?q=. Read each /api/v1/aether/{slug} and its record keys. Search Atlas publications at /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/api/return-schema.json")
     return Response.redirect(
@@ -233,6 +247,13 @@ async function site(req, env, ctx) {
     const a = await account(req, env);
     insist(a, "Sign in to view your account", 401);
     return json(a);
+  }
+  const corpusRoute = /^\/(api\/v1\/)?aether(?:\/([^/]+))?$/.exec(p);
+  if (corpusRoute) {
+    const slug = corpusRoute[2] && decodeURIComponent(corpusRoute[2]);
+    return corpusRoute[1]
+      ? json(await corpus(env, sp, slug))
+      : corpusPage(env, sp, slug);
   }
   const returnsRoute =
     /^\/(api\/v1\/)?proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
@@ -278,31 +299,37 @@ async function site(req, env, ctx) {
       await query(env, p.endsWith("work") ? "questions" : "records", sp),
     );
   if (p === "/") {
-    const questions = await query(env, "questions", sp),
-      featured = await first(
-        env,
-        "SELECT id FROM aliases WHERE path='/proofs/1904.10695/p001'",
-      );
+    const [d, work] = await Promise.all([
+      corpus(env, new URLSearchParams()),
+      query(env, "records", new URLSearchParams({ limit: "8" })),
+    ]);
     return page(
-      "Mathematical research",
-      "<section class=hero><div>" +
-        heading("An atlas of mathematics") +
-        "<p>Explore a result, inspect its assumptions and investigate the next question with your own tools.</p><a class=button href=/explore>Explore the record</a></div><section class=example><h2>When does a transmission matrix recover a reference field?</h2><p>Two input modes can have equal mean intensity while their output columns have different mean amplitudes.</p><table><caption>Finite transmission matrix</caption><tr><th>Input</th><th>Pixel 1</th><th>Pixel 2</th></tr><tr><th>1</th><td>1</td><td>0</td></tr><tr><th>2</th><td>1</td><td>0</td></tr></table><p>" +
-        (featured
-          ? entry(featured.id, "Read the result and its hypotheses")
-          : "") +
-        "</p></section></section><h2>Questions to investigate</h2>" +
-        listing(questions.results) +
+      "Xeroth Atlas",
+      heading("Xeroth Atlas") +
+        "<p>Explore the claims Aether extracted from papers, the measurements and calculations that tested them, and the questions researchers are pursuing in Atlas.</p>" +
+        "<h2>" +
+        link("/aether", "Aether research collections") +
+        "</h2>" +
+        coverage(d) +
+        "<form action=/aether><label>Find a paper, result or study<input name=q></label><button>Search Aether</button></form>" +
+        "<h2>" +
+        link("/explore", "Atlas publications") +
+        "</h2>" +
+        listing(work.results) +
+        "<p>" +
+        link("/questions", "Research questions") +
+        " · " +
+        link("/investigations", "Published investigations") +
+        "</p>" +
         "<h2>" +
         link("/proof-returns", "Latest proof returns") +
         "</h2>" +
         returnList(
           await proofReturns(env, new URLSearchParams({ limit: "4" })),
         ) +
-        "<h2>Fields</h2>" +
-        link("/fields/mathematical-optics", "Mathematical optics") +
-        " · " +
-        link("/fields/abstract-algebra", "Abstract algebra"),
+        "<p>" +
+        link("/library", "Explore the Formalpedia reference library") +
+        "</p>",
     );
   }
   if (
@@ -326,6 +353,10 @@ async function site(req, env, ctx) {
       p === "/explore" || p.startsWith("/fields/") ? "records" : p.slice(1),
       sp,
     );
+    const aether =
+      p === "/explore"
+        ? await corpus(env, new URLSearchParams({ q: sp.get("q") || "" }))
+        : null;
     const lib =
       p === "/explore"
         ? await librarySearch(
@@ -339,6 +370,20 @@ async function site(req, env, ctx) {
     return page(
       title,
       heading(title) +
+        (aether?.available
+          ? "<h2>" +
+            link(
+              "/aether" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
+              "Aether research collections",
+            ) +
+            "</h2>" +
+            (sp.get("q")
+              ? collectionLinks(
+                  { ...aether, results: aether.results.slice(0, 6) },
+                  sp.get("q"),
+                )
+              : coverage(aether))
+          : "") +
         (p === "/proofs" || (p === "/explore" && sp.get("q"))
           ? "<h2>" +
             link(
@@ -610,7 +655,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/contribute") {
     const a = await account(req, env);
-    if (!a) return page("Contribute", login());
+    if (!a) return page("Contribute", login(sp.get("record") || ""));
     const edit = sp.get("revise")
       ? await first(
           env,

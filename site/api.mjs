@@ -1,3 +1,4 @@
+import { aetherRecord } from "./aether.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
 import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
@@ -161,6 +162,24 @@ export async function query(env, path, params) {
       };
     }
     let r = await current(id, sub === "revisions" ? rev : null);
+    if (
+      group === "records" &&
+      (!r || r.record.content.provenance.origin === "migrated_aether") &&
+      (!sub || sub !== "revisions" || !r || params.has("corpus_snapshot"))
+    ) {
+      const source = await aetherRecord(
+        env,
+        id,
+        sub === "revisions" ? rev : null,
+        params.get("corpus_snapshot"),
+      );
+      if (source)
+        r = {
+          ...(r?.record.revision === source.record.revision ? r : {}),
+          ...source,
+          checkpoint: cp,
+        };
+    }
     if (!r && ["records", "proofs"].includes(group)) {
       const imported = await libraryRecord(
         env,

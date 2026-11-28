@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Aether for scientific changes twice an hour
+
+[Timer]
+OnCalendar=*-*-* *:02,32:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

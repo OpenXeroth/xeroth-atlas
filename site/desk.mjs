@@ -1,3 +1,4 @@
+import { aetherRecord } from "./aether.mjs";
 import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { publicMission } from "./public-mission.mjs";
@@ -45,6 +46,27 @@ async function resolveTarget(env, id, revision) {
     "SELECT r.body FROM revisions r JOIN heads USING(id,revision) WHERE id=?",
     id,
   );
+  if (
+    !head ||
+    JSON.parse(head.body).content.provenance.origin === "migrated_aether"
+  ) {
+    const aether = await aetherRecord(env, id);
+    if (aether) {
+      const base = head && JSON.parse(head.body).revision;
+      insist(
+        aether.record.revision === revision,
+        "Aether source changed since review",
+        409,
+      );
+      return {
+        record: aether.record,
+        imports:
+          base === revision
+            ? []
+            : [{ r: aether.record, base: base || null, status: aether.status }],
+      };
+    }
+  }
   if (head) {
     const r = JSON.parse(head.body);
     insist(r.revision === revision, "Target changed since review", 409);

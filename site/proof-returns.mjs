@@ -237,7 +237,10 @@ export async function proofReturns(env, params, id) {
   const rows = feed.rows.filter(
     (r) =>
       (!status || r.status === status) &&
-      (!paper || r.papers.some((p) => p.paper === paper)) &&
+      (!paper ||
+        r.papers.some(
+          (p) => p.paper === paper || p.paper.replace(/v[0-9]+$/, "") === paper,
+        )) &&
       (!q ||
         [
           r.title,

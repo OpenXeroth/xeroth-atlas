@@ -1,3 +1,4 @@
+import { corpus } from "./aether.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -10,6 +11,19 @@ export async function mcp(req, env) {
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
   const reads = {
+    search_aether: [{ q, family: q, after: q, snapshot: q }, "aether"],
+    read_aether_collection: [
+      {
+        slug: id,
+        q,
+        kind: q,
+        state: q,
+        record: z.string().max(600).optional(),
+        after: q,
+        snapshot: q,
+      },
+      "aether/:slug",
+    ],
     find_proof_returns: [
       {
         q,
@@ -56,22 +70,28 @@ export async function mcp(req, env) {
       },
       async (args) => {
         const value =
-          path === "proof-returns"
-            ? await proofReturns(env, new URLSearchParams(args))
-            : path === "library/live"
-              ? await latestTheorems(env, new URLSearchParams(args))
-              : path === "library"
-                ? await librarySearch(env, new URLSearchParams(args))
-                : await query(
-                    env,
-                    path.replace(":id", encodeURIComponent(args.id || "")),
-                    new URLSearchParams(args),
-                  );
+          path === "aether" || path === "aether/:slug"
+            ? await corpus(env, new URLSearchParams(args), args.slug)
+            : path === "proof-returns"
+              ? await proofReturns(env, new URLSearchParams(args))
+              : path === "library/live"
+                ? await latestTheorems(env, new URLSearchParams(args))
+                : path === "library"
+                  ? await librarySearch(env, new URLSearchParams(args))
+                  : await query(
+                      env,
+                      path.replace(":id", encodeURIComponent(args.id || "")),
+                      new URLSearchParams(args),
+                    );
         if (
           ["search_atlas", "search_catalogue"].includes(name) &&
           !args.field &&
           (!args.kind || ["statement", "definition"].includes(args.kind))
         ) {
+          value.aether = await corpus(
+            env,
+            new URLSearchParams({ q: args.q || "" }),
+          );
           value.formalpedia = await librarySearch(
             env,
             new URLSearchParams({ ...args, limit: "10" }),
