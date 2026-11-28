@@ -1,6 +1,7 @@
 """Import the public export by pinned Git trees. A shard commits together with its cursor."""
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -49,21 +50,39 @@ def tree(sha):
     return {row["path"]: row for row in obj["tree"]}
 
 
-def stream_blob(snapshot, path, meta):
-    """Bound scratch to one file; compare actual Git blob and length before decoding."""
-    with (
-        tempfile.TemporaryFile() as f,
-        fetch(f"{RAW}/{snapshot}/{quote(path)}") as response,
-    ):
+def stream_blob(snapshot, path, meta, cache=None):
+    """Reuse an immutable verified shard and always authenticate its decoded bytes."""
+    cached = Path(cache) / (meta["sha"] + ".gz") if cache else None
+    hit = cached and cached.is_file()
+    with tempfile.TemporaryFile() as f:
         h = hashlib.sha1(f"blob {meta['size']}\0".encode(), usedforsecurity=False)
-        while block := response.read(131072):
-            h.update(block)
-            f.write(block)
-            if f.tell() > meta["size"]:
-                raise ValueError("Oversize upstream blob: " + path)
+        source = (
+            gzip.open(cached, "rb") if hit else fetch(f"{RAW}/{snapshot}/{quote(path)}")
+        )
+        with source:
+            while block := source.read(131072):
+                h.update(block)
+                f.write(block)
+                if f.tell() > meta["size"]:
+                    raise ValueError("Oversize upstream blob: " + path)
         if f.tell() != meta["size"] or h.hexdigest() != meta["sha"]:
             raise ValueError("Git blob digest mismatch: " + path)
         f.seek(0)
+        if cached and not hit:
+            import shutil
+
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=cached.parent) as temp:
+                with gzip.GzipFile(
+                    fileobj=temp, mode="wb", compresslevel=1, mtime=0
+                ) as out:
+                    shutil.copyfileobj(f, out)
+                temp.flush()
+                try:
+                    os.link(temp.name, cached)
+                except FileExistsError:
+                    pass
+            f.seek(0)
         yield f
 
 
@@ -227,7 +246,9 @@ def ingest(args):
                 ).fetchone()
                 if done and done[0] == meta["sha"]:
                     continue
-                for f in stream_blob(snap, f"envs/{tag}/{name}", meta):
+                for f in stream_blob(
+                    snap, f"envs/{tag}/{name}", meta, getattr(args, "shard_cache", None)
+                ):
                     with db:
                         count = 0
                         for line in f:
@@ -280,6 +301,9 @@ def ingest(args):
 def options(parser):
     parser.add_argument("--snapshot", required=True)
     parser.add_argument("--store", default=".atlas/imports")
+    parser.add_argument(
+        "--shard-cache", help="Reuse compressed Git blobs after digest verification"
+    )
     parser.add_argument("--environment")
     parser.add_argument("--one-shard", action="store_true")
     mode = parser.add_mutually_exclusive_group()

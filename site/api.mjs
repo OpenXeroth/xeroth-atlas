@@ -1,4 +1,4 @@
-import { libraryRecord, graph } from "./library.mjs";
+import { catalogue, libraryRecord, graph } from "./library.mjs";
 import {
   all,
   first,
@@ -103,6 +103,23 @@ export async function query(env, path, params) {
       if (imported) r = { ...imported, checkpoint: cp };
     }
     insist(r, "Unknown public record or revision", 404);
+    if (sub === "solutions" && r.snapshot) {
+      const after = params.get("after") || "";
+      const rows = await all(
+        await catalogue(env, r.snapshot),
+        "SELECT atlas_id AS id,sid FROM library_solutions WHERE snapshot=? AND item=? AND sid>? ORDER BY sid LIMIT ?",
+        r.snapshot,
+        r.number,
+        after,
+        n + 1,
+      );
+      return {
+        snapshot: r.snapshot,
+        results: rows.slice(0, n),
+        next: rows.length > n ? rows[n - 1].sid : null,
+        checkpoint: cp,
+      };
+    }
     if (sub === "relations" && r.snapshot)
       return { ...(await graph(env, r, params, n)), checkpoint: cp };
     if (group === "questions")
@@ -197,12 +214,31 @@ export async function query(env, path, params) {
   }
   if (group === "imports" && id === "formalpedia") {
     const run = await first(env, "SELECT * FROM library_current");
+    const prefix = run ? "imports/formalpedia/" + run.snapshot + "/" : null;
+    const report = prefix
+      ? await env.ARCHIVE.get(prefix + "coverage.json")
+      : null;
+    const coverage = report ? await report.json() : null;
     return {
       completed: run
         ? { snapshot: run.snapshot, manifest: JSON.parse(run.manifest) }
         : null,
-      artifact_coverage:
-        "Only individually retained and hash-checked files are archived.",
+      artifact_coverage: coverage
+        ? {
+            retained: coverage.retained,
+            eligible: coverage.eligible,
+            pending: coverage.pending,
+            checked_at: coverage.checked_at,
+            manifest:
+              "https://archive.atlas.xeroth.ai/" + prefix + "coverage.json",
+          }
+        : {
+            retained: null,
+            report: "No artifact coverage report for this snapshot",
+          },
+      catalogue_manifest: prefix
+        ? "https://archive.atlas.xeroth.ai/" + prefix + "manifest.json"
+        : null,
       checkpoint: cp,
     };
   }
@@ -319,7 +355,7 @@ export async function librarySearch(env, params) {
     404,
   );
   const rows = await all(
-    env,
+    await catalogue(env, snapshot),
     "SELECT n,atlas_id AS id,kind,name,title,environment FROM library_items WHERE snapshot=? AND n>? AND (name LIKE ? OR title LIKE ?) ORDER BY n LIMIT 25",
     snapshot,
     after,

@@ -1,5 +1,19 @@
 import { all, first, insist, make, edge, pin } from "./record.mjs";
 
+export async function catalogue(env, snapshot) {
+  if (!env.CATALOGUE_A) return env;
+  const route = snapshot
+    ? await first(
+        env,
+        "SELECT slot FROM library_locations WHERE snapshot=?",
+        snapshot,
+      )
+    : await first(
+        env,
+        "SELECT slot FROM library_locations ORDER BY generated DESC LIMIT 1",
+      );
+  return route ? { ...env, DB: env[route.slot] } : env;
+}
 const status = {
   origin: "imported_formalpedia",
   publication: "imported_public_record",
@@ -94,6 +108,7 @@ export async function project(item, d, env, solutionId, requested) {
   });
 }
 export async function libraryRecord(env, id, revision, snapshot) {
+  const core = env;
   const runs = snapshot
     ? await all(
         env,
@@ -106,6 +121,7 @@ export async function libraryRecord(env, id, revision, snapshot) {
         revision ? 16 : 1,
       );
   for (const run of runs) {
+    env = await catalogue(core, run.snapshot);
     let item = await first(
         env,
         "SELECT * FROM library_items WHERE snapshot=? AND atlas_id=?",
@@ -164,6 +180,7 @@ export async function libraryRecord(env, id, revision, snapshot) {
   return null;
 }
 export async function graph(env, r, params, n) {
+  env = await catalogue(env, r.snapshot);
   const inbound = params.get("direction") === "in",
     key = inbound ? "child" : "parent",
     other = inbound ? "parent" : "child";

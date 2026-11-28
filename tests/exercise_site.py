@@ -14,7 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atlas.archive import restore  # noqa: E402
-from atlas.records import digest  # noqa: E402
+from atlas.records import canonical, digest  # noqa: E402
 
 
 def run(args):
@@ -172,6 +172,78 @@ def run(args):
         ),
         key=reviewer,
     )
+
+    def correct(target):
+        patch = {
+            **d,
+            "mode": "correction",
+            "title": "Clarify the normalization convention",
+            "target": target["id"],
+            "revision": target["revision"],
+        }
+        pre = act("preview", patch, key=user)
+        received = act(
+            "submit", {**patch, "preview": pre["preview"], "attest": "yes"}, key=user
+        )
+        act(
+            "assess",
+            dict(
+                draft=received["id"],
+                reason="The gain range is explicit.",
+                inspected=d["locator"],
+            ),
+            key=reviewer,
+        )
+        return act(
+            "decide",
+            dict(
+                draft=received["id"],
+                decision="accepted",
+                reason="Clarifies the units and normalization.",
+            ),
+            key=reviewer,
+        )["record"]
+
+    first_correction = correct(result["record"])
+    second_correction = correct(first_correction)
+    assert (
+        first_correction["id"] == second_correction["id"]
+        and first_correction["revision"] != second_correction["revision"]
+    )
+    historical = request(
+        "/api/v1/records/"
+        + quote(first_correction["id"])
+        + "/revisions/"
+        + first_correction["revision"]
+    )
+    assert historical["record"]["revision"] == first_correction["revision"]
+    question = "/api/v1/questions/" + quote(q["id"])
+    package = request(question + "/package?captain=steward")
+    claimed = package.pop("package_sha256")
+    assert digest(canonical(package)) == claimed
+    steward = act(
+        "mission",
+        dict(record=q["id"], revision=q["revision"], captain="steward"),
+        key=user,
+    )
+    act("accept-stewardship", dict(request=steward["id"]), key=user, expected=403)
+    assert (
+        act("accept-stewardship", dict(request=steward["id"]), key=reviewer)["state"]
+        == "steward accepted"
+    )
+    public = package["related_public_targets"][0]
+    linked = act(
+        "mission",
+        dict(
+            record=q["id"],
+            revision=q["revision"],
+            captain="existing",
+            target=public["theorem_id"],
+            environment=public["environment"]["mathlib"],
+        ),
+        key=user,
+    )
+    assert request("/api/v1/missions/" + linked["id"])["target"] == public["theorem_id"]
     request("/internal/flush", {}, key=secrets_cfg["PUBLISHER_KEY"])
     r = request("/api/v1/records/" + quote(result["record"]["id"], safe=""))
     assert (

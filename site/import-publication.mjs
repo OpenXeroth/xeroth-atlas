@@ -11,6 +11,8 @@ export function verifyRecord(r, base, status) {
       bytes(canonical(r)).length <= 262144,
     "Invalid record origin or size",
   );
+  if (status.origin === "native_atlas")
+    allowedText("explanation", r.content.body);
   insist(
     !base ||
       (hex(base) &&

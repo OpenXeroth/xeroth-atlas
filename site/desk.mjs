@@ -1,4 +1,4 @@
-import { libraryRecord } from "./library.mjs";
+import { catalogue, libraryRecord } from "./library.mjs";
 import { attachments, stage, admit } from "./attachments.mjs";
 import {
   sha,
@@ -219,10 +219,12 @@ export async function action(req, env, path, d, ctx) {
       const imported =
         verified ||
         (await first(
-          env,
-          "SELECT atlas_id FROM library_items WHERE uid=? AND environment=? AND snapshot=(SELECT snapshot FROM library_current)",
+          await catalogue(env),
+          "SELECT atlas_id FROM library_items WHERE uid=? AND environment=? AND snapshot=?",
           d.target,
           d.environment,
+          (await first(env, "SELECT snapshot FROM library_current"))
+            ?.snapshot || "",
         ));
       insist(
         imported,

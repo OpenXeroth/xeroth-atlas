@@ -12,3 +12,4 @@ CREATE INDEX IF NOT EXISTS library_item_proofs ON library_solutions(snapshot,ite
 CREATE TABLE IF NOT EXISTS library_completed(snapshot TEXT PRIMARY KEY,observed_at TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS complete_generation AFTER INSERT ON library_runs WHEN NEW.coverage='complete metadata'
 BEGIN INSERT INTO library_completed VALUES(NEW.snapshot,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END;
+CREATE TABLE IF NOT EXISTS library_locations(snapshot TEXT PRIMARY KEY,generated TEXT NOT NULL,slot TEXT NOT NULL CHECK(slot IN ('DB','CATALOGUE_A','CATALOGUE_B')));

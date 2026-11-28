@@ -106,6 +106,14 @@ def validate(r):
         != r["revision"]
     ):
         raise ValueError("Revision digest mismatch")
+    if r["content"]["provenance"]["origin"] == "native_atlas":
+        body = r["content"]["body"]
+        if (
+            body.lstrip().startswith(("[", "{"))
+            or "\x00" in body
+            or re.search(r"(?m)^(?:\s*[-+\d.eE]+[,\t]){2,}\s*[-+\d.eE]+\s*$", body)
+        ):
+            raise ValueError("Put numerical collections in an external archive")
     for s in r["content"]["sources"] + r["content"]["artifacts"]:
         parts = urlsplit(s["url"])
         if not parts.hostname or parts.username or parts.password:

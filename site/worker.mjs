@@ -221,7 +221,13 @@ async function site(req, env, ctx) {
       p === "/explore" || p.startsWith("/fields/") ? "records" : p.slice(1),
       sp,
     );
-    const lib = p === "/explore" ? await librarySearch(env, sp) : null;
+    const lib =
+      p === "/explore"
+        ? await librarySearch(
+            env,
+            new URLSearchParams({ q: sp.get("q") || "" }),
+          )
+        : null;
     const next = new URLSearchParams(sp);
     next.set("snapshot", result.snapshot);
     next.set("after", result.next || "");

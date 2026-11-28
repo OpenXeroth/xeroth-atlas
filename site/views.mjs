@@ -186,7 +186,11 @@ export function showRecord(v) {
       .map(
         (o) =>
           "<p>" +
-          esc(o.raw_status + " · " + o.observed_at) +
+          esc(
+            o.raw_status +
+              " · " +
+              (o.observed_at || "observation time unavailable"),
+          ) +
           " · " +
           link(o.source, "Observation source") +
           "</p>",
@@ -199,6 +203,14 @@ export function showRecord(v) {
       : "") +
     (v.snapshot
       ? link(
+          "/api/v1/records/" +
+            url(r.id) +
+            "/solutions?import_snapshot=" +
+            url(v.snapshot),
+          "All exported submissions",
+        ) +
+        " · " +
+        link(
           "/api/v1/records/" +
             url(r.id) +
             "/relations?import_snapshot=" +

@@ -34,7 +34,7 @@ def main(args):
         str(Path(args.config).resolve()),
         "d1",
         "execute",
-        "DB",
+        args.binding,
         mode,
     ]
 
@@ -181,10 +181,13 @@ def main(args):
                 + " AND i.environment="
                 + lit(rev)
             )
+            if high - low + 1 == total:
+                key = {"items": "n", "solutions": "item", "edges": "parent"}[table]
+                q = f"SELECT count(*) AS n FROM library_{table} WHERE snapshot={lit(snap)} AND {key} BETWEEN {low} AND {high}"
             if select(q)[0]["n"] != count:
                 raise ValueError("Hosted count mismatch: " + table)
         print("Hosted counts reconciled", tag, counts, flush=True)
-    if not args.environment:
+    if not args.environment and args.binding == "DB":
         execute(
             "--command",
             "INSERT OR IGNORE INTO library_runs VALUES("
@@ -207,6 +210,9 @@ def main(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
+    p.add_argument(
+        "--binding", default="DB", choices=["DB", "CATALOGUE_A", "CATALOGUE_B"]
+    )
     p.add_argument("--config", required=True)
     p.add_argument("--snapshot", required=True)
     p.add_argument("--store", default=".atlas/imports")
