@@ -1,3 +1,4 @@
+import { catalogueControl } from "./record.mjs";
 import { formalTarget, solutions } from "./library.mjs";
 import { all, canonical, first, insist, now, sha, sql } from "./record.mjs";
 import { publish, flush } from "./publication.mjs";
@@ -36,7 +37,10 @@ export async function observe(env) {
     env,
     "SELECT r.id,r.revision,r.body,w.attempted FROM heads JOIN revisions r USING(id,revision) LEFT JOIN watch_attempts w ON w.id=r.id WHERE r.kind IN ('statement','mission_link') AND json_extract(r.body,'$.content.formal.theorem_id') IS NOT NULL ORDER BY coalesce(w.attempted,'') LIMIT 12",
   );
-  const completed = await first(env, "SELECT snapshot FROM library_current");
+  const completed = await first(
+    catalogueControl(env),
+    "SELECT snapshot FROM library_current",
+  );
   const index = completed?.snapshot === snap;
   const observations = [],
     when = now();

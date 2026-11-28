@@ -1,3 +1,4 @@
+import { catalogueControl } from "./record.mjs";
 import { publicMission } from "./public-mission.mjs";
 import { formalTarget, libraryRecord } from "./library.mjs";
 import { attachments, stage, admit } from "./attachments.mjs";
@@ -355,7 +356,12 @@ export async function action(req, env, path, d, ctx) {
         verified ||
         (await formalTarget(
           env,
-          (await first(env, "SELECT snapshot FROM library_current"))?.snapshot,
+          (
+            await first(
+              catalogueControl(env),
+              "SELECT snapshot FROM library_current",
+            )
+          )?.snapshot,
           d.environment,
           d.target,
         ));

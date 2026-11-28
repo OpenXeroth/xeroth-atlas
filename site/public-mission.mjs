@@ -19,7 +19,14 @@ function missionURL(input) {
     slug && !/[\x00-\x1f\x7f/\\?#]/.test(slug) && ![".", ".."].includes(slug),
     "Invalid mission permalink",
   );
-  return u.origin + "/missions/" + encodeURIComponent(slug);
+  return (
+    u.origin +
+    "/missions/" +
+    encodeURIComponent(slug).replace(
+      /[!'()*]/g,
+      (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+    )
+  );
 }
 
 export async function publicMission(input) {
@@ -35,7 +42,7 @@ export async function publicMission(input) {
   );
   const tags = {};
   const parsed = new HTMLRewriter()
-    .on("head meta[property]", {
+    .on("meta[property]", {
       element(node) {
         const prop = node.getAttribute("property");
         if (prop === "og:url" || prop === "og:title")

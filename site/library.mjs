@@ -1,3 +1,4 @@
+import { catalogueControl } from "./record.mjs";
 import {
   portable,
   byId,
@@ -8,15 +9,16 @@ import {
 import { all, first, insist, make, edge, pin } from "./record.mjs";
 
 export async function catalogue(env, snapshot) {
+  env = catalogueControl(env);
   if (!env.CATALOGUE_A) return env;
   const route = snapshot
     ? await first(
-        env,
+        catalogueControl(env),
         "SELECT slot FROM library_locations WHERE snapshot=?",
         snapshot,
       )
     : await first(
-        env,
+        catalogueControl(env),
         "SELECT slot FROM library_locations ORDER BY generated DESC LIMIT 1",
       );
   return route ? { ...env, DB: env[route.slot] } : env;
@@ -147,12 +149,12 @@ export async function libraryRecord(env, id, revision, snapshot) {
   const core = env;
   const runs = snapshot
     ? await all(
-        env,
+        catalogueControl(env),
         "SELECT * FROM library_runs LEFT JOIN library_completed USING(snapshot) WHERE snapshot=?",
         snapshot,
       )
     : await all(
-        env,
+        catalogueControl(env),
         "SELECT * FROM library_runs LEFT JOIN library_completed USING(snapshot) WHERE coverage='complete metadata' ORDER BY generated DESC LIMIT ?",
         revision ? 16 : 1,
       );
@@ -167,14 +169,14 @@ export async function libraryRecord(env, id, revision, snapshot) {
     } else {
       env = await catalogue(core, run.snapshot);
       item = await first(
-        env,
+        catalogueControl(env),
         "SELECT * FROM library_items WHERE snapshot=? AND atlas_id=?",
         run.snapshot,
         id,
       );
       if (!item) {
         item = await first(
-          env,
+          catalogueControl(env),
           "SELECT i.*,s.sid FROM library_solutions s JOIN library_items i ON i.snapshot=s.snapshot AND i.n=s.item WHERE s.snapshot=? AND s.atlas_id=?",
           run.snapshot,
           id,

@@ -1,3 +1,4 @@
+import { catalogueControl } from "./record.mjs";
 import { first, insist, sha } from "./record.mjs";
 const prefix = "imports/formalpedia/index-v1/",
   jsonCache = new Map();
@@ -14,7 +15,7 @@ async function index(env, h) {
 }
 export async function portable(env, snap) {
   const key = await first(
-    env,
+    catalogueControl(env),
     "SELECT sha FROM library_portable WHERE snapshot=?",
     snap,
   );

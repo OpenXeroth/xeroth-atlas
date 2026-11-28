@@ -154,3 +154,6 @@ export function markdown(r) {
     "Include your conclusion, assumptions, evidence and locators, limitations, intended credit, assistance and next step. Refer to external data by URL. Preview at /contribute.",
   ].join("\n\n");
 }
+
+export const catalogueControl = (env) =>
+  env.CATALOGUE_CONTROL ? { ...env, DB: env.CATALOGUE_CONTROL } : env;

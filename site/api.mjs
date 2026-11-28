@@ -1,3 +1,4 @@
+import { catalogueControl } from "./record.mjs";
 import { portable, browse } from "./portable.mjs";
 import { prefixSearch } from "./search-index.mjs";
 import { catalogue, libraryRecord, graph, solutions } from "./library.mjs";
@@ -229,7 +230,10 @@ export async function query(env, path, params) {
     return r;
   }
   if (group === "imports" && id === "formalpedia") {
-    const run = await first(env, "SELECT * FROM library_current");
+    const run = await first(
+      catalogueControl(env),
+      "SELECT * FROM library_current",
+    );
     const prefix = run ? "imports/formalpedia/" + run.snapshot + "/" : null;
     const report = prefix
       ? await env.ARCHIVE.get(prefix + "coverage.json")
@@ -379,13 +383,16 @@ export async function librarySearch(env, params) {
     "Invalid library search",
     400,
   );
-  const run = await first(env, "SELECT snapshot FROM library_current");
+  const run = await first(
+    catalogueControl(env),
+    "SELECT snapshot FROM library_current",
+  );
   if (!run) return { results: [], snapshot: null, next: null };
   const snapshot = params.get("snapshot") || run.snapshot;
   insist(
     snapshot === run.snapshot ||
       (await first(
-        env,
+        catalogueControl(env),
         "SELECT snapshot FROM library_runs WHERE snapshot=? AND coverage='complete metadata'",
         snapshot,
       )),

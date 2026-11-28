@@ -1,6 +1,6 @@
 # Operating Atlas
 
-The public Worker reads D1 and serves the R2 archive. The read-only MCP is at `/mcp`. Public API routes use `/api/v1`. The site shows both the accepted publication and the latest archived checkpoint. Read and restore require no account.
+The public Worker reads the scientific record from SQLite and serves the R2 archive. The read-only MCP is at `/mcp`. Public API routes use `/api/v1`. The site shows both the accepted publication and the latest archived checkpoint. Read and restore require no account.
 
 ## Import public mathematics
 
@@ -32,7 +32,7 @@ For a fixed release add `--release PUBLICATION_DIGEST`. Keep an independent copy
 
 ## Cloudflare
 
-The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a dedicated D1 database and public R2 archive. The restricted preview uses separate storage and a PREVIEW_KEY secret. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
+The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a SQLite-backed Durable Object for the contribution writer, D1 for the catalogue pointer and R2 for public archives. The restricted preview uses separate storage and a PREVIEW_KEY secret. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
 
 Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Run tests/exercise_site.py against a disposable instance to exercise preview, consent, contributor authorization, editorial acceptance and a separate restore. It writes clearly labelled test records.
 
@@ -50,7 +50,7 @@ The mission page offers a digest-bound package for the owner. To preview the ups
 
 ## Catalogue operations and legacy routes
 
-The production contribution database owns private accounts, reviewed revisions, observations and the active catalogue pointer. The original SQL catalogue has a separate read binding. Subsequent generations build hash-checked, range-readable index files in R2 before activating a small pointer in D1. The first generation measured 2.37 GB and D1 refused a subsequent interactive write on that database. Separating the contribution writer kept its accepted archive history intact. The public catalogue remains independently downloadable.
+The production contribution writer owns private accounts, reviewed revisions and observations. D1 owns the active catalogue pointer. The original SQL catalogue has a separate read binding. Subsequent generations build hash-checked, range-readable index files in R2 before activating a small pointer in D1. The first generation measured 2.37 GB and D1 refused a subsequent interactive write on that database. Separating the contribution writer kept its accepted archive history intact. The public catalogue remains independently downloadable.
 
 Run `python scripts/sync_library.py --config PRIVATE_WRANGLER_CONFIG` daily from the authenticated operator host. An unchanged upstream commit requires no writes. A new commit is checked shard by shard, archived with its logical delta and reconciled before the public pointer moves. A sleeping or unavailable operator host delays the next refresh. Read the source generation and public coverage date on the imports endpoint to identify lag. Keep the last completed archive when investigating any failed import. Restore a full snapshot on a separate machine with the download command above.
 
@@ -58,7 +58,7 @@ The pack importer accepts `--artifacts --packs DIRECTORY`. Each ZIP contains app
 
 The legacy route map records the original bytes, their hashes and the destinations that passed parity. It retains the original claim-review exercise and historical URLs for items beyond the migrated slice. [Versioned map](../examples/legacy-routes.json)
 
-An account holder can obtain their Atlas ID from `/api/v1/account` while signed in. The D1 operator can appoint or remove an editor or reviewer using `python scripts/desk_role.py --account UUID --role ROLE --config CONFIG --remote`. Keep the reason and the responsible maintainer with the appointment. Private credentials stay with their owner.
+An account holder can obtain their Atlas ID from `/api/v1/account` while signed in. The storage operator can appoint or remove an editor or reviewer using `python scripts/desk_role.py --account UUID --role ROLE --reason REASON --config CONFIG --remote`. The production writer records the reason and role in the same transaction. Private credentials stay with their owner.
 
 For an authorized owner draft, `python -m atlas prepare-items --draft UUID --items items.json` previews an ordered list of definitions, theorem drafts or existing public theorem references. Supply a goal by theorem name or reference UUID, and milestone entries by item name with their title and description. A read-back includes its original auditor model. Use `--write` in the owner's account to apply the reviewed items. The human handles upstream confirmation, compilation and launch. [Prove2Me captain interface](https://github.com/prove2me/prove2me_workspace/blob/main/references/mission_captain.md)
 
@@ -70,3 +70,12 @@ Run `python scripts/backup_desk.py --config CONFIG` to back up the private write
 A public mission can be linked by its Prove2Me permalink. Atlas checks the title and canonical URL on the public page and retains when it read them. A separate theorem association requires both a public theorem UUID and the full environment revision. A mission link alone supplies research context.
 
 The launch measurement covered 24 public API and HTML reads at concurrency two from London, using the deployed cache in its existing state. The measured 95th percentile was 0.402 seconds across record reads, searches and catalogue listings. The catalogue held 609,203 theorems, 169,337 definitions, 561,061 submissions and 5,184,612 directed dependency edges. The measurement covers this pilot workload and region.
+
+
+## Transfer the contribution writer
+
+The account-wide D1 daily write allowance interrupted registrations even after the full catalogue moved to R2. The hosted contribution writer uses a SQLite-backed Durable Object with its own storage allowance. Local development continues to use D1 through Wrangler. Public release objects and their hashes use the same format on both backends.
+
+For a first transfer, bind the `AtlasWriter` class as `NATIVE_WRITER` with a `new_sqlite_classes` migration. Set `NATIVE_STATE=frozen`, the HTTPS `NATIVE_ORIGIN` and a separate `STORE_ADMIN_KEY`. Keep the operator key locally alongside the private Wrangler configuration with the suffix `.store-key` and owner-only access. The frozen Worker serves reads and suspends writes and its scheduled publisher. After deployment has propagated, send an authenticated POST to `/internal/native/migrate`. It copies the application tables, indexes, views and triggers in a transaction, then compares the entire result with the source. Repeating the migration checks the existing copy. After parity, deploy with `NATIVE_STATE=active`. Keep the original source database as a historical checkpoint.
+
+For recovery, keep the current writer and its pending work intact. Reconstruct the private backup in a fresh database, bind that source and an empty writer namespace in a restricted deployment, then repeat the frozen migration and hash comparison. Restore private attachments from the staging bucket and check the latest public release before assigning traffic. A previous application version can use the current writer binding for rollback.

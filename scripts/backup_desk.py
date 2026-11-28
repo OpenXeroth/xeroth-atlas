@@ -13,6 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atlas.records import digest  # noqa: E402
+from native_operator import call  # noqa: E402
 
 TABLES = "publications revisions heads relations aliases observations desk_accounts drafts assessments followers mission_requests watch_attempts stewardship linked_targets draft_versions draft_handoffs".split()
 
@@ -26,23 +27,58 @@ def backup(config):
     wr = str(ROOT / "site/node_modules/.bin/wrangler")
     with tempfile.TemporaryDirectory() as temp:
         sql = Path(temp) / "writer.sql"
-        subprocess.run(
-            [
-                wr,
-                "d1",
-                "export",
-                "DB",
-                "--config",
-                str(config),
-                "--remote",
-                "--output",
-                str(sql),
-                "--table",
-                *TABLES,
-            ],
-            capture_output=True,
-            check=True,
-        )
+        if (
+            json.loads(config.read_bytes()).get("vars", {}).get("NATIVE_STATE")
+            == "active"
+        ):
+            snap = call(config, "backup")
+            native_tables = TABLES + (
+                ["native_role_decisions"]
+                if "native_role_decisions" in snap["data"]
+                else []
+            )
+            if set(snap["data"]) != set(native_tables):
+                raise ValueError("Unexpected native writer tables")
+            copy = sqlite3.connect(":memory:")
+            for item in snap["schema"]:
+                if item["type"] == "table":
+                    copy.execute(item["sql"])
+            for table in native_tables:
+                for row in snap["data"][table]:
+                    cols = list(row)
+                    copy.execute(
+                        "INSERT INTO "
+                        + table
+                        + " ("
+                        + ",".join(cols)
+                        + ") VALUES ("
+                        + ",".join("?" for _ in cols)
+                        + ")",
+                        list(row.values()),
+                    )
+            for item in snap["schema"]:
+                if item["type"] != "table":
+                    copy.execute(item["sql"])
+            sql.write_text("\n".join(copy.iterdump()))
+            copy.close()
+        else:
+            subprocess.run(
+                [
+                    wr,
+                    "d1",
+                    "export",
+                    "DB",
+                    "--config",
+                    str(config),
+                    "--remote",
+                    "--output",
+                    str(sql),
+                    "--table",
+                    *TABLES,
+                ],
+                capture_output=True,
+                check=True,
+            )
         data = sql.read_bytes()
         check = sqlite3.connect(":memory:")
         check.executescript(data.decode())
@@ -54,7 +90,7 @@ def backup(config):
                 )
             }
             - set(TABLES)
-            - {"sqlite_sequence"}
+            - {"sqlite_sequence", "native_role_decisions"}
         ):
             raise ValueError("Unexpected table")
         if (

@@ -13,6 +13,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+from native_operator import call as native_call  # noqa: E402
 from atlas.archive import restore  # noqa: E402
 from atlas.records import canonical, digest  # noqa: E402
 
@@ -88,23 +90,38 @@ def run(args):
 
     config = str(Path(args.config).resolve())
     wrangler = str(ROOT / "site/node_modules/.bin/wrangler")
-    statement = f"INSERT INTO desk_accounts(id,credit,key_hash,role) VALUES('{uuid.uuid4()}','Atlas test operator','{digest(reviewer.encode())}','editor')"
-    subprocess.run(
-        [
-            wrangler,
-            "--config",
+    if "STORE_ADMIN_KEY" in secrets_cfg:
+        reviewer = act("register", {"credit": "Atlas preview test operator"})[
+            "personal_key"
+        ]
+        account = request("/api/v1/account", key=reviewer)
+        native_call(
             config,
-            "d1",
-            "execute",
-            "DB",
-            "--remote" if args.secrets else "--local",
-            "--command",
-            statement,
-        ],
-        cwd=ROOT / "site",
-        check=True,
-        capture_output=True,
-    )
+            "role",
+            {
+                "account": account["id"],
+                "role": "editor",
+                "reason": "Disposable preview integration exercise",
+            },
+        )
+    else:
+        statement = f"INSERT INTO desk_accounts(id,credit,key_hash,role) VALUES('{uuid.uuid4()}','Atlas test operator','{digest(reviewer.encode())}','editor')"
+        subprocess.run(
+            [
+                wrangler,
+                "--config",
+                config,
+                "d1",
+                "execute",
+                "DB",
+                "--remote" if args.secrets else "--local",
+                "--command",
+                statement,
+            ],
+            cwd=ROOT / "site",
+            check=True,
+            capture_output=True,
+        )
     d = dict(
         target=q["id"],
         revision=q["revision"],

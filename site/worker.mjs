@@ -1,3 +1,6 @@
+import { bindings, manage } from "./native-store.mjs";
+export { AtlasWriter } from "./native-store.mjs";
+import { catalogueControl } from "./record.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
 import { privateFile } from "./attachments.mjs";
@@ -106,6 +109,15 @@ async function site(req, env, ctx) {
     req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
   )
     return new Response("Restricted preview", { status: 403 });
+  if (p.startsWith("/internal/native/"))
+    return json(await manage(req, env, p.slice("/internal/native/".length)));
+  if (env.NATIVE_STATE === "frozen" && req.method === "POST" && p !== "/mcp")
+    return json(
+      { error: "The contribution writer is transferring. Retry shortly." },
+      503,
+      { "retry-after": "60" },
+    );
+  env = bindings(env);
   if (
     ["/internal/flush", "/internal/observe", "/internal/publication"].includes(
       p,
@@ -666,7 +678,10 @@ async function site(req, env, ctx) {
     );
     const run =
       p === "/downloads"
-        ? await first(env, "SELECT snapshot FROM library_current")
+        ? await first(
+            catalogueControl(env),
+            "SELECT snapshot FROM library_current",
+          )
         : null;
     return page(
       p.slice(1),
@@ -776,6 +791,37 @@ export default {
     try {
       return await site(req, env, ctx);
     } catch (e) {
+      if (/D1_ERROR:.*daily row write limit/i.test(e.message || "")) {
+        const reset = new Date();
+        reset.setUTCHours(24, 0, 0, 0);
+        const message =
+          "The contribution database has reached its daily write allowance. Please keep your draft and retry after " +
+          reset.toUTCString() +
+          ".";
+        const headers = { "Retry-After": reset.toUTCString() };
+        if (
+          req.headers.get("accept")?.includes("application/json") ||
+          new URL(req.url).pathname.startsWith("/api/")
+        )
+          return json(
+            { error: message, retry_at: reset.toISOString() },
+            503,
+            headers,
+          );
+        return page(
+          "Writes temporarily unavailable",
+          heading("Writes temporarily unavailable") +
+            "<p>" +
+            esc(message) +
+            "</p>" +
+            link(
+              "https://github.com/OpenXeroth/xeroth-atlas/blob/main/CONTRIBUTING.md",
+              "Contribute through the public repository",
+            ),
+          503,
+          headers,
+        );
+      }
       let status =
         e.status ||
         (/conflict|UNIQUE constraint|already closed/i.test(e.message)
@@ -797,6 +843,8 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
+    if (env.NATIVE_STATE === "frozen") return;
+    env = bindings(env);
     ctx.waitUntil(observe(env).finally(() => flush(env)));
   },
 };

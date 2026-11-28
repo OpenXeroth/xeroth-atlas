@@ -1,3 +1,4 @@
+import { catalogueControl } from "./record.mjs";
 import { first, insist, sha } from "./record.mjs";
 
 const cached = new Map();
@@ -35,7 +36,7 @@ function cursor(s) {
 }
 export async function prefixSearch(env, snap, params, limit) {
   const row = await first(
-    env,
+    catalogueControl(env),
     "SELECT sha FROM library_search_index WHERE snapshot=?",
     snap,
   );

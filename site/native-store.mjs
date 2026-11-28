@@ -1,0 +1,192 @@
+import { DurableObject } from "cloudflare:workers";
+import { canonical, sha, insist } from "./record.mjs";
+
+const tables =
+  "publications revisions heads relations aliases observations desk_accounts drafts assessments followers mission_requests watch_attempts stewardship linked_targets draft_versions draft_handoffs".split(
+    " ",
+  );
+const names = [...tables, "qualified_heads", "native_role_decisions"]
+  .map((n) => "'" + n + "'")
+  .join(",");
+const objects =
+  "SELECT type,name,sql FROM sqlite_master WHERE tbl_name IN (" +
+  names +
+  ") AND sql IS NOT NULL ORDER BY type,name";
+const rows = (name) => "SELECT * FROM " + name + " ORDER BY rowid";
+
+export class AtlasWriter extends DurableObject {
+  exec(statements) {
+    const db = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() =>
+      statements.map(({ query, args }) => {
+        const results = db.exec(query, ...args).toArray();
+        return {
+          results,
+          meta: { changes: db.exec("SELECT changes() AS n").one().n },
+        };
+      }),
+    );
+  }
+  snapshot() {
+    const db = this.ctx.storage.sql;
+    const schema = db.exec(objects).toArray();
+    const included = schema.some((x) => x.name === "native_role_decisions")
+      ? [...tables, "native_role_decisions"]
+      : tables;
+    return {
+      schema,
+      data: Object.fromEntries(
+        included.map((t) => [t, db.exec(rows(t)).toArray()]),
+      ),
+    };
+  }
+  appoint(account, role, reason) {
+    const db = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS native_role_decisions(id INTEGER PRIMARY KEY,account TEXT NOT NULL REFERENCES desk_accounts,role TEXT NOT NULL,reason TEXT NOT NULL,appointed_at TEXT NOT NULL)",
+      );
+      const changed = db
+        .exec(
+          "UPDATE desk_accounts SET role=? WHERE id=? AND disabled=0 RETURNING id,credit,role",
+          role,
+          account,
+        )
+        .toArray();
+      if (!changed.length) return null;
+      db.exec(
+        "INSERT INTO native_role_decisions(account,role,reason,appointed_at) VALUES(?,?,?,?)",
+        account,
+        role,
+        reason,
+        new Date().toISOString(),
+      );
+      return changed[0];
+    });
+  }
+  initialize(source) {
+    const db = this.ctx.storage.sql;
+    if (
+      db.exec("SELECT 1 FROM sqlite_master WHERE name='publications'").toArray()
+        .length
+    )
+      return;
+    this.ctx.storage.transactionSync(() => {
+      for (const ddl of source.schema.filter((x) => x.type === "table"))
+        db.exec(ddl.sql);
+      for (const table of Object.keys(source.data))
+        for (const row of source.data[table]) {
+          const columns = Object.keys(row);
+          db.exec(
+            "INSERT INTO " +
+              table +
+              " (" +
+              columns.join(",") +
+              ") VALUES (" +
+              columns.map(() => "?").join(",") +
+              ")",
+            ...Object.values(row),
+          );
+        }
+      for (const ddl of source.schema.filter((x) => x.type !== "table"))
+        db.exec(ddl.sql);
+      insist(
+        !db.exec("PRAGMA foreign_key_check").toArray().length,
+        "Foreign key check failed",
+      );
+    });
+  }
+}
+
+class Statement {
+  constructor(store, query, args = []) {
+    this.store = store;
+    this.spec = { query, args };
+  }
+  bind(...args) {
+    return new Statement(this.store, this.spec.query, args);
+  }
+  async all() {
+    return (await this.store.batch([this]))[0];
+  }
+  async first() {
+    return (await this.all()).results[0] || null;
+  }
+  run() {
+    return this.all();
+  }
+}
+function writer(env) {
+  return env.NATIVE_WRITER.getByName("atlas-native-science");
+}
+export function bindings(env) {
+  if (env.NATIVE_STATE !== "active") return env;
+  const obj = writer(env);
+  const db = {
+    prepare(query) {
+      return new Statement(this, query);
+    },
+    batch(statements) {
+      return obj.exec(statements.map((s) => s.spec));
+    },
+  };
+  return { ...env, CATALOGUE_CONTROL: env.DB, DB: db };
+}
+export async function manage(req, env, operation) {
+  insist(
+    req.method === "POST" &&
+      env.STORE_ADMIN_KEY &&
+      req.headers.get("authorization") === "Bearer " + env.STORE_ADMIN_KEY,
+    "Storage operator required",
+    403,
+  );
+  const obj = writer(env);
+  if (operation === "migrate") {
+    insist(
+      env.NATIVE_STATE === "frozen",
+      "Freeze the previous writer before copying",
+      409,
+    );
+    const optional = await env.DB.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_role_decisions'",
+    ).first();
+    const included = optional ? [...tables, "native_role_decisions"] : tables;
+    const results = await env.DB.batch(
+      [objects, ...included.map(rows)].map((q) => env.DB.prepare(q)),
+    );
+    const source = {
+      schema: results[0].results,
+      data: Object.fromEntries(
+        included.map((t, i) => [t, results[i + 1].results]),
+      ),
+    };
+    await obj.initialize(source);
+    const digest = await sha(canonical(source));
+    insist(
+      digest === (await sha(canonical(await obj.snapshot()))),
+      "Source and destination differ",
+      409,
+    );
+    return {
+      digest,
+      rows: Object.fromEntries(included.map((t) => [t, source.data[t].length])),
+    };
+  }
+  insist(env.NATIVE_STATE === "active", "Native store is not active", 409);
+  if (operation === "backup") return obj.snapshot();
+  if (operation === "role") {
+    const { account, role, reason } = await req.json();
+    insist(
+      typeof reason === "string" &&
+        reason.trim().length >= 3 &&
+        reason.length <= 1000 &&
+        /^[a-f0-9-]{36}$/.test(account) &&
+        ["contributor", "reviewer", "editor"].includes(role),
+      "Invalid appointment",
+    );
+    const result = await obj.appoint(account, role, reason);
+    insist(result, "Account unavailable", 404);
+    return result;
+  }
+  insist(false, "Unknown operation", 404);
+}
