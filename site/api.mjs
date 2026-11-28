@@ -1,3 +1,4 @@
+import { currentLibrary, hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
 import { portable, browse } from "./portable.mjs";
 import { prefixSearch } from "./search-index.mjs";
@@ -230,15 +231,7 @@ export async function query(env, path, params) {
     return r;
   }
   if (group === "imports" && id === "formalpedia") {
-    const run = await first(
-      catalogueControl(env),
-      "SELECT * FROM library_current",
-    );
-    const prefix = run ? "imports/formalpedia/" + run.snapshot + "/" : null;
-    const report = prefix
-      ? await env.ARCHIVE.get(prefix + "coverage.json")
-      : null;
-    const coverage = report ? await report.json() : null;
+    const run = await currentLibrary(env);
     const scientific = await first(
       env,
       "SELECT count(CASE WHEN kind='interpretation' THEN 1 END) AS curated_interpretations,count(CASE WHEN kind='evidence' AND json_extract(status,'$.atlas_proof_check')='replayed' THEN 1 END) AS replayed_evidence_records FROM heads JOIN revisions USING(id,revision)",
@@ -247,23 +240,16 @@ export async function query(env, path, params) {
       completed: run
         ? { snapshot: run.snapshot, manifest: JSON.parse(run.manifest) }
         : null,
-      artifact_coverage: coverage
-        ? {
-            retained: coverage.retained,
-            eligible: coverage.eligible,
-            pending: coverage.pending,
-            exceptions: coverage.exceptions || {},
-            checked_at: coverage.checked_at,
-            manifest:
-              "https://archive.atlas.xeroth.ai/" + prefix + "coverage.json",
-          }
-        : {
-            retained: null,
-            report: "No artifact coverage report for this snapshot",
-          },
+      artifact_coverage: {
+        policy:
+          "referenced upstream; selected evidence retained with Atlas publications",
+        bulk_files_mirrored: 0,
+      },
       scientific_context: scientific,
-      catalogue_manifest: prefix
-        ? "https://archive.atlas.xeroth.ai/" + prefix + "manifest.json"
+      catalogue_manifest: run
+        ? "https://raw.githubusercontent.com/prove2me/formalpedia/" +
+          run.snapshot +
+          "/MANIFEST.json"
         : null,
       checkpoint: cp,
     };
@@ -383,19 +369,17 @@ export async function librarySearch(env, params) {
     "Invalid library search",
     400,
   );
-  const run = await first(
-    catalogueControl(env),
-    "SELECT snapshot FROM library_current",
-  );
+  const run = await currentLibrary(env);
   if (!run) return { results: [], snapshot: null, next: null };
   const snapshot = params.get("snapshot") || run.snapshot;
   insist(
     snapshot === run.snapshot ||
-      (await first(
-        catalogueControl(env),
-        "SELECT snapshot FROM library_runs WHERE snapshot=? AND coverage='complete metadata'",
-        snapshot,
-      )),
+      (!hostedReference(env) &&
+        (await first(
+          catalogueControl(env),
+          "SELECT snapshot FROM library_runs WHERE snapshot=? AND coverage='complete metadata'",
+          snapshot,
+        ))),
     "Unknown complete snapshot",
     404,
   );
@@ -405,6 +389,8 @@ export async function librarySearch(env, params) {
     "Invalid page size",
     400,
   );
+  if (hostedReference(env) && q && after > 0)
+    insist(false, "Use the cursor returned by the search", 400);
   if (q && !(after > 0)) {
     const indexed = await prefixSearch(env, snapshot, params, limit);
     if (indexed) return indexed;

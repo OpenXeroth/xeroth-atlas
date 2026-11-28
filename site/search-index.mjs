@@ -1,3 +1,4 @@
+import { hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
 import { first, insist, sha } from "./record.mjs";
 
@@ -35,11 +36,16 @@ function cursor(s) {
   }
 }
 export async function prefixSearch(env, snap, params, limit) {
-  const row = await first(
-    catalogueControl(env),
-    "SELECT sha FROM library_search_index WHERE snapshot=?",
-    snap,
-  );
+  const ref = hostedReference(env);
+  const row = ref
+    ? ref.snapshot === snap
+      ? { sha: ref.search }
+      : null
+    : await first(
+        catalogueControl(env),
+        "SELECT sha FROM library_search_index WHERE snapshot=?",
+        snap,
+      );
   if (!row) return null;
   const pfx = "imports/formalpedia/" + snap + "/search/";
   let m = cached.get(row.sha);

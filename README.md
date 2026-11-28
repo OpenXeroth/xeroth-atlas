@@ -39,4 +39,6 @@ The independent algebra example credits @wamlart for its statement and solution.
 
 The acoustic example preserves Aether’s correspondence note on Larose, Lobkis and Weaver’s Gaussian expansion next to the public formal statement by @Xeroth and the accepted submission by @fl-39. Its proof status and its correspondence to the printed equation are recorded separately. [Original theorem](https://prove2.me/theorems/1f8cd0be-fd9d-4305-a0b5-6600edac5944)
 
+Atlas references the pinned Formalpedia export for ordinary records and proofs. Its hosted indexes support search and dependency navigation. Atlas preserves the exact evidence used by its own publications.
+
 The [Aether inventory](examples/aether-inventory.json) counts the historical paper record files at the migration commit. The [optics migration](examples/migration-result.json) and [acoustics migration](examples/gaussian-migration-result.json) identify individual conversions and exclusions.

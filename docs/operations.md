@@ -32,7 +32,7 @@ For a fixed release add `--release PUBLICATION_DIGEST`. Keep an independent copy
 
 ## Cloudflare
 
-The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a SQLite-backed Durable Object for the contribution writer, D1 for the catalogue pointer and R2 for public archives. The restricted preview uses separate storage and a PREVIEW_KEY secret. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
+The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a SQLite-backed Durable Object for the contribution writer, a release-pinned upstream catalogue reference and R2 for public archives and lookup indexes. The restricted preview uses separate storage and a PREVIEW_KEY secret. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
 
 Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Run tests/exercise_site.py against a disposable instance to exercise preview, consent, contributor authorization, editorial acceptance and a separate restore. It writes clearly labelled test records.
 
@@ -44,17 +44,15 @@ The optical example includes the historical replay inputs and a separately retai
 
 Apply the two examples before publishing examples/optics-replay/manifest.json. To publish a reviewed local bundle to the hosted writer, use `python -m atlas publish --manifest MANIFEST --target https://atlas.xeroth.ai --credential-file PRIVATE_FILE`. The credential file contains the publisher token. The bundle is validated locally and again at publication.
 
-The full Formalpedia metadata catalogue has a separate manifest on the download page. Restore a selected snapshot with `python -m atlas restore --store https://archive.atlas.xeroth.ai --library SNAPSHOT --database formalpedia.sqlite`. The command verifies every compressed chunk, the decompressed bytes, the complete database digest and the embedded source manifest before installing the result.
+The download page links to Formalpedia’s upstream commit. The optional local import command builds an offline catalogue from that commit in the caller’s own storage.
 
 The mission page offers a digest-bound package for the owner. To preview the upstream request, run `python -m atlas prepare-proposal --package PACKAGE.json --proposal PROPOSAL.json`. Supply the name, description, mission_type, field_ids, full env, target_name and steward fields. Add `--write` only in the captain's environment with their own PROVE2ME_API_KEY. If create times out, use the same package and proposal with `--reconcile DRAFT_UUID`. A human audits and launches the upstream proposal.
 
 ## Catalogue operations and legacy routes
 
-The production contribution writer owns private accounts, reviewed revisions and observations. D1 owns the active catalogue pointer. The original SQL catalogue has a separate read binding. Subsequent generations build hash-checked, range-readable index files in R2 before activating a small pointer in D1. The first generation measured 2.37 GB and D1 refused a subsequent interactive write on that database. Separating the contribution writer kept its accepted archive history intact. The public catalogue remains independently downloadable.
+The production writer owns private accounts, reviewed revisions and observations. Atlas keeps search, identity and forward/reverse dependency indexes required for catalogue navigation. A lookup identifies a byte range in a pinned upstream shard and verifies its SHA-256. Formalpedia serves the underlying catalogue record and formal files. Atlas archives the specific proof inputs, receipts and revisions used by its own publications.
 
-Run `python scripts/sync_library.py --config PRIVATE_WRANGLER_CONFIG` daily from the authenticated operator host. An unchanged upstream commit requires no writes. A new commit is checked shard by shard, archived with its logical delta and reconciled before the public pointer moves. A sleeping or unavailable operator host delays the next refresh. Read the source generation and public coverage date on the imports endpoint to identify lag. Keep the last completed archive when investigating any failed import. Restore a full snapshot on a separate machine with the download command above.
-
-The pack importer accepts `--artifacts --packs DIRECTORY`. Each ZIP contains approved public Lean files and a per-file receipt index. `scripts/publish_packs.py` validates each batch and publishes a checksum-bearing coverage manifest. Its acquisition ledger lives on the operator host. The coverage report counts a path once even when it occurs in a bounded pilot and a pack.
+The versioned reference in examples/formalpedia-reference.json pins the upstream commit and both index manifests. The watcher reads the current public targets every thirty minutes. An operator can prepare navigation for a new commit with `python scripts/sync_library.py --snapshot COMMIT --config CONFIG --output REFERENCE.json`. The build uses temporary storage, uploads only lookup indexes and produces the source pin for review. Deploy the reviewed pin, check representative reads, then remove superseded indexes after checking the published references.
 
 The legacy route map records the original bytes, their hashes and the destinations that passed parity. It retains the original claim-review exercise and historical URLs for items beyond the migrated slice. [Versioned map](../examples/legacy-routes.json)
 
@@ -62,19 +60,19 @@ An account holder can obtain their Atlas ID from `/api/v1/account` while signed 
 
 For an authorized owner draft, `python -m atlas prepare-items --draft UUID --items items.json` previews an ordered list of definitions, theorem drafts or existing public theorem references. Supply a goal by theorem name or reference UUID, and milestone entries by item name with their title and description. A read-back includes its original auditor model. Use `--write` in the owner's account to apply the reviewed items. The human handles upstream confirmation, compilation and launch. [Prove2Me captain interface](https://github.com/prove2me/prove2me_workspace/blob/main/references/mission_captain.md)
 
-The portable read indexes cover identities, target UUIDs, items, solutions and both graph directions. The prefix index searches formal names and display titles. The bulk SQLite export remains available for complete queries and offline mirrors. A dormant SQL catalogue can serve the previous generation during a cutover.
+The prefix index searches formal names and display titles. Public archive restoration reconstructs Atlas publications independently of Formalpedia.
 
 Run `python scripts/backup_desk.py --config CONFIG` to back up the private writer. The tool reconstructs the selected tables in a fresh database, checks their foreign keys, writes a compressed backup to the separate private staging bucket and reads it back. Staged attachments remain under their owner-scoped keys in that bucket. Restore private backups only into a new private writer. Confirm account roles, pending submissions, attachment hashes and the accepted archive checkpoint before assigning the replacement writer.
 
 
 A public mission can be linked by its Prove2Me permalink. Atlas checks the title and canonical URL on the public page and retains when it read them. A separate theorem association requires both a public theorem UUID and the full environment revision. A mission link alone supplies research context.
 
-The launch measurement covered 24 public API and HTML reads at concurrency two from London, using the deployed cache in its existing state. The measured 95th percentile was 0.402 seconds across record reads, searches and catalogue listings. The catalogue held 609,203 theorems, 169,337 definitions, 561,061 submissions and 5,184,612 directed dependency edges. The measurement covers this pilot workload and region.
+The launch measurement covered 24 public API and HTML reads at concurrency two from London, using the deployed cache in its existing state. The initial measured 95th percentile was 0.402 seconds across record reads, searches and catalogue listings. After isolating the contribution writer, a repeat measured 1.019 seconds. The catalogue held 609,203 theorems, 169,337 definitions, 561,061 submissions and 5,184,612 directed dependency edges. The measurement covers this pilot workload and region.
 
 
 ## Transfer the contribution writer
 
-The account-wide D1 daily write allowance interrupted registrations even after the full catalogue moved to R2. The hosted contribution writer uses a SQLite-backed Durable Object with its own storage allowance. Local development continues to use D1 through Wrangler. Public release objects and their hashes use the same format on both backends.
+The initial catalogue import recorded 21,130,197 D1 rows written over 24 hours and exhausted the shared 100,000-row daily allowance. It interrupted registrations across the account. The hosted contribution writer uses a SQLite-backed Durable Object with its own storage allowance. Local development continues to use D1 through Wrangler. Public release objects and their hashes use the same format on both backends.
 
 For a first transfer, bind the `AtlasWriter` class as `NATIVE_WRITER` with a `new_sqlite_classes` migration. Set `NATIVE_STATE=frozen`, the HTTPS `NATIVE_ORIGIN` and a separate `STORE_ADMIN_KEY`. Keep the operator key locally alongside the private Wrangler configuration with the suffix `.store-key` and owner-only access. The frozen Worker serves reads and suspends writes and its scheduled publisher. After deployment has propagated, send an authenticated POST to `/internal/native/migrate`. It copies the application tables, indexes, views and triggers in a transaction, then compares the entire result with the source. Repeating the migration checks the existing copy. After parity, deploy with `NATIVE_STATE=active`. Keep the original source database as a historical checkpoint.
 

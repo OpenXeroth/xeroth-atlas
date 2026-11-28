@@ -1,3 +1,5 @@
+import { currentLibrary, hostedReference } from "./reference.mjs";
+import { sourceRow } from "./portable.mjs";
 import { catalogueControl } from "./record.mjs";
 import {
   portable,
@@ -147,17 +149,22 @@ export async function solutions(env, snapshot, item, after, limit) {
 }
 export async function libraryRecord(env, id, revision, snapshot) {
   const core = env;
-  const runs = snapshot
-    ? await all(
-        catalogueControl(env),
-        "SELECT * FROM library_runs LEFT JOIN library_completed USING(snapshot) WHERE snapshot=?",
-        snapshot,
-      )
-    : await all(
-        catalogueControl(env),
-        "SELECT * FROM library_runs LEFT JOIN library_completed USING(snapshot) WHERE coverage='complete metadata' ORDER BY generated DESC LIMIT ?",
-        revision ? 16 : 1,
-      );
+  const ref = hostedReference(env);
+  const runs = ref
+    ? !snapshot || snapshot === ref.snapshot
+      ? [await currentLibrary(env)]
+      : []
+    : snapshot
+      ? await all(
+          catalogueControl(env),
+          "SELECT * FROM library_runs LEFT JOIN library_completed USING(snapshot) WHERE snapshot=?",
+          snapshot,
+        )
+      : await all(
+          catalogueControl(env),
+          "SELECT * FROM library_runs LEFT JOIN library_completed USING(snapshot) WHERE coverage='complete metadata' ORDER BY generated DESC LIMIT ?",
+          revision ? 16 : 1,
+        );
   for (const run of runs) {
     const m = await portable(core, run.snapshot);
     let item = null,
@@ -169,14 +176,14 @@ export async function libraryRecord(env, id, revision, snapshot) {
     } else {
       env = await catalogue(core, run.snapshot);
       item = await first(
-        catalogueControl(env),
+        env,
         "SELECT * FROM library_items WHERE snapshot=? AND atlas_id=?",
         run.snapshot,
         id,
       );
       if (!item) {
         item = await first(
-          catalogueControl(env),
+          env,
           "SELECT i.*,s.sid FROM library_solutions s JOIN library_items i ON i.snapshot=s.snapshot AND i.n=s.item WHERE s.snapshot=? AND s.atlas_id=?",
           run.snapshot,
           id,
@@ -185,11 +192,7 @@ export async function libraryRecord(env, id, revision, snapshot) {
         sid = item.sid;
       }
     }
-    const d = await new Response(
-      new Blob([new Uint8Array(item.body)])
-        .stream()
-        .pipeThrough(new DecompressionStream("deflate")),
-    ).json();
+    const d = await sourceRow(item);
     const environment = JSON.parse(run.manifest).environments.find(
       (e) => e.mathlib_rev === item.environment,
     );

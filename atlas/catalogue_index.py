@@ -11,7 +11,7 @@ import tempfile
 from .records import ROOT, canonical, digest
 
 
-def build(store, snap, config):
+def build(store, snap, config, *, pointers=None, previous=None):
     cfg = json.loads(Path(config).read_bytes())
     bucket = next(
         x["bucket_name"] for x in cfg["r2_buckets"] if x["binding"] == "ARCHIVE"
@@ -54,10 +54,17 @@ def build(store, snap, config):
         "outgoing": "SELECT printf('%012d:%012d',e.parent,e.child),e.child,i.atlas_id,i.name,e.via FROM edges e JOIN items i ON i.n=e.child ORDER BY e.parent,e.child",
         "incoming": "SELECT printf('%012d:%012d',e.child,e.parent),e.parent,i.atlas_id,i.name,e.via FROM edges e JOIN items i ON i.n=e.parent ORDER BY e.child,e.parent",
     }
+    if pointers:
+        db.execute("ATTACH DATABASE ? AS refs", (str(pointers),))
+        queries["items"] = (
+            "SELECT printf('%012d',i.n),i.n,i.atlas_id,i.kind,i.name,i.title,i.env,p.path,p.offset,p.size,p.sha FROM items i JOIN refs.pointers p ON p.n=i.n ORDER BY i.n"
+        )
+        if previous:
+            queries = {"items": queries["items"]}
     result = dict(
         snapshot=snap,
         environments={e["dir"]: e["mathlib_rev"] for e in m["environments"]},
-        indexes={},
+        indexes=dict(previous["indexes"]) if previous else {},
     )
     with ThreadPoolExecutor(max_workers=3) as pool:
         expected = {

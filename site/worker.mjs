@@ -1,6 +1,6 @@
+import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
-import { catalogueControl } from "./record.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
 import { privateFile } from "./attachments.mjs";
@@ -676,30 +676,19 @@ async function site(req, env, ctx) {
       p === "/changes" ? "changes" : "releases",
       sp,
     );
-    const run =
-      p === "/downloads"
-        ? await first(
-            catalogueControl(env),
-            "SELECT snapshot FROM library_current",
-          )
-        : null;
+    const run = p === "/downloads" ? await currentLibrary(env) : null;
     return page(
       p.slice(1),
       heading(p === "/changes" ? "Public changes" : "Download the record") +
         (p === "/downloads"
           ? (run
-              ? "<h2>Formalpedia metadata catalogue</h2>" +
+              ? "<h2>Formalpedia source</h2>" +
                 link(
-                  "https://archive.atlas.xeroth.ai/imports/formalpedia/" +
-                    run.snapshot +
-                    "/manifest.json",
-                  "Snapshot manifest and verified download chunks",
+                  "https://github.com/prove2me/formalpedia/tree/" +
+                    run.snapshot,
+                  "Open the pinned upstream snapshot",
                 ) +
-                pre(
-                  "uv run python -m atlas restore --store https://archive.atlas.xeroth.ai --library " +
-                    run.snapshot +
-                    " --database formalpedia.sqlite",
-                )
+                "<p>Atlas retains the evidence used in its publications. Read the wider mathematical library at its source.</p>"
               : "") +
             "<h2>Atlas publications</h2><p>Restore a fresh public index with the release manifest and hash-checked chunks.</p>" +
             pre(

@@ -1,3 +1,4 @@
+import { hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
 import { first, insist, sha } from "./record.mjs";
 const prefix = "imports/formalpedia/index-v1/",
@@ -14,11 +15,16 @@ async function index(env, h) {
   return value;
 }
 export async function portable(env, snap) {
-  const key = await first(
-    catalogueControl(env),
-    "SELECT sha FROM library_portable WHERE snapshot=?",
-    snap,
-  );
+  const ref = hostedReference(env);
+  const key = ref
+    ? ref.snapshot === snap
+      ? { sha: ref.lookup }
+      : null
+    : await first(
+        catalogueControl(env),
+        "SELECT sha FROM library_portable WHERE snapshot=?",
+        snap,
+      );
   if (!key) return null;
   const m = await index(env, key.sha);
   insist(m.snapshot === snap, "Wrong catalogue snapshot", 503);
@@ -72,8 +78,72 @@ async function item(env, m, n) {
     name: r[4],
     title: r[5],
     environment: m.environments[r[6]],
-    body: Uint8Array.from(atob(r[7]), (c) => c.charCodeAt(0)),
+    ...(r.length === 11
+      ? {
+          source: {
+            tag: r[6],
+            shard: r[7],
+            offset: r[8],
+            size: r[9],
+            sha: r[10],
+          },
+        }
+      : { body: Uint8Array.from(atob(r[7]), (c) => c.charCodeAt(0)) }),
   };
+}
+export async function sourceRow(item) {
+  if (!item.source)
+    return new Response(
+      new Blob([new Uint8Array(item.body)])
+        .stream()
+        .pipeThrough(new DecompressionStream("deflate")),
+    ).json();
+  const { tag, shard, offset, size, sha: expected } = item.source;
+  insist(
+    /^[a-f0-9]{40}$/.test(item.snapshot) &&
+      /^[a-f0-9]{7,40}$/.test(tag) &&
+      /^index-[0-9]+[.]jsonl$/.test(shard) &&
+      Number.isSafeInteger(offset) &&
+      offset >= 0 &&
+      Number.isSafeInteger(size) &&
+      size > 0 &&
+      size <= 4194304 &&
+      /^[a-f0-9]{64}$/.test(expected),
+    "Invalid upstream record reference",
+    503,
+  );
+  const last = offset + size - 1;
+  const src =
+    "https://raw.githubusercontent.com/prove2me/formalpedia/" +
+    item.snapshot +
+    "/envs/" +
+    tag +
+    "/" +
+    shard +
+    "?atlas_range=" +
+    offset;
+  const res = await fetch(src, {
+    headers: {
+      Range: "bytes=" + offset + "-" + last,
+      "Accept-Encoding": "identity",
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  insist(
+    res.status === 206 &&
+      res.headers
+        .get("content-range")
+        ?.startsWith("bytes " + offset + "-" + last + "/"),
+    "Upstream record range unavailable",
+    503,
+  );
+  const raw = await res.arrayBuffer();
+  insist(
+    raw.byteLength === size && (await sha(raw)) === expected,
+    "Upstream record digest mismatch",
+    503,
+  );
+  return JSON.parse(new TextDecoder().decode(raw));
 }
 export async function byId(env, m, id) {
   const r = (await read(env, m, "identities", id, id, 1))[0];
