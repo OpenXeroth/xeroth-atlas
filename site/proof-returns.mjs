@@ -61,9 +61,7 @@ export function validateFeed(feed) {
               (s) =>
                 only(s, ["group", "record"]) &&
                 /^[a-zA-Z0-9_.-]+$/.test(s.group) &&
-                /^lean-agent\/(?:captain\/(?:missions|reviews)|proofs)\/[a-zA-Z0-9_.+/-]+$/.test(
-                  s.record,
-                ) &&
+                /^(?!\/)[\p{L}\p{N}_.+ /-]{1,700}$/u.test(s.record) &&
                 !s.record.split("/").includes(".."),
             ))) &&
         r.papers.every(

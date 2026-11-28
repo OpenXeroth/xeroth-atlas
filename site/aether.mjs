@@ -288,6 +288,8 @@ export async function corpus(env, params, slug) {
   const q = (params.get("q") || "").trim();
   insist(q.length <= 150, "Search is too long", 400);
   const terms = tokens(q);
+  if (!slug && params.get("view") === "theorem-sources")
+    return { snapshot, commit: m.commit, sources: m.theorem_sources || {} };
   if (!slug && params.get("view") === "changes") {
     const before = m.previous && (await object(env, m.previous, true));
     const prior = new Map((before?.groups || []).map((g) => [g.slug, g]));
@@ -387,7 +389,8 @@ export async function corpus(env, params, slug) {
       record: {
         ...item(g, row, snapshot),
         fields: row.fields,
-        ...(row.kind === "proof" ||
+        ...(row.fields.theorem_ids?.length ||
+        row.kind === "proof" ||
         row.kind === "claim" ||
         row.kind === "proof receipt" ||
         row.key.endsWith("/paper.txt") ||

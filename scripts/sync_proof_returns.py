@@ -99,7 +99,7 @@ def historical_targets(root, captain):
     return receipts, proposals
 
 
-def collect(root, revision, previous, captain=None):
+def collect(root, revision, previous, captain=None, cited_sources=None):
     sys.path[:0] = [str(root / "aether"), str(root / "lean-agent")]
     import dependencies
     import p2m
@@ -206,6 +206,31 @@ def collect(root, revision, previous, captain=None):
             sources = target.setdefault("sources", [])
             if source not in sources:
                 sources.append(source)
+        # An Aether review can cite a theorem without a paper-register proof row.
+        cited_sources = cited_sources or {}
+
+        def cited_target(uid):
+            t = get("/theorems/" + str(UUID(uid)))
+            if not t or t.get("visibility") != "public" or t.get("deprecated_at"):
+                return None
+            if t["theorem_id"] != uid:
+                raise ValueError("Cited theorem identity mismatch")
+            return t
+
+        uncached = sorted(cited_sources.keys() - targets.keys())
+        observed = dict(zip(uncached, pool.map(cited_target, uncached), strict=True))
+        for uid, sources in cited_sources.items():
+            if uid not in targets:
+                t = observed[uid]
+                if not t:
+                    continue
+                targets[uid] = dict(
+                    theorem=t["theorem_name"], environment=t["mathlib_rev"], papers=[]
+                )
+            refs = targets[uid].setdefault("sources", [])
+            for source in sources:
+                if source not in refs:
+                    refs.append(source)
         ids = sorted(targets)
         batches = [ids[i : i + 4] for i in range(0, len(ids), 4)]
 
@@ -223,7 +248,7 @@ def collect(root, revision, previous, captain=None):
             )
             rows = []
             for uid in batch:
-                t = found.get(uid) or get("/theorems/" + uid)
+                t = observed.get(uid) or found.get(uid) or get("/theorems/" + uid)
                 if not t or t.get("visibility") != "public" or t.get("deprecated_at"):
                     continue
                 r = targets[uid]
@@ -361,7 +386,15 @@ def run(args):
             commit,
         )
         try:
-            feed = collect(checkout, commit, prior, args.captain)
+            with urlopen(
+                Request(
+                    origin + "/api/v1/aether?view=theorem-sources",
+                    headers={"User-Agent": headers["User-Agent"]},
+                ),
+                timeout=60,
+            ) as res:
+                citations = json.load(res)
+            feed = collect(checkout, commit, prior, args.captain, citations["sources"])
         finally:
             git(args.repository, "worktree", "remove", "--force", str(checkout))
     headers["Content-Type"] = "application/json"

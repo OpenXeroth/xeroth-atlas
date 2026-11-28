@@ -159,6 +159,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
     groups, rows = {}, defaultdict(dict)
     tokens = defaultdict(set)
     totals = Counter()
+    theorem_sources = defaultdict(list)
     files = paths(root, commit, (*CURRENT, "aether2/records", "lean-agent/captain"))
     archived = paths(root, ARCHIVE, HISTORIC)
 
@@ -180,6 +181,20 @@ def project(root, commit, paper_index, store, previous_titles=None):
             }
             fields["availability"] = "Source inventory and provenance."
             title = path
+        if not limited:
+            links = set(fields.get("theorem_ids", []))
+            for value in fields.values():
+                if isinstance(value, str):
+                    links.update(
+                        re.findall(
+                            r"https://prove2\.me/theorems/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b",
+                            value,
+                        )
+                    )
+            if links:
+                fields["theorem_ids"] = sorted(links)
+                for uid in sorted(links):
+                    theorem_sources[uid].append({"group": slug, "record": key})
         suffix = digest(key.encode())[:8]
         rows[slug][key] = dict(
             key=key,
@@ -362,7 +377,16 @@ def project(root, commit, paper_index, store, previous_titles=None):
                 title = key
                 if kind == "paper review":
                     # Share editorial decisions. Article excerpts and embedded numerical tables stay at source.
-                    lines = clean(blob(oid)).splitlines()
+                    account = clean(blob(oid))
+                    lines = account.splitlines()
+                    cited = re.findall(
+                        r"https://prove2\.me/theorems/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b",
+                        account,
+                    )
+                    if cited:
+                        f["theorem_ids"] = sorted(set(cited))
+                        if p.name == "PROVE2ME.md":
+                            f["account"] = account
                     editorial = [
                         line
                         for line in lines
@@ -465,6 +489,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
         buckets[digest(w.encode())[:2]][w] = sorted(idx)
     return dict(
         version=1,
+        theorem_sources=dict(theorem_sources),
         commit=commit,
         archive=ARCHIVE,
         counts=dict(totals),
