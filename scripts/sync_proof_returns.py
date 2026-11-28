@@ -75,7 +75,6 @@ def collect(root, revision, previous):
             if rec or row.get("proposal"):
                 candidates.append((row, rec))
 
-    now = stamp()
     with ThreadPoolExecutor(max_workers=4) as pool:
         proposals = sorted(
             {str(UUID(r["proposal"])) for r, rec in candidates if not rec}
@@ -169,6 +168,7 @@ def collect(root, revision, previous):
         refresh = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
 
         def submissions(row):
+            now = stamp()
             before = old.get(row["id"], {})
             if (
                 before.get("status") == row["status"]
@@ -212,7 +212,7 @@ def collect(root, revision, previous):
                 proofs.sort(key=lambda x: (x["accepted_at"], x["id"]), reverse=True)
                 if len({s["id"] for s in proofs}) != len(proofs):
                     raise ValueError("Submission pagination overlapped")
-                checked = now
+                checked = stamp()
             row.update(submissions=proofs, submissions_checked_at=checked)
             if before.get("status") and before["status"] != row["status"]:
                 row["previous_status"] = before["status"]
@@ -235,7 +235,7 @@ def collect(root, revision, previous):
     if not rows:
         raise ValueError("Empty proof collection")
     rows.sort(key=lambda r: r["id"])
-    return dict(aether_commit=revision, checked_at=now, rows=rows)
+    return dict(aether_commit=revision, checked_at=stamp(), rows=rows)
 
 
 def run(args):
