@@ -1044,6 +1044,37 @@
           }
         }
       }
+    },
+    "/api/v1/account": {
+      "get": {
+        "summary": "Read your own authenticated Atlas account",
+        "responses": {
+          "200": {
+            "description": "Read your own authenticated Atlas account"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/v1/records/{id}/solutions": {
+      "get": {
+        "summary": "Page through exported submissions for this formal target",
+        "responses": {
+          "200": {
+            "description": "Page through exported submissions for this formal target"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {

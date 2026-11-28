@@ -1,3 +1,4 @@
+import { catalogue } from "./library.mjs";
 import { all, canonical, first, insist, now, sha, sql } from "./record.mjs";
 import { publish, flush } from "./publication.mjs";
 const raw = "https://raw.githubusercontent.com/prove2me/formalpedia/";
@@ -20,6 +21,9 @@ export async function observe(env) {
     env,
     "SELECT r.id,r.revision,r.body,w.attempted FROM heads JOIN revisions r USING(id,revision) LEFT JOIN watch_attempts w ON w.id=r.id WHERE r.kind IN ('statement','mission_link') AND json_extract(r.body,'$.content.formal.theorem_id') IS NOT NULL ORDER BY coalesce(w.attempted,'') LIMIT 12",
   );
+  const completed = await first(env, "SELECT snapshot FROM library_current");
+  const index =
+    completed?.snapshot === snap ? await catalogue(env, snap) : null;
   const observations = [],
     when = now();
   for (const r of targets) {
@@ -47,7 +51,53 @@ export async function observe(env) {
       )?.[1];
       const status = header.match(/^-- status\s*:\s*(.+)$/m)?.[1].trim();
       insist(id === f.theorem_id && status, "Public identity mismatch");
+      let returns = {};
+      if (index) {
+        const item = await first(
+          index,
+          "SELECT n,body FROM library_items WHERE snapshot=? AND environment=? AND uid=?",
+          snap,
+          e.mathlib_rev,
+          id,
+        );
+        if (item) {
+          const row = await new Response(
+            new Blob([new Uint8Array(item.body)])
+              .stream()
+              .pipeThrough(new DecompressionStream("deflate")),
+          ).json();
+          insist(
+            row.id === id &&
+              row.statement_path === path &&
+              row.theorem_name === f.theorem_name,
+            "Mismatched formal target",
+          );
+          const selected = await all(
+            index,
+            "SELECT sid,atlas_id FROM library_solutions WHERE snapshot=? AND item=? ORDER BY sid LIMIT 100",
+            snap,
+            item.n,
+          );
+          const metadata = new Map(row.solutions.map((s) => [s.id, s]));
+          returns = {
+            submission_count: row.solutions.length,
+            returned_submissions: selected.map((x) => {
+              const s = metadata.get(x.sid);
+              return {
+                id: s.id,
+                record: x.atlas_id,
+                url: s.url,
+                author: s.author,
+                proof_type: s.proof_type,
+                raw_status: s.status,
+                solution_sha256: s.sha256,
+              };
+            }),
+          };
+        }
+      }
       observations.push({
+        ...returns,
         target: { id: r.id, revision: r.revision },
         observed_at: when,
         last_success_at: when,

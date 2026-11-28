@@ -154,7 +154,11 @@ export function showRecord(v) {
   const r = v.record,
     c = r.content,
     base = "/records/" + url(r.id),
-    hist = base + "/revisions/" + r.revision;
+    hist =
+      base +
+      "/revisions/" +
+      r.revision +
+      (v.snapshot ? "?import_snapshot=" + url(v.snapshot) : "");
   const authors = [...c.authors, ...c.contributors];
   return (
     "<article><div class=dim>" +
@@ -200,6 +204,9 @@ export function showRecord(v) {
           .map((k) => [k, c[k]]),
       ),
     ) +
+    (v.related_contributions?.length
+      ? "<h2>Work using this revision</h2>" + listing(v.related_contributions)
+      : "") +
     (v.checked_evidence?.length
       ? "<h2>Atlas replay receipts</h2>" + listing(v.checked_evidence)
       : "") +
@@ -216,7 +223,26 @@ export function showRecord(v) {
           ) +
           " · " +
           link(o.source, "Observation source") +
-          "</p>",
+          "</p>" +
+          (o.returned_submissions?.length
+            ? "<ul>" +
+              o.returned_submissions
+                .map(
+                  (s) =>
+                    "<li>" +
+                    entry(
+                      s.record,
+                      s.raw_status +
+                        " · " +
+                        (s.author || "attribution unavailable"),
+                    ) +
+                    " · " +
+                    link(s.url, "Original submission") +
+                    "</li>",
+                )
+                .join("") +
+              "</ul>"
+            : ""),
       )
       .join("") +
     (v.solutions?.length
@@ -286,6 +312,13 @@ export function showRecord(v) {
     link(base + ".md", "Markdown brief") +
     " · " +
     link("/contribute?record=" + url(r.id), "Contribute a finding") +
+    (!v.snapshot
+      ? form(
+          "follow",
+          hidden("record", r.id),
+          "Follow updates in my contribution desk",
+        )
+      : "") +
     "</p><details><summary>Provenance and terms</summary>" +
     dl({ ...c.provenance, licensing: c.licensing, checkpoint: v.checkpoint }) +
     "</details></article>"

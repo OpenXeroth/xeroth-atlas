@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "routes": [
+    {
+      "path": "https://aether.xeroth.ai/proofs/1904.10695/p001/Replay.lean",
+      "bytes": 4588,
+      "sha256": "00b21e2b9e774c07794ebfd3f2f7a069d841a874967692e599ef80e76f78c9d5",
+      "destination": "https://atlas.xeroth.ai/objects/sha256/00/00b21e2b9e774c07794ebfd3f2f7a069d841a874967692e599ef80e76f78c9d5",
+      "action": "redirect_exact_bytes"
+    },
+    {
+      "path": "https://aether.xeroth.ai/proofs/1904.10695/p001/platform-receipt.json",
+      "bytes": 1182,
+      "sha256": "28f24826b790091f9d0465d4ff21ff6930116df820cf95eeae8f0e5b1fbab07b",
+      "destination": "https://atlas.xeroth.ai/objects/sha256/28/28f24826b790091f9d0465d4ff21ff6930116df820cf95eeae8f0e5b1fbab07b",
+      "action": "redirect_exact_bytes"
+    },
+    {
+      "path": "https://aether.xeroth.ai/proofs/1904.10695/p001/Solution.lean",
+      "bytes": 1783,
+      "sha256": "83fb4c26796f4a2b6ed41c7a4500f46c9a40db6c11d59abeed1e886e9832aca4",
+      "action": "retain_historical_source"
+    },
+    {
+      "path": "https://aether.xeroth.ai/proofs/1904.10695/p001/receipt.json",
+      "bytes": 1355,
+      "sha256": "3e6c75024569a106e58a40fe03bb58098709235a0c90bf0ca91c5f3e1e85aac2",
+      "action": "retain_historical_source"
+    },
+    {
+      "path": "https://aether.xeroth.ai/proofs/1904.10695/p001",
+      "action": "retain_historical_source",
+      "reason": "The Aether page also hosts an active claim-review exercise.",
+      "atlas_record": "urn:xeroth-atlas:evidence:885ead9e-43b0-5a03-8576-cb24f816912e"
+    },
+    {
+      "path": "https://aether.xeroth.ai/work/optics-eq2-review-v1/brief.md",
+      "action": "retain_historical_source",
+      "reason": "The source-check exercise and the new gain-bound investigation ask different questions."
+    },
+    {
+      "path": "https://aether.xeroth.ai/api/catalogue",
+      "action": "retain_historical_source",
+      "reason": "Atlas and Aether expose different collections."
+    }
+  ]
+}

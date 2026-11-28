@@ -1,0 +1,26 @@
+{
+  "input_commit": "3574fbf23063ba2fdaf0e30ba2ce96c566615b8d",
+  "inputs": {
+    "aether2/records/0709.3003/results/p001.txt": "a5de98f69f850becd4fd69016a7c389f862ef126e8050f4f503eca40bddffe4b"
+  },
+  "outputs": [
+    {
+      "id": "urn:xeroth-atlas:statement:2ddb52ad-4022-503f-9d7a-b1f29544d429",
+      "revision": "b5c1f177fcb4d38cbc2b60ac33fc3a9ae50ce7c1eb6d0a3391bf1c00b9a586f6"
+    },
+    {
+      "id": "urn:xeroth-atlas:evidence:c68af890-d4d7-51d7-b258-f527175ad9b9",
+      "revision": "b1124820755c4703d4a65c5ecaef1bf3e1cebfadd4a7f65b464064b2ff5239f2"
+    },
+    {
+      "id": "urn:xeroth-atlas:interpretation:3b891a4b-da37-520e-8b5f-7f4456038c1a",
+      "revision": "a7ad4182fc92405869756a82f178ae4750f258627c508f9fe3cc0ca0224c42cc"
+    }
+  ],
+  "unresolved": [
+    "Original human review independence is unknown. Atlas has not replayed this proof."
+  ],
+  "excluded": [
+    "Owner-scoped proposal identifiers, measurements, paper text and unrelated claims."
+  ]
+}

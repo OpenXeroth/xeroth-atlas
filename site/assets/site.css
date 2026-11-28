@@ -230,3 +230,6 @@ math[display="block"] {
   max-width: 100%;
   overflow-x: auto;
 }
+input[type="checkbox"] {
+  width: auto;
+}

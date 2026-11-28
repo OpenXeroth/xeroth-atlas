@@ -1,3 +1,4 @@
+import legacy from "../examples/legacy-routes.json";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
@@ -84,6 +85,20 @@ async function site(req, env, ctx) {
     p = u.pathname,
     sp = u.searchParams,
     cp = () => checkpoint(env);
+  if (u.hostname === "aether.xeroth.ai") {
+    const exact = legacy.routes.find(
+      (r) =>
+        r.action === "redirect_exact_bytes" && new URL(r.path).pathname === p,
+    );
+    insist(
+      exact && ["GET", "HEAD"].includes(req.method),
+      "Unknown legacy resource",
+      404,
+    );
+    const target = new URL(exact.destination);
+    target.search = u.search;
+    return Response.redirect(target.href, 308);
+  }
   if (
     env.PREVIEW_KEY &&
     req.headers.get("authorization") !== "Bearer " + env.PREVIEW_KEY &&
@@ -141,7 +156,7 @@ async function site(req, env, ctx) {
           .map(([k, v]) => hidden(k, v))
           .join("") +
         hidden("preview", data.preview) +
-        '<label><input style="width:auto" type=checkbox name=attest value=yes required> I can share the prose under CC BY 4.0 and submitted proofs under Apache-2.0.</label>';
+        "<label><input type=checkbox name=attest value=yes required> I can share the prose under CC BY 4.0 and submitted proofs under Apache-2.0.</label>";
       return page(
         "Contribution preview",
         heading("Contribution preview") +
@@ -215,6 +230,7 @@ async function site(req, env, ctx) {
       ? {
           "mathematical-optics": "Mathematical optics",
           "abstract-algebra": "Abstract algebra",
+          "mathematical-acoustics": "Mathematical acoustics",
         }[p.split("/")[2]]
       : p === "/explore"
         ? "Explore the record"
@@ -420,6 +436,11 @@ async function site(req, env, ctx) {
       sp.get("record") || (await query(env, "questions", sp)).results[0]?.id;
     insist(id, "Choose a record", 404);
     const { record: r } = await query(env, "records/" + url(id), sp);
+    const following = await all(
+      env,
+      "SELECT r.id,r.title,r.kind,r.seq,EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=r.id AND q.revision=r.revision) AS needs_review FROM followers f JOIN heads h ON h.id=f.record JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE f.account=? ORDER BY r.seq DESC LIMIT 50",
+      a.id,
+    );
     const pending = await all(
       env,
       "SELECT id,status,feedback,publication FROM drafts WHERE owner=? ORDER BY rowid DESC LIMIT 30",
@@ -474,6 +495,19 @@ async function site(req, env, ctx) {
         )
           .map(dl)
           .join("") +
+        (following.length
+          ? "<h2>Updates to records you follow</h2>" +
+            following
+              .map(
+                (x) =>
+                  entry(x.id, x.title) +
+                  " · publication " +
+                  x.seq +
+                  (x.needs_review ? " · support requires revalidation" : "") +
+                  form("unfollow", hidden("record", x.id), "Stop following"),
+              )
+              .join("")
+          : "") +
         "<h2>Your submissions</h2>" +
         pending
           .map(
@@ -532,7 +566,8 @@ async function site(req, env, ctx) {
                 "assess",
                 hidden("draft", d.id) +
                   field("reason", "Assessment", true) +
-                  field("inspected", "Evidence inspected", true),
+                  field("inspected", "Evidence inspected", true) +
+                  "<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=second_model>Second-model assessment</option><option value=independent_person>Independent human assessment</option><option value=unknown>Unknown</option></select></label><label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>",
                 "Retain assessment",
               ) +
               (a.role === "editor"
@@ -613,7 +648,8 @@ async function site(req, env, ctx) {
     const name = decodeURIComponent(p.slice(14));
     const rows = await all(
       env,
-      "SELECT DISTINCT r.id,r.title,r.kind FROM revisions r JOIN heads USING(id,revision),json_each(r.body,'$.content.authors') a WHERE json_extract(a.value,'$.name')=? LIMIT 100",
+      "SELECT DISTINCT r.id,r.title,r.kind FROM revisions r JOIN heads USING(id,revision) WHERE EXISTS(SELECT 1 FROM json_each(r.body,'$.content.authors') a WHERE json_extract(a.value,'$.name')=?) OR EXISTS(SELECT 1 FROM json_each(r.body,'$.content.contributors') c WHERE json_extract(c.value,'$.name')=?) LIMIT 100",
+      name,
       name,
     );
     return page(

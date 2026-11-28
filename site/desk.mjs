@@ -147,6 +147,15 @@ export async function action(req, env, path, d, ctx) {
       ),
     };
   }
+  if (path === "unfollow") {
+    await sql(
+      env,
+      "DELETE FROM followers WHERE account=? AND record=?",
+      a.id,
+      d.record,
+    ).run();
+    return { data: { state: "unfollowed" } };
+  }
   if (path === "follow") {
     insist(
       await first(env, "SELECT id FROM heads WHERE id=?", d.record),
@@ -347,10 +356,30 @@ export async function action(req, env, path, d, ctx) {
       "Already closed",
       409,
     );
+    const basis = draft.owner === a.id ? "self" : d.basis || "operator";
+    insist(
+      [
+        "self",
+        "operator",
+        "unknown",
+        "second_model",
+        "independent_person",
+      ].includes(basis),
+      "Invalid review basis",
+    );
+    const disclosure = d.disclosure
+      ? words(d.disclosure, "review disclosure", 1500)
+      : null;
+    insist(
+      basis !== "independent_person" ||
+        (d.independence === "yes" && disclosure),
+      "State the basis for an independent human assessment",
+    );
     const body = canonical({
+      disclosure,
       reason: words(d.reason, "assessment"),
       inspected: words(d.inspected, "evidence inspected"),
-      basis: draft.owner === a.id ? "self" : "operator",
+      basis,
       credit: a.credit,
     });
     const aid = crypto.randomUUID();
@@ -497,7 +526,10 @@ export async function action(req, env, path, d, ctx) {
       target: pin(investigation),
       reviewer: { name: reviewed.credit, role: "reviewer" },
       basis: reviewed.basis,
-      inspected: [reviewed.inspected],
+      inspected: [
+        reviewed.inspected,
+        ...(reviewed.disclosure ? [reviewed.disclosure] : []),
+      ],
       conclusion: reviewed.reason,
       reasons: reason,
     },

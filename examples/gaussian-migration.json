@@ -1,0 +1,26 @@
+{
+  "selection": "correspondence",
+  "aether_commit": "3574fbf23063ba2fdaf0e30ba2ce96c566615b8d",
+  "snapshot": "627eb1723e317cb70e78faccd41396ac0f5287d4",
+  "paper_version": "0709.3003v1",
+  "paper_directory": "0709.3003",
+  "result_path": "results/p001.txt",
+  "result_sha256": "a5de98f69f850becd4fd69016a7c389f862ef126e8050f4f503eca40bddffe4b",
+  "export_row": "upstream/gaussian-correlation.json",
+  "theorem_id": "1f8cd0be-fd9d-4305-a0b5-6600edac5944",
+  "submission_id": "721d60b1-f29e-43f0-8837-48081162ad9a",
+  "field": "Mathematical acoustics",
+  "environment": {
+    "dir": "0df444a",
+    "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+    "toolchain": "leanprover/lean4:v4.33.1",
+    "is_default": true,
+    "theorems": 573280,
+    "definitions": 163754,
+    "solutions": 527440,
+    "edges": 5037479
+  },
+  "limits": "The Gaussian moment identity and mode-sum factors concern the stated model. Experimental accuracy and the paper\u2019s normalization require separate review.",
+  "source_generated_at": "2026-11-27T06:50:06.888332+00:00",
+  "observed_at": "2026-11-28T18:10:06.781873+00:00"
+}

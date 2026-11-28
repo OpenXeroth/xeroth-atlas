@@ -13,7 +13,7 @@ from .formalpedia import check_uuid
 BASE = "https://prove2.me/api/v1"
 
 
-def request(path, token=None, data=None):
+def request(path, token=None, data=None, method=None):
     headers = {
         "Content-Type": "application/json",
         "User-Agent": "XerothAtlas-Captain/0.1",
@@ -21,7 +21,10 @@ def request(path, token=None, data=None):
     if token:
         headers["Authorization"] = "Bearer " + token
     req = Request(
-        BASE + path, headers=headers, data=canonical(data) if data is not None else None
+        BASE + path,
+        headers=headers,
+        method=method,
+        data=canonical(data) if data is not None else None,
     )
     with urlopen(req, timeout=40) as response:
         return json.load(response)
@@ -138,6 +141,10 @@ def prepare(args, call=request):
 
 
 def options(subs):
+    items = subs.add_parser("prepare-items")
+    items.add_argument("--draft", required=True)
+    items.add_argument("--items", required=True)
+    items.add_argument("--write", action="store_true")
     p = subs.add_parser("prepare-proposal")
     p.add_argument("--package", required=True)
     p.add_argument("--proposal", required=True)
@@ -151,3 +158,105 @@ def options(subs):
         "--reconcile",
         help="The owner-scoped draft UUID to verify after an uncertain create",
     )
+
+
+def populate(args, call=request):
+    """Prepare owner-scoped proposal items. Never confirm, launch or release a mission."""
+    plan = json.loads(Path(args.items).read_bytes())
+    if (
+        set(plan) != {"items", "goal", "milestones"}
+        or not 1 <= len(plan["items"]) <= 100
+    ):
+        raise ValueError("Invalid proposal items")
+    names = []
+    for item in plan["items"]:
+        kind = item.get("kind")
+        if kind == "reference":
+            if set(item) != {"kind", "theorem_id"}:
+                raise ValueError("Unexpected reference fields")
+            names.append(check_uuid(item["theorem_id"]))
+        else:
+            required = {
+                "kind",
+                "theorem_name",
+                "theorem_title",
+                "formal_statement",
+                "natural_language_statement",
+                "preamble",
+                "source",
+                "tags",
+            }
+            if (
+                kind not in {"theorem", "definition"}
+                or not required <= set(item)
+                or set(item) - required - {"readback", "readback_model"}
+            ):
+                raise ValueError("Invalid theorem or definition")
+            if ("readback" in item) != ("readback_model" in item):
+                raise ValueError(
+                    "Supply the recorded independent auditor with the read-back"
+                )
+            names.append(item["theorem_name"])
+    if len(set(names)) != len(names) or plan["goal"] not in names:
+        raise ValueError("Ambiguous goal or item order")
+    for m in plan["milestones"]:
+        if (
+            set(m) != {"item", "milestone_title", "milestone_description"}
+            or m["item"] not in names
+            or m["item"] == plan["goal"]
+        ):
+            raise ValueError("Invalid milestone")
+    pid = check_uuid(args.draft)
+    if not args.write:
+        return {
+            "state": "prepared",
+            "proposal_id": pid,
+            "order": names,
+            "goal": plan["goal"],
+        }
+    token = call("/agent/refresh", data={"api_key": os.environ["PROVE2ME_API_KEY"]})[
+        "access_token"
+    ]
+    path = "/mission-proposals/" + pid
+    draft = call(path, token)
+    if draft["status"] not in {"Draft", "Changes requested"}:
+        raise ValueError("Proposal is no longer editable")
+    available = {
+        i.get("theorem_id") if i["kind"] == "reference" else i.get("theorem_name"): i
+        for i in draft["items"]
+    }
+    if set(available) - set(names):
+        raise ValueError("Reconcile the owner's existing draft items before reordering")
+    ids = {}
+    for name, item in zip(names, plan["items"]):
+        old = available.get(name)
+        if old and all(old.get(k) == v for k, v in item.items()):
+            result = old
+        else:
+            result = call(path + "/items", token, item)
+        ids[name] = check_uuid(result.get("item", result)["id"])
+    ordering = {
+        "main_item_id": ids[plan["goal"]],
+        "item_order": [ids[n] for n in names],
+    }
+    if ordering["main_item_id"] != draft.get("main_item_id") or ordering[
+        "item_order"
+    ] != draft.get("item_order"):
+        call(path, token, ordering, method="PATCH")
+    for milestone in plan["milestones"]:
+        call(
+            path + "/milestones",
+            token,
+            {
+                "item_id": ids[milestone["item"]],
+                **{
+                    k: milestone[k]
+                    for k in ["milestone_title", "milestone_description"]
+                },
+            },
+        )
+    return {
+        "state": "awaiting human action",
+        "proposal_id": pid,
+        "item_order": ordering["item_order"],
+    }

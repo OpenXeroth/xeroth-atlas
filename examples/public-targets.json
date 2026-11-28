@@ -14,5 +14,13 @@
     },
     "theorem_id": "8684af4e-46ad-44de-929e-2e7646efff8f",
     "environment": "777aaa61dcd2a1258d2b4962dbe983ede4d23b2e"
+  },
+  {
+    "record": {
+      "id": "urn:xeroth-atlas:statement:2ddb52ad-4022-503f-9d7a-b1f29544d429",
+      "revision": "b5c1f177fcb4d38cbc2b60ac33fc3a9ae50ce7c1eb6d0a3391bf1c00b9a586f6"
+    },
+    "theorem_id": "1f8cd0be-fd9d-4305-a0b5-6600edac5944",
+    "environment": "0df444a360eaa60ab8c11dca51a86af692955474"
   }
 ]

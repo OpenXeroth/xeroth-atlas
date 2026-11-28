@@ -56,6 +56,12 @@ export async function query(env, path, params) {
     );
     return {
       record: JSON.parse(r.body),
+      related_contributions: await all(
+        env,
+        "SELECT DISTINCT v.id,v.revision,v.title,v.kind FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision WHERE e.target=? AND e.consumed=? AND v.kind IN ('interpretation','investigation','review_decision','mission_link') ORDER BY v.seq DESC LIMIT 20",
+        r.id,
+        r.revision,
+      ),
       checked_evidence: await all(
         env,
         "SELECT DISTINCT v.id,v.revision,v.title FROM heads h JOIN revisions v USING(id,revision) JOIN relations e ON e.id=v.id AND e.revision=v.revision WHERE e.target=? AND e.consumed=? AND v.kind='evidence' AND json_extract(v.status,'$.atlas_proof_check')='replayed' AND NOT EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=v.id AND q.revision=v.revision)",
@@ -90,7 +96,20 @@ export async function query(env, path, params) {
         id,
       );
       insist(m, "Unknown public mission link", 404);
-      return { ...m, checkpoint: cp };
+      const link = await first(
+        env,
+        "SELECT id,revision FROM linked_targets WHERE request=?",
+        id,
+      );
+      const association = link ? await current(link.id, link.revision) : null;
+      return {
+        ...m,
+        association: link,
+        observations: association?.observations || [],
+        freshness: association?.freshness || null,
+        public_theorem: "https://prove2.me/theorems/" + m.target,
+        checkpoint: cp,
+      };
     }
     let r = await current(id, sub === "revisions" ? rev : null);
     if (!r && ["records", "proofs"].includes(group)) {
@@ -314,6 +333,20 @@ export async function query(env, path, params) {
       args.push(val);
     }
   }
+  for (const [key, field] of [
+    ["prerequisite", "prerequisites"],
+    ["resources", "resources"],
+  ]) {
+    const term = params.get(key);
+    if (term) {
+      where.push(
+        "instr(lower(json_extract(r.body,'$.content.opportunity." +
+          field +
+          "')),lower(?))>0",
+      );
+      args.push(term);
+    }
+  }
   const rows = await all(
     env,
     "WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,r.status FROM revisions r JOIN h USING(id,seq) WHERE " +
@@ -354,17 +387,37 @@ export async function librarySearch(env, params) {
     "Unknown complete snapshot",
     404,
   );
+  const limit = Number(params.get("limit") || 24);
+  insist(
+    Number.isSafeInteger(limit) && limit >= 1 && limit <= 100,
+    "Invalid page size",
+    400,
+  );
+  const conditions = ["snapshot=?", "n>?"],
+    args = [snapshot, after];
+  for (const k of ["kind", "environment"]) {
+    const value = params.get(k);
+    if (value) {
+      conditions.push(k + "=?");
+      args.push(value);
+    }
+  }
+  if (q) {
+    conditions.push("(name LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+    const prefix = q.replace(/[\\%_]/g, (x) => "\\" + x) + "%";
+    args.push(prefix, prefix);
+  }
   const rows = await all(
     await catalogue(env, snapshot),
-    "SELECT n,atlas_id AS id,kind,name,title,environment FROM library_items WHERE snapshot=? AND n>? AND (name LIKE ? OR title LIKE ?) ORDER BY n LIMIT 25",
-    snapshot,
-    after,
-    q + "%",
-    q + "%",
+    "SELECT n,atlas_id AS id,kind,name,title,environment FROM library_items WHERE " +
+      conditions.join(" AND ") +
+      " ORDER BY n LIMIT ?",
+    ...args,
+    limit + 1,
   );
   return {
-    results: rows.slice(0, 24),
-    next: rows.length > 24 ? rows[23].n : null,
+    results: rows.slice(0, limit),
+    next: rows.length > limit ? rows[limit - 1].n : null,
     snapshot,
   };
 }

@@ -1,0 +1,2110 @@
+{
+  "commit": "3574fbf23063ba2fdaf0e30ba2ce96c566615b8d",
+  "scope": "Tracked Aether2 paper record directories. Counts describe files, without asserting admission or review.",
+  "components": [
+    {
+      "treatment": "extract",
+      "component": "Revision identities, pinned mathematical evidence, citations and correction lineage"
+    },
+    {
+      "treatment": "adapt",
+      "component": "Public site, read tools, authoring desk, watcher and human-owned mission packages"
+    },
+    {
+      "treatment": "reference",
+      "component": "Third-party scientific publications and externally retained historical bytes"
+    },
+    {
+      "treatment": "retain privately",
+      "component": "Historical Git history, account state, draft proposals, operational credentials and correspondence"
+    },
+    {
+      "treatment": "exclude",
+      "component": "Dataset bytes, model weights, raw empirical runs and paper-reading campaign launchers"
+    }
+  ],
+  "papers": [
+    {
+      "id": "0709.3003",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 24,
+        "formal source or commentary": 6,
+        "results": 15
+      }
+    },
+    {
+      "id": "0803.2257",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 44,
+        "formal source or commentary": 6,
+        "results": 83
+      }
+    },
+    {
+      "id": "0810.5751",
+      "files": {
+        "research notes and other references": 14,
+        "claims": 22,
+        "formal source or commentary": 6,
+        "results": 12
+      }
+    },
+    {
+      "id": "0812.1178",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 23,
+        "formal source or commentary": 6,
+        "results": 26
+      }
+    },
+    {
+      "id": "1003.4724",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 18,
+        "formal source or commentary": 6,
+        "results": 13
+      }
+    },
+    {
+      "id": "1007.0377",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 18,
+        "formal source or commentary": 6,
+        "results": 18
+      }
+    },
+    {
+      "id": "1102.5750",
+      "files": {
+        "research notes and other references": 15,
+        "claims": 66,
+        "formal source or commentary": 7,
+        "results": 44
+      }
+    },
+    {
+      "id": "1110.5134",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 55,
+        "formal source or commentary": 6,
+        "results": 24
+      }
+    },
+    {
+      "id": "1203.4626",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 47
+      }
+    },
+    {
+      "id": "1203.5871",
+      "files": {
+        "research notes and other references": 12,
+        "claims": 385,
+        "formal source or commentary": 7,
+        "results": 1067
+      }
+    },
+    {
+      "id": "1207.6053",
+      "files": {
+        "research notes and other references": 11,
+        "claims": 196,
+        "formal source or commentary": 7,
+        "results": 149
+      }
+    },
+    {
+      "id": "1302.0161",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 24,
+        "formal source or commentary": 6,
+        "results": 12
+      }
+    },
+    {
+      "id": "1303.0923",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 19,
+        "formal source or commentary": 6,
+        "results": 15
+      }
+    },
+    {
+      "id": "1310.4241",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 22,
+        "formal source or commentary": 6,
+        "results": 17
+      }
+    },
+    {
+      "id": "1311.4787",
+      "files": {
+        "research notes and other references": 16,
+        "claims": 41,
+        "formal source or commentary": 18,
+        "results": 134
+      }
+    },
+    {
+      "id": "1401.4612",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 43,
+        "results": 29
+      }
+    },
+    {
+      "id": "1401.6606",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 38,
+        "results": 35
+      }
+    },
+    {
+      "id": "1407.1065",
+      "files": {
+        "research notes and other references": 10,
+        "claims": 309,
+        "formal source or commentary": 7,
+        "results": 136
+      }
+    },
+    {
+      "id": "1408.1879",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 17,
+        "formal source or commentary": 6,
+        "results": 16
+      }
+    },
+    {
+      "id": "1408.2056",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 30,
+        "results": 4
+      }
+    },
+    {
+      "id": "1410.1465",
+      "files": {
+        "research notes and other references": 11,
+        "claims": 185,
+        "formal source or commentary": 7,
+        "results": 89
+      }
+    },
+    {
+      "id": "1503.02159",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 6,
+        "formal source or commentary": 6,
+        "results": 5
+      }
+    },
+    {
+      "id": "1504.01000",
+      "files": {
+        "research notes and other references": 8,
+        "claims": 68,
+        "formal source or commentary": 6,
+        "results": 50
+      }
+    },
+    {
+      "id": "1506.04764",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 16,
+        "formal source or commentary": 6,
+        "results": 21
+      }
+    },
+    {
+      "id": "1506.07229",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 32,
+        "formal source or commentary": 6,
+        "results": 24
+      }
+    },
+    {
+      "id": "1507.03491",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 28,
+        "formal source or commentary": 6,
+        "results": 21
+      }
+    },
+    {
+      "id": "1510.02920",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 22,
+        "formal source or commentary": 6,
+        "results": 15
+      }
+    },
+    {
+      "id": "1511.04766",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 16,
+        "results": 15
+      }
+    },
+    {
+      "id": "1601.06078",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 55,
+        "formal source or commentary": 6,
+        "results": 51
+      }
+    },
+    {
+      "id": "1602.01541",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 35,
+        "results": 4
+      }
+    },
+    {
+      "id": "1605.04704",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 34,
+        "formal source or commentary": 6,
+        "results": 16
+      }
+    },
+    {
+      "id": "1606.00062",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 23,
+        "formal source or commentary": 6,
+        "results": 29
+      }
+    },
+    {
+      "id": "1606.07694",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 12,
+        "formal source or commentary": 6,
+        "results": 10
+      }
+    },
+    {
+      "id": "1611.09952",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 15,
+        "formal source or commentary": 6,
+        "results": 14
+      }
+    },
+    {
+      "id": "1704.06584",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 52,
+        "formal source or commentary": 6,
+        "results": 60
+      }
+    },
+    {
+      "id": "1705.08274",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 48,
+        "formal source or commentary": 6,
+        "results": 129
+      }
+    },
+    {
+      "id": "1706.02824",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 57,
+        "formal source or commentary": 6,
+        "results": 33
+      }
+    },
+    {
+      "id": "1706.09369",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 28,
+        "results": 7
+      }
+    },
+    {
+      "id": "1706.10069",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 37,
+        "results": 50
+      }
+    },
+    {
+      "id": "1707.02146",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 22,
+        "formal source or commentary": 6,
+        "results": 18
+      }
+    },
+    {
+      "id": "1801.00461",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "formal source or commentary": 6,
+        "results": 36
+      }
+    },
+    {
+      "id": "1801.08901",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 26,
+        "results": 28
+      }
+    },
+    {
+      "id": "1801.09005",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "results": 51
+      }
+    },
+    {
+      "id": "1802.03690",
+      "files": {
+        "research notes and other references": 22,
+        "claims": 60,
+        "formal source or commentary": 7,
+        "results": 37
+      }
+    },
+    {
+      "id": "1803.10134",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 35,
+        "results": 26
+      }
+    },
+    {
+      "id": "1805.08651",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 68,
+        "formal source or commentary": 7,
+        "results": 31
+      }
+    },
+    {
+      "id": "1805.11122",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "results": 28
+      }
+    },
+    {
+      "id": "1807.03157",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 26,
+        "results": 22
+      }
+    },
+    {
+      "id": "1807.03858",
+      "files": {
+        "research notes and other references": 17,
+        "claims": 148,
+        "formal source or commentary": 7,
+        "results": 81
+      }
+    },
+    {
+      "id": "1808.00529",
+      "files": {
+        "research notes and other references": 17,
+        "claims": 2755,
+        "formal source or commentary": 7,
+        "results": 7354
+      }
+    },
+    {
+      "id": "1808.03267",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 24,
+        "formal source or commentary": 6,
+        "results": 14
+      }
+    },
+    {
+      "id": "1809.10262",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 26,
+        "formal source or commentary": 6,
+        "results": 20
+      }
+    },
+    {
+      "id": "1810.02867",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 41,
+        "formal source or commentary": 6,
+        "results": 29
+      }
+    },
+    {
+      "id": "1811.00800",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 24,
+        "formal source or commentary": 6,
+        "results": 33
+      }
+    },
+    {
+      "id": "1811.02017",
+      "files": {
+        "research notes and other references": 17,
+        "claims": 129,
+        "formal source or commentary": 7,
+        "results": 70
+      }
+    },
+    {
+      "id": "1811.12359",
+      "files": {
+        "research notes and other references": 14,
+        "claims": 2706,
+        "formal source or commentary": 7,
+        "results": 4673
+      }
+    },
+    {
+      "id": "1812.05498",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 57,
+        "results": 75
+      }
+    },
+    {
+      "id": "1901.08703",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 26,
+        "formal source or commentary": 6,
+        "results": 21
+      }
+    },
+    {
+      "id": "1902.09229",
+      "files": {
+        "research notes and other references": 10,
+        "claims": 200,
+        "formal source or commentary": 7,
+        "results": 183
+      }
+    },
+    {
+      "id": "1903.05480",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 237,
+        "formal source or commentary": 7,
+        "results": 196
+      }
+    },
+    {
+      "id": "1904.06019",
+      "files": {
+        "research notes and other references": 16,
+        "claims": 97,
+        "formal source or commentary": 7,
+        "results": 80
+      }
+    },
+    {
+      "id": "1904.10695",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 30,
+        "formal source or commentary": 6,
+        "results": 21
+      }
+    },
+    {
+      "id": "1905.03222",
+      "files": {
+        "research notes and other references": 25,
+        "claims": 320,
+        "formal source or commentary": 7,
+        "results": 488
+      }
+    },
+    {
+      "id": "1906.01675",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 14,
+        "results": 11
+      }
+    },
+    {
+      "id": "1906.02008",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 27,
+        "formal source or commentary": 6,
+        "results": 18
+      }
+    },
+    {
+      "id": "1906.02603",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 35,
+        "formal source or commentary": 6,
+        "results": 22
+      }
+    },
+    {
+      "id": "1906.02736",
+      "files": {
+        "research notes and other references": 5,
+        "claims": 51,
+        "formal source or commentary": 6,
+        "results": 35
+      }
+    },
+    {
+      "id": "1906.08253",
+      "files": {
+        "research notes and other references": 16,
+        "claims": 89,
+        "formal source or commentary": 7,
+        "results": 65
+      }
+    },
+    {
+      "id": "1907.04809",
+      "files": {
+        "research notes and other references": 8,
+        "claims": 245,
+        "formal source or commentary": 7,
+        "results": 184
+      }
+    },
+    {
+      "id": "1907.08816",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 30,
+        "results": 21
+      }
+    },
+    {
+      "id": "1909.04681",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 29,
+        "formal source or commentary": 6,
+        "results": 32
+      }
+    },
+    {
+      "id": "1910.03193",
+      "files": {
+        "research notes and other references": 26,
+        "claims": 168,
+        "formal source or commentary": 7,
+        "results": 204
+      }
+    },
+    {
+      "id": "1911.02192",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 17,
+        "results": 2
+      }
+    },
+    {
+      "id": "1911.08251",
+      "files": {
+        "research notes and other references": 25,
+        "claims": 616,
+        "formal source or commentary": 7,
+        "results": 1296
+      }
+    },
+    {
+      "id": "1912.10252",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "formal source or commentary": 6,
+        "results": 34
+      }
+    },
+    {
+      "id": "2001.03233",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 21,
+        "results": 10
+      }
+    },
+    {
+      "id": "2001.06227",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "formal source or commentary": 6,
+        "results": 29
+      }
+    },
+    {
+      "id": "2003.13288",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 19,
+        "formal source or commentary": 6,
+        "results": 13
+      }
+    },
+    {
+      "id": "2004.01806",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 160,
+        "formal source or commentary": 7,
+        "results": 68
+      }
+    },
+    {
+      "id": "2005.04287",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 23,
+        "formal source or commentary": 6,
+        "results": 21
+      }
+    },
+    {
+      "id": "2005.10242",
+      "files": {
+        "research notes and other references": 10,
+        "claims": 2896,
+        "formal source or commentary": 7,
+        "results": 2937
+      }
+    },
+    {
+      "id": "2005.10243",
+      "files": {
+        "research notes and other references": 22,
+        "claims": 581,
+        "formal source or commentary": 7,
+        "results": 997
+      }
+    },
+    {
+      "id": "2006.02108",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 34,
+        "results": 28
+      }
+    },
+    {
+      "id": "2006.05576",
+      "files": {
+        "research notes and other references": 21,
+        "claims": 138,
+        "formal source or commentary": 7,
+        "results": 111
+      }
+    },
+    {
+      "id": "2006.10742",
+      "files": {
+        "research notes and other references": 10,
+        "claims": 171,
+        "formal source or commentary": 7,
+        "results": 160
+      }
+    },
+    {
+      "id": "2006.16144",
+      "files": {
+        "research notes and other references": 12,
+        "claims": 153,
+        "formal source or commentary": 7,
+        "results": 159
+      }
+    },
+    {
+      "id": "2007.00810",
+      "files": {
+        "research notes and other references": 22,
+        "claims": 58,
+        "formal source or commentary": 7,
+        "results": 40
+      }
+    },
+    {
+      "id": "2007.14527",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 151,
+        "formal source or commentary": 7,
+        "results": 97
+      }
+    },
+    {
+      "id": "2008.10150",
+      "files": {
+        "research notes and other references": 7,
+        "claims": 62,
+        "formal source or commentary": 7,
+        "results": 32
+      }
+    },
+    {
+      "id": "2009.12420",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 46,
+        "formal source or commentary": 6,
+        "results": 28
+      }
+    },
+    {
+      "id": "2010.07110",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 14,
+        "results": 18
+      }
+    },
+    {
+      "id": "2011.03506",
+      "files": {
+        "research notes and other references": 23,
+        "claims": 45,
+        "formal source or commentary": 6,
+        "results": 50
+      }
+    },
+    {
+      "id": "2011.11825",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 38,
+        "formal source or commentary": 6,
+        "results": 34
+      }
+    },
+    {
+      "id": "2012.05254",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 43,
+        "formal source or commentary": 6,
+        "results": 64
+      }
+    },
+    {
+      "id": "2012.08465",
+      "files": {
+        "research notes and other references": 26,
+        "claims": 75,
+        "formal source or commentary": 7,
+        "results": 39
+      }
+    },
+    {
+      "id": "2101.06379",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "results": 16
+      }
+    },
+    {
+      "id": "2101.12398",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 20,
+        "results": 7
+      }
+    },
+    {
+      "id": "2102.06810",
+      "files": {
+        "research notes and other references": 16,
+        "claims": 370,
+        "formal source or commentary": 7,
+        "results": 975
+      }
+    },
+    {
+      "id": "2102.08817",
+      "files": {
+        "research notes and other references": 17,
+        "claims": 221,
+        "formal source or commentary": 7,
+        "results": 240
+      }
+    },
+    {
+      "id": "2102.08850",
+      "files": {
+        "research notes and other references": 14,
+        "claims": 214,
+        "formal source or commentary": 7,
+        "results": 511
+      }
+    },
+    {
+      "id": "2102.09618",
+      "files": {
+        "research notes and other references": 25,
+        "claims": 586,
+        "formal source or commentary": 7,
+        "results": 257
+      }
+    },
+    {
+      "id": "2103.02059",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 27,
+        "results": 36
+      }
+    },
+    {
+      "id": "2104.08279",
+      "files": {
+        "research notes and other references": 7,
+        "claims": 79,
+        "formal source or commentary": 7,
+        "results": 88
+      }
+    },
+    {
+      "id": "2104.11379",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "results": 7
+      }
+    },
+    {
+      "id": "2105.02375",
+      "files": {
+        "research notes and other references": 15,
+        "claims": 152,
+        "formal source or commentary": 7,
+        "results": 90
+      }
+    },
+    {
+      "id": "2105.07250",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 49,
+        "formal source or commentary": 6,
+        "results": 50
+      }
+    },
+    {
+      "id": "2106.00170",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 34,
+        "results": 24
+      }
+    },
+    {
+      "id": "2106.04156",
+      "files": {
+        "research notes and other references": 16,
+        "claims": 206,
+        "formal source or commentary": 7,
+        "results": 119
+      }
+    },
+    {
+      "id": "2106.04619",
+      "files": {
+        "research notes and other references": 10,
+        "claims": 313,
+        "formal source or commentary": 7,
+        "results": 3527
+      }
+    },
+    {
+      "id": "2106.13890",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 41,
+        "results": 40
+      }
+    },
+    {
+      "id": "2107.07562",
+      "files": {
+        "research notes and other references": 13,
+        "claims": 163,
+        "formal source or commentary": 7,
+        "results": 83
+      }
+    },
+    {
+      "id": "2108.02600",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 25,
+        "formal source or commentary": 6,
+        "results": 19
+      }
+    },
+    {
+      "id": "2109.09093",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 29,
+        "results": 8
+      }
+    },
+    {
+      "id": "2110.01052",
+      "files": {
+        "research notes and other references": 25,
+        "claims": 176,
+        "formal source or commentary": 7,
+        "results": 186
+      }
+    },
+    {
+      "id": "2110.09348",
+      "files": {
+        "research notes and other references": 17,
+        "claims": 114,
+        "formal source or commentary": 7,
+        "results": 82
+      }
+    },
+    {
+      "id": "2111.09089",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 29,
+        "formal source or commentary": 6,
+        "results": 29
+      }
+    },
+    {
+      "id": "2112.13494",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 41,
+        "results": 31
+      }
+    },
+    {
+      "id": "2201.05558",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 93,
+        "formal source or commentary": 6,
+        "results": 101
+      }
+    },
+    {
+      "id": "2202.13415",
+      "files": {
+        "research notes and other references": 19,
+        "claims": 49,
+        "formal source or commentary": 7,
+        "results": 62
+      }
+    },
+    {
+      "id": "2205.08142",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 30,
+        "results": 26
+      }
+    },
+    {
+      "id": "2205.09234",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 23,
+        "formal source or commentary": 6,
+        "results": 15
+      }
+    },
+    {
+      "id": "2205.09423",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "formal source or commentary": 6,
+        "results": 32
+      }
+    },
+    {
+      "id": "2205.11508",
+      "files": {
+        "research notes and other references": 13,
+        "claims": 222,
+        "formal source or commentary": 7,
+        "results": 92
+      }
+    },
+    {
+      "id": "2206.02574",
+      "files": {
+        "research notes and other references": 27,
+        "claims": 460,
+        "formal source or commentary": 7,
+        "results": 451
+      }
+    },
+    {
+      "id": "2207.00254",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 6,
+        "results": 5
+      }
+    },
+    {
+      "id": "2208.02814",
+      "files": {
+        "research notes and other references": 11,
+        "claims": 172,
+        "formal source or commentary": 7,
+        "results": 352
+      }
+    },
+    {
+      "id": "2208.08401",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 27,
+        "results": 3
+      }
+    },
+    {
+      "id": "2208.11684",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 27,
+        "results": 14
+      }
+    },
+    {
+      "id": "2210.02565",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 37,
+        "formal source or commentary": 6,
+        "results": 35
+      }
+    },
+    {
+      "id": "2210.03613",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 16,
+        "formal source or commentary": 6,
+        "results": 23
+      }
+    },
+    {
+      "id": "2210.14707",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 131,
+        "formal source or commentary": 7,
+        "results": 87
+      }
+    },
+    {
+      "id": "2211.00175",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 23,
+        "results": 17
+      }
+    },
+    {
+      "id": "2212.00597",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 24,
+        "results": 5
+      }
+    },
+    {
+      "id": "2304.11233",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 41,
+        "results": 10
+      }
+    },
+    {
+      "id": "2305.14229",
+      "files": {
+        "research notes and other references": 28,
+        "claims": 83,
+        "formal source or commentary": 7,
+        "results": 41
+      }
+    },
+    {
+      "id": "2306.03871",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 15,
+        "results": 22
+      }
+    },
+    {
+      "id": "2307.05129",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 16,
+        "results": 7
+      }
+    },
+    {
+      "id": "2308.10597",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "results": 24
+      }
+    },
+    {
+      "id": "2308.14427",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 14,
+        "results": 8
+      }
+    },
+    {
+      "id": "2309.05300",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 48,
+        "results": 46
+      }
+    },
+    {
+      "id": "2309.10620",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 18,
+        "results": 1
+      }
+    },
+    {
+      "id": "2310.04423",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 40,
+        "results": 36
+      }
+    },
+    {
+      "id": "2310.05742",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "results": 8
+      }
+    },
+    {
+      "id": "2310.11257",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 25,
+        "results": 25
+      }
+    },
+    {
+      "id": "2311.00566",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 64,
+        "results": 87
+      }
+    },
+    {
+      "id": "2311.04243",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 21,
+        "results": 7
+      }
+    },
+    {
+      "id": "2311.09118",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 42,
+        "results": 52
+      }
+    },
+    {
+      "id": "2311.17874",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "results": 14
+      }
+    },
+    {
+      "id": "2401.06225",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 40,
+        "results": 10
+      }
+    },
+    {
+      "id": "2401.06230",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 15,
+        "formal source or commentary": 6,
+        "results": 3
+      }
+    },
+    {
+      "id": "2401.10389",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 38,
+        "results": 21
+      }
+    },
+    {
+      "id": "2402.10877",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 142,
+        "formal source or commentary": 7,
+        "results": 64
+      }
+    },
+    {
+      "id": "2403.11396",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 19,
+        "results": 8
+      }
+    },
+    {
+      "id": "2403.12154",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "results": 57
+      }
+    },
+    {
+      "id": "2405.00432",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 27,
+        "results": 26
+      }
+    },
+    {
+      "id": "2405.02007",
+      "files": {
+        "research notes and other references": 8,
+        "claims": 86,
+        "formal source or commentary": 6,
+        "results": 63
+      }
+    },
+    {
+      "id": "2405.04662",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 23,
+        "results": 7
+      }
+    },
+    {
+      "id": "2405.07987",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 40,
+        "results": 14
+      }
+    },
+    {
+      "id": "2405.10327",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 27,
+        "formal source or commentary": 6,
+        "results": 11
+      }
+    },
+    {
+      "id": "2405.15536",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 20,
+        "formal source or commentary": 6,
+        "results": 11
+      }
+    },
+    {
+      "id": "2405.18043",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 38,
+        "results": 79
+      }
+    },
+    {
+      "id": "2406.06129",
+      "files": {
+        "research notes and other references": 3,
+        "claims": 10,
+        "formal source or commentary": 6,
+        "results": 9
+      }
+    },
+    {
+      "id": "2406.09211",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 31,
+        "results": 81
+      }
+    },
+    {
+      "id": "2407.15337",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 44,
+        "results": 18
+      }
+    },
+    {
+      "id": "2408.05811",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 27,
+        "results": 22
+      }
+    },
+    {
+      "id": "2409.06259",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 44,
+        "results": 68
+      }
+    },
+    {
+      "id": "2409.07200",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 34,
+        "results": 61
+      }
+    },
+    {
+      "id": "2409.19422",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 41,
+        "results": 27
+      }
+    },
+    {
+      "id": "2410.03060",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "results": 20
+      }
+    },
+    {
+      "id": "2410.06069",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 37,
+        "results": 18
+      }
+    },
+    {
+      "id": "2411.08197",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "results": 9
+      }
+    },
+    {
+      "id": "2412.00290",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 44,
+        "results": 65
+      }
+    },
+    {
+      "id": "2412.03183",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 34,
+        "formal source or commentary": 6,
+        "results": 20
+      }
+    },
+    {
+      "id": "2412.13833",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 46,
+        "results": 6
+      }
+    },
+    {
+      "id": "2501.05837",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 29,
+        "formal source or commentary": 6,
+        "results": 33
+      }
+    },
+    {
+      "id": "2502.04807",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 71,
+        "results": 145
+      }
+    },
+    {
+      "id": "2502.09075",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 26,
+        "results": 22
+      }
+    },
+    {
+      "id": "2502.10546",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 38,
+        "results": 20
+      }
+    },
+    {
+      "id": "2503.03115",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "results": 12
+      }
+    },
+    {
+      "id": "2503.15013",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 41,
+        "results": 19
+      }
+    },
+    {
+      "id": "2504.15899",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 27,
+        "results": 16
+      }
+    },
+    {
+      "id": "2506.01379",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 30,
+        "results": 35
+      }
+    },
+    {
+      "id": "2506.01622",
+      "files": {
+        "research notes and other references": 30,
+        "claims": 47,
+        "formal source or commentary": 7,
+        "results": 53
+      }
+    },
+    {
+      "id": "2507.06797",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 16,
+        "results": 26
+      }
+    },
+    {
+      "id": "2507.09872",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 24,
+        "results": 47
+      }
+    },
+    {
+      "id": "2507.15035",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "formal source or commentary": 6,
+        "results": 23
+      }
+    },
+    {
+      "id": "2507.16431",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "formal source or commentary": 6,
+        "results": 14
+      }
+    },
+    {
+      "id": "2507.18491",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 46,
+        "results": 7
+      }
+    },
+    {
+      "id": "2508.11470",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "results": 29
+      }
+    },
+    {
+      "id": "2508.19185",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 20,
+        "results": 15
+      }
+    },
+    {
+      "id": "2509.26304",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "results": 19
+      }
+    },
+    {
+      "id": "2510.13406",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 23,
+        "results": 8
+      }
+    },
+    {
+      "id": "2510.24512",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 68,
+        "results": 71
+      }
+    },
+    {
+      "id": "2511.07822",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 31,
+        "results": 5
+      }
+    },
+    {
+      "id": "2511.08544",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 79,
+        "results": 56
+      }
+    },
+    {
+      "id": "2511.16091",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "results": 20
+      }
+    },
+    {
+      "id": "2512.17048",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 36,
+        "results": 18
+      }
+    },
+    {
+      "id": "2512.24497",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 83,
+        "results": 94
+      }
+    },
+    {
+      "id": "2601.01813",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 35,
+        "results": 23
+      }
+    },
+    {
+      "id": "2602.03146",
+      "files": {
+        "research notes and other references": 12,
+        "claims": 123,
+        "formal source or commentary": 7,
+        "results": 113
+      }
+    },
+    {
+      "id": "2602.03229",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 37,
+        "results": 24
+      }
+    },
+    {
+      "id": "2602.04631",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 54,
+        "results": 49
+      }
+    },
+    {
+      "id": "2602.07094",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 236,
+        "formal source or commentary": 6,
+        "results": 96
+      }
+    },
+    {
+      "id": "2602.11197",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 27,
+        "formal source or commentary": 6,
+        "results": 15
+      }
+    },
+    {
+      "id": "2602.14486",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 67,
+        "results": 51
+      }
+    },
+    {
+      "id": "2602.16537",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 48,
+        "results": 3
+      }
+    },
+    {
+      "id": "2602.23353",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 64,
+        "results": 66
+      }
+    },
+    {
+      "id": "2603.04163",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 23,
+        "results": 44
+      }
+    },
+    {
+      "id": "2603.04314",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 31,
+        "results": 77
+      }
+    },
+    {
+      "id": "2603.23205",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 38,
+        "results": 254
+      }
+    },
+    {
+      "id": "2604.13492",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 17,
+        "results": 16
+      }
+    },
+    {
+      "id": "2604.18572",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 68,
+        "results": 89
+      }
+    },
+    {
+      "id": "2604.20122",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 46,
+        "results": 33
+      }
+    },
+    {
+      "id": "2605.13566",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 26,
+        "results": 33
+      }
+    },
+    {
+      "id": "2605.26379",
+      "files": {
+        "research notes and other references": 11,
+        "claims": 109,
+        "formal source or commentary": 6,
+        "results": 115
+      }
+    },
+    {
+      "id": "2605.26973",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 25,
+        "results": 60
+      }
+    },
+    {
+      "id": "2606.00706",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "results": 48
+      }
+    },
+    {
+      "id": "2606.11190",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 55,
+        "results": 68
+      }
+    },
+    {
+      "id": "2606.14486",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 26,
+        "formal source or commentary": 6,
+        "results": 20
+      }
+    },
+    {
+      "id": "2606.27014",
+      "files": {
+        "research notes and other references": 14,
+        "claims": 89,
+        "formal source or commentary": 7,
+        "results": 60
+      }
+    },
+    {
+      "id": "2607.07737",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 18,
+        "results": 27
+      }
+    },
+    {
+      "id": "2607.22430",
+      "files": {
+        "research notes and other references": 7,
+        "claims": 42,
+        "formal source or commentary": 6,
+        "results": 39
+      }
+    },
+    {
+      "id": "2608.05214",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 28,
+        "formal source or commentary": 6,
+        "results": 25
+      }
+    },
+    {
+      "id": "2609.09390",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 18,
+        "results": 15
+      }
+    },
+    {
+      "id": "2609.11894",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 60,
+        "results": 134
+      }
+    },
+    {
+      "id": "2609.31161",
+      "files": {
+        "research notes and other references": 13,
+        "claims": 66,
+        "formal source or commentary": 6,
+        "results": 71
+      }
+    },
+    {
+      "id": "2610.09411",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 71,
+        "results": 65
+      }
+    },
+    {
+      "id": "2610.09457",
+      "files": {
+        "research notes and other references": 9,
+        "claims": 423,
+        "formal source or commentary": 7,
+        "results": 1005
+      }
+    },
+    {
+      "id": "2610.12781",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 55,
+        "results": 103
+      }
+    },
+    {
+      "id": "2610.26918",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 37,
+        "results": 46
+      }
+    },
+    {
+      "id": "2610.39302",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 79,
+        "formal source or commentary": 6,
+        "results": 160
+      }
+    },
+    {
+      "id": "2611.11460",
+      "files": {
+        "research notes and other references": 7,
+        "claims": 59,
+        "formal source or commentary": 7,
+        "results": 63
+      }
+    },
+    {
+      "id": "2611.12137",
+      "files": {
+        "research notes and other references": 11,
+        "claims": 58,
+        "formal source or commentary": 6,
+        "results": 97
+      }
+    },
+    {
+      "id": "2611.14124",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 36,
+        "results": 96
+      }
+    },
+    {
+      "id": "2611.16182",
+      "files": {
+        "research notes and other references": 13,
+        "claims": 33,
+        "formal source or commentary": 7,
+        "results": 51
+      }
+    },
+    {
+      "id": "2611.20000",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 72,
+        "results": 118
+      }
+    },
+    {
+      "id": "2611.22943",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 25,
+        "results": 23
+      }
+    },
+    {
+      "id": "cond-mat_0004049",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 24,
+        "formal source or commentary": 6,
+        "results": 36
+      }
+    },
+    {
+      "id": "cond-mat_0107384",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 33,
+        "formal source or commentary": 6,
+        "results": 36
+      }
+    },
+    {
+      "id": "cond-mat_0408017",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 59,
+        "results": 18
+      }
+    },
+    {
+      "id": "cond-mat_0408414",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 32,
+        "formal source or commentary": 6,
+        "results": 43
+      }
+    },
+    {
+      "id": "cond-mat_9907145",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 20,
+        "formal source or commentary": 6,
+        "results": 12
+      }
+    },
+    {
+      "id": "math-ph_0108008",
+      "files": {
+        "research notes and other references": 6,
+        "claims": 10,
+        "formal source or commentary": 6,
+        "results": 16
+      }
+    },
+    {
+      "id": "physics_0610143",
+      "files": {
+        "research notes and other references": 4,
+        "claims": 17,
+        "formal source or commentary": 6,
+        "results": 9
+      }
+    }
+  ]
+}

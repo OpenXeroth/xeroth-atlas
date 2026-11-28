@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "changes": [
+    {
+      "record": "b5c1f177fcb4d38cbc2b60ac33fc3a9ae50ce7c1eb6d0a3391bf1c00b9a586f6",
+      "base": null,
+      "status": {
+        "origin": "imported_formalpedia",
+        "publication": "imported_public_record",
+        "atlas_proof_check": "not_requested",
+        "source_correspondence": "not_reviewed",
+        "review": "unreviewed",
+        "novelty": "not_assessed"
+      }
+    },
+    {
+      "record": "b1124820755c4703d4a65c5ecaef1bf3e1cebfadd4a7f65b464064b2ff5239f2",
+      "base": null,
+      "status": {
+        "origin": "imported_formalpedia",
+        "publication": "imported_public_record",
+        "atlas_proof_check": "not_requested",
+        "source_correspondence": "not_reviewed",
+        "review": "unreviewed",
+        "novelty": "not_assessed"
+      }
+    },
+    {
+      "record": "a7ad4182fc92405869756a82f178ae4750f258627c508f9fe3cc0ca0224c42cc",
+      "base": null,
+      "status": {
+        "origin": "migrated_aether",
+        "publication": "imported_public_record",
+        "atlas_proof_check": "not_requested",
+        "source_correspondence": "qualified",
+        "review": "unreviewed",
+        "novelty": "not_assessed"
+      }
+    }
+  ],
+  "observations": [
+    {
+      "target": {
+        "id": "urn:xeroth-atlas:statement:2ddb52ad-4022-503f-9d7a-b1f29544d429",
+        "revision": "b5c1f177fcb4d38cbc2b60ac33fc3a9ae50ce7c1eb6d0a3391bf1c00b9a586f6"
+      },
+      "observed_at": "2026-11-28T18:10:06.781873+00:00",
+      "last_success_at": "2026-11-28T18:10:06.781873+00:00",
+      "source_generated_at": "2026-11-27T06:50:06.888332+00:00",
+      "raw_status": "Proved",
+      "availability": "observed",
+      "source": "https://prove2.me/theorems/1f8cd0be-fd9d-4305-a0b5-6600edac5944",
+      "snapshot": "627eb1723e317cb70e78faccd41396ac0f5287d4"
+    }
+  ]
+}

@@ -132,6 +132,7 @@ def retain(args):
             tarfile.open(fileobj=response, mode="r|gz") as tar,
         ):
             for f in tar:
+                tar.members.clear()
                 prefix = "formalpedia-" + snapshot + "/"
                 if (
                     f.isfile()

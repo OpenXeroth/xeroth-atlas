@@ -82,6 +82,9 @@ def main():
 
     prove2me.options(subs)
     args = p.parse_args()
+    if args.action == "prepare-items":
+        print(json.dumps(prove2me.populate(args), indent=2))
+        return
     if args.action == "prepare-proposal":
         print(json.dumps(prove2me.prepare(args), indent=2))
         return
@@ -114,8 +117,16 @@ def main():
         else:
             formalpedia.ingest(args)
     elif args.action == "migrate-aether":
+        from .selected import convert
+
+        converter = (
+            convert
+            if json.loads(args.manifest.read_bytes()).get("selection")
+            == "correspondence"
+            else generate
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            report = generate(
+            report = converter(
                 args.source, args.manifest, Path(tmp) if args.dry_run else args.output
             )
         print(json.dumps(report, indent=2))

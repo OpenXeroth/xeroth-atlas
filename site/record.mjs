@@ -64,7 +64,12 @@ export function words(value, label, max = 8000) {
   return text;
 }
 export function external(value) {
-  const url = new URL(value);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Failure(422, "Supply a public HTTPS source");
+  }
   insist(
     url.protocol === "https:" && !url.username && !url.password,
     "Supply a public HTTPS source",

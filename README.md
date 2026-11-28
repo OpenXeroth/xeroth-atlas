@@ -32,3 +32,11 @@ For each output pixel, the observed mean transmission amplitude equals the true 
 The independent algebra example credits @wamlart for its statement and solution. Its exported statement contains a proof placeholder. The solution has its own identity and checksum. [Original theorem](https://prove2.me/theorems/8684af4e-46ad-44de-929e-2e7646efff8f)
 
 [Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Specification](docs/specification.md) · [Origin and rights](NOTICE)
+
+## Public service
+
+[Browse Atlas](https://atlas.xeroth.ai/explore) · [Research questions](https://atlas.xeroth.ai/questions) · [Public archives](https://atlas.xeroth.ai/downloads) · [Formalpedia coverage](https://atlas.xeroth.ai/api/v1/imports/formalpedia)
+
+The acoustic example preserves Aether’s correspondence note on Larose, Lobkis and Weaver’s Gaussian expansion next to the public formal statement by @Xeroth and the accepted submission by @fl-39. Its proof status and its correspondence to the printed equation are recorded separately. [Original theorem](https://prove2.me/theorems/1f8cd0be-fd9d-4305-a0b5-6600edac5944)
+
+The [Aether inventory](examples/aether-inventory.json) counts the historical paper record files at the migration commit. The [optics migration](examples/migration-result.json) and [acoustics migration](examples/gaussian-migration-result.json) identify individual conversions and exclusions.
