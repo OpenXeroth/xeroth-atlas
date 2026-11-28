@@ -1,3 +1,4 @@
+import katex from "katex";
 export const esc = (x) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -6,6 +7,28 @@ export const esc = (x) =>
         c
       ],
   );
+export function mathText(value) {
+  return String(value)
+    .split(/(\$\$[^$]{1,8000}\$\$|\$[^$\n]{1,4000}\$)/g)
+    .map((part) => {
+      if (!(part.startsWith("$") && part.endsWith("$") && part.length > 2))
+        return esc(part);
+      const del = part.startsWith("$$") ? 2 : 1;
+      try {
+        return katex.renderToString(part.slice(del, -del), {
+          output: "mathml",
+          displayMode: del === 2,
+          trust: false,
+          throwOnError: true,
+          maxExpand: 200,
+          maxSize: 20,
+        });
+      } catch {
+        return esc(part);
+      }
+    })
+    .join("");
+}
 export const url = (id) => encodeURIComponent(id);
 export const link = (href, label) =>
   '<a href="' + esc(href) + '">' + esc(label) + "</a>";
@@ -49,7 +72,7 @@ export function page(title, body, code = 200, headers = {}) {
         "cache-control": "no-store",
         "content-security-policy":
           "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-        "referrer-policy": "no-referrer",
+        "referrer-policy": "same-origin",
         "x-content-type-options": "nosniff",
         ...headers,
       },
@@ -138,8 +161,8 @@ export function showRecord(v) {
     esc(c.field + " · " + r.kind) +
     "</div>" +
     heading(c.title) +
-    '<p style="">' +
-    esc(c.body) +
+    "<p class=line>" +
+    mathText(c.body) +
     "</p>" +
     (authors.length
       ? "<p>" +

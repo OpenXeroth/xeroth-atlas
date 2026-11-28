@@ -314,6 +314,9 @@ def options(parser):
         type=int,
         help="Fetch at most this many approved files per environment",
     )
+    parser.add_argument(
+        "--packs", help="Retain approved formal files in resumable ZIP batches"
+    )
     parser.add_argument("--archive", default=".atlas/archive")
     parser.add_argument(
         "--resume", action="store_true", help="Completed shards are always reused."

@@ -22,6 +22,8 @@ def retain(args):
             raise ValueError("Artifact retention needs a complete metadata generation")
     src = sqlite3.connect(f"file:{root / (snapshot + '.sqlite')}?mode=ro", uri=True)
     dst = sqlite3.connect(root / (snapshot + "-artifacts.sqlite"))
+    src.execute("pragma mmap_size=536870912")
+    dst.execute("pragma cache_size=-65536")
     dst.executescript("""
     CREATE TABLE IF NOT EXISTS paths(path TEXT PRIMARY KEY,url TEXT,purpose TEXT,expected TEXT);
     CREATE TABLE IF NOT EXISTS receipts(path TEXT PRIMARY KEY,sha TEXT,bytes INTEGER,status TEXT,reason TEXT);
@@ -37,7 +39,7 @@ def retain(args):
             continue
         with dst:
             for kind, body in src.execute(
-                "SELECT kind,body FROM items WHERE env=? ORDER BY n", (env,)
+                "SELECT kind,body FROM items NOT INDEXED WHERE env=? ORDER BY n", (env,)
             ):
                 row = json.loads(zlib.decompress(body))
                 dst.execute(
@@ -54,7 +56,10 @@ def retain(args):
                         (sol["path"], sol["url"], "proof", sol["sha256"]),
                     )
             dst.execute("INSERT INTO inventory VALUES(?)", (env,))
-    store = Local(args.archive)
+    from .formal_packs import Packs
+
+    packs = Packs(args.packs, dst) if getattr(args, "packs", None) else None
+    store = None if packs else Local(args.archive)
 
     def save(path, source, size):
         row = dst.execute(
@@ -63,7 +68,7 @@ def retain(args):
         if (
             not row
             or dst.execute(
-                "SELECT 1 FROM receipts WHERE path=? AND status IN ('retained','external')",
+                "SELECT 1 FROM receipts WHERE path=? AND status IN ('retained','external','packed','withheld')",
                 (path,),
             ).fetchone()
         ):
@@ -84,6 +89,9 @@ def retain(args):
             raise ValueError("Verified solution differs: " + path)
         h = digest(data)
         verify_artifact({"bytes": len(data), "sha256": h, "purpose": purpose}, data)
+        if packs:
+            packs.put(path, data, h, purpose, url, expected)
+            return
         store.put(objectkey(h), data)
         with dst:
             dst.execute(
@@ -136,6 +144,8 @@ def retain(args):
                         "envs/" + args.environment + "/"
                     ):
                         process(path, tar.extractfile(f), f.size)
+    if packs:
+        packs.flush()
     result = dict(dst.execute("SELECT status,count(*) FROM receipts GROUP BY status"))
     total = dst.execute("SELECT count(*) FROM paths").fetchone()[0]
     result.update(eligible=total, pending=total - sum(result.values()))

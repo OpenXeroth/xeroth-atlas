@@ -173,6 +173,11 @@ async function site(req, env, ctx) {
     return txt(
       "Xeroth Atlas\nSearch /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
+  if (p === "/api/v1/account") {
+    const a = await account(req, env);
+    insist(a, "Sign in to view your account", 401);
+    return json(a);
+  }
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
   if (["/api/catalogue", "/api/work"].includes(p))
@@ -234,9 +239,70 @@ async function site(req, env, ctx) {
     return page(
       title,
       heading(title) +
+        (p === "/fields/mathematical-optics"
+          ? "<p>Read the assumptions behind reference-field recovery, inspect the finite counterexample and investigate how variable gain changes the estimate.</p>"
+          : p === "/fields/abstract-algebra"
+            ? "<p>The subgroup correspondence theorem relates subgroups containing a normal subgroup to subgroups of the quotient. Follow its statement and proof into the formal library.</p>"
+            : "") +
         '<form><label>Search text<input name=q value="' +
         esc(sp.get("q") || "") +
-        '"></label><button>Search</button></form>' +
+        '"></label>' +
+        (p === "/explore"
+          ? "<details><summary>Filter records</summary>" +
+            [
+              [
+                "kind",
+                "Record type",
+                [
+                  "statement",
+                  "definition",
+                  "interpretation",
+                  "evidence",
+                  "question",
+                  "investigation",
+                ],
+              ],
+              ["field", "Subject", ["Mathematical optics", "Abstract algebra"]],
+              [
+                "review",
+                "Review",
+                [
+                  "unreviewed",
+                  "scientifically_reviewed",
+                  "mechanically_checked",
+                ],
+              ],
+              [
+                "evidence",
+                "Proof check",
+                ["not_requested", "replayed", "failed"],
+              ],
+            ]
+              .map(
+                ([k, label, opts]) =>
+                  "<label>" +
+                  label +
+                  "<select name=" +
+                  k +
+                  "><option value=''>Any</option>" +
+                  opts
+                    .map(
+                      (o) =>
+                        "<option " +
+                        (sp.get(k) === o ? "selected " : "") +
+                        "value='" +
+                        esc(o) +
+                        "'>" +
+                        esc(o.replaceAll("_", " ")) +
+                        "</option>",
+                    )
+                    .join("") +
+                  "</select></label>",
+              )
+              .join("") +
+            "</details>"
+          : "") +
+        "<button>Search</button></form>" +
         listing(result.results) +
         (result.next ? link("?" + next, "Next records") : "") +
         (lib?.snapshot
