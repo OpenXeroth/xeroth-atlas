@@ -349,6 +349,10 @@ export async function corpus(env, params, slug) {
             ),
         );
     }
+    if (params.get("kind"))
+      groups = groups.filter((g) =>
+        Object.hasOwn(g.counts, params.get("kind")),
+      );
     if (params.get("family"))
       groups = groups.filter((g) => g.family === params.get("family"));
     const families = {};
@@ -453,14 +457,21 @@ export async function corpus(env, params, slug) {
   }
   return { ...common, results, next: position < g.count ? position : null };
 }
-export function collectionLinks(data, q = "") {
+export function collectionLinks(data, q = "", kind = "") {
+  function destination(g) {
+    const params = new URLSearchParams({ snapshot: data.snapshot });
+    if (q && !(g.title + " " + g.slug).toLowerCase().includes(q.toLowerCase()))
+      params.set("q", q);
+    if (kind) params.set("kind", kind);
+    return "/aether/" + url(g.slug) + "?" + params;
+  }
   return (
     "<ul class=listing>" +
     data.results
       .map(
         (g) =>
           "<li>" +
-          link("/aether/" + url(g.slug) + (q ? "?q=" + url(q) : ""), g.title) +
+          link(destination(g), g.title) +
           "<div class=dim>" +
           esc(
             g.slug +
@@ -845,6 +856,28 @@ export async function corpusPage(env, params, slug) {
           )
           .join("") +
         "</select></label>";
+    if (params.get("snapshot"))
+      body +=
+        '<input type=hidden name=snapshot value="' + esc(d.snapshot) + '">';
+    if (!g) {
+      body +=
+        '<label>Record type<select name=kind><option value="">All types</option>' +
+        Object.keys(d.counts)
+          .filter((k) => !k.endsWith("_files"))
+          .sort()
+          .map(
+            (k) =>
+              '<option value="' +
+              esc(k) +
+              '" ' +
+              (params.get("kind") === k ? "selected" : "") +
+              ">" +
+              esc(k) +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>";
+    }
     if (params.get("family"))
       body +=
         '<input type=hidden name=family value="' +
@@ -867,7 +900,7 @@ export async function corpusPage(env, params, slug) {
             )
             .join("") +
           "</ul>"
-        : collectionLinks(d, q));
+        : collectionLinks(d, q, params.get("kind")));
     if (!d.results.length) body += "<p>No matches on this page.</p>";
     if (d.next !== null) body += link("?" + next, "Next page");
     body += "<p>Source revision " + esc(d.commit) + ".</p>";

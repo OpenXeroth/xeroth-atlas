@@ -388,6 +388,25 @@ async function site(req, env, ctx) {
     return page(
       title,
       heading(title) +
+        (p === "/questions"
+          ? "<p>" +
+            link("/aether?kind=gap", "Explore gaps recorded in Aether papers") +
+            " · " +
+            link(
+              "/aether/work-research?record=research%2FCANDIDATES.md",
+              "Research candidates and revival conditions",
+            ) +
+            "</p>"
+          : p === "/investigations"
+            ? "<p>" +
+              link(
+                "/aether/work-research?record=research%2FINDEX.md",
+                "Aether experiment index",
+              ) +
+              " · " +
+              link("/contribute?record=new", "Start a new investigation") +
+              "</p>"
+            : "") +
         (aether?.available
           ? "<h2>" +
             link(
