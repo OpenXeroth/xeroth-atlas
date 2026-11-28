@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS library_solutions(snapshot TEXT,atlas_id TEXT, item I
 CREATE TABLE IF NOT EXISTS library_edges(snapshot TEXT,parent INTEGER,child INTEGER,via TEXT,PRIMARY KEY(snapshot,parent,child));
 CREATE INDEX IF NOT EXISTS library_dependants ON library_edges(snapshot,child,parent);
 CREATE TABLE IF NOT EXISTS library_batches(snapshot TEXT,environment TEXT,category TEXT,first_row INTEGER,digest TEXT,PRIMARY KEY(snapshot,environment,category,first_row));
+CREATE INDEX IF NOT EXISTS library_item_proofs ON library_solutions(snapshot,item);
+CREATE TABLE IF NOT EXISTS library_completed(snapshot TEXT PRIMARY KEY,observed_at TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS complete_generation AFTER INSERT ON library_runs WHEN NEW.coverage='complete metadata'
+BEGIN INSERT INTO library_completed VALUES(NEW.snapshot,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END;

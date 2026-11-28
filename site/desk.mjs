@@ -1,3 +1,5 @@
+import { libraryRecord } from "./library.mjs";
+import { attachments, stage, admit } from "./attachments.mjs";
 import {
   sha,
   first,
@@ -34,20 +36,36 @@ const status = {
   review: "scientifically_reviewed",
   novelty: "not_assessed",
 };
-async function prepared(env, d, a) {
-  const row = await first(
+async function resolveTarget(env, id, revision) {
+  const head = await first(
     env,
-    "SELECT body FROM revisions JOIN heads USING(id,revision) WHERE id=? AND revision=?",
-    d.target,
-    d.revision,
+    "SELECT r.body FROM revisions r JOIN heads USING(id,revision) WHERE id=?",
+    id,
   );
+  if (head) {
+    const r = JSON.parse(head.body);
+    insist(r.revision === revision, "Target changed since review", 409);
+    return { record: r, imports: [] };
+  }
+  const lib = await libraryRecord(env, id);
   insist(
-    row,
-    "The target changed. Read its current revision before submitting.",
+    lib && lib.record.revision === revision,
+    "Stale or unknown imported revision",
     409,
   );
-  const target = JSON.parse(row.body),
-    evidence = external(d.evidence);
+  const imports = [];
+  for (const relation of lib.record.content.relations) {
+    const resolved = await resolveTarget(env, relation.id, relation.revision);
+    for (const change of resolved.imports)
+      if (!imports.some((x) => x.r.id === change.r.id)) imports.push(change);
+  }
+  imports.push({ r: lib.record, base: null, status: lib.status });
+  return { record: lib.record, imports };
+}
+async function prepared(env, d, a) {
+  const { record: target } = await resolveTarget(env, d.target, d.revision);
+  const evidence = external(d.evidence);
+  const files = await attachments(d);
   const fields = {
     title: words(d.title, "title", 180),
     body: words(d.finding, "conclusion"),
@@ -59,8 +77,10 @@ async function prepared(env, d, a) {
     locator: words(d.locator, "source locator", 500),
     assistance: words(d.assistance, "assistance", 1000),
     target: pin(target),
+    mode: d.mode === "correction" ? "correction" : "investigation",
+    artifacts: files.map((f) => f.meta),
   };
-  return { target, fields };
+  return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {
   const a = await account(req, env);
@@ -100,7 +120,7 @@ export async function action(req, env, path, d, ctx) {
   }
   insist(a, "Sign in to contribute", 401);
   if (path === "preview" || path === "submit") {
-    const { fields } = await prepared(env, d, a);
+    const { fields, files } = await prepared(env, d, a);
     const preview = await sha(canonical(fields));
     if (path === "preview") return { data: { preview, public_fields: fields } };
     insist(
@@ -108,6 +128,7 @@ export async function action(req, env, path, d, ctx) {
       "Confirm the exact preview and your right to share it",
     );
     const id = crypto.randomUUID();
+    await stage(env, a.id, files);
     await sql(
       env,
       "INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,?,?,?,'received') ON CONFLICT(owner,nonce) DO NOTHING",
@@ -140,6 +161,31 @@ export async function action(req, env, path, d, ctx) {
     ).run();
     return { data: { following: d.record } };
   }
+  if (path === "accept-stewardship") {
+    insist(
+      a.role === "editor",
+      "An appointed editor must accept stewardship",
+      403,
+    );
+    const changed = await env.DB.batch([
+      sql(
+        env,
+        "INSERT INTO stewardship SELECT id,?,? FROM mission_requests WHERE id=? AND state='steward requested'",
+        a.id,
+        now(),
+        d.request,
+      ),
+      sql(
+        env,
+        "UPDATE mission_requests SET state='steward accepted' WHERE id=? AND state='steward requested' AND EXISTS(SELECT 1 FROM stewardship WHERE request=? AND steward=?)",
+        d.request,
+        d.request,
+        a.id,
+      ),
+    ]);
+    insist(changed[1].meta.changes, "Stewardship unavailable", 409);
+    return { data: { state: "steward accepted", responsible: a.credit } };
+  }
   if (path === "mission") {
     insist(
       ["contributor", "steward", "existing"].includes(d.captain),
@@ -155,6 +201,7 @@ export async function action(req, env, path, d, ctx) {
       "Stale or unknown revision",
       409,
     );
+    let verifiedRecord = null;
     let target = null,
       envPin = null;
     if (d.captain === "existing") {
@@ -165,7 +212,7 @@ export async function action(req, env, path, d, ctx) {
       );
       const verified = await first(
         env,
-        "SELECT id FROM revisions WHERE json_extract(body,'$.content.formal.theorem_id')=? AND json_extract(body,'$.content.formal.environment.mathlib')=? AND kind IN ('statement','definition')",
+        "SELECT id,body FROM revisions JOIN heads USING(id,revision) WHERE json_extract(body,'$.content.formal.theorem_id')=? AND json_extract(body,'$.content.formal.environment.mathlib')=? AND kind IN ('statement','definition')",
         d.target,
         d.environment,
       );
@@ -181,6 +228,9 @@ export async function action(req, env, path, d, ctx) {
         imported,
         "Target and environment have not been observed together in a public export",
       );
+      verifiedRecord = verified
+        ? JSON.parse(verified.body)
+        : (await libraryRecord(env, imported.atlas_id)).record;
       target = d.target;
       envPin = d.environment;
     }
@@ -193,7 +243,7 @@ export async function action(req, env, path, d, ctx) {
         : target
           ? "public target linked"
           : "prepared";
-    await sql(
+    const insertRequest = sql(
       env,
       "INSERT OR IGNORE INTO mission_requests VALUES(?,?,?,?,?,?,?,?,?,?)",
       id,
@@ -206,7 +256,74 @@ export async function action(req, env, path, d, ctx) {
       target,
       null,
       now(),
-    ).run();
+    );
+    if (verifiedRecord) {
+      const prior = await first(
+        env,
+        "SELECT id,revision FROM linked_targets WHERE request=?",
+        id,
+      );
+      if (!prior) {
+        const question = await first(
+          env,
+          "SELECT body FROM revisions WHERE id=? AND revision=? AND kind='question'",
+          d.record,
+          d.revision,
+        );
+        insist(question, "Link a research question");
+        const q = JSON.parse(question.body),
+          f = verifiedRecord.content;
+        const record = await make(
+          "mission_link",
+          "urn:xeroth-atlas:mission_link:" + crypto.randomUUID(),
+          {
+            created_at: now(),
+            title: "Public target for " + q.content.title,
+            body: "A contributor linked this public target to the question. The target's status applies to its stated proposition.",
+            authors: [{ name: a.credit, role: "public target association" }],
+            contributors: [],
+            sources: f.sources,
+            relations: [edge(q, "related_to", "linked question")],
+            artifacts: [],
+            provenance: {
+              origin: "native_atlas",
+              locator: f.provenance.locator,
+              snapshot: f.provenance.snapshot,
+              tool_version: "xeroth-atlas/0.1",
+              assistance: "Atlas verified the public UUID and environment.",
+            },
+            supersedes: [],
+            licensing: "CC-BY-4.0",
+            field: q.content.field,
+            captain: d.captain,
+            formal: f.formal,
+          },
+        );
+        await publish(
+          env,
+          [
+            {
+              r: record,
+              base: null,
+              status: { ...status, review: "unreviewed" },
+            },
+          ],
+          [],
+          await sha("mission:" + id),
+          () => [
+            insertRequest,
+            sql(
+              env,
+              "INSERT INTO linked_targets VALUES(?,?,?)",
+              id,
+              record.id,
+              record.revision,
+            ),
+          ],
+        );
+        ctx.waitUntil(flush(env));
+      }
+    } else await insertRequest.run();
     return { data: { id, state, record: d.record, revision: d.revision } };
   }
   const draft = await first(env, "SELECT * FROM drafts WHERE id=?", d.draft);
@@ -277,16 +394,13 @@ export async function action(req, env, path, d, ctx) {
     draft.nonce,
   );
   insist(assessment, "A retained assessment of this preview is required");
-  const f = JSON.parse(draft.proposal),
-    target = await first(
-      env,
-      "SELECT body FROM revisions JOIN heads USING(id,revision) WHERE id=? AND revision=?",
-      f.target.id,
-      f.target.revision,
-    );
-  insist(target, "Target changed since review", 409);
-  const t = JSON.parse(target.body),
-    time = now(),
+  const f = JSON.parse(draft.proposal);
+  const { record: t, imports } = await resolveTarget(
+    env,
+    f.target.id,
+    f.target.revision,
+  );
+  const time = now(),
     id = () => crypto.randomUUID();
   const c = {
     created_at: time,
@@ -315,17 +429,58 @@ export async function action(req, env, path, d, ctx) {
     licensing: "CC-BY-4.0",
     supersedes: [],
   };
-  const investigation = await make(
+  await admit(env, draft.owner, f.artifacts || []);
+  let investigation = await make(
     "investigation",
     "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
+      artifacts: f.artifacts || [],
       method: f.method,
       outcome: f.body,
       limits: f.limits,
       next_inference: f.next_inference,
     },
   );
+  let base = null;
+  if (f.mode === "correction") {
+    if (t.kind === "interpretation") {
+      base = t.revision;
+      investigation = await make(t.kind, t.id, {
+        ...t.content,
+        title: f.title,
+        body: f.body,
+        limits: f.limits,
+        scope: f.method,
+        sources: [...t.content.sources, ...c.sources],
+        contributors: [
+          ...t.content.contributors,
+          { name: f.credit, role: "correction" },
+        ],
+        artifacts: [...t.content.artifacts, ...(f.artifacts || [])],
+        provenance: c.provenance,
+        supersedes: [{ ...pin(t), reason }],
+      });
+    } else {
+      investigation = await make(
+        "interpretation",
+        "urn:xeroth-atlas:interpretation:" + id(),
+        {
+          ...c,
+          artifacts: f.artifacts || [],
+          scope: f.method,
+          limits: f.limits,
+          relations: [
+            edge(
+              t,
+              "corrects",
+              "proposed correction to the recorded assertion",
+            ),
+          ],
+        },
+      );
+    }
+  }
   const reviewed = JSON.parse(assessment.body);
   const decision = await make(
     "review_decision",
@@ -347,7 +502,11 @@ export async function action(req, env, path, d, ctx) {
   );
   const pid = await publish(
     env,
-    [investigation, decision].map((r) => ({ r, base: null, status })),
+    [
+      ...imports,
+      { r: investigation, base, status },
+      { r: decision, base: null, status },
+    ],
     [],
     await sha("accepted:" + draft.id + ":" + draft.nonce),
     (p) => [

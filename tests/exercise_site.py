@@ -117,9 +117,22 @@ def run(args):
         evidence="https://arxiv.org/abs/1904.10695v1",
         locator="Section 1, Equation (2), PDF page 3",
         contact="private-fixture@example.invalid",
+        attachment1_text="For a unit reference, the maximum observed amplitude is two. Dividing each entry by two gives one half and one.",
+        attachment1_purpose="explanation",
     )
     preview = act("preview", d, key=user)
     assert "contact" not in preview["public_fields"]
+    assert preview["public_fields"]["artifacts"][0]["sha256"] == digest(
+        d["attachment1_text"].encode()
+    )
+    for disguised in [
+        "1,2,3\n4,5,6",
+        "[[1,2,3]]",
+        "PK\x03\x04\0",
+        '{"observations":[1,2,3]}',
+    ]:
+        print("Mutation: submitted explanation", repr(disguised), flush=True)
+        act("preview", {**d, "attachment1_text": disguised}, key=user, expected=422)
     act("preview", {**d, "finding": "0,1,2\n3,4,5"}, key=user, expected=422)
     act(
         "submit",
@@ -190,5 +203,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--origin", default="http://localhost:8793")
     p.add_argument("--secrets")
-    p.add_argument("--config", default=str(ROOT / "site/wrangler.jsonc"))
+    p.add_argument("--config", default=str(ROOT / "site/wrangler.json"))
     run(p.parse_args())

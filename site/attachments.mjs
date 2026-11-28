@@ -1,0 +1,91 @@
+import { allowedText } from "./import-publication.mjs";
+import { sha, bytes, insist, first } from "./record.mjs";
+import { immutable } from "./publication.mjs";
+export async function attachments(d) {
+  const result = [];
+  for (const k of Object.keys(d).filter((k) =>
+    /^attachment\d+_text$/.test(k),
+  )) {
+    const n = Number(k.match(/\d+/)[0]);
+    insist(n >= 1 && n <= 6, "At most six attachments");
+    const text = d[k];
+    if (!text) continue;
+    const purpose = d["attachment" + n + "_purpose"];
+    insist(
+      ["proof", "explanation"].includes(purpose),
+      "Declare proof or explanation purpose",
+    );
+    const data = bytes(text);
+    insist(data.length <= 2 * 1024 ** 2, "Attachment too large", 413);
+    allowedText(purpose, text);
+    const h = await sha(data);
+    insist(!result.some((x) => x.meta.sha256 === h), "Duplicate attachment");
+    result.push({
+      data,
+      meta: {
+        purpose,
+        media_type: purpose === "proof" ? "text/plain" : "text/markdown",
+        bytes: data.length,
+        sha256: h,
+        license: purpose === "proof" ? "Apache-2.0" : "CC-BY-4.0",
+        url:
+          "https://archive.atlas.xeroth.ai/objects/sha256/" +
+          h.slice(0, 2) +
+          "/" +
+          h,
+      },
+    });
+  }
+  return result;
+}
+const staged = (owner, hash) => "drafts/" + owner + "/" + hash;
+export async function stage(env, owner, files) {
+  for (const f of files)
+    await immutable(env.STAGING, staged(owner, f.meta.sha256), f.data);
+}
+export async function admit(env, owner, files) {
+  for (const a of files) {
+    const object = await env.STAGING.get(staged(owner, a.sha256));
+    insist(object, "Private evidence missing", 503);
+    const data = await object.arrayBuffer();
+    insist(
+      data.byteLength === a.bytes && (await sha(data)) === a.sha256,
+      "Evidence changed",
+      409,
+    );
+    allowedText(
+      a.purpose,
+      new TextDecoder("utf-8", { fatal: true }).decode(data),
+    );
+    await immutable(
+      env.STAGING,
+      "objects/sha256/" + a.sha256.slice(0, 2) + "/" + a.sha256,
+      data,
+    );
+  }
+}
+export async function privateFile(env, a, id, h) {
+  const d = await first(
+    env,
+    "SELECT owner,proposal FROM drafts WHERE id=?",
+    id,
+  );
+  insist(
+    a &&
+      d &&
+      (a.id === d.owner || a.role !== "contributor") &&
+      JSON.parse(d.proposal).artifacts?.some((x) => x.sha256 === h),
+    "Unknown draft file",
+    404,
+  );
+  const obj = await env.STAGING.get(staged(d.owner, h));
+  insist(obj, "Missing draft file", 404);
+  return new Response(obj.body, {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "private,no-store",
+      "content-security-policy": "default-src 'none'",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}

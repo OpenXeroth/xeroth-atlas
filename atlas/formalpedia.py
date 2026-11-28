@@ -189,6 +189,8 @@ def ingest(args):
     catalogue = root / "catalogue.sqlite"
     db = sqlite3.connect(root / (snap + ".sqlite"), timeout=60)
     db.execute("pragma foreign_keys=on")
+    db.execute("pragma cache_size=-65536")
+    db.execute("pragma mmap_size=268435456")
     db.executescript(DDL)
     top = tree(snap)
     for f in stream_blob(snap, "MANIFEST.json", top["MANIFEST.json"]):
@@ -242,17 +244,19 @@ def ingest(args):
                     return
         counts = {
             "theorems": db.execute(
-                "SELECT count(*) FROM items WHERE env=? AND kind='statement'", (tag,)
+                "SELECT count(*) FROM items NOT INDEXED WHERE env=? AND kind='statement'",
+                (tag,),
             ).fetchone()[0],
             "definitions": db.execute(
-                "SELECT count(*) FROM items WHERE env=? AND kind='definition'", (tag,)
+                "SELECT count(*) FROM items NOT INDEXED WHERE env=? AND kind='definition'",
+                (tag,),
             ).fetchone()[0],
             "solutions": db.execute(
-                "SELECT count(*) FROM solutions s JOIN items i ON i.n=s.item WHERE env=?",
+                "SELECT count(*) FROM solutions s WHERE s.item IN (SELECT n FROM items NOT INDEXED WHERE env=?)",
                 (tag,),
             ).fetchone()[0],
             "edges": db.execute(
-                "SELECT count(*) FROM edges e JOIN items i ON i.n=e.parent WHERE env=?",
+                "SELECT count(*) FROM edges e WHERE e.parent IN (SELECT n FROM items NOT INDEXED WHERE env=?)",
                 (tag,),
             ).fetchone()[0],
         }
@@ -278,7 +282,15 @@ def options(parser):
     parser.add_argument("--store", default=".atlas/imports")
     parser.add_argument("--environment")
     parser.add_argument("--one-shard", action="store_true")
-    parser.add_argument("--metadata-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metadata-only", action="store_true")
+    mode.add_argument("--artifacts", action="store_true")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        help="Fetch at most this many approved files per environment",
+    )
+    parser.add_argument("--archive", default=".atlas/archive")
     parser.add_argument(
         "--resume", action="store_true", help="Completed shards are always reused."
     )

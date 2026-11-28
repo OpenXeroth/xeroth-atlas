@@ -34,9 +34,14 @@ def main():
     formalpedia.options(subs.add_parser("import-formalpedia"))
     publish = subs.add_parser("publish")
     publish.add_argument("--manifest", type=Path, required=True)
+    publish.add_argument("--target", help="Explicit hosted writer origin")
+    publish.add_argument("--credential-file", type=Path)
     restore = subs.add_parser("restore")
     restore.add_argument(
         "--release", help="Publication digest. Defaults to the stable channel."
+    )
+    restore.add_argument(
+        "--library", help="Restore this full Formalpedia metadata snapshot"
     )
     flush = subs.add_parser("flush")
     for cmd in [publish, restore, flush]:
@@ -60,14 +65,54 @@ def main():
         cmd.add_argument(
             "--database", default=".atlas/atlas.sqlite", required=cmd == restore
         )
+    replay = subs.add_parser("replay")
+    replay.add_argument("--evidence", required=True)
+    replay.add_argument("--environment", required=True)
+    replay.add_argument("--bundle", default="examples/optics")
+    replay.add_argument("--imports", default=".atlas/imports")
+    replay.add_argument("--output", default=".atlas/replay")
+    replay.add_argument(
+        "--select",
+        help="JSON mapping of dependency theorem UUIDs to chosen submission UUIDs",
+    )
+    replay.add_argument(
+        "--profile", help="Allocated isolated Linux checker configuration"
+    )
+    from . import prove2me
+
+    prove2me.options(subs)
     args = p.parse_args()
+    if args.action == "prepare-proposal":
+        print(json.dumps(prove2me.prepare(args), indent=2))
+        return
+    if args.action == "publish" and args.target:
+        from .remote import publish as hosted_publish
+
+        if not args.credential_file:
+            p.error("--target needs --credential-file")
+        print(
+            json.dumps(
+                hosted_publish(args.manifest.parent, args.target, args.credential_file)
+            )
+        )
+        return
+    if args.action == "replay":
+        from .replay import main as replay_evidence
+
+        print(json.dumps(replay_evidence(args), indent=2))
+        return
     if args.action == "validate":
         body, changes = bundle(args.directory)
         print(
             f"{len(changes)} canonical records, {len(body['observations'])} dated observations"
         )
     elif args.action == "import-formalpedia":
-        formalpedia.ingest(args)
+        if args.artifacts:
+            from .artifacts import retain
+
+            print(json.dumps(retain(args), indent=2))
+        else:
+            formalpedia.ingest(args)
     elif args.action == "migrate-aether":
         with tempfile.TemporaryDirectory() as tmp:
             report = generate(
@@ -110,7 +155,12 @@ def main():
                 ".atlas/archive" if args.store == "local" else args.store
             )
         if args.action == "restore":
-            print(archive.restore(store, args.database, args.release))
+            if args.library:
+                from .library_archive import restore_library
+
+                print(restore_library(store, args.database, args.library))
+            else:
+                print(archive.restore(store, args.database, args.release))
         else:
             db = archive.database(args.database)
             if args.action == "flush":

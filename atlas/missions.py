@@ -26,7 +26,7 @@ def closure(db, record):
             visit(parse(row[0]))
 
     visit(record)
-    return list(seen.values())
+    return sorted(seen.values(), key=lambda r: (r["id"], r["revision"]))
 
 
 def package(db, id, revision, captain):

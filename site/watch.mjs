@@ -18,7 +18,7 @@ export async function observe(env) {
   const manifest = await (await get(raw + snap + "/MANIFEST.json")).json();
   const targets = await all(
     env,
-    "SELECT r.id,r.revision,r.body,w.attempted FROM heads JOIN revisions r USING(id,revision) LEFT JOIN watch_attempts w ON w.id=r.id WHERE r.kind='statement' AND json_extract(r.body,'$.content.formal.theorem_id') IS NOT NULL ORDER BY coalesce(w.attempted,'') LIMIT 12",
+    "SELECT r.id,r.revision,r.body,w.attempted FROM heads JOIN revisions r USING(id,revision) LEFT JOIN watch_attempts w ON w.id=r.id WHERE r.kind IN ('statement','mission_link') AND json_extract(r.body,'$.content.formal.theorem_id') IS NOT NULL ORDER BY coalesce(w.attempted,'') LIMIT 12",
   );
   const observations = [],
     when = now();
@@ -34,7 +34,8 @@ export async function observe(env) {
       insist(e, "Environment missing from export", 503);
       const path = c.provenance.locator;
       insist(
-        path.startsWith("envs/" + e.dir + "/Theorems/") &&
+        (path.startsWith("envs/" + e.dir + "/Theorems/") ||
+          path.startsWith("envs/" + e.dir + "/Definitions/")) &&
           !path.includes("..") &&
           path.endsWith(".lean"),
         "Unverified formal path",

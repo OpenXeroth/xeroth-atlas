@@ -9,7 +9,7 @@ import {
   hex,
 } from "./record.mjs";
 const key = (id) => "releases/" + id + "/manifest.json";
-async function immutable(bucket, path, data) {
+export async function immutable(bucket, path, data) {
   const created = await bucket.put(path, data, {
     onlyIf: { etagDoesNotMatch: "*" },
   });
@@ -52,11 +52,6 @@ export async function publish(
         }),
       )) === r.revision,
       "Invalid content digest",
-    );
-    await immutable(
-      env.ARCHIVE,
-      "records/" + encodeURIComponent(r.id) + "/" + r.revision + ".json",
-      content,
     );
     rows.push({
       id: r.id,
@@ -103,6 +98,15 @@ export async function publish(
         r.revision,
       ),
     );
+    for (const alias of r.content.legacy_aliases || [])
+      batch.push(
+        sql(
+          env,
+          "INSERT INTO aliases VALUES(?,?) ON CONFLICT(path) DO UPDATE SET id=CASE WHEN aliases.id=excluded.id THEN aliases.id ELSE NULL END",
+          alias,
+          r.id,
+        ),
+      );
     for (const e of r.content.relations)
       batch.push(
         sql(
@@ -146,6 +150,26 @@ export async function flush(env) {
         c.id,
         c.record,
       );
+      const record = JSON.parse(r.body);
+      for (const artifact of record.content.artifacts) {
+        const h = artifact.sha256,
+          objectKey = "objects/sha256/" + h.slice(0, 2) + "/" + h;
+        if (await env.ARCHIVE.head(objectKey)) continue;
+        const staged = await env.STAGING.get(objectKey);
+        insist(staged, "Committed artifact missing", 503);
+        const data = await staged.arrayBuffer();
+        insist(
+          data.byteLength === artifact.bytes && (await sha(data)) === h,
+          "Committed artifact differs",
+          503,
+        );
+        await immutable(env.ARCHIVE, objectKey, data);
+      }
+      await immutable(
+        env.ARCHIVE,
+        "records/" + encodeURIComponent(c.id) + "/" + c.record + ".json",
+        r.body,
+      );
       lines += r.body + "\n";
       licences[c.record] = JSON.parse(r.body).content.licensing;
     }
@@ -175,7 +199,7 @@ export async function flush(env) {
     await immutable(env.ARCHIVE, key(p.id), manifest);
     const last = await env.ARCHIVE.get("channels/stable.json"),
       pointer = last ? await last.json() : null;
-    if (pointer?.release !== p.id) {
+    if ((pointer?.sequence ?? 0) < p.seq) {
       insist(
         (pointer?.release ?? null) === event.parent,
         "Another release owns the archive checkpoint",
@@ -193,7 +217,14 @@ export async function flush(env) {
           httpMetadata: { cacheControl: "no-cache" },
         },
       );
-      insist(ok, "Archive checkpoint changed", 409);
+      if (!ok) {
+        const winner = await env.ARCHIVE.get("channels/stable.json");
+        insist(
+          winner && (await winner.json()).sequence >= p.seq,
+          "Archive checkpoint changed",
+          409,
+        );
+      }
     }
     await sql(env, "UPDATE publications SET archived=1 WHERE id=?", p.id).run();
   }

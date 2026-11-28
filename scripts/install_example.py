@@ -32,7 +32,7 @@ def insert(table, values):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--config", default=str(ROOT / "site/wrangler.jsonc"))
+    p.add_argument("--config", default=str(ROOT / "site/wrangler.json"))
     p.add_argument("--remote", action="store_true")
     p.add_argument("--software", default=None)
     p.add_argument("--wrangler", default=str(ROOT / "site/node_modules/.bin/wrangler"))

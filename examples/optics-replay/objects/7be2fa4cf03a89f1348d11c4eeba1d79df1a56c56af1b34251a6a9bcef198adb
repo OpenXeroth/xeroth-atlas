@@ -1,0 +1,150 @@
+{
+  "allowed_axioms": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "checker": "xeroth-atlas-kernel/1",
+  "commands": [
+    {
+      "command": [
+        "/lean/bin/lean",
+        "--version"
+      ],
+      "diagnostics": "Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)\n",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "mkdir",
+        "-p",
+        "Definitions"
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "cp",
+        "/inputs/Definitions/Def_Arxiv1904_10695_Basic.lean",
+        "Definitions/Def_Arxiv1904_10695_Basic.lean"
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "/lean/bin/lean",
+        "-Dpp.fullNames=true",
+        "-o",
+        "Definitions/Def_Arxiv1904_10695_Basic.olean",
+        "Definitions/Def_Arxiv1904_10695_Basic.lean"
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "mkdir",
+        "-p",
+        "."
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "cp",
+        "/inputs/AtlasProof8539b3ea28d044a38d578f5af2240843.lean",
+        "AtlasProof8539b3ea28d044a38d578f5af2240843.lean"
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "/lean/bin/lean",
+        "-Dpp.fullNames=true",
+        "-o",
+        "AtlasProof8539b3ea28d044a38d578f5af2240843.olean",
+        "AtlasProof8539b3ea28d044a38d578f5af2240843.lean"
+      ],
+      "diagnostics": "AtlasProof8539b3ea28d044a38d578f5af2240843.lean:20:41: warning: Variable name `hN` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hN\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`\n",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "mkdir",
+        "-p",
+        "Theorems"
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "cp",
+        "/inputs/Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean",
+        "Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean"
+      ],
+      "diagnostics": "",
+      "exit": 0,
+      "truncated": false
+    },
+    {
+      "command": [
+        "/lean/bin/lean",
+        "-Dpp.fullNames=true",
+        "-o",
+        "Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.olean",
+        "Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean"
+      ],
+      "diagnostics": "Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean:33:8: warning: declaration uses `sorry`\n'Arxiv1904_10695.reference_amplitude_from_tm' depends on axioms: [propext, Classical.choice, Quot.sound]\n",
+      "exit": 0,
+      "truncated": false
+    }
+  ],
+  "consumed": [
+    {
+      "export_file_sha256": "9375d1a87e92fd6a8fea2687890a1a519af3d6a34702f2f8e31c416adc9c014e",
+      "proof_sha256": "83fb4c26796f4a2b6ed41c7a4500f46c9a40db6c11d59abeed1e886e9832aca4",
+      "submission_id": "8539b3ea-28d0-44a3-8d57-8f5af2240843",
+      "target_sha256": "f1b2fb7dbfde4b29f875a5a93b65089ef9a6dd73b5f30770bf2c74018f2ed7ba",
+      "theorem_id": "8e898505-1866-44d1-b3f8-b861f9e70989"
+    }
+  ],
+  "environment": {
+    "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+    "toolchain": "leanprover/lean4:v4.33.1"
+  },
+  "evidence": {
+    "id": "urn:xeroth-atlas:evidence:c1cc5917-2999-5dc3-b872-19fe258c7d09",
+    "revision": "5e37e2aeb84fe7e239996097b5ec0079dd814927be060a6d1ef0efdce19bc981"
+  },
+  "exact_target_type": "https://raw.githubusercontent.com/prove2me/formalpedia/627eb1723e317cb70e78faccd41396ac0f5287d4/envs/0df444a/Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean",
+  "formal_target": "Arxiv1904_10695.reference_amplitude_from_tm",
+  "image": "sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a",
+  "inputs": {
+    "AtlasProof8539b3ea28d044a38d578f5af2240843.lean": "46da2dcd5e5fe25afd6b4441b7034b7067d44f5cca55232e1480ef3349c82517",
+    "Definitions/Def_Arxiv1904_10695_Basic.lean": "5c08ae7f387732e275444c06bc8dd959e50e512572e9ebc7dff58f4bf6318c3d",
+    "Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean": "e45204e8f6780ba68ddb26934e601ed36055f4f158aa0a5bbfca7f3b95c7e04f"
+  },
+  "observed_at": "2026-11-28T17:40:37.510288+00:00",
+  "solution_sha256": "83fb4c26796f4a2b6ed41c7a4500f46c9a40db6c11d59abeed1e886e9832aca4",
+  "state": "replayed",
+  "submission_id": "8539b3ea-28d0-44a3-8d57-8f5af2240843",
+  "theorem_id": "8e898505-1866-44d1-b3f8-b861f9e70989"
+}

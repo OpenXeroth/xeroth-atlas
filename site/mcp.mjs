@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { query } from "./api.mjs";
+import { librarySearch, query } from "./api.mjs";
 export async function mcp(req, env) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
@@ -9,6 +9,10 @@ export async function mcp(req, env) {
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
   const reads = {
+    search_formalpedia: [
+      { q, after: z.string().optional(), snapshot: z.string().optional() },
+      "library",
+    ],
     search_atlas: [{ q, kind: q, field: q }, "records"],
     find_questions: [{ q }, "questions"],
     get_record: [{ id }, "records/:id"],
@@ -35,11 +39,14 @@ export async function mcp(req, env) {
         },
       },
       async (args) => {
-        const value = await query(
-          env,
-          path.replace(":id", encodeURIComponent(args.id || "")),
-          new URLSearchParams(args),
-        );
+        const value =
+          path === "library"
+            ? await librarySearch(env, new URLSearchParams(args))
+            : await query(
+                env,
+                path.replace(":id", encodeURIComponent(args.id || "")),
+                new URLSearchParams(args),
+              );
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: value,

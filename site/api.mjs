@@ -1,4 +1,13 @@
-import { all, first, insist, markdown, hex, pin } from "./record.mjs";
+import { libraryRecord, graph } from "./library.mjs";
+import {
+  all,
+  first,
+  insist,
+  markdown,
+  canonical,
+  sha,
+  pin,
+} from "./record.mjs";
 export async function checkpoint(env) {
   const row = await first(
     env,
@@ -47,6 +56,12 @@ export async function query(env, path, params) {
     );
     return {
       record: JSON.parse(r.body),
+      checked_evidence: await all(
+        env,
+        "SELECT DISTINCT v.id,v.revision,v.title FROM heads h JOIN revisions v USING(id,revision) JOIN relations e ON e.id=v.id AND e.revision=v.revision WHERE e.target=? AND e.consumed=? AND v.kind='evidence' AND json_extract(v.status,'$.atlas_proof_check')='replayed' AND NOT EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=v.id AND q.revision=v.revision)",
+        r.id,
+        r.revision,
+      ),
       status: JSON.parse(r.status),
       support: outdated
         ? "revalidation required"
@@ -77,16 +92,19 @@ export async function query(env, path, params) {
       insist(m, "Unknown public mission link", 404);
       return { ...m, checkpoint: cp };
     }
-    const r = await current(id, sub === "revisions" ? rev : null);
-    if (!r) {
-      if (group === "records" && !sub) {
-        const lib = await libraryRecord(env, id);
-        if (lib) return { ...lib, checkpoint: cp };
-      }
-      throw Object.assign(new Error("Unknown public record or revision"), {
-        status: 404,
-      });
+    let r = await current(id, sub === "revisions" ? rev : null);
+    if (!r && ["records", "proofs"].includes(group)) {
+      const imported = await libraryRecord(
+        env,
+        id,
+        sub === "revisions" ? rev : null,
+        params.get("import_snapshot"),
+      );
+      if (imported) r = { ...imported, checkpoint: cp };
     }
+    insist(r, "Unknown public record or revision", 404);
+    if (sub === "relations" && r.snapshot)
+      return { ...(await graph(env, r, params, n)), checkpoint: cp };
     if (group === "questions")
       insist(r.record.kind === "question", "Unknown question", 404);
     if (group === "proofs")
@@ -125,22 +143,39 @@ export async function query(env, path, params) {
       const context = [],
         queue = [r.record],
         seen = new Set();
-      while (queue.length && context.length < 32) {
+      while (queue.length) {
         const v = queue.shift();
         if (seen.has(v.revision)) continue;
+        insist(
+          context.length < 128,
+          "Use the portable index to prepare this larger closure",
+          413,
+        );
         seen.add(v.revision);
         context.push(v);
         for (const e of v.content.relations) {
           const dep = await current(e.id, e.revision);
-          if (dep) queue.push(dep.record);
+          insist(dep, "Research context missing", 503);
+          queue.push(dep.record);
         }
       }
-      return {
-        question: pin(r.record),
+      context.sort((a, b) =>
+        a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : a.revision.localeCompare(b.revision),
+      );
+      const body = {
+        question: r.record,
         captain,
         state: captain === "steward" ? "steward requested" : "prepared",
         context,
-        truncated: queue.length > 0,
+        related_public_targets: context
+          .filter((v) => v.kind === "statement" && v.content.formal)
+          .map((v) => ({ record: pin(v), ...v.content.formal })),
+        existing_target_scope:
+          "Compare the exact hypotheses and conclusion. A theorem that supplies a premise is not a proof of the extension.",
         visibility: "private draft pending human review",
         milestones: [
           r.record.content.opportunity.first_action,
@@ -148,10 +183,14 @@ export async function query(env, path, params) {
         ],
         read_backs: [],
         backlink: "https://atlas.xeroth.ai/questions/" + id,
-        handoff:
-          "Compare the exact goal with these public targets and search Prove2Me first. The captain prepares drafts in their own account. A human audits and submits upstream. Link the public theorem UUID and full environment on return.",
-        checkpoint: cp,
+        handoff: [
+          "Review the exact pinned question, sources and related targets.",
+          "Search Prove2Me in the selected environment for the same proposition and definitions. Link any matching public target.",
+          "For new work prepare the formal statement and its read-back with the chosen captain in their own workspace. Atlas stewardship requires an accepting named human.",
+          "The human audits, confirms and submits on Prove2Me. Bring the public theorem UUID and environment back to Atlas.",
+        ],
       };
+      return { ...body, package_sha256: await sha(canonical(body)) };
     }
     insist(!sub || sub === "revisions", "Unknown record action", 404);
     return r;
@@ -258,43 +297,6 @@ export async function query(env, path, params) {
     checkpoint: cp,
   };
 }
-export async function libraryRecord(env, id) {
-  let row = await first(
-    env,
-    "SELECT i.*,r.manifest,r.generated FROM library_items i JOIN library_current r USING(snapshot) WHERE atlas_id=?",
-    id,
-  );
-  let solution = null;
-  if (!row) {
-    row = await first(
-      env,
-      "SELECT i.*,s.sid,r.manifest,r.generated FROM library_solutions s JOIN library_items i ON i.snapshot=s.snapshot AND i.n=s.item JOIN library_current r ON r.snapshot=s.snapshot WHERE s.atlas_id=?",
-      id,
-    );
-    if (!row) return null;
-    solution = row.sid;
-  }
-  const decoded = await new Response(
-    new Blob([new Uint8Array(row.body)])
-      .stream()
-      .pipeThrough(new DecompressionStream("deflate")),
-  ).json();
-  return {
-    id,
-    kind: solution ? "evidence" : row.kind,
-    origin: "imported_formalpedia",
-    snapshot: row.snapshot,
-    environment: row.environment,
-    target: decoded,
-    submission: solution
-      ? decoded.solutions.find((s) => s.id === solution)
-      : null,
-    observation: { status: decoded.status, source_generated_at: row.generated },
-    atlas_proof_check: "not_requested",
-    source_correspondence: "not_reviewed",
-    review: "unreviewed",
-  };
-}
 export async function librarySearch(env, params) {
   const q = params.get("q") || "",
     after = Number(params.get("after") || 0);
@@ -306,6 +308,16 @@ export async function librarySearch(env, params) {
   const run = await first(env, "SELECT snapshot FROM library_current");
   if (!run) return { results: [], snapshot: null, next: null };
   const snapshot = params.get("snapshot") || run.snapshot;
+  insist(
+    snapshot === run.snapshot ||
+      (await first(
+        env,
+        "SELECT snapshot FROM library_runs WHERE snapshot=? AND coverage='complete metadata'",
+        snapshot,
+      )),
+    "Unknown complete snapshot",
+    404,
+  );
   const rows = await all(
     env,
     "SELECT n,atlas_id AS id,kind,name,title,environment FROM library_items WHERE snapshot=? AND n>? AND (name LIKE ? OR title LIKE ?) ORDER BY n LIMIT 25",

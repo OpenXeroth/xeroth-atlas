@@ -101,7 +101,9 @@ export const field = (k, title, text = false, v = "") =>
 export const hidden = (k, v) =>
   '<input type=hidden name="' + esc(k) + '" value="' + esc(v) + '">';
 export const form = (path, content, label) =>
-  '<form method=post action="/actions/' +
+  "<form method=post " +
+  (path === "preview" ? 'enctype="multipart/form-data" ' : "") +
+  'action="/actions/' +
   path +
   '">' +
   content +
@@ -175,6 +177,9 @@ export function showRecord(v) {
           .map((k) => [k, c[k]]),
       ),
     ) +
+    (v.checked_evidence?.length
+      ? "<h2>Atlas replay receipts</h2>" + listing(v.checked_evidence)
+      : "") +
     "<h2>Evidence and review</h2>" +
     dl({ ...v.status, support: v.support }) +
     v.observations
@@ -187,6 +192,20 @@ export function showRecord(v) {
           "</p>",
       )
       .join("") +
+    (v.solutions?.length
+      ? "<h2>Exported submissions</h2><ul>" +
+        v.solutions.map((s) => "<li>" + entry(s.id, s.sid) + "</li>").join("") +
+        "</ul>"
+      : "") +
+    (v.snapshot
+      ? link(
+          "/api/v1/records/" +
+            url(r.id) +
+            "/relations?import_snapshot=" +
+            url(v.snapshot),
+          "Browse upstream imports",
+        )
+      : "") +
     "<h2>Sources and dependencies</h2><ul>" +
     c.sources
       .map(

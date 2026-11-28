@@ -1,0 +1,196 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "checker",
+    "evidence",
+    "theorem_id",
+    "submission_id",
+    "solution_sha256",
+    "formal_target",
+    "exact_target_type",
+    "environment",
+    "inputs",
+    "consumed",
+    "image",
+    "allowed_axioms",
+    "observed_at",
+    "state",
+    "commands"
+  ],
+  "properties": {
+    "checker": {
+      "const": "xeroth-atlas-kernel/1"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "theorem_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "submission_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "solution_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "formal_target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exact_target_type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mathlib",
+        "toolchain"
+      ],
+      "properties": {
+        "mathlib": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "toolchain": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[\\w/]+\\.lean$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "consumed": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "theorem_id",
+              "submission_id",
+              "proof_sha256",
+              "export_file_sha256",
+              "target_sha256"
+            ],
+            "properties": {
+              "theorem_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "submission_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "proof_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "export_file_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "target_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "allowed_axioms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "observed_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "enum": [
+        "failed",
+        "replayed"
+      ]
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "exit",
+          "diagnostics",
+          "truncated"
+        ],
+        "properties": {
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exit": {
+            "type": "integer"
+          },
+          "diagnostics": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "axioms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

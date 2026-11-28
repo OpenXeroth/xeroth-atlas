@@ -1,3 +1,5 @@
+import { privateFile } from "./attachments.mjs";
+import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { query, librarySearch, checkpoint } from "./api.mjs";
 import { account, action } from "./desk.mjs";
@@ -89,7 +91,9 @@ async function site(req, env, ctx) {
   )
     return new Response("Restricted preview", { status: 403 });
   if (
-    ["/internal/flush", "/internal/observe"].includes(p) &&
+    ["/internal/flush", "/internal/observe", "/internal/publication"].includes(
+      p,
+    ) &&
     req.method === "POST"
   ) {
     insist(
@@ -98,6 +102,8 @@ async function site(req, env, ctx) {
       "Publisher role required",
       403,
     );
+    if (p === "/internal/publication")
+      return json(await internalPublication(req, env));
     if (p === "/internal/observe") return json(await observe(env));
     await flush(env);
     return json(await cp());
@@ -120,7 +126,10 @@ async function site(req, env, ctx) {
       if (!ok.success)
         return json({ error: "Rate limit" }, 429, { "retry-after": "60" });
     }
-    const d = await fields(req),
+    const d = await fields(
+        req,
+        ["/actions/preview", "/actions/submit"].includes(p),
+      ),
       name = p.slice(9);
     const { data, cookie } = await action(req, env, name, d, ctx);
     const headers = cookie ? { "set-cookie": cookie } : {};
@@ -132,7 +141,7 @@ async function site(req, env, ctx) {
           .map(([k, v]) => hidden(k, v))
           .join("") +
         hidden("preview", data.preview) +
-        '<label><input style="width:auto" type=checkbox name=attest value=yes required> I can share this work under CC BY 4.0.</label>';
+        '<label><input style="width:auto" type=checkbox name=attest value=yes required> I can share the prose under CC BY 4.0 and submitted proofs under Apache-2.0.</label>';
       return page(
         "Contribution preview",
         heading("Contribution preview") +
@@ -328,6 +337,10 @@ async function site(req, env, ctx) {
       showRecord(v),
     );
   }
+  if (p.startsWith("/draft-files/")) {
+    const [, , id, h] = p.split("/");
+    return privateFile(env, await account(req, env), id, h);
+  }
   if (p === "/contribute") {
     const a = await account(req, env);
     if (!a) return page("Contribute", login());
@@ -352,6 +365,7 @@ async function site(req, env, ctx) {
           "preview",
           hidden("target", r.id) +
             hidden("revision", r.revision) +
+            "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction>Correction</option></select></label>" +
             field("title", "Title") +
             field("finding", "Mathematical conclusion", true) +
             field("method", "Method and assumptions", true) +
@@ -364,9 +378,30 @@ async function site(req, env, ctx) {
               "Material assistance and prior exposure",
               true,
             ) +
+            Array.from(
+              { length: 6 },
+              (_, i) =>
+                "<details><summary>Add proof or explanation " +
+                (i + 1) +
+                '</summary><label>Purpose<select name="attachment' +
+                (i + 1) +
+                '_purpose"><option value="explanation">Explanation (CC BY 4.0)</option><option value="proof">Lean proof (Apache-2.0)</option></select></label><label>UTF-8 text, up to 2 MiB<input type=file name="attachment' +
+                (i + 1) +
+                '_text"></label></details>',
+            ).join("") +
             "<label>Private contact (optional)<input name=contact type=email></label>",
           "Preview contribution",
         ) +
+        "<h2>Your mission requests</h2>" +
+        (
+          await all(
+            env,
+            "SELECT m.id,m.record,m.state,a.credit AS steward FROM mission_requests m LEFT JOIN stewardship s ON s.request=m.id LEFT JOIN desk_accounts a ON a.id=s.steward WHERE m.owner=? ORDER BY m.rowid DESC LIMIT 24",
+            a.id,
+          )
+        )
+          .map(dl)
+          .join("") +
         "<h2>Your submissions</h2>" +
         pending
           .map(
@@ -387,14 +422,40 @@ async function site(req, env, ctx) {
       env,
       "SELECT id,proposal,status FROM drafts WHERE status IN ('received','screening','review','revision requested') ORDER BY rowid LIMIT 24",
     );
+    const requests = await all(
+      env,
+      "SELECT m.id,m.record,a.credit FROM mission_requests m JOIN desk_accounts a ON a.id=m.owner WHERE m.state='steward requested' ORDER BY m.rowid LIMIT 24",
+    );
     return page(
       "Review desk",
       heading("Review desk") +
+        (a.role === "editor" && requests.length
+          ? "<h2>Stewardship requests</h2>" +
+            requests
+              .map(
+                (r) =>
+                  entry(r.record, r.credit + "’s question") +
+                  form(
+                    "accept-stewardship",
+                    hidden("request", r.id),
+                    "Accept as " + a.credit,
+                  ),
+              )
+              .join("")
+          : "") +
         drafts
           .map(
             (d) =>
               "<section>" +
               dl(JSON.parse(d.proposal)) +
+              (JSON.parse(d.proposal).artifacts || [])
+                .map((a) =>
+                  link(
+                    "/draft-files/" + d.id + "/" + a.sha256,
+                    "Inspect " + a.purpose,
+                  ),
+                )
+                .join(" · ") +
               form(
                 "assess",
                 hidden("draft", d.id) +
@@ -422,11 +483,29 @@ async function site(req, env, ctx) {
       p === "/changes" ? "changes" : "releases",
       sp,
     );
+    const run =
+      p === "/downloads"
+        ? await first(env, "SELECT snapshot FROM library_current")
+        : null;
     return page(
       p.slice(1),
       heading(p === "/changes" ? "Public changes" : "Download the record") +
         (p === "/downloads"
-          ? "<p>Restore a fresh public index with the release manifest and hash-checked chunks.</p>" +
+          ? (run
+              ? "<h2>Formalpedia metadata catalogue</h2>" +
+                link(
+                  "https://archive.atlas.xeroth.ai/imports/formalpedia/" +
+                    run.snapshot +
+                    "/manifest.json",
+                  "Snapshot manifest and verified download chunks",
+                ) +
+                pre(
+                  "uv run python -m atlas restore --store https://archive.atlas.xeroth.ai --library " +
+                    run.snapshot +
+                    " --database formalpedia.sqlite",
+                )
+              : "") +
+            "<h2>Atlas publications</h2><p>Restore a fresh public index with the release manifest and hash-checked chunks.</p>" +
             pre(
               "uv run python -m atlas restore --store https://archive.atlas.xeroth.ai --database restored.sqlite",
             )

@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "changes": [
+    {
+      "record": "29dfe7c7d20c83a0c48d74feae250af4ec3d707e79ca748cd671c5057ed9f15a",
+      "base": null,
+      "status": {
+        "origin": "native_atlas",
+        "publication": "published_contribution",
+        "atlas_proof_check": "replayed",
+        "source_correspondence": "not_reviewed",
+        "review": "mechanically_checked",
+        "novelty": "not_assessed"
+      }
+    }
+  ],
+  "observations": []
+}

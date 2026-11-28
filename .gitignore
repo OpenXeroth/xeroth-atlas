@@ -7,3 +7,5 @@ node_modules/
 .ruff_cache/
 
 .dev.vars*
+
+.generated/

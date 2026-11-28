@@ -71,46 +71,62 @@ export function external(value) {
   );
   return url.href;
 }
-export async function fields(req) {
-  const max = 262144;
+export async function fields(req, withFiles = false) {
+  const type = req.headers.get("content-type") || "";
+  const multipart = type.startsWith("multipart/form-data");
+  insist(
+    type.startsWith("application/x-www-form-urlencoded") || multipart,
+    "Use form fields",
+    400,
+  );
+  const max = withFiles ? (multipart ? 13 : 38) * 1024 ** 2 : 262144;
   insist(
     Number(req.headers.get("content-length") || 0) <= max,
     "Submission too large",
     413,
   );
+  const chunks = [];
+  let length = 0;
   const reader = req.body?.getReader();
-  let size = 0,
-    decoder = new TextDecoder("utf-8", { fatal: true }),
-    text = "";
   if (reader)
     while (true) {
-      const { done, value } = await reader.read();
+      const { value, done } = await reader.read();
       if (done) break;
-      size += value.length;
-      if (size > max) {
+      length += value.length;
+      if (length > max) {
         await reader.cancel();
         throw new Failure(413, "Submission too large");
       }
-      text += decoder.decode(value, { stream: true });
+      chunks.push(value);
     }
-  text += decoder.decode();
-  const params = new URLSearchParams(text),
-    out = {};
-  insist(
-    (req.headers.get("content-type") || "").startsWith(
-      "application/x-www-form-urlencoded",
-    ),
-    "Use form-encoded fields",
-    400,
-  );
-  for (const [k, v] of params) {
+  const data = new Blob(chunks, { type });
+  const params = multipart
+    ? await new Response(data, { headers: { "content-type": type } }).formData()
+    : new URLSearchParams(await data.text());
+  const out = Object.create(null);
+  for (const [k, value] of params) {
     insist(
       !Object.hasOwn(out, k) &&
-        !["__proto__", "constructor", "prototype"].includes(k),
-      "Duplicate or invalid field",
+        !["constructor", "prototype", "__proto__"].includes(k),
+      "Invalid field",
       400,
     );
-    out[k] = v;
+    if (typeof value === "string") out[k] = value;
+    else {
+      if (!value.size && !value.name) continue;
+      insist(
+        withFiles && /^attachment[1-6]_text$/.test(k),
+        "Unknown upload field",
+      );
+      insist(value.size <= 2 * 1024 ** 2, "Attachment too large", 413);
+      try {
+        out[k] = new TextDecoder("utf-8", { fatal: true }).decode(
+          await value.arrayBuffer(),
+        );
+      } catch {
+        throw new Failure(422, "Only UTF-8 mathematical text is eligible");
+      }
+    }
   }
   return out;
 }

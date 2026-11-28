@@ -7,17 +7,26 @@
   "assets": {
     "directory": "./assets",
     "binding": "ASSETS",
-    "run_worker_first": true,
+    "run_worker_first": true
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "xeroth-atlas-local",
-      "database_id": "00000000-0000-4000-8000-000000000001",
-    },
+      "database_id": "00000000-0000-4000-8000-000000000001"
+    }
   ],
   "r2_buckets": [
-    { "binding": "ARCHIVE", "bucket_name": "xeroth-atlas-local-archive" },
+    {
+      "binding": "ARCHIVE",
+      "bucket_name": "xeroth-atlas-local-archive"
+    },
+    {
+      "binding": "STAGING",
+      "bucket_name": "xeroth-atlas-local-staging"
+    }
   ],
-  "vars": { "SOFTWARE_COMMIT": "local-development" },
+  "vars": {
+    "SOFTWARE_COMMIT": "local-development"
+  }
 }

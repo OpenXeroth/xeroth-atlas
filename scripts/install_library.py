@@ -58,6 +58,8 @@ def main(args):
         uri=True,
         timeout=120,
     )
+    db.execute("pragma mmap_size=536870912")
+    db.execute("pragma cache_size=-65536")
     manifest = json.loads(
         db.execute("SELECT value FROM info WHERE key='manifest'").fetchone()[0]
     )
@@ -112,6 +114,24 @@ def main(args):
                 (snap, tag),
             ),
         }
+        low, high, total = db.execute(
+            "SELECT min(n),max(n),count(*) FROM items WHERE env=?", (tag,)
+        ).fetchone()
+        if high - low + 1 == total:
+            reads = {
+                "items": (
+                    "SELECT ?,n,?,uid,name,kind,atlas_id,title,body FROM items WHERE n BETWEEN ? AND ? ORDER BY n",
+                    (snap, rev, low, high),
+                ),
+                "solutions": (
+                    "SELECT ?,atlas_id,item,sid FROM solutions WHERE item BETWEEN ? AND ? ORDER BY item,sid",
+                    (snap, low, high),
+                ),
+                "edges": (
+                    "SELECT ?,parent,child,via FROM edges WHERE parent BETWEEN ? AND ? ORDER BY parent,child",
+                    (snap, low, high),
+                ),
+            }
         counts = {}
         for kind, (query, params) in reads.items():
             seen = 0
