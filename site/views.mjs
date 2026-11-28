@@ -253,14 +253,17 @@ export function showRecord(v) {
                 .map(
                   (s) =>
                     "<li>" +
-                    entry(
-                      s.record,
+                    link(
+                      s.record ? "/records/" + url(s.record) : s.url,
                       s.raw_status +
                         " · " +
                         (s.author || "attribution unavailable"),
                     ) +
                     " · " +
                     link(s.url, "Original submission") +
+                    (s.exported_file
+                      ? " · " + link(s.exported_file, "Exported Lean file")
+                      : "") +
                     "</li>",
                 )
                 .join("") +

@@ -104,11 +104,14 @@
           },
           "proof_type": {
             "type": "string"
+          },
+          "exported_file": {
+            "type": "string",
+            "pattern": "^https://raw\\.githubusercontent\\.com/prove2me/formalpedia/[0-9a-f]{40}/envs/[a-f0-9]{7,40}/Solutions/[^/]+[.]lean$"
           }
         },
         "required": [
           "id",
-          "record",
           "solution_sha256",
           "url",
           "author",
