@@ -1,3 +1,4 @@
+import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
@@ -188,6 +189,12 @@ async function site(req, env, ctx) {
     return txt(
       "Xeroth Atlas\nSearch /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
+  if (p === "/api/return-schema.json")
+    return Response.redirect(
+      "https://aether.xeroth.ai/api/return-schema.json",
+      307,
+    );
+  if (p === "/api/v1/return-schema.json") return json(returnSchema);
   if (p === "/api/v1/account") {
     const a = await account(req, env);
     insist(a, "Sign in to view your account", 401);
@@ -382,13 +389,12 @@ async function site(req, env, ctx) {
                 base +
                   hidden("captain", c) +
                   (c === "existing"
-                    ? field("target", "Public theorem UUID") +
-                      field("environment", "Full Mathlib revision")
+                    ? "<label>Public mission permalink<input type=url name=mission></label><p>To link a theorem, supply its UUID and environment.</p><label>Public theorem UUID<input name=target></label><label>Full Mathlib revision<input name=environment></label>"
                     : ""),
                 [
                   "Record captain choice",
                   "Request stewardship",
-                  "Verify and link target",
+                  "Verify and link public work",
                 ][i],
               ),
           )
@@ -397,8 +403,9 @@ async function site(req, env, ctx) {
   }
   if (p.startsWith("/missions/"))
     return page(
-      "Public target",
-      heading("Public target") + dl(await query(env, p.slice(1), sp)),
+      "Public mission or target",
+      heading("Public mission or target") +
+        dl(await query(env, p.slice(1), sp)),
     );
   if (p.startsWith("/work/") && p.endsWith("/brief.md")) {
     let id = decodeURIComponent(p.split("/")[2]);
@@ -527,7 +534,11 @@ async function site(req, env, ctx) {
           .map(
             (m) =>
               dl(m) +
-              (!["public target linked", "closed"].includes(m.state)
+              (![
+                "public target linked",
+                "public mission linked",
+                "closed",
+              ].includes(m.state)
                 ? form(
                     "report-draft",
                     hidden("request", m.id) +
@@ -729,7 +740,7 @@ async function site(req, env, ctx) {
     ],
     assistants: [
       "Using Atlas with an assistant",
-      "Read the question’s Markdown brief, follow its pinned sources and prepare a scoped finding for preview. Public reads are available at /api/v1/records and through /mcp.",
+      "Read the question’s Markdown brief and follow its pinned sources. The return schema at /api/v1/return-schema.json describes the form fields for /actions/preview. Public records and proof evidence are accessible through /api/v1/records and /mcp.",
     ],
     governance: [
       "Governance",

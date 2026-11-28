@@ -47,6 +47,16 @@ export async function mcp(req, env) {
                 path.replace(":id", encodeURIComponent(args.id || "")),
                 new URLSearchParams(args),
               );
+        if (
+          ["search_atlas", "search_catalogue"].includes(name) &&
+          !args.field &&
+          (!args.kind || ["statement", "definition"].includes(args.kind))
+        ) {
+          value.formalpedia = await librarySearch(
+            env,
+            new URLSearchParams({ ...args, limit: "10" }),
+          );
+        }
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: value,

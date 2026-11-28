@@ -65,3 +65,8 @@ For an authorized owner draft, `python -m atlas prepare-items --draft UUID --ite
 The portable read indexes cover identities, target UUIDs, items, solutions and both graph directions. The prefix index searches formal names and display titles. The bulk SQLite export remains available for complete queries and offline mirrors. A dormant SQL catalogue can serve the previous generation during a cutover.
 
 Run `python scripts/backup_desk.py --config CONFIG` to back up the private writer. The tool reconstructs the selected tables in a fresh database, checks their foreign keys, writes a compressed backup to the separate private staging bucket and reads it back. Staged attachments remain under their owner-scoped keys in that bucket. Restore private backups only into a new private writer. Confirm account roles, pending submissions, attachment hashes and the accepted archive checkpoint before assigning the replacement writer.
+
+
+A public mission can be linked by its Prove2Me permalink. Atlas checks the title and canonical URL on the public page and retains when it read them. A separate theorem association requires both a public theorem UUID and the full environment revision. A mission link alone supplies research context.
+
+The launch measurement covered 24 public API and HTML reads at concurrency two from London, using the deployed cache in its existing state. The measured 95th percentile was 0.402 seconds across record reads, searches and catalogue listings. The catalogue held 609,203 theorems, 169,337 definitions, 561,061 submissions and 5,184,612 directed dependency edges. The measurement covers this pilot workload and region.

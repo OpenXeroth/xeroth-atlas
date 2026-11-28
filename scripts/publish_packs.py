@@ -1,6 +1,8 @@
 """Upload verified immutable batches from a mounted or rsync-accessible pack directory."""
 
 import argparse
+import fcntl
+from urllib.error import HTTPError
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
@@ -62,6 +64,14 @@ def publish(args):
     )
     prior = {r[0] for r in ledger.execute("SELECT h FROM packs WHERE snap=?", (snap,))}
     ls = subprocess.check_output(["rsync", "--list-only", src], text=True)
+    completion = None
+    if any(line.endswith(" completion.json") for line in ls.splitlines()):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "completion.json"
+            subprocess.run(["rsync", "-a", src + "completion.json", str(f)], check=True)
+            completion = json.loads(f.read_bytes())
+            if completion["snapshot"] != snap or completion["eligible"] != eligible:
+                raise ValueError("Coverage receipt differs")
     pending = sorted(
         {
             x.rsplit(None, 1)[-1]
@@ -118,8 +128,16 @@ def publish(args):
                 "SELECT h,bytes,members FROM packs WHERE snap=? ORDER BY h", (snap,)
             )
         ]
-        with fetch("https://archive.atlas.xeroth.ai/" + prefix + "coverage.json") as f:
-            initial = json.load(f)
+        try:
+            with fetch(
+                "https://archive.atlas.xeroth.ai/" + prefix + "coverage.json"
+            ) as f:
+                initial = json.load(f)
+        except HTTPError as exc:
+            if exc.code != 404:
+                raise
+            initial = {}
+
         originals = initial.get("objects", [])
         count = ledger.execute(
             "SELECT COUNT(*) FROM paths WHERE snap=?", (snap,)
@@ -134,7 +152,10 @@ def publish(args):
                 snapshot=snap,
                 eligible=eligible,
                 retained=count,
-                pending=eligible - count,
+                pending=eligible - count - sum(completion["exceptions"].values())
+                if completion
+                else eligible - count,
+                exceptions=completion["exceptions"] if completion else {},
                 objects=originals,
                 packs=packs,
                 checked_at=datetime.now(timezone.utc).isoformat(),
@@ -159,7 +180,7 @@ def publish(args):
                 )
             if i % 8 == 0:
                 report()
-    if pending:
+    if pending or completion:
         report()
 
 
@@ -167,4 +188,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     for name in ("source", "snapshot", "config", "ledger"):
         p.add_argument("--" + name, required=True)
-    publish(p.parse_args())
+    args = p.parse_args()
+    with open(args.ledger + ".lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit(0)
+        publish(args)

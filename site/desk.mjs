@@ -1,3 +1,4 @@
+import { publicMission } from "./public-mission.mjs";
 import { formalTarget, libraryRecord } from "./library.mjs";
 import { attachments, stage, admit } from "./attachments.mjs";
 import {
@@ -257,7 +258,9 @@ export async function action(req, env, path, d, ctx) {
     ];
     insist(
       states.includes(d.state) &&
-        !["closed", "public target linked"].includes(m.state),
+        !["closed", "public target linked", "public mission linked"].includes(
+          m.state,
+        ),
       "Invalid draft handoff",
     );
     insist(
@@ -332,7 +335,11 @@ export async function action(req, env, path, d, ctx) {
     let verifiedRecord = null;
     let target = null,
       envPin = null;
-    if (d.captain === "existing") {
+    const mission =
+      d.captain === "existing" && d.mission
+        ? await publicMission(d.mission)
+        : null;
+    if (d.captain === "existing" && (!mission || d.target || d.environment)) {
       insist(
         /^[a-f0-9-]{36}$/.test(d.target) &&
           /^[a-f0-9]{40}$/.test(d.environment),
@@ -363,14 +370,24 @@ export async function action(req, env, path, d, ctx) {
       envPin = d.environment;
     }
     const id = await sha(
-      canonical([a.id, d.record, d.revision, d.captain, target, envPin]),
+      canonical([
+        a.id,
+        d.record,
+        d.revision,
+        d.captain,
+        target,
+        envPin,
+        ...(mission ? [mission.url] : []),
+      ]),
     );
     const state =
       d.captain === "steward"
         ? "steward requested"
-        : target
-          ? "public target linked"
-          : "prepared";
+        : mission
+          ? "public mission linked"
+          : target
+            ? "public target linked"
+            : "prepared";
     const insertRequest = sql(
       env,
       "INSERT OR IGNORE INTO mission_requests VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -382,10 +399,10 @@ export async function action(req, env, path, d, ctx) {
       state,
       envPin,
       target,
-      null,
+      mission?.url || null,
       now(),
     );
-    if (verifiedRecord) {
+    if (verifiedRecord || mission) {
       const prior = await first(
         env,
         "SELECT id,revision FROM linked_targets WHERE request=?",
@@ -400,31 +417,56 @@ export async function action(req, env, path, d, ctx) {
         );
         insist(question, "Link a research question");
         const q = JSON.parse(question.body),
-          f = verifiedRecord.content;
+          f = verifiedRecord?.content;
+        const missionDigest = mission
+          ? await sha(canonical({ url: mission.url, title: mission.title }))
+          : null;
+        const sources = [...(f?.sources || [])];
+        if (mission)
+          sources.push({
+            url: mission.url,
+            version: mission.observed_at,
+            locator: "Public mission page",
+            correspondence:
+              "The public page identifies the mission. Its relation to this question was supplied by the contributor.",
+          });
         const record = await make(
           "mission_link",
           "urn:xeroth-atlas:mission_link:" + crypto.randomUUID(),
           {
             created_at: now(),
-            title: "Public target for " + q.content.title,
-            body: "A contributor linked this public target to the question. The target's status applies to its stated proposition.",
+            title:
+              (mission ? "Public mission linked to " : "Public target for ") +
+              q.content.title,
+            body: mission
+              ? "A contributor associated this question with the public mission “" +
+                mission.title +
+                "”. This association records research context. The mission page identifies its own title and permalink."
+              : "A contributor linked this public target to the question. The target's status applies to its stated proposition.",
             authors: [{ name: a.credit, role: "public target association" }],
             contributors: [],
-            sources: f.sources,
+            sources,
             relations: [edge(q, "related_to", "linked question")],
             artifacts: [],
             provenance: {
               origin: "native_atlas",
-              locator: f.provenance.locator,
-              snapshot: f.provenance.snapshot,
+              locator: f?.provenance.locator || mission.url,
+              snapshot: f?.provenance.snapshot || missionDigest,
               tool_version: "xeroth-atlas/0.1",
-              assistance: "Atlas verified the public UUID and environment.",
+              assistance: [
+                mission &&
+                  "Atlas read the public mission title and canonical permalink.",
+                f && "Atlas verified the public theorem UUID and environment.",
+              ]
+                .filter(Boolean)
+                .join(" "),
             },
             supersedes: [],
             licensing: "CC-BY-4.0",
             field: q.content.field,
             captain: d.captain,
-            formal: f.formal,
+            ...(f ? { formal: f.formal } : {}),
+            ...(mission ? { public_mission: mission } : {}),
           },
         );
         await publish(

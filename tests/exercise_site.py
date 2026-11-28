@@ -271,6 +271,20 @@ def run(args):
         key=user,
     )
     assert request("/api/v1/missions/" + linked["id"])["target"] == public["theorem_id"]
+    mission_form = dict(record=q["id"], revision=q["revision"], captain="existing")
+    act(
+        "mission",
+        {**mission_form, "mission": "https://example.org/missions/invalid"},
+        key=user,
+        expected=422,
+    )
+    if args.secrets:
+        public_url = "https://prove2.me/missions/Transmission_matrix_of_scattering_media_beyond_the_memory_effect_%28Hofer%2C_Brasselet%2C_2019%29"
+        mission_link = act("mission", {**mission_form, "mission": public_url}, key=user)
+        view = request("/api/v1/missions/" + mission_link["id"])
+        assert view["mission"] == public_url and view["public_theorem"] is None
+        association = request("/api/v1/records/" + quote(view["association"]["id"]))
+        assert association["record"]["content"]["public_mission"]["url"] == public_url
     request("/internal/flush", {}, key=secrets_cfg["PUBLISHER_KEY"])
     r = request("/api/v1/records/" + quote(result["record"]["id"], safe=""))
     assert (

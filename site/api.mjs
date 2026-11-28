@@ -94,7 +94,7 @@ export async function query(env, path, params) {
     if (group === "missions") {
       const m = await first(
         env,
-        "SELECT id,record,revision,captain,state,target,environment,observed_at FROM mission_requests WHERE id=? AND state='public target linked'",
+        "SELECT id,record,revision,captain,state,target,environment,mission,observed_at FROM mission_requests WHERE id=? AND state IN ('public target linked','public mission linked')",
         id,
       );
       insist(m, "Unknown public mission link", 404);
@@ -109,7 +109,9 @@ export async function query(env, path, params) {
         association: link,
         observations: association?.observations || [],
         freshness: association?.freshness || null,
-        public_theorem: "https://prove2.me/theorems/" + m.target,
+        public_theorem: m.target
+          ? "https://prove2.me/theorems/" + m.target
+          : null,
         checkpoint: cp,
       };
     }
@@ -233,6 +235,10 @@ export async function query(env, path, params) {
       ? await env.ARCHIVE.get(prefix + "coverage.json")
       : null;
     const coverage = report ? await report.json() : null;
+    const scientific = await first(
+      env,
+      "SELECT count(CASE WHEN kind='interpretation' THEN 1 END) AS curated_interpretations,count(CASE WHEN kind='evidence' AND json_extract(status,'$.atlas_proof_check')='replayed' THEN 1 END) AS replayed_evidence_records FROM heads JOIN revisions USING(id,revision)",
+    );
     return {
       completed: run
         ? { snapshot: run.snapshot, manifest: JSON.parse(run.manifest) }
@@ -242,6 +248,7 @@ export async function query(env, path, params) {
             retained: coverage.retained,
             eligible: coverage.eligible,
             pending: coverage.pending,
+            exceptions: coverage.exceptions || {},
             checked_at: coverage.checked_at,
             manifest:
               "https://archive.atlas.xeroth.ai/" + prefix + "coverage.json",
@@ -250,6 +257,7 @@ export async function query(env, path, params) {
             retained: null,
             report: "No artifact coverage report for this snapshot",
           },
+      scientific_context: scientific,
       catalogue_manifest: prefix
         ? "https://archive.atlas.xeroth.ai/" + prefix + "manifest.json"
         : null,

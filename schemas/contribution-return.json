@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.xeroth.ai/api/v1/return-schema.json",
+  "title": "Atlas contribution preview fields",
+  "description": "Send form fields to /actions/preview with the contributor\u2019s Atlas identity. Public credit comes from the signed-in account. Confirm the exact preview to submit. Contact is private.",
+  "type": "object",
+  "properties": {
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36}$"
+    },
+    "revision": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "finding": {
+      "type": "string",
+      "minLength": 1
+    },
+    "method": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidence": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^https://"
+    },
+    "locator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "limits": {
+      "type": "string",
+      "minLength": 1
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assistance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "enum": [
+        "investigation",
+        "correction"
+      ]
+    },
+    "contact": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "target",
+    "revision",
+    "title",
+    "finding",
+    "method",
+    "evidence",
+    "locator",
+    "limits",
+    "next",
+    "assistance"
+  ],
+  "additionalProperties": false,
+  "patternProperties": {
+    "^attachment[1-6]_text$": {
+      "type": "string"
+    },
+    "^attachment[1-6]_purpose$": {
+      "enum": [
+        "proof",
+        "explanation"
+      ]
+    }
+  }
+}
