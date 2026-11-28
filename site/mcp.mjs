@@ -1,0 +1,59 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import { query } from "./api.mjs";
+export async function mcp(req, env) {
+  if (req.method !== "POST")
+    return new Response(null, { status: 405, headers: { allow: "POST" } });
+  const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" });
+  const id = z.string().min(1).max(128),
+    q = z.string().max(120).optional();
+  const reads = {
+    search_atlas: [{ q, kind: q, field: q }, "records"],
+    find_questions: [{ q }, "questions"],
+    get_record: [{ id }, "records/:id"],
+    get_question_brief: [{ id }, "questions/:id/brief"],
+    get_dependencies: [
+      { id, direction: z.enum(["in", "out"]).optional() },
+      "records/:id/relations",
+    ],
+    get_changes: [{}, "changes"],
+    find_work: [{ q }, "questions"],
+    get_task_brief: [{ id }, "questions/:id/brief"],
+    search_catalogue: [{ q }, "records"],
+  };
+  for (const [name, [schema, path]] of Object.entries(reads))
+    server.registerTool(
+      name,
+      {
+        description: "Read public Atlas " + path,
+        inputSchema: schema,
+        annotations: {
+          readOnlyHint: true,
+          idempotentHint: true,
+          destructiveHint: false,
+        },
+      },
+      async (args) => {
+        const value = await query(
+          env,
+          path.replace(":id", encodeURIComponent(args.id || "")),
+          new URLSearchParams(args),
+        );
+        return {
+          content: [{ type: "text", text: JSON.stringify(value) }],
+          structuredContent: value,
+        };
+      },
+    );
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(req);
+  } finally {
+    await server.close();
+  }
+}

@@ -1,0 +1,146 @@
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+from atlas import archive
+from atlas.records import (
+    ROOT,
+    bundle,
+    canonical,
+    digest,
+    parse,
+    record,
+    write_bundle,
+    verify_artifact,
+    pin,
+)
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.db = archive.database(self.root / "db")
+        self.addCleanup(self.db.close)
+        self.store = archive.Local(self.root / "r2")
+        self.source = ROOT / "examples/optics"
+
+    def publish(self, p=None):
+        return archive.publish(self.db, self.store, p or self.source, "fixture")
+
+    def test_private_schema_rejects_changed_envelope_and_duplicate_keys(self):
+        p = self.root / "source"
+        shutil.copytree(self.source, p)
+        row = next((p / "records").glob("*.json"))
+        r = parse(row.read_bytes())
+        r["content"]["contact"] = "private"
+        print("Mutation: content.contact = private")
+        row.write_bytes(canonical(r))
+        with self.assertRaisesRegex(ValueError, "contact"):
+            bundle(p)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            parse('{"a":1,"a":2}')
+
+    def test_dataset_disguises(self):
+        for text in [
+            b"1,2,3\n",
+            b"[[1,2,3]]",
+            b"PK\x03\x04\x00",
+            b'{"observations":[1,2,3]}',
+        ]:
+            print("Mutation: explanation =", repr(text))
+            with self.assertRaises(ValueError):
+                verify_artifact(
+                    dict(bytes=len(text), sha256=digest(text), purpose="explanation"),
+                    text,
+                )
+
+    def test_interruption_retry_and_missing_artifact(self):
+        real = self.store.put
+
+        def fail(key, *args):
+            if key == "channels/stable.json":
+                raise OSError("unavailable channel")
+            return real(key, *args)
+
+        with patch.object(self.store, "put", fail), self.assertRaises(OSError):
+            self.publish()
+        self.assertEqual(
+            0, self.db.execute("SELECT archived FROM publications").fetchone()[0]
+        )
+        self.assertFalse((self.store.root / "channels/stable.json").exists())
+        pid = self.publish()
+        self.assertEqual(pid, self.publish())
+        self.assertEqual(
+            1, self.db.execute("SELECT count(*) FROM publications").fetchone()[0]
+        )
+        self.assertEqual(pid, archive.restore(self.store, self.root / "fresh"))
+        target = next((self.store.root / "objects/sha256").glob("*/*"))
+        print("Mutation: changed artifact", target.name)
+        target.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Artifact digest"):
+            archive.restore(self.store, self.root / "broken")
+        self.assertFalse((self.root / "broken").exists())
+
+    def test_correction_propagates_and_revalidation_restores(self):
+        self.publish()
+        old = next(
+            r for _, r in bundle(self.source)[1] if r["kind"] == "interpretation"
+        )
+        q = next(r for _, r in bundle(self.source)[1] if r["kind"] == "question")
+
+        def revise(r, change, base):
+            data = json.loads(json.dumps(r["content"]))
+            data.update(change)
+            data["supersedes"] = [{**pin(r), "reason": "Updated premise after review"}]
+            new = record(r["kind"], r["id"], data)
+            path = self.root / new["revision"]
+            st = json.loads(
+                self.db.execute(
+                    "SELECT status FROM revisions WHERE revision=?", (r["revision"],)
+                ).fetchone()[0]
+            )
+            write_bundle(path, [(new, st)], [], [])
+            manifest = parse((path / "manifest.json").read_bytes())
+            manifest["changes"][0]["base"] = base
+            (path / "manifest.json").write_bytes(canonical(manifest))
+            self.publish(path)
+            return new
+
+        updated = revise(
+            old, {"limits": "Updated scope of the finite example."}, old["revision"]
+        )
+
+        def stale():
+            return [
+                r[0]
+                for r in self.db.execute(
+                    "SELECT h.id FROM heads h JOIN qualified_heads USING(id,revision)"
+                )
+            ]
+
+        self.assertEqual([q["id"]], stale())
+        with self.assertRaisesRegex(ValueError, "base revision conflict"):
+            revise(old, {"limits": "Concurrent change"}, old["revision"])
+        edges = [
+            {**e, "revision": updated["revision"]} for e in q["content"]["relations"]
+        ]
+        revise(q, {"relations": edges}, q["revision"])
+        self.assertEqual([], stale())
+        self.assertEqual(
+            2,
+            self.db.execute(
+                "SELECT count(*) FROM revisions WHERE id=?", (q["id"],)
+            ).fetchone()[0],
+        )
+
+    def test_stale_database_cannot_move_release_pointer(self):
+        pid = self.publish()
+        other = archive.database(self.root / "stale")
+        self.addCleanup(other.close)
+        with self.assertRaisesRegex(ValueError, "another history"):
+            archive.publish(other, self.store, ROOT / "examples/formalpedia", "fixture")
+        self.assertEqual(pid, parse(self.store.get("channels/stable.json"))["release"])

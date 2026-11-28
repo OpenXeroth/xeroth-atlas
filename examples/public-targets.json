@@ -1,0 +1,18 @@
+[
+  {
+    "record": {
+      "id": "urn:xeroth-atlas:statement:7a8e5bd0-93c3-5695-b646-a5b771617643",
+      "revision": "f6389b4d59216df6e56645bb04019a73f202818fe6e34c9d9a98b3fe575e81d2"
+    },
+    "theorem_id": "8e898505-1866-44d1-b3f8-b861f9e70989",
+    "environment": "0df444a360eaa60ab8c11dca51a86af692955474"
+  },
+  {
+    "record": {
+      "id": "urn:xeroth-atlas:statement:b973592c-8cee-5891-8f1c-cf5eb7ff8ce5",
+      "revision": "08a5deb01feb0134fc43612ca42121c008a3eae7e51f2dd5f4eebcb1ca41f109"
+    },
+    "theorem_id": "8684af4e-46ad-44de-929e-2e7646efff8f",
+    "environment": "777aaa61dcd2a1258d2b4962dbe983ede4d23b2e"
+  }
+]

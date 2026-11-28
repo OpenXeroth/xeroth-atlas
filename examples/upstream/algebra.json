@@ -1,0 +1,26 @@
+{
+  "id": "8684af4e-46ad-44de-929e-2e7646efff8f",
+  "theorem_name": "AATA.correspondence_11_2_4",
+  "title": "Theorem 11.2.4 \u2014 Correspondence Theorem",
+  "module": "Theorems.Thm_AATA_correspondence_11_2_4",
+  "status": "Proved",
+  "env": "777aaa6",
+  "author": "@wamlart",
+  "source": "Thomas W. Judson, Abstract Algebra: Theory and Applications, author-hosted HTML edition dated August 4, 2026, Theorem 11.2.4, https://judsonbooks.org/aata-files/aata-html/homomorph-section-group-isomorphism-theorems.html",
+  "created_at": "2026-09-06T01:05:21.512651+00:00",
+  "url": "https://prove2.me/theorems/8684af4e-46ad-44de-929e-2e7646efff8f",
+  "statement_path": "envs/777aaa6/Theorems/Thm_AATA_correspondence_11_2_4.lean",
+  "lean_lines": 12,
+  "solutions": [
+    {
+      "id": "a1cfef21-22a6-4858-92a9-df27fa4571e5",
+      "path": "envs/777aaa6/Solutions/Sol_AATA_correspondence_11_2_4.lean",
+      "status": "ACCEPTED",
+      "proof_type": "prove",
+      "author": "@wamlart",
+      "created_at": "2026-09-06T01:10:12.180317+00:00",
+      "url": "https://prove2.me/submissions/a1cfef21-22a6-4858-92a9-df27fa4571e5",
+      "sha256": "a215dfaa776914eaec9dd2a4d77e7f11b7b0a179802a21f76ca49f1f42c42014"
+    }
+  ]
+}

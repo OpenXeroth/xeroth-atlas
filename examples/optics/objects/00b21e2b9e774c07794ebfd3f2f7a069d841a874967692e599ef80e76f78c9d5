@@ -1,0 +1,106 @@
+import Mathlib
+
+
+/-!
+Hofer and Brasselet, *Manipulating the transmission matrix of scattering media for nonlinear
+imaging beyond the memory effect*, arXiv:1904.10695v1 (2019), Section 1 ("Introduction"),
+pp. 2-3: the transmission matrix, the observed (reference-weighted) transmission matrix, the
+average over input modes and the reference-amplitude estimate of eq. (2) with its normalisation
+by the maximum.
+-/
+
+noncomputable section
+
+namespace Arxiv1904_10695
+
+/-- Section 1, p. 2: a transmission matrix `t_{mn}` from SLM input pixel (or basis element)
+`m ∈ {1,…,M}` to camera output pixel `n ∈ {1,…,N}`, with complex entries, so that
+`E_{out,n} = ∑_m t_{mn} E_{in,m}`. -/
+abbrev TransmissionMatrix (M N : ℕ) : Type := Fin M → Fin N → ℂ
+
+/-- Section 1, p. 3 (text before eq. (2)): the measured transmission-matrix elements
+`t_{obs,mn} = t_{mn} E_{ref,n}`, the true elements weighted by the output reference field
+`E_{ref,n}` at camera pixel `n`. -/
+def obsTM {M N : ℕ} (t : TransmissionMatrix M N) (Eref : Fin N → ℂ) : TransmissionMatrix M N :=
+  fun m n => t m n * Eref n
+
+/-- Section 1, eq. (2), p. 3: the average `⟨a_m⟩_m = (1/M) ∑_{m=1}^M a_m` over the `M` input
+pixels or bases. -/
+def inputAvg {M : ℕ} (a : Fin M → ℝ) : ℝ := (∑ m, a m) / M
+
+/-- Section 1, eq. (2), p. 3: the amplitude average `⟨|T_{mn}|⟩_m` over input modes of a
+(transmission) matrix `T`, as a function of the output pixel `n`; applied to `T = t_obs` it is
+the left-hand side of eq. (2). -/
+def ampAvg {M N : ℕ} (T : TransmissionMatrix M N) (n : Fin N) : ℝ :=
+  inputAvg (fun m => ‖T m n‖)
+
+/-- Section 1, p. 3 (sentence after eq. (2)): "a normalization with its maximum value", i.e. the
+profile `a_n / max_{n'} a_{n'}` of a nonnegative quantity `a` over the camera pixels. -/
+def normalizeByMax {N : ℕ} (a : Fin N → ℝ) (n : Fin N) : ℝ := a n / ⨆ n', a n'
+
+end Arxiv1904_10695
+
+
+
+
+open Arxiv1904_10695
+
+lemma ampAvg_obs {M N : ℕ} (t : TransmissionMatrix M N) (Eref : Fin N → ℂ) (n : Fin N) :
+    ampAvg (obsTM t Eref) n = ampAvg t n * ‖Eref n‖ := by
+  simp only [ampAvg, inputAvg, obsTM, norm_mul, ← Finset.sum_mul]
+  ring
+
+lemma ampAvg_pos {M N : ℕ} (hM : 0 < M) (t : TransmissionMatrix M N) (m : Fin M) (n : Fin N)
+    (h : t m n ≠ 0) : 0 < ampAvg t n := by
+  unfold ampAvg inputAvg
+  apply div_pos _ (by exact_mod_cast hM)
+  calc (0 : ℝ) < ‖t m n‖ := norm_pos_iff.mpr h
+    _ ≤ ∑ m', ‖t m' n‖ :=
+        Finset.single_le_sum (f := fun m' => ‖t m' n‖) (fun _ _ => norm_nonneg _) (Finset.mem_univ m)
+
+theorem solution {M N : ℕ} (hM : 0 < M) (hN : 0 < N)
+    (t : TransmissionMatrix M N) (Eref : Fin N → ℂ) :
+    (∀ n, ampAvg (obsTM t Eref) n = ampAvg t n * ‖Eref n‖) ∧
+    ((∀ n n', ampAvg t n = ampAvg t n') → t ≠ 0 → Eref ≠ 0 →
+      (∃ c : ℝ, 0 < c ∧ ∀ n, ampAvg (obsTM t Eref) n = c * ‖Eref n‖) ∧
+      (∀ n, normalizeByMax (ampAvg (obsTM t Eref)) n =
+        normalizeByMax (fun n' => ‖Eref n'‖) n)) := by
+  refine ⟨ampAvg_obs t Eref, fun hconst ht _ => ?_⟩
+  obtain ⟨m0, n0, h0⟩ : ∃ m n, t m n ≠ 0 := by
+    by_contra hc
+    push Not at hc
+    exact ht (funext fun m => funext fun n => hc m n)
+  set c := ampAvg t n0
+  have hc : 0 < c := ampAvg_pos hM t m0 n0 h0
+  have hform : ∀ n, ampAvg (obsTM t Eref) n = c * ‖Eref n‖ := fun n => by
+    rw [ampAvg_obs, hconst n n0]
+  refine ⟨⟨c, hc, hform⟩, fun n => ?_⟩
+  unfold normalizeByMax
+  have hfun : ampAvg (obsTM t Eref) = fun n => c * ‖Eref n‖ := funext hform
+  rw [hfun, ← Real.mul_iSup_of_nonneg hc.le, mul_div_mul_left _ _ hc.ne']
+
+
+
+
+
+open Arxiv1904_10695
+namespace Arxiv1904_10695
+
+theorem aetherExpected {M N : ℕ} (hM : 0 < M) (hN : 0 < N)
+    (t : TransmissionMatrix M N) (Eref : Fin N → ℂ) :
+    (∀ n, ampAvg (obsTM t Eref) n = ampAvg t n * ‖Eref n‖) ∧
+    ((∀ n n', ampAvg t n = ampAvg t n') → t ≠ 0 → Eref ≠ 0 →
+      (∃ c : ℝ, 0 < c ∧ ∀ n, ampAvg (obsTM t Eref) n = c * ‖Eref n‖) ∧
+      (∀ n, normalizeByMax (ampAvg (obsTM t Eref)) n =
+        normalizeByMax (fun n' => ‖Eref n'‖) n)) := by sorry
+
+end Arxiv1904_10695
+
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let some target := env.find? `Arxiv1904_10695.aetherExpected | throwError "missing target"
+  let some proof := env.find? `solution | throwError "missing solution"
+  unless target.type == proof.type && target.levelParams.length == proof.levelParams.length do
+    throwError "solution type differs from the retained target"
+#print axioms solution

@@ -1,0 +1,22 @@
+Xeroth Atlas
+
+Original Atlas software and proof tooling: Apache License 2.0 (LICENSE).
+Original Atlas explanatory material: Creative Commons Attribution 4.0 International
+(docs/CC-BY-4.0.txt). Each imported component retains its own terms.
+
+Aether origin: OpenXeroth/aether, commit 3574fbf23063ba2fdaf0e30ba2ce96c566615b8d.
+The public MCP transport and review account design adapt site/assistant-mcp.mjs,
+site/desk-account.py and site/claim-review.sql. Their Aether Git history credits
+Graham Wallington. The specification is from commit 641d6aad63f16d03979dd05e9d916911efb2f9ba,
+whose Git author is Claude. Graham Wallington authorized the release of Aether-owned
+material. Atlas conversion and implementation used Codex.
+
+Matthias Hofer and Sophie Brasselet are the scientific authors of arXiv:1904.10695v1.
+The paper is referenced externally. The optics formal statement is credited upstream to
+@Xeroth, and its proof to @terra-mathbot. The abstract algebra example credits @wamlart
+for the formal statement and proof, with Thomas W. Judson named as the mathematical source.
+Formalpedia formal files are included under Apache-2.0, from snapshot
+627eb1723e317cb70e78faccd41396ac0f5287d4. Original headers and source URLs are retained.
+
+DM Sans and Libre Caslon Display retain their accompanying SIL Open Font Licenses in
+site/assets. Software dependencies retain their respective licences.

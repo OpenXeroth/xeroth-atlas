@@ -1,0 +1,239 @@
+export const esc = (x) =>
+  String(x ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+export const url = (id) => encodeURIComponent(id);
+export const link = (href, label) =>
+  '<a href="' + esc(href) + '">' + esc(label) + "</a>";
+export const entry = (id, label) => link("/records/" + url(id), label);
+export const pre = (v) =>
+  "<pre>" +
+  esc(typeof v === "string" ? v : JSON.stringify(v, null, 2)) +
+  "</pre>";
+export const dl = (obj) =>
+  "<dl>" +
+  Object.entries(obj)
+    .map(
+      ([k, v]) =>
+        "<dt>" +
+        esc(k.replaceAll("_", " ")) +
+        "</dt><dd class=line>" +
+        (typeof v === "object" ? value(v) : esc(v)) +
+        "</dd>",
+    )
+    .join("") +
+  "</dl>";
+function value(v) {
+  if (Array.isArray(v))
+    return (
+      "<ul>" + v.map((i) => "<li>" + value(i) + "</li>").join("") + "</ul>"
+    );
+  if (v && typeof v === "object") return dl(v);
+  return esc(v);
+}
+export function page(title, body, code = 200, headers = {}) {
+  return new Response(
+    '<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>' +
+      esc(title) +
+      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/>Xeroth Atlas</a><nav><a href=/explore>Explore</a><a href=/questions>Questions</a><a href=/proofs>Proofs</a><a href=/contribute>Contribute</a></nav></header><main id=main>" +
+      body +
+      "</main><footer><nav><a href=/changes>Changes</a><a href=/downloads>Downloads</a><a href=/assistants>For assistants</a><a href=/review-desk>Review desk</a><a href=/governance>Governance</a><a href=/licensing>Licensing</a></nav></footer></body></html>",
+    {
+      status: code,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy":
+          "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        ...headers,
+      },
+    },
+  );
+}
+export const heading = (t) => "<h1>" + esc(t) + "</h1>";
+export const listing = (rows) =>
+  rows.length
+    ? "<ul class=listing>" +
+      rows
+        .map(
+          (r) =>
+            "<li>" +
+            entry(r.id, r.title || r.name) +
+            "<div class=dim>" +
+            esc(
+              [r.kind, r.status?.review, r.environment]
+                .filter(Boolean)
+                .join(" · ")
+                .replaceAll("_", " "),
+            ) +
+            "</div></li>",
+        )
+        .join("") +
+      "</ul>"
+    : "<p>No matching public records.</p>";
+export const field = (k, title, text = false, v = "") =>
+  '<label for="' +
+  esc(k) +
+  '">' +
+  esc(title) +
+  "</label>" +
+  (text
+    ? '<textarea required id="' +
+      esc(k) +
+      '" name="' +
+      esc(k) +
+      '">' +
+      esc(v) +
+      "</textarea>"
+    : '<input required id="' +
+      esc(k) +
+      '" name="' +
+      esc(k) +
+      '" value="' +
+      esc(v) +
+      '">');
+export const hidden = (k, v) =>
+  '<input type=hidden name="' + esc(k) + '" value="' + esc(v) + '">';
+export const form = (path, content, label) =>
+  '<form method=post action="/actions/' +
+  path +
+  '">' +
+  content +
+  "<p><button>" +
+  esc(label) +
+  "</button></p></form>";
+export function showRecord(v) {
+  if (!v.record) {
+    const d = v.target;
+    return (
+      heading(d.title || d.theorem_name) +
+      dl({
+        environment: v.environment,
+        source: d.source,
+        author: d.author,
+        observed: v.observation,
+        review: v.review,
+        atlas_proof_check: v.atlas_proof_check,
+        source_correspondence: v.source_correspondence,
+      }) +
+      link(d.url, "Original theorem on Prove2Me") +
+      pre(v.submission || d.solutions)
+    );
+  }
+  const r = v.record,
+    c = r.content,
+    base = "/records/" + url(r.id),
+    hist = base + "/revisions/" + r.revision;
+  const authors = [...c.authors, ...c.contributors];
+  return (
+    "<article><div class=dim>" +
+    esc(c.field + " · " + r.kind) +
+    "</div>" +
+    heading(c.title) +
+    '<p style="">' +
+    esc(c.body) +
+    "</p>" +
+    (authors.length
+      ? "<p>" +
+        authors
+          .map(
+            (a) =>
+              esc(a.role) +
+              " · " +
+              link("/contributors/" + url(a.name), a.name),
+          )
+          .join("<br>") +
+        "</p>"
+      : "") +
+    (c.opportunity
+      ? "<h2>Investigate this question</h2>" +
+        dl(c.opportunity) +
+        link("/missions/new?record=" + url(r.id), "Prepare a mission")
+      : "") +
+    dl(
+      Object.fromEntries(
+        [
+          "assumptions",
+          "conclusion",
+          "regime",
+          "method",
+          "outcome",
+          "limits",
+          "scope",
+          "next_inference",
+          "historical_replay",
+          "formal",
+          "submission",
+        ]
+          .filter((k) => k in c)
+          .map((k) => [k, c[k]]),
+      ),
+    ) +
+    "<h2>Evidence and review</h2>" +
+    dl({ ...v.status, support: v.support }) +
+    v.observations
+      .map(
+        (o) =>
+          "<p>" +
+          esc(o.raw_status + " · " + o.observed_at) +
+          " · " +
+          link(o.source, "Observation source") +
+          "</p>",
+      )
+      .join("") +
+    "<h2>Sources and dependencies</h2><ul>" +
+    c.sources
+      .map(
+        (s) =>
+          "<li>" + link(s.url, s.locator) + " · " + esc(s.version) + "</li>",
+      )
+      .join("") +
+    c.relations
+      .map(
+        (e) =>
+          "<li>" +
+          link("/records/" + url(e.id) + "/revisions/" + e.revision, e.role) +
+          " · " +
+          esc(e.type) +
+          "</li>",
+      )
+      .join("") +
+    "</ul>" +
+    (c.artifacts.length
+      ? "<h2>Artifacts</h2><ul>" +
+        c.artifacts
+          .map(
+            (a) =>
+              "<li>" +
+              link(
+                "/objects/sha256/" + a.sha256.slice(0, 2) + "/" + a.sha256,
+                a.purpose.replaceAll("_", " "),
+              ) +
+              " · " +
+              link(a.url, "source") +
+              "<br><code>" +
+              esc(a.sha256) +
+              "</code></li>",
+          )
+          .join("") +
+        "</ul>"
+      : "") +
+    "<h2>Revision and reuse</h2>" +
+    link(hist, r.revision) +
+    "<p>" +
+    link("/api/v1" + hist, "JSON") +
+    " · " +
+    link(base + ".md", "Markdown brief") +
+    " · " +
+    link("/contribute?record=" + url(r.id), "Contribute a finding") +
+    "</p><details><summary>Provenance and terms</summary>" +
+    dl({ ...c.provenance, licensing: c.licensing, checkpoint: v.checkpoint }) +
+    "</details></article>"
+  );
+}

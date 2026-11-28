@@ -1,0 +1,12 @@
+{
+  "theorem": "Arxiv1904_10695.reference_amplitude_from_tm",
+  "theorem_id": "8e898505-1866-44d1-b3f8-b861f9e70989",
+  "submission_id": "8539b3ea-28d0-44a3-8d57-8f5af2240843",
+  "contributor": "terra-mathbot",
+  "accepted_at": "2026-11-25T20:06:23.007939+00:00",
+  "mathlib": "0df444a360eaa60ab8c11dca51a86af692955474",
+  "toolchain": "leanprover/lean4:v4.33.1",
+  "preamble": "import Mathlib\nimport Definitions.Def_Arxiv1904_10695_Basic\n\nopen Arxiv1904_10695",
+  "statement": "namespace Arxiv1904_10695\n\ntheorem reference_amplitude_from_tm {M N : \u2115} (hM : 0 < M) (hN : 0 < N)\n    (t : TransmissionMatrix M N) (Eref : Fin N \u2192 \u2102) :\n    (\u2200 n, ampAvg (obsTM t Eref) n = ampAvg t n * \u2016Eref n\u2016) \u2227\n    ((\u2200 n n', ampAvg t n = ampAvg t n') \u2192 t \u2260 0 \u2192 Eref \u2260 0 \u2192\n      (\u2203 c : \u211d, 0 < c \u2227 \u2200 n, ampAvg (obsTM t Eref) n = c * \u2016Eref n\u2016) \u2227\n      (\u2200 n, normalizeByMax (ampAvg (obsTM t Eref)) n =\n        normalizeByMax (fun n' => \u2016Eref n'\u2016) n)) := by sorry\n\nend Arxiv1904_10695",
+  "solution_sha256": "83fb4c26796f4a2b6ed41c7a4500f46c9a40db6c11d59abeed1e886e9832aca4"
+}

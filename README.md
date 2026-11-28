@@ -1,0 +1,34 @@
+# Xeroth Atlas
+
+Xeroth Atlas connects mathematical statements to their assumptions, proof evidence, interpretations and research questions. Start with the finite transmission-matrix example from Hofer and Brasselet, or the subgroup correspondence theorem imported directly from Formalpedia.
+
+## Run the record locally
+
+Install Python 3.11 or newer and uv. Node 22 or newer runs the optional Worker. From a fresh checkout:
+
+```sh
+uv sync --locked
+uv run python -m atlas validate examples/optics
+uv run python -m atlas publish --manifest examples/optics/manifest.json
+uv run python -m atlas publish --manifest examples/formalpedia/manifest.json
+uv run python -m atlas restore --database .atlas/restored.sqlite
+uv run python -m unittest discover -s tests
+```
+
+To browse, preview submissions and exercise review against local D1 and R2:
+
+```sh
+(cd site && npm ci)
+uv run python scripts/install_example.py
+(cd site && npx wrangler dev --port 8793)
+```
+
+Open [the local catalogue](http://localhost:8793/explore). The installer requires a fresh Worker database. The Python store and the Worker share the release format. The Worker exports accepted events on its scheduled run. An operator can flush the outbox through the authenticated internal endpoint.
+
+## The mathematics
+
+For each output pixel, the observed mean transmission amplitude equals the true column mean amplitude multiplied by the reference amplitude. Recovery by normalization also needs a constant positive gain across output pixels. Two identical input rows `(1, 0)` have the same mean intensity but column gains of one and zero. Atlas preserves the paper claim, the formal hypothesis and the counterexample separately. The accepted Lean proof is credited to terra-mathbot. Matthias Hofer and Sophie Brasselet wrote the paper. [Paper](https://arxiv.org/abs/1904.10695v1) · [Prove2Me submission](https://prove2.me/submissions/8539b3ea-28d0-44a3-8d57-8f5af2240843)
+
+The independent algebra example credits @wamlart for its statement and solution. Its exported statement contains a proof placeholder. The solution has its own identity and checksum. [Original theorem](https://prove2.me/theorems/8684af4e-46ad-44de-929e-2e7646efff8f)
+
+[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Specification](docs/specification.md) · [Origin and rights](NOTICE)

@@ -1,0 +1,80 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "origin": {
+      "enum": [
+        "native_atlas",
+        "migrated_aether",
+        "imported_formalpedia",
+        "other_cited_source"
+      ]
+    },
+    "publication": {
+      "enum": [
+        "imported_public_record",
+        "submitted_private_draft",
+        "published_contribution",
+        "withheld",
+        "removed"
+      ]
+    },
+    "atlas_proof_check": {
+      "enum": [
+        "not_requested",
+        "queued",
+        "replayed",
+        "failed",
+        "unsupported_environment",
+        "missing_dependency",
+        "evidence_changed"
+      ]
+    },
+    "source_correspondence": {
+      "enum": [
+        "not_reviewed",
+        "faithful_within_scope",
+        "qualified",
+        "disputed",
+        "mismatched"
+      ]
+    },
+    "question_disposition": {
+      "enum": [
+        "candidate",
+        "available",
+        "being_investigated",
+        "answered",
+        "already_known",
+        "narrowed",
+        "parked",
+        "withdrawn"
+      ]
+    },
+    "review": {
+      "enum": [
+        "unreviewed",
+        "mechanically_checked",
+        "scientifically_reviewed",
+        "challenged",
+        "superseded"
+      ]
+    },
+    "novelty": {
+      "enum": [
+        "not_assessed",
+        "known_result",
+        "documented_open_problem",
+        "candidate_extension"
+      ]
+    }
+  },
+  "required": [
+    "origin",
+    "publication",
+    "atlas_proof_check",
+    "source_correspondence",
+    "review",
+    "novelty"
+  ]
+}

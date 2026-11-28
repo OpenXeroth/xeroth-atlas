@@ -1,0 +1,541 @@
+import { observe } from "./watch.mjs";
+import { query, librarySearch, checkpoint } from "./api.mjs";
+import { account, action } from "./desk.mjs";
+import { flush } from "./publication.mjs";
+import { mcp } from "./mcp.mjs";
+import {
+  Failure,
+  all,
+  first,
+  insist,
+  fields,
+  markdown,
+  hex,
+} from "./record.mjs";
+import {
+  esc,
+  url,
+  link,
+  entry,
+  pre,
+  dl,
+  page,
+  heading,
+  listing,
+  field,
+  hidden,
+  form,
+  showRecord,
+} from "./views.mjs";
+const json = (v, status = 200, extra = {}) =>
+  Response.json(v, {
+    status,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...extra,
+    },
+  });
+const txt = (v) =>
+  new Response(v, {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-cache",
+    },
+  });
+const login = () =>
+  heading("Contributor account") +
+  form(
+    "register",
+    field("credit", "Public credit"),
+    "Create contributor account",
+  ) +
+  form(
+    "login",
+    "<label>Existing account key<input type=password name=key required autocomplete=current-password></label>",
+    "Sign in",
+  );
+const archivePath =
+  /^(channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
+async function archive(req, env, key) {
+  insist(archivePath.test(key), "Unknown archive path", 404);
+  const o = await env.ARCHIVE.get(key);
+  insist(o, "Unknown archive object", 404);
+  return new Response(req.method === "HEAD" ? null : o.body, {
+    headers: {
+      "content-type": key.endsWith(".json")
+        ? "application/json"
+        : key.endsWith(".gz")
+          ? "application/gzip"
+          : "text/plain; charset=utf-8",
+      "cache-control":
+        key === "channels/stable.json"
+          ? "no-cache"
+          : "public,max-age=31536000,immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    },
+  });
+}
+async function site(req, env, ctx) {
+  const u = new URL(req.url),
+    p = u.pathname,
+    sp = u.searchParams,
+    cp = () => checkpoint(env);
+  if (
+    env.PREVIEW_KEY &&
+    req.headers.get("authorization") !== "Bearer " + env.PREVIEW_KEY &&
+    req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
+  )
+    return new Response("Restricted preview", { status: 403 });
+  if (
+    ["/internal/flush", "/internal/observe"].includes(p) &&
+    req.method === "POST"
+  ) {
+    insist(
+      env.PUBLISHER_KEY &&
+        req.headers.get("authorization") === "Bearer " + env.PUBLISHER_KEY,
+      "Publisher role required",
+      403,
+    );
+    if (p === "/internal/observe") return json(await observe(env));
+    await flush(env);
+    return json(await cp());
+  }
+  if (req.method === "POST") {
+    if (req.headers.has("origin"))
+      insist(
+        req.headers.get("origin") === u.origin,
+        "Cross-origin write refused",
+        403,
+      );
+    else if (!req.headers.has("authorization") && p !== "/mcp")
+      throw new Failure(403, "Origin or account authorization required");
+    if (p === "/mcp") return mcp(req, env);
+    insist(p.startsWith("/actions/"), "Unknown write route", 404);
+    if (env.INTAKE_LIMIT) {
+      const ok = await env.INTAKE_LIMIT.limit({
+        key: req.headers.get("cf-connecting-ip") || "local",
+      });
+      if (!ok.success)
+        return json({ error: "Rate limit" }, 429, { "retry-after": "60" });
+    }
+    const d = await fields(req),
+      name = p.slice(9);
+    const { data, cookie } = await action(req, env, name, d, ctx);
+    const headers = cookie ? { "set-cookie": cookie } : {};
+    if (req.headers.get("accept")?.includes("application/json"))
+      return json(data, 200, headers);
+    if (name === "preview") {
+      const confirm =
+        Object.entries(d)
+          .map(([k, v]) => hidden(k, v))
+          .join("") +
+        hidden("preview", data.preview) +
+        '<label><input style="width:auto" type=checkbox name=attest value=yes required> I can share this work under CC BY 4.0.</label>';
+      return page(
+        "Contribution preview",
+        heading("Contribution preview") +
+          dl(data.public_fields) +
+          form("submit", confirm, "Submit for review"),
+      );
+    }
+    return page(
+      "Contribution desk",
+      heading(name === "register" ? "Your account key" : "Contribution desk") +
+        (data.personal_key
+          ? "<p>Keep this key privately to sign in again.</p>" +
+            pre(data.personal_key)
+          : dl(data)) +
+        link("/contribute", "Contribution desk"),
+      200,
+      headers,
+    );
+  }
+  insist(
+    req.method === "GET" || req.method === "HEAD",
+    "Method not supported",
+    405,
+  );
+  if (u.hostname === "archive.atlas.xeroth.ai" || archivePath.test(p.slice(1)))
+    return archive(req, env, p.slice(1));
+  if (p === "/mcp") return mcp(req, env);
+  if (p === "/llms.txt")
+    return txt(
+      "Xeroth Atlas\nSearch /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+    );
+  if (p === "/api/v1/library") return json(await librarySearch(env, sp));
+  if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
+  if (["/api/catalogue", "/api/work"].includes(p))
+    return json(
+      await query(env, p.endsWith("work") ? "questions" : "records", sp),
+    );
+  if (p === "/") {
+    const questions = await query(env, "questions", sp),
+      featured = await first(
+        env,
+        "SELECT id FROM aliases WHERE path='/proofs/1904.10695/p001'",
+      );
+    return page(
+      "Mathematical research",
+      "<section class=hero><div>" +
+        heading("An atlas of mathematics") +
+        "<p>Explore a result, inspect its assumptions and investigate the next question with your own tools.</p><a class=button href=/explore>Explore the record</a></div><section class=example><h2>When does a transmission matrix recover a reference field?</h2><p>Two input modes can have equal mean intensity while their output columns have different mean amplitudes.</p><table><caption>Finite transmission matrix</caption><tr><th>Input</th><th>Pixel 1</th><th>Pixel 2</th></tr><tr><th>1</th><td>1</td><td>0</td></tr><tr><th>2</th><td>1</td><td>0</td></tr></table><p>" +
+        (featured
+          ? entry(featured.id, "Read the result and its hypotheses")
+          : "") +
+        "</p></section></section><h2>Questions to investigate</h2>" +
+        listing(questions.results) +
+        "<h2>Fields</h2>" +
+        link("/fields/mathematical-optics", "Mathematical optics") +
+        " · " +
+        link("/fields/abstract-algebra", "Abstract algebra"),
+    );
+  }
+  if (
+    p === "/explore" ||
+    ["/questions", "/proofs", "/investigations"].includes(p) ||
+    p.startsWith("/fields/")
+  ) {
+    const title = p.startsWith("/fields/")
+      ? {
+          "mathematical-optics": "Mathematical optics",
+          "abstract-algebra": "Abstract algebra",
+        }[p.split("/")[2]]
+      : p === "/explore"
+        ? "Explore the record"
+        : p.slice(1)[0].toUpperCase() + p.slice(2);
+    insist(title, "Unknown field", 404);
+    if (p.startsWith("/fields/")) sp.set("field", title);
+    const result = await query(
+      env,
+      p === "/explore" || p.startsWith("/fields/") ? "records" : p.slice(1),
+      sp,
+    );
+    const lib = p === "/explore" ? await librarySearch(env, sp) : null;
+    const next = new URLSearchParams(sp);
+    next.set("snapshot", result.snapshot);
+    next.set("after", result.next || "");
+    return page(
+      title,
+      heading(title) +
+        '<form><label>Search text<input name=q value="' +
+        esc(sp.get("q") || "") +
+        '"></label><button>Search</button></form>' +
+        listing(result.results) +
+        (result.next ? link("?" + next, "Next records") : "") +
+        (lib?.snapshot
+          ? "<h2>Formalpedia library</h2>" +
+            listing(lib.results) +
+            (lib.next
+              ? link(
+                  "/library?q=" +
+                    url(sp.get("q") || "") +
+                    "&after=" +
+                    lib.next +
+                    "&snapshot=" +
+                    lib.snapshot,
+                  "More library records",
+                )
+              : "")
+          : ""),
+    );
+  }
+  if (p === "/library") {
+    const result = await librarySearch(env, sp);
+    const next = new URLSearchParams(sp);
+    next.set("after", result.next || "");
+    next.set("snapshot", result.snapshot || "");
+    return page(
+      "Formalpedia",
+      heading("Formalpedia") +
+        listing(result.results) +
+        (result.next ? link("?" + next, "Next library records") : ""),
+    );
+  }
+  if (p === "/missions/new") {
+    const chosen =
+      sp.get("record") || (await query(env, "questions", sp)).results[0]?.id;
+    insist(chosen, "Choose a question", 404);
+    const r = (await query(env, "questions/" + url(chosen), sp)).record;
+    const base = hidden("record", r.id) + hidden("revision", r.revision);
+    return page(
+      "Prepare a mission",
+      heading("Prepare a mission") +
+        "<p>" +
+        esc(r.content.title) +
+        "</p>" +
+        link("/explore", "Search existing work") +
+        ["contributor", "steward", "existing"]
+          .map(
+            (c, i) =>
+              "<h2>" +
+              [
+                "Captain with your account",
+                "Request Atlas stewardship",
+                "Link existing public work",
+              ][i] +
+              "</h2>" +
+              link(
+                "/api/v1/questions/" + url(chosen) + "/package?captain=" + c,
+                "Download the pinned package",
+              ) +
+              form(
+                "mission",
+                base +
+                  hidden("captain", c) +
+                  (c === "existing"
+                    ? field("target", "Public theorem UUID") +
+                      field("environment", "Full Mathlib revision")
+                    : ""),
+                [
+                  "Record captain choice",
+                  "Request stewardship",
+                  "Verify and link target",
+                ][i],
+              ),
+          )
+          .join(""),
+    );
+  }
+  if (p.startsWith("/missions/"))
+    return page(
+      "Public target",
+      heading("Public target") + dl(await query(env, p.slice(1), sp)),
+    );
+  if (p.startsWith("/work/") && p.endsWith("/brief.md")) {
+    let id = decodeURIComponent(p.split("/")[2]);
+    if (id === "optics-eq2-review-v1")
+      return Response.redirect("https://aether.xeroth.ai" + p, 302);
+    return txt(
+      (await query(env, "questions/" + url(id) + "/brief", sp)).markdown,
+    );
+  }
+  if (/^\/(records|questions|investigations|proofs)\//.test(p)) {
+    const alias = await first(env, "SELECT id FROM aliases WHERE path=?", p);
+    if (alias) {
+      u.pathname = "/records/" + url(alias.id);
+      return Response.redirect(u.href, 302);
+    }
+    const md = p.endsWith(".md"),
+      v = await query(env, (md ? p.slice(0, -3) : p).slice(1), sp);
+    if (md) {
+      insist(v.record, "Unknown brief", 404);
+      return txt(markdown(v.record));
+    }
+    return page(
+      v.record?.content.title || v.target?.title || "Record",
+      showRecord(v),
+    );
+  }
+  if (p === "/contribute") {
+    const a = await account(req, env);
+    if (!a) return page("Contribute", login());
+    const id =
+      sp.get("record") || (await query(env, "questions", sp)).results[0]?.id;
+    insist(id, "Choose a record", 404);
+    const { record: r } = await query(env, "records/" + url(id), sp);
+    const pending = await all(
+      env,
+      "SELECT id,status,feedback,publication FROM drafts WHERE owner=? ORDER BY rowid DESC LIMIT 30",
+      a.id,
+    );
+    return page(
+      "Contribute",
+      heading("Contribute a finding") +
+        "<p>Working from " +
+        entry(r.id, r.content.title) +
+        " as " +
+        esc(a.credit) +
+        ".</p>" +
+        form(
+          "preview",
+          hidden("target", r.id) +
+            hidden("revision", r.revision) +
+            field("title", "Title") +
+            field("finding", "Mathematical conclusion", true) +
+            field("method", "Method and assumptions", true) +
+            field("evidence", "Public HTTPS evidence link") +
+            field("locator", "Version and source locator") +
+            field("limits", "Limits", true) +
+            field("next", "Next inference", true) +
+            field(
+              "assistance",
+              "Material assistance and prior exposure",
+              true,
+            ) +
+            "<label>Private contact (optional)<input name=contact type=email></label>",
+          "Preview contribution",
+        ) +
+        "<h2>Your submissions</h2>" +
+        pending
+          .map(
+            (x) =>
+              dl(x) +
+              (!["accepted", "closed", "withdrawn"].includes(x.status)
+                ? form("withdraw", hidden("draft", x.id), "Withdraw")
+                : ""),
+          )
+          .join(""),
+    );
+  }
+  if (p === "/review-desk") {
+    const a = await account(req, env);
+    if (!a) return page("Review desk", login());
+    insist(a.role !== "contributor", "Reviewer account required", 403);
+    const drafts = await all(
+      env,
+      "SELECT id,proposal,status FROM drafts WHERE status IN ('received','screening','review','revision requested') ORDER BY rowid LIMIT 24",
+    );
+    return page(
+      "Review desk",
+      heading("Review desk") +
+        drafts
+          .map(
+            (d) =>
+              "<section>" +
+              dl(JSON.parse(d.proposal)) +
+              form(
+                "assess",
+                hidden("draft", d.id) +
+                  field("reason", "Assessment", true) +
+                  field("inspected", "Evidence inspected", true),
+                "Retain assessment",
+              ) +
+              (a.role === "editor"
+                ? form(
+                    "decide",
+                    hidden("draft", d.id) +
+                      "<label>Decision<select name=decision><option>accepted</option><option>revision requested</option><option>closed</option></select></label>" +
+                      field("reason", "Reason", true),
+                    "Record decision",
+                  )
+                : "") +
+              "</section>",
+          )
+          .join(""),
+    );
+  }
+  if (p === "/changes" || p === "/downloads") {
+    const result = await query(
+      env,
+      p === "/changes" ? "changes" : "releases",
+      sp,
+    );
+    return page(
+      p.slice(1),
+      heading(p === "/changes" ? "Public changes" : "Download the record") +
+        (p === "/downloads"
+          ? "<p>Restore a fresh public index with the release manifest and hash-checked chunks.</p>" +
+            pre(
+              "uv run python -m atlas restore --store https://archive.atlas.xeroth.ai --database restored.sqlite",
+            )
+          : "") +
+        result.results
+          .map(
+            (r) =>
+              "<h2>Publication " +
+              r.seq +
+              "</h2>" +
+              (r.manifest
+                ? link(r.manifest, "Release manifest")
+                : "Archive pending") +
+              "<ul>" +
+              r.changes
+                .map(
+                  (c) =>
+                    "<li>" +
+                    link(
+                      "/records/" + url(c.id) + "/revisions/" + c.revision,
+                      c.id,
+                    ) +
+                    "</li>",
+                )
+                .join("") +
+              "</ul>",
+          )
+          .join("") +
+        (result.next ? link("?before=" + result.next, "Earlier changes") : ""),
+    );
+  }
+  if (p.startsWith("/contributors/")) {
+    const name = decodeURIComponent(p.slice(14));
+    const rows = await all(
+      env,
+      "SELECT DISTINCT r.id,r.title,r.kind FROM revisions r JOIN heads USING(id,revision),json_each(r.body,'$.content.authors') a WHERE json_extract(a.value,'$.name')=? LIMIT 100",
+      name,
+    );
+    return page(
+      name,
+      heading(name) +
+        "<p>Public attribution by displayed name.</p>" +
+        listing(rows),
+    );
+  }
+  const pages = {
+    about: [
+      "About Xeroth Atlas",
+      "Atlas connects mathematical claims to sources, proofs, assumptions and open questions.",
+    ],
+    assistants: [
+      "Using Atlas with an assistant",
+      "Read the question’s Markdown brief, follow its pinned sources and prepare a scoped finding for preview. Public reads are available at /api/v1/records and through /mcp.",
+    ],
+    governance: [
+      "Governance",
+      "Graham Wallington is founding maintainer. Submit a challenge against an exact revision using the contribution form. Give the disputed premise or interpretation, evidence and a reason. A reviewer records the assessment and an editor records the decision.",
+    ],
+    licensing: [
+      "Licensing",
+      "Original software and proof tooling use Apache-2.0. Original research prose uses CC BY 4.0. Each record and artifact carries its terms and attribution. Cited documents remain subject to their original terms.",
+    ],
+  };
+  if (pages[p.slice(1)]) {
+    const [title, body] = pages[p.slice(1)];
+    return page(
+      title,
+      heading(title) +
+        "<p>" +
+        body +
+        "</p>" +
+        link(
+          "https://github.com/OpenXeroth/xeroth-atlas",
+          "Public source and contribution instructions",
+        ),
+    );
+  }
+  if (env.ASSETS) {
+    const asset = await env.ASSETS.fetch(req);
+    if (asset.status !== 404) return asset;
+  }
+  throw new Failure(404, "Unknown public resource");
+}
+export default {
+  async fetch(req, env, ctx) {
+    try {
+      return await site(req, env, ctx);
+    } catch (e) {
+      let status =
+        e.status ||
+        (/conflict|UNIQUE constraint|already closed/i.test(e.message)
+          ? 409
+          : 503);
+      const msg =
+        status === 503
+          ? "The requested service is temporarily unavailable."
+          : e.message;
+      if (status === 503) console.error(e.name, e.message?.slice(0, 240));
+      return new URL(req.url).pathname.startsWith("/api/") ||
+        req.headers.get("accept")?.includes("application/json")
+        ? json({ error: msg }, status)
+        : page(
+            "Request unavailable",
+            heading("Request unavailable") + "<p>" + esc(msg) + "</p>",
+            status,
+          );
+    }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(observe(env));
+  },
+};

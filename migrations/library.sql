@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS library_runs(snapshot TEXT PRIMARY KEY,generated TEXT NOT NULL,manifest TEXT NOT NULL,coverage TEXT NOT NULL);
+CREATE VIEW IF NOT EXISTS library_current AS SELECT * FROM library_runs WHERE coverage='complete metadata' ORDER BY generated DESC LIMIT 1;
+CREATE TABLE IF NOT EXISTS library_items(snapshot TEXT, n INTEGER, environment TEXT,uid TEXT,name TEXT,kind TEXT,atlas_id TEXT,title TEXT,body BLOB,PRIMARY KEY(snapshot,n));
+CREATE UNIQUE INDEX IF NOT EXISTS library_identity ON library_items(snapshot,atlas_id);
+CREATE INDEX IF NOT EXISTS library_target ON library_items(snapshot,environment,uid);
+CREATE INDEX IF NOT EXISTS library_name ON library_items(snapshot,name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS library_solutions(snapshot TEXT,atlas_id TEXT, item INTEGER,sid TEXT,PRIMARY KEY(snapshot,atlas_id));
+CREATE TABLE IF NOT EXISTS library_edges(snapshot TEXT,parent INTEGER,child INTEGER,via TEXT,PRIMARY KEY(snapshot,parent,child));
+CREATE INDEX IF NOT EXISTS library_dependants ON library_edges(snapshot,child,parent);
+CREATE TABLE IF NOT EXISTS library_batches(snapshot TEXT,environment TEXT,category TEXT,first_row INTEGER,digest TEXT,PRIMARY KEY(snapshot,environment,category,first_row));

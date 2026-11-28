@@ -1,0 +1,194 @@
+"""Exercise review and recover its real archived output in a disposable Atlas deployment."""
+
+import argparse
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+from urllib.error import HTTPError
+from urllib.parse import urlencode, quote, urlsplit
+from urllib.request import Request, urlopen
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from atlas.archive import restore  # noqa: E402
+from atlas.records import digest  # noqa: E402
+
+
+def run(args):
+    base = args.origin.rstrip("/")
+    secrets_cfg = (
+        json.loads(Path(args.secrets).read_text())
+        if args.secrets
+        else {
+            "PUBLISHER_KEY": (ROOT / "site/.dev.vars")
+            .read_text()
+            .strip()
+            .split("=", 1)[1]
+        }
+    )
+    hostname = urlsplit(base).hostname
+    if hostname not in {"localhost", "127.0.0.1"} and not hostname.startswith(
+        "xeroth-atlas-preview."
+    ):
+        raise ValueError(
+            "Use the preview or a disposable local instance for test contributions"
+        )
+    headers = {
+        "User-Agent": "XerothAtlas-Integration/0.1 (+https://atlas.xeroth.ai)",
+        "accept": "application/json",
+        "Origin": base,
+    }
+    if "PREVIEW_KEY" in secrets_cfg:
+        headers["x-atlas-preview"] = secrets_cfg["PREVIEW_KEY"]
+
+    def request(path, form=None, key=None, expected=200, raw=False, override=None):
+        h = headers.copy()
+        if key:
+            h["Authorization"] = "Bearer " + key
+        h.update(override or {})
+        req = Request(
+            base + path,
+            headers=h,
+            data=urlencode(form).encode() if form is not None else None,
+        )
+        try:
+            with urlopen(req, timeout=30) as r:
+                data = r.read()
+                if r.status != expected:
+                    raise AssertionError((path, r.status, expected))
+        except HTTPError as e:
+            data = e.read()
+            if e.code != expected:
+                raise AssertionError((path, e.code, expected, data[:400])) from e
+        return data if raw else json.loads(data)
+
+    for p in [
+        "/",
+        "/explore",
+        "/questions",
+        "/proofs",
+        "/governance",
+        "/downloads",
+        "/missions/new",
+        "/contribute",
+    ]:
+        request(p, raw=True)
+    q = request("/api/v1/questions")["results"][0]
+
+    def act(path, d, **kw):
+        return request("/actions/" + path, d, **kw)
+
+    credit = "Atlas integration exercise"
+    user = act("register", {"credit": credit})["personal_key"]
+    reviewer = secrets.token_hex(32)
+    import uuid
+
+    config = str(Path(args.config).resolve())
+    wrangler = str(ROOT / "site/node_modules/.bin/wrangler")
+    statement = f"INSERT INTO desk_accounts(id,credit,key_hash,role) VALUES('{uuid.uuid4()}','Atlas test operator','{digest(reviewer.encode())}','editor')"
+    subprocess.run(
+        [
+            wrangler,
+            "--config",
+            config,
+            "d1",
+            "execute",
+            "DB",
+            "--remote" if args.secrets else "--local",
+            "--command",
+            statement,
+        ],
+        cwd=ROOT / "site",
+        check=True,
+        capture_output=True,
+    )
+    d = dict(
+        target=q["id"],
+        revision=q["revision"],
+        title="Gain variation in a flat two-pixel profile",
+        finding="A flat reference with gains 1 and 2 gives normalized amplitudes 1/2 and 1.",
+        method="Apply elementwise scaling and normalize by the largest amplitude.",
+        limits="Two pixels and nonzero gains.",
+        next="Derive a bound uniform over all finite nonnegative profiles.",
+        assistance="Codex development exercise. The reviewer is the same operator.",
+        evidence="https://arxiv.org/abs/1904.10695v1",
+        locator="Section 1, Equation (2), PDF page 3",
+        contact="private-fixture@example.invalid",
+    )
+    preview = act("preview", d, key=user)
+    assert "contact" not in preview["public_fields"]
+    act("preview", {**d, "finding": "0,1,2\n3,4,5"}, key=user, expected=422)
+    act(
+        "submit",
+        {
+            **d,
+            "finding": "Changed since preview",
+            "preview": preview["preview"],
+            "attest": "yes",
+        },
+        key=user,
+        expected=422,
+    )
+    payload = {**d, "preview": preview["preview"], "attest": "yes"}
+    draft = act("submit", payload, key=user)
+    assert draft["id"] == act("submit", payload, key=user)["id"]
+    act(
+        "decide",
+        {"draft": draft["id"], "decision": "accepted", "reason": "self check"},
+        key=user,
+        expected=403,
+    )
+    act(
+        "assess",
+        dict(
+            draft=draft["id"],
+            reason="Direct substitution reproduces the two amplitudes.",
+            inspected=d["locator"],
+        ),
+        key=reviewer,
+    )
+    result = act(
+        "decide",
+        dict(
+            draft=draft["id"],
+            decision="accepted",
+            reason="Accept the finite calculation for these two gains.",
+        ),
+        key=reviewer,
+    )
+    request("/internal/flush", {}, key=secrets_cfg["PUBLISHER_KEY"])
+    r = request("/api/v1/records/" + quote(result["record"]["id"], safe=""))
+    assert (
+        r["record"]["content"]["authors"][0]["name"] == credit
+        and r["checkpoint"]["archived"] >= r["recorded_publication"]
+    )
+
+    class Reader:
+        def get(self, key):
+            return request("/" + key, raw=True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "restored.sqlite"
+        restore(Reader(), path)
+        restored = path.read_bytes()
+        assert (
+            credit.encode() in restored
+            and d["contact"].encode() not in restored
+            and user.encode() not in restored
+            and reviewer.encode() not in restored
+        )
+    print(
+        "Accepted preview, exact credited revision, source pins, privacy, idempotence and independent archive restore passed:",
+        result["publication"],
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--origin", default="http://localhost:8793")
+    p.add_argument("--secrets")
+    p.add_argument("--config", default=str(ROOT / "site/wrangler.jsonc"))
+    run(p.parse_args())

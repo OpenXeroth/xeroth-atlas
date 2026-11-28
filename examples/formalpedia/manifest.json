@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "changes": [
+    {
+      "record": "08a5deb01feb0134fc43612ca42121c008a3eae7e51f2dd5f4eebcb1ca41f109",
+      "base": null,
+      "status": {
+        "origin": "imported_formalpedia",
+        "publication": "imported_public_record",
+        "atlas_proof_check": "not_requested",
+        "source_correspondence": "not_reviewed",
+        "review": "unreviewed",
+        "novelty": "not_assessed"
+      }
+    },
+    {
+      "record": "d4d1fca5e0e927b78b159ec24c8ee2a6eb8add0ab5d7451019f22fda8bbd1f8c",
+      "base": null,
+      "status": {
+        "origin": "imported_formalpedia",
+        "publication": "imported_public_record",
+        "atlas_proof_check": "not_requested",
+        "source_correspondence": "not_reviewed",
+        "review": "unreviewed",
+        "novelty": "not_assessed"
+      }
+    }
+  ],
+  "observations": [
+    {
+      "target": {
+        "id": "urn:xeroth-atlas:statement:b973592c-8cee-5891-8f1c-cf5eb7ff8ce5",
+        "revision": "08a5deb01feb0134fc43612ca42121c008a3eae7e51f2dd5f4eebcb1ca41f109"
+      },
+      "observed_at": "2026-11-28T17:12:50.416638+00:00",
+      "source_generated_at": "2026-11-27T06:50:06.888332+00:00",
+      "last_success_at": "2026-11-28T17:12:50.416638+00:00",
+      "source": "https://prove2.me/theorems/8684af4e-46ad-44de-929e-2e7646efff8f",
+      "raw_status": "Proved",
+      "availability": "observed",
+      "snapshot": "627eb1723e317cb70e78faccd41396ac0f5287d4"
+    }
+  ]
+}

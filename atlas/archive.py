@@ -1,0 +1,343 @@
+"""Recoverable publication. A SQLite commit accepts a change; the outbox advances the archive."""
+
+import fcntl
+import gzip
+import io
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+from urllib.parse import quote
+from contextlib import contextmanager
+from .records import (
+    ROOT,
+    HEX,
+    bundle,
+    canonical,
+    check,
+    digest,
+    parse,
+    validate,
+    verify_artifact,
+)
+
+
+class Local:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def path(self, key):
+        if (
+            not re.fullmatch(r"[a-zA-Z0-9%_./-]+", key)
+            or ".." in key
+            or key.startswith("/")
+        ):
+            raise ValueError("Invalid archive key")
+        return self.root / key
+
+    def get(self, key):
+        return self.path(key).read_bytes()
+
+    def put(self, key, data, previous=None):
+        p = self.path(key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with (self.root / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            existing = p.read_bytes() if p.exists() else None
+            if existing == data:
+                return
+            if existing != previous:
+                raise ValueError("Archive write conflict: " + key)
+            with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(f.name, p)
+
+
+class R2:
+    def __init__(self, bucket, endpoint):
+        import boto3
+
+        self.bucket = bucket
+        self.client = boto3.client("s3", endpoint_url=endpoint, region_name="auto")
+
+    def read(self, key):
+        from botocore.exceptions import ClientError
+
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] in {"NoSuchKey", "404"}:
+                raise FileNotFoundError(key) from exc
+            raise
+
+    def get(self, key):
+        return self.read(key)["Body"].read()
+
+    def put(self, key, data, previous=None):
+        try:
+            item = self.read(key)
+            old = item["Body"].read()
+            if old == data:
+                return
+            if old != previous:
+                raise ValueError("Archive conflict: " + key)
+            guard = {"IfMatch": item["ETag"]}
+        except FileNotFoundError:
+            if previous is not None:
+                raise ValueError("Missing predecessor")
+            guard = {"IfNoneMatch": "*"}
+        self.client.put_object(
+            Bucket=self.bucket,
+            Key=key,
+            Body=data,
+            CacheControl="no-cache"
+            if previous is not None or key.startswith("channels/")
+            else "public,max-age=31536000,immutable",
+            **guard,
+        )
+        if digest(self.get(key)) != digest(data):
+            raise ValueError("R2 read-back mismatch")
+
+
+def database(path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=30)
+    db.row_factory = sqlite3.Row
+    db.executescript((ROOT / "migrations/public.sql").read_text())
+    return db
+
+
+def objectkey(h):
+    if not HEX.fullmatch(h):
+        raise ValueError("Invalid object digest")
+    return f"objects/sha256/{h[:2]}/{h}"
+
+
+def releasekey(pid):
+    if not HEX.fullmatch(pid):
+        raise ValueError("Invalid release id")
+    return f"releases/{pid}/manifest.json"
+
+
+@contextmanager
+def transaction(db):
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def apply(db, event, records):
+    pid = digest(canonical(event))
+    if db.execute("SELECT 1 FROM publications WHERE id=?", (pid,)).fetchone():
+        return pid
+    parent = db.execute(
+        "SELECT id FROM publications ORDER BY seq DESC LIMIT 1"
+    ).fetchone()
+    if event["parent"] != (parent[0] if parent else None):
+        raise ValueError("Publication checkpoint conflict")
+    seq = db.execute(
+        "INSERT INTO publications(id,payload) VALUES(?,?)",
+        (pid, canonical(event).decode()),
+    ).lastrowid
+    for row, r in zip(event["changes"], records, strict=True):
+        validate(r)
+        check("status", row["status"])
+        id, rev = r["id"], r["revision"]
+        old = db.execute("SELECT revision FROM heads WHERE id=?", (id,)).fetchone()
+        if row["base"] != (old[0] if old else None):
+            raise ValueError("Reviewed base revision conflict")
+        if old and not any(
+            t["id"] == id and t["revision"] == old[0]
+            for t in r["content"]["supersedes"]
+        ):
+            raise ValueError("Replacement requires a reasoned supersession")
+        db.execute(
+            "INSERT INTO revisions VALUES(?,?,?,?,?,?,?)",
+            (
+                id,
+                rev,
+                r["kind"],
+                r["content"]["title"],
+                canonical(r).decode(),
+                canonical(row["status"]).decode(),
+                seq,
+            ),
+        )
+        db.execute(
+            "INSERT INTO heads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision",
+            (id, rev),
+        )
+        for e in r["content"]["relations"]:
+            db.execute(
+                "INSERT INTO relations VALUES(?,?,?,?,?,?)",
+                (id, rev, e["type"], e["id"], e["revision"], e["role"]),
+            )
+        for alias in r["content"].get("legacy_aliases", []):
+            if not alias.startswith("/") or alias.startswith("//") or "?" in alias:
+                raise ValueError("Invalid public alias")
+            if any(
+                v[0] != id
+                for v in db.execute("SELECT id FROM aliases WHERE path=?", (alias,))
+            ):
+                raise ValueError("Alias collision")
+            db.execute("INSERT OR IGNORE INTO aliases VALUES(?,?)", (alias, id))
+    for obs in event["observations"]:
+        check("observation", obs)
+        db.execute(
+            "INSERT INTO observations VALUES(?,?,?,?)",
+            (
+                seq,
+                obs["target"]["id"],
+                obs["target"]["revision"],
+                canonical(obs).decode(),
+            ),
+        )
+    return pid
+
+
+def publish(db, store, path, software):
+    body, changes = bundle(path)
+    request = digest(canonical(body))
+    for _, r in changes:
+        for a in r["content"]["artifacts"]:
+            store.put(
+                objectkey(a["sha256"]),
+                (Path(path) / "objects" / a["sha256"]).read_bytes(),
+            )
+        store.put(
+            f"records/{quote(r['id'], safe='')}/{r['revision']}.json", canonical(r)
+        )
+    with transaction(db):
+        prior = db.execute(
+            "SELECT id FROM publications WHERE json_extract(payload,'$.request')=?",
+            (request,),
+        ).fetchone()
+        if prior:
+            pid = prior[0]
+        else:
+            parent = db.execute(
+                "SELECT id FROM publications ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            event = {
+                "schema_version": "1.0",
+                "parent": parent[0] if parent else None,
+                "software_commit": software,
+                "request": request,
+                "changes": [
+                    {**row, "id": r["id"], "envelope_sha256": digest(canonical(r))}
+                    for row, r in changes
+                ],
+                "observations": body["observations"],
+            }
+            pid = apply(db, event, [r for _, r in changes])
+    flush(db, store)
+    return pid
+
+
+def flush(db, store):
+    with transaction(db):
+        for row in db.execute(
+            "SELECT * FROM publications WHERE archived=0 ORDER BY seq"
+        ):
+            event = parse(row["payload"])
+            rows = [
+                parse(
+                    db.execute(
+                        "SELECT body FROM revisions WHERE id=? AND revision=?",
+                        (r["id"], r["record"]),
+                    ).fetchone()[0]
+                )
+                for r in event["changes"]
+            ]
+            pid = row["id"]
+            data = gzip.compress(b"".join(canonical(r) + b"\n" for r in rows), mtime=0)
+            key = f"releases/{pid}/records-00000.jsonl.gz"
+            store.put(key, data)
+            manifest = {
+                "release_id": pid,
+                "through_publication": row["seq"],
+                "event": event,
+                "chunks": [{"path": key, "bytes": len(data), "sha256": digest(data)}],
+                "datasets_included": False,
+                "licences": {r["revision"]: r["content"]["licensing"] for r in rows},
+            }
+            m = canonical(manifest)
+            store.put(releasekey(pid), m)
+            try:
+                prev = store.get("channels/stable.json")
+                current = parse(prev)
+            except FileNotFoundError:
+                prev = current = None
+            pointer = canonical(
+                {"release": pid, "sha256": digest(m), "sequence": row["seq"]}
+            )
+            if (
+                prev != pointer
+                and (current["release"] if current else None) != event["parent"]
+            ):
+                raise ValueError("Stable pointer belongs to another history")
+            store.put("channels/stable.json", pointer, prev)
+            db.execute("UPDATE publications SET archived=1 WHERE seq=?", (row["seq"],))
+
+
+def restore(store, path, release=None):
+    dest = Path(path)
+    if dest.exists():
+        raise ValueError("Restore requires a fresh database path")
+    pointer = parse(store.get("channels/stable.json")) if release is None else None
+    pid = release or pointer["release"]
+    chain = []
+    seen = set()
+    while pid:
+        if pid in seen:
+            raise ValueError("Release cycle")
+        seen.add(pid)
+        data = store.get(releasekey(pid))
+        if pointer and not chain and digest(data) != pointer["sha256"]:
+            raise ValueError("Stable manifest hash mismatch")
+        m = parse(data)
+        if m["release_id"] != pid or digest(canonical(m["event"])) != pid:
+            raise ValueError("Invalid publication identity")
+        chain.append(m)
+        pid = m["event"]["parent"]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage = Path(tmp) / "restored.sqlite"
+        db = database(stage)
+        with transaction(db):
+            for m in reversed(chain):
+                records = []
+                for chunk in m["chunks"]:
+                    if (
+                        chunk["path"]
+                        != f"releases/{m['release_id']}/records-00000.jsonl.gz"
+                    ):
+                        raise ValueError("Invalid chunk path")
+                    data = store.get(chunk["path"])
+                    if len(data) != chunk["bytes"] or digest(data) != chunk["sha256"]:
+                        raise ValueError("Changed archive chunk")
+                    with gzip.GzipFile(fileobj=io.BytesIO(data)) as lines:
+                        for line in lines:
+                            records.append(parse(line))
+                for row, r in zip(m["event"]["changes"], records, strict=True):
+                    if (
+                        row["envelope_sha256"] != digest(canonical(r))
+                        or row["record"] != r["revision"]
+                        or row["id"] != r["id"]
+                    ):
+                        raise ValueError("Changed record")
+                    for a in r["content"]["artifacts"]:
+                        verify_artifact(a, store.get(objectkey(a["sha256"])))
+                apply(db, m["event"], records)
+            db.execute("UPDATE publications SET archived=1")
+        db.close()
+        os.link(stage, dest)
+    return chain[0]["release_id"]

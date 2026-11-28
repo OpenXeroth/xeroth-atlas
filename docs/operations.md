@@ -1,0 +1,39 @@
+# Operating Atlas
+
+The public Worker reads D1 and serves the R2 archive. The read-only MCP is at `/mcp`. Public API routes use `/api/v1`. The site shows both the accepted publication and the latest archived checkpoint. Read and restore require no account.
+
+## Import public mathematics
+
+```sh
+uv run python -m atlas import-formalpedia --snapshot 627eb1723e317cb70e78faccd41396ac0f5287d4 --metadata-only --resume
+```
+
+Add `--environment 777aaa6 --one-shard` for a bounded pilot. The importer reads nonrecursive Git trees, checks each shard's Git blob digest, and commits its cursor in the same transaction as its records. Each environment must reconcile theorems, definitions, solutions and unique graph edges before a full generation becomes current. The import edge points from the importing parent to the imported child. In environment 777aaa6 the source of Def_CTensorCyclicBalancedGradingCertificate imports Def_CTensorOneHOneCertificate. A graph edge can come from several alternative solutions. Its presence alone does not establish a completed proof.
+
+Regenerate the selected Aether migration from the source commit named in examples/migration.json:
+
+```sh
+uv run python -m atlas migrate-aether --source /path/to/aether --manifest examples/migration.json --dry-run
+```
+
+The migration result lists exact inputs and output revisions, exclusions and correspondence limits. Aether remains the historical owner of its existing records, credentials, datasets, outstanding jobs and deployment. The new Atlas public records have their own publication history.
+
+## Publish and restore
+
+The local publisher defaults to `.atlas/archive`. For S3-compatible R2, install the locked r2 extra and configure ATLAS_R2_ENDPOINT, ATLAS_R2_BUCKET and the AWS SDK credential provider. Use a bucket-specific publisher identity. Never put credentials in a record or archive. Re-run an interrupted publication with the identical manifest. A conflicting reviewed base requires a new review. Run `python -m atlas flush` to retry committed local outbox events.
+
+The public archive is served through archive.atlas.xeroth.ai. Use a fresh destination:
+
+```sh
+uv run python -m atlas restore --store https://archive.atlas.xeroth.ai --database restored.sqlite
+```
+
+For a fixed release add `--release PUBLICATION_DIGEST`. Keep an independent copy of the manifest chain, chunks and mathematical objects. On failure, retain accepted heads, submissions and pending outbox entries. Remove the failing writer from service before switching writers. Restore a compatible reader or serve the last reconstructible archive checkpoint while reconciling later events. A public restore contains no private account keys or submissions.
+
+## Cloudflare
+
+The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a dedicated D1 database and public R2 archive. The restricted preview uses separate storage and a PREVIEW_KEY secret. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
+
+Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Run tests/exercise_site.py against a disposable instance to exercise preview, consent, contributor authorization, editorial acceptance and a separate restore. It writes clearly labelled test records.
+
+Graham Wallington owns the production account and cutover decisions. Service costs include R2 retained bytes and operations, D1 reads and writes, Worker requests and any separately allocated proof replay. At an account limit, defer optional mirroring and replay, retain published evidence and expose the dated checkpoint.

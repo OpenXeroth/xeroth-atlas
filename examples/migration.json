@@ -1,0 +1,74 @@
+{
+  "aether_commit": "3574fbf23063ba2fdaf0e30ba2ce96c566615b8d",
+  "paper_directory": "aether2/records/1904.10695",
+  "formalpedia_snapshot": "627eb1723e317cb70e78faccd41396ac0f5287d4",
+  "generated_at": "2026-11-27T06:50:06.888332+00:00",
+  "observed_at": "2026-11-28T17:12:50.416638+00:00",
+  "environments": {
+    "c5ea003": {
+      "dir": "c5ea003",
+      "mathlib_rev": "c5ea00351c28e24afc9f0f84379aa41082b1188f",
+      "toolchain": "leanprover/lean4:v4.30.0",
+      "is_default": false,
+      "theorems": 16240,
+      "definitions": 4721,
+      "solutions": 16749,
+      "edges": 93172
+    },
+    "0df444a": {
+      "dir": "0df444a",
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "toolchain": "leanprover/lean4:v4.33.1",
+      "is_default": true,
+      "theorems": 573280,
+      "definitions": 163754,
+      "solutions": 527440,
+      "edges": 5037479
+    },
+    "777aaa6": {
+      "dir": "777aaa6",
+      "mathlib_rev": "777aaa61dcd2a1258d2b4962dbe983ede4d23b2e",
+      "toolchain": "leanprover/lean4:v4.29.0-rc3",
+      "is_default": false,
+      "theorems": 19683,
+      "definitions": 862,
+      "solutions": 16872,
+      "edges": 53961
+    }
+  },
+  "question": {
+    "opportunity_class": "computational_exploration",
+    "importance": "Quantify how much spatial gain variation a normalized amplitude estimate can tolerate.",
+    "known_results": [
+      "Exact recovery holds for constant column mean amplitude and nonzero inputs.",
+      "Equal mean intensity across input modes is insufficient."
+    ],
+    "prior_work_search": {
+      "searched_at": "2026-11-28T17:12:50.416860+00:00",
+      "sources": [
+        "https://arxiv.org/abs/1904.10695v1",
+        "https://aether.xeroth.ai/proofs/1904.10695/p001"
+      ],
+      "queries": [
+        "Equation (2) and its retained formal hypotheses",
+        "Aether finite counterexamples in formal/VERIFY.md"
+      ],
+      "scope": "Limited to the paper, its Aether interpretation and returned theorem. No field-wide novelty search.",
+      "conclusion": "Novelty unassessed."
+    },
+    "distinguishing_result": "A counterexample or a sharp bound that tends to zero with the gain variation.",
+    "prerequisites": [
+      "Finite averages",
+      "Normalization by a maximum",
+      "Elementary inequalities"
+    ],
+    "resources": "Pencil and paper or laptop CPU. Duration uncertain. No external data.",
+    "attempts": [
+      "The existing finite counterexample covers unrestricted gains. Repeating it does not bound the near-constant case."
+    ],
+    "deliverable": "An inequality with premises and a worked equality case or counterexample.",
+    "review_criteria": "A reviewer checks normalization at the maximizing pixel and the admissible gain range. The approximate bound has no existing matched formal target here.",
+    "limits": "Finite nonzero profiles, positive gains, 0 \u2264 \u03b5 < 1. Experimental validity is a separate question.",
+    "classification_basis": "The elementwise factorization in the returned theorem gives a bounded finite-dimensional starting point."
+  }
+}

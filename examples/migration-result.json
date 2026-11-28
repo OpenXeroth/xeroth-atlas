@@ -1,0 +1,65 @@
+{
+  "input_commit": "3574fbf23063ba2fdaf0e30ba2ce96c566615b8d",
+  "inputs": {
+    "aether2/records/1904.10695/results/p001.txt": "102a9ffc0d8ee7226a5bd555935f5301a98c4849ad976587ea725b8d5710a5cf",
+    "aether2/records/1904.10695/claims/c003.txt": "bcfa011124d27163617a83c5a3fcb94b190f76f314e599a4778ba6b3dc9732c7",
+    "aether2/records/1904.10695/replay/p001/8539b3ea-28d0-44a3-8d57-8f5af2240843/receipt.json": "28f24826b790091f9d0465d4ff21ff6930116df820cf95eeae8f0e5b1fbab07b",
+    "aether2/records/1904.10695/replay/p001/8539b3ea-28d0-44a3-8d57-8f5af2240843/Solution.lean": "83fb4c26796f4a2b6ed41c7a4500f46c9a40db6c11d59abeed1e886e9832aca4",
+    "aether2/records/1904.10695/formal/FIX.md": "4ed038c4810a11358d240ca0b754497e869daa91cddf9f3262603d4e22a0dc84"
+  },
+  "outputs": [
+    {
+      "id": "urn:xeroth-atlas:statement:7a8e5bd0-93c3-5695-b646-a5b771617643",
+      "revision": "f6389b4d59216df6e56645bb04019a73f202818fe6e34c9d9a98b3fe575e81d2",
+      "source": "envs/0df444a/Theorems/Thm_Arxiv1904_10695_reference_amplitude_from_tm.lean"
+    },
+    {
+      "id": "urn:xeroth-atlas:evidence:c1cc5917-2999-5dc3-b872-19fe258c7d09",
+      "revision": "5e37e2aeb84fe7e239996097b5ec0079dd814927be060a6d1ef0efdce19bc981",
+      "source": "envs/0df444a/Solutions/Sol_Arxiv1904_10695_reference_amplitude_from_tm.lean"
+    },
+    {
+      "id": "urn:xeroth-atlas:source:e60b87d7-875f-5a4c-9a32-0ef4082a8b28",
+      "revision": "b616f98f6d41d1cbfc537695a41f1ef3893bcf3696a17c11bf1cccc6cf1e5bff",
+      "source": "aether2/records/1904.10695/paper"
+    },
+    {
+      "id": "urn:xeroth-atlas:statement:e8b75cbc-55e7-5690-bb08-31df9fec3884",
+      "revision": "81372115588dcfbcfff2dcfdf0b6cf5797be127992eb1c73821730568dbe8a05",
+      "source": "aether2/records/1904.10695/claims/c003.txt"
+    },
+    {
+      "id": "urn:xeroth-atlas:evidence:885ead9e-43b0-5a03-8576-cb24f816912e",
+      "revision": "d0fa31e7e8ee88524ddd51a8aed840c8b2d240ce9fcff2571861bbde3b9a12a0",
+      "source": "aether2/records/1904.10695/results/p001.txt"
+    },
+    {
+      "id": "urn:xeroth-atlas:interpretation:86507aea-c6b2-5ef3-9458-0866d5a86c51",
+      "revision": "59d6daa9836c1c5d229cef27b3bbaf90580690850b5e35ba37173f2f471853ad",
+      "source": "aether2/records/1904.10695/formal/FIX.md"
+    },
+    {
+      "id": "urn:xeroth-atlas:question:2711cbfc-7d8c-57c1-b7e2-316dc8513141",
+      "revision": "dc1bf6f840b15df389c10db45a7f7a9f286cd75dd4a66fd26b9e082a1883616f",
+      "source": "restrictive_assumption"
+    },
+    {
+      "id": "urn:xeroth-atlas:statement:b973592c-8cee-5891-8f1c-cf5eb7ff8ce5",
+      "revision": "08a5deb01feb0134fc43612ca42121c008a3eae7e51f2dd5f4eebcb1ca41f109",
+      "source": "envs/777aaa6/Theorems/Thm_AATA_correspondence_11_2_4.lean"
+    },
+    {
+      "id": "urn:xeroth-atlas:evidence:275445a0-ecae-53c9-9337-a02f7a88d150",
+      "revision": "d4d1fca5e0e927b78b159ec24c8ee2a6eb8add0ab5d7451019f22fda8bbd1f8c",
+      "source": "envs/777aaa6/Solutions/Sol_AATA_correspondence_11_2_4.lean"
+    }
+  ],
+  "unresolved": [
+    "The historical review basis is unknown. The source justification and formal premise differ.",
+    "Novelty of the approximate-homogeneity question has not been established."
+  ],
+  "excluded": [
+    "Full paper text, empirical inputs and unrelated paper claims",
+    "Private proposal and account state"
+  ]
+}

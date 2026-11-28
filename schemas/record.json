@@ -1,0 +1,1276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.xeroth.ai/schemas/record.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36}$"
+    },
+    "kind": {
+      "enum": [
+        "source",
+        "definition",
+        "statement",
+        "evidence",
+        "interpretation",
+        "question",
+        "investigation",
+        "mission_link",
+        "review_decision",
+        "contribution",
+        "external_resource"
+      ]
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "(?:Z|\\+00:00)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        },
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "role"
+            ]
+          }
+        },
+        "contributors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "role"
+            ]
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https://"
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "locator": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correspondence": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "url",
+              "version",
+              "locator",
+              "correspondence"
+            ]
+          }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "defines",
+                  "uses_definition",
+                  "states",
+                  "formalizes",
+                  "interprets",
+                  "proves",
+                  "disproves",
+                  "reduces_to",
+                  "supports",
+                  "requires",
+                  "explores",
+                  "answers",
+                  "motivates",
+                  "corrects",
+                  "supersedes",
+                  "equivalent_to",
+                  "related_to",
+                  "cites",
+                  "upstream_import"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36}$"
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "revision",
+              "role"
+            ]
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "purpose": {
+                "enum": [
+                  "formal_statement",
+                  "proof",
+                  "definition",
+                  "checker_receipt",
+                  "explanation",
+                  "replay_input"
+                ]
+              },
+              "media_type": {
+                "enum": [
+                  "text/plain",
+                  "text/markdown",
+                  "application/json"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2097152
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "license": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https://"
+              }
+            },
+            "required": [
+              "purpose",
+              "media_type",
+              "bytes",
+              "sha256",
+              "license",
+              "url"
+            ]
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "origin": {
+              "enum": [
+                "native_atlas",
+                "migrated_aether",
+                "imported_formalpedia"
+              ]
+            },
+            "snapshot": {
+              "type": "string",
+              "minLength": 1
+            },
+            "locator": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tool_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "assistance": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "origin",
+            "snapshot",
+            "locator",
+            "tool_version",
+            "assistance"
+          ]
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36}$"
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "reason"
+            ]
+          }
+        },
+        "licensing": {
+          "type": "string",
+          "minLength": 1
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conventions": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "conclusion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "regime": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36}$"
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "id",
+            "revision"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limits": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "opportunity": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "opportunity_class": {
+              "enum": [
+                "coverage_gap",
+                "formalization_gap",
+                "formal_target",
+                "correspondence_question",
+                "computational_exploration",
+                "documented_open_problem",
+                "candidate_extension"
+              ]
+            },
+            "importance": {
+              "type": "string",
+              "minLength": 1
+            },
+            "known_results": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "prior_work_search": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "searched_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "(?:Z|\\+00:00)$"
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uri",
+                    "pattern": "^https://"
+                  }
+                },
+                "queries": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "scope": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "conclusion": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "searched_at",
+                "sources",
+                "queries",
+                "scope",
+                "conclusion"
+              ]
+            },
+            "first_action": {
+              "type": "string",
+              "minLength": 1
+            },
+            "distinguishing_result": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prerequisites": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "resources": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attempts": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "deliverable": {
+              "type": "string",
+              "minLength": 1
+            },
+            "review_criteria": {
+              "type": "string",
+              "minLength": 1
+            },
+            "limits": {
+              "type": "string",
+              "minLength": 1
+            },
+            "classification_basis": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "opportunity_class",
+            "importance",
+            "known_results",
+            "prior_work_search",
+            "first_action",
+            "distinguishing_result",
+            "prerequisites",
+            "resources",
+            "attempts",
+            "deliverable",
+            "review_criteria",
+            "limits",
+            "classification_basis"
+          ]
+        },
+        "next_inference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "captain": {
+          "enum": [
+            "contributor",
+            "steward",
+            "existing"
+          ]
+        },
+        "formal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "theorem_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "theorem_name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "environment": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mathlib": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
+                },
+                "toolchain": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "mathlib",
+                "toolchain"
+              ]
+            },
+            "statement_url": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            }
+          },
+          "required": [
+            "theorem_id",
+            "theorem_name",
+            "environment",
+            "statement_url"
+          ]
+        },
+        "reviewer": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "role": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "name",
+            "role"
+          ]
+        },
+        "basis": {
+          "enum": [
+            "self",
+            "operator",
+            "second_model",
+            "independent_person",
+            "unknown"
+          ]
+        },
+        "inspected": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "reasons": {
+          "type": "string",
+          "minLength": 1
+        },
+        "act": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36}$"
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "id",
+              "revision"
+            ]
+          }
+        },
+        "external_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "checksum": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "access_conditions": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subset": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "submission": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "author": {
+              "type": "string",
+              "minLength": 1
+            },
+            "solution_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://"
+            }
+          },
+          "required": [
+            "id",
+            "author",
+            "solution_sha256",
+            "url"
+          ]
+        },
+        "historical_replay": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "receipt_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "input_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "receipt_sha256",
+            "input_sha256",
+            "state"
+          ]
+        },
+        "annotation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rule": {
+              "enum": [
+                "restrictive_assumption",
+                "compatible_bounds",
+                "extra_hypothesis",
+                "open_leaf",
+                "unresolved_extension"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1
+            },
+            "question": {
+              "type": "string",
+              "minLength": 1
+            },
+            "first_test": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "rule",
+            "rationale",
+            "question",
+            "first_test"
+          ]
+        },
+        "legacy_aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "created_at",
+        "title",
+        "body",
+        "authors",
+        "contributors",
+        "sources",
+        "relations",
+        "artifacts",
+        "provenance",
+        "supersedes",
+        "licensing",
+        "field"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "kind",
+    "revision",
+    "content"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "source"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:source:"
+          },
+          "content": {
+            "required": [
+              "citation",
+              "version"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "citation",
+                "version",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "definition"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:definition:"
+          },
+          "content": {
+            "required": [
+              "notation",
+              "conventions"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "notation",
+                "conventions",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "statement"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:statement:"
+          },
+          "content": {
+            "required": [
+              "assumptions",
+              "conclusion",
+              "regime"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "assumptions",
+                "conclusion",
+                "regime",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "evidence"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:evidence:"
+          },
+          "content": {
+            "required": [
+              "target",
+              "method",
+              "outcome",
+              "limits"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "target",
+                "method",
+                "outcome",
+                "limits",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "interpretation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:interpretation:"
+          },
+          "content": {
+            "required": [
+              "scope",
+              "limits"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "scope",
+                "limits",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "question"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:question:"
+          },
+          "content": {
+            "required": [
+              "opportunity"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "opportunity",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "investigation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:investigation:"
+          },
+          "content": {
+            "required": [
+              "method",
+              "outcome",
+              "limits",
+              "next_inference"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "method",
+                "outcome",
+                "limits",
+                "next_inference",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "mission_link"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:mission_link:"
+          },
+          "content": {
+            "required": [
+              "captain",
+              "formal"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "captain",
+                "formal",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "review_decision"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:review_decision:"
+          },
+          "content": {
+            "required": [
+              "target",
+              "reviewer",
+              "basis",
+              "inspected",
+              "conclusion",
+              "reasons"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "target",
+                "reviewer",
+                "basis",
+                "inspected",
+                "conclusion",
+                "reasons",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "contribution"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:contribution:"
+          },
+          "content": {
+            "required": [
+              "act",
+              "outputs"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "act",
+                "outputs",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "external_resource"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:external_resource:"
+          },
+          "content": {
+            "required": [
+              "external_url",
+              "version",
+              "checksum",
+              "access_conditions",
+              "subset",
+              "role"
+            ],
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "external_url",
+                "version",
+                "checksum",
+                "access_conditions",
+                "subset",
+                "role",
+                "formal",
+                "submission",
+                "historical_replay",
+                "annotation",
+                "legacy_aliases"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
