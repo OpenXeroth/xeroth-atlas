@@ -11,7 +11,14 @@ export async function mcp(req, env) {
     q = z.string().max(120).optional();
   const reads = {
     find_proof_returns: [
-      { q, status: q, paper: q, after: q, snapshot: q },
+      {
+        q,
+        status: q,
+        paper: q,
+        after: q,
+        snapshot: q,
+        view: z.enum(["changes"]).optional(),
+      },
       "proof-returns",
     ],
     get_latest_exported_theorem: [

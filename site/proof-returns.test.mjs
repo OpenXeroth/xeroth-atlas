@@ -70,9 +70,36 @@ test("refuse private source fields and concurrent replacements", async () => {
     syncReturns(req, {
       PROOF_FEED_KEY: "test",
       ARCHIVE: {
-        head: async () => ({ customMetadata: { checked_at: feed.checked_at } }),
+        get: async () => ({ customMetadata: { checked_at: feed.checked_at } }),
       },
     }),
     /changed during refresh/,
   );
+});
+
+test("describe a newly proved target separately from a newly tracked one", async () => {
+  const { compareReturns } = await import("./proof-returns.mjs");
+  const next = {
+    ...feed,
+    rows: [
+      { ...row, status: "Proved", submissions: [{ id: "accepted" }] },
+      { ...row, id: "new" },
+    ],
+  };
+  const changes = compareReturns(
+    {
+      ...feed,
+      rows: [
+        { ...row, status: "Open" },
+        { ...row, id: "removed" },
+      ],
+    },
+    next,
+  );
+  assert.deepEqual(
+    changes.entries.map((e) => e.kind),
+    ["theorem_updated", "tracking_started", "tracking_ended"],
+  );
+  assert.deepEqual(changes.entries[0].added_submissions, ["accepted"]);
+  assert.equal(changes.entries[0].previous_status, "Open");
 });

@@ -1227,6 +1227,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "changes"
+              ]
+            },
+            "description": "Compare the last two successful reads. Includes status transitions, changed submissions and tracking changes."
           }
         ],
         "responses": {

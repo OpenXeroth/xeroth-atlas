@@ -78,6 +78,37 @@ export function validateFeed(feed) {
     );
   }
 }
+export function compareReturns(prior, feed) {
+  const old = new Map(prior.rows.map((r) => [r.id, r])),
+    entries = [];
+  for (const row of feed.rows) {
+    const before = old.get(row.id);
+    old.delete(row.id);
+    if (!before) {
+      entries.push({
+        id: row.id,
+        kind: "tracking_started",
+        status: row.status,
+      });
+      continue;
+    }
+    const current = new Set(row.submissions.map((s) => s.id)),
+      earlier = new Set(before.submissions.map((s) => s.id));
+    const added = [...current].filter((id) => !earlier.has(id)),
+      removed = [...earlier].filter((id) => !current.has(id));
+    if (before.status !== row.status || added.length || removed.length)
+      entries.push({
+        id: row.id,
+        kind: "theorem_updated",
+        previous_status: before.status,
+        status: row.status,
+        added_submissions: added,
+        removed_submissions: removed,
+      });
+  }
+  for (const id of old.keys()) entries.push({ id, kind: "tracking_ended" });
+  return { from: prior.checked_at, to: feed.checked_at, entries };
+}
 export async function syncReturns(req, env) {
   insist(
     env.PROOF_FEED_KEY &&
@@ -97,7 +128,7 @@ export async function syncReturns(req, env) {
       : Response.json({}, { status: 404 });
   }
   insist(req.method === "PUT", "Use PUT", 405);
-  const prior = await env.ARCHIVE.head(key);
+  const prior = await env.ARCHIVE.get(key);
   const expected = prior?.customMetadata?.checked_at || "";
   insist(
     (req.headers.get("x-atlas-previous-check") || "") === expected,
@@ -113,7 +144,8 @@ export async function syncReturns(req, env) {
     "Older feed",
     409,
   );
-  const stored = await env.ARCHIVE.put(key, bytes, {
+  if (prior) feed.changes = compareReturns(await prior.json(), feed);
+  const stored = await env.ARCHIVE.put(key, JSON.stringify(feed), {
     customMetadata: { checked_at: feed.checked_at },
     onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
   });
@@ -161,6 +193,8 @@ export async function proofReturns(env, params, id) {
     overdue:
       !feed.checked_at || Date.now() - Date.parse(feed.checked_at) > 7200000,
   };
+  if (!id && params.get("view") === "changes")
+    return { ...meta, changes: feed.changes || null };
   if (id) {
     const record = feed.rows.find((r) => r.id === id);
     insist(record, "Unknown public target", 404);
@@ -237,6 +271,56 @@ export function returnList(data) {
   );
 }
 export function returnPage(data, params) {
+  if ("changes" in data) {
+    const delta = data.changes;
+    return page(
+      "Proof changes",
+      heading("Proof changes") +
+        (delta
+          ? "<p>From " +
+            esc(delta.from) +
+            " to " +
+            esc(delta.to) +
+            "</p>" +
+            (delta.entries.length
+              ? "<ul>" +
+                delta.entries
+                  .map(
+                    (e) =>
+                      "<li>" +
+                      (e.kind === "tracking_ended"
+                        ? esc(e.id) + " · tracking ended"
+                        : link("/proof-returns/" + e.id, e.id) +
+                          " · " +
+                          (e.kind === "tracking_started"
+                            ? "tracking started · " + esc(e.status)
+                            : esc(e.previous_status) +
+                              " → " +
+                              esc(e.status) +
+                              (e.added_submissions.length
+                                ? " · " +
+                                  e.added_submissions
+                                    .map((s) =>
+                                      link(
+                                        "https://prove2.me/submissions/" + s,
+                                        "accepted submission",
+                                      ),
+                                    )
+                                    .join(", ")
+                                : "") +
+                              (e.removed_submissions.length
+                                ? " · " +
+                                  e.removed_submissions.length +
+                                  " submissions removed"
+                                : ""))) +
+                      "</li>",
+                  )
+                  .join("") +
+                "</ul>"
+              : "<p>No proof status or submission changes in this interval.</p>")
+          : "<p>The first comparison is pending.</p>"),
+    );
+  }
   if (data.record) {
     const r = data.record;
     return page(
@@ -326,7 +410,9 @@ export function returnPage(data, params) {
           esc(data.checked_at) +
           (data.overdue ? " · update overdue" : "")
         : "First update pending") +
-      ".</p><form><label>Search by theorem, paper or contributor<input name=q value='" +
+      ".</p>" +
+      link("/proof-returns?view=changes", "Changes since the previous check") +
+      "<form><label>Search by theorem, paper or contributor<input name=q value='" +
       esc(params.get("q") || "") +
       "'></label><label>Status<select name=status><option value=''>All statuses</option>" +
       statuses
