@@ -193,8 +193,20 @@ export async function proofReturns(env, params, id) {
     overdue:
       !feed.checked_at || Date.now() - Date.parse(feed.checked_at) > 7200000,
   };
-  if (!id && params.get("view") === "changes")
-    return { ...meta, changes: feed.changes || null };
+  if (!id && params.get("view") === "changes") {
+    if (!feed.changes) return { ...meta, changes: null };
+    const titles = new Map(feed.rows.map((r) => [r.id, r.title]));
+    return {
+      ...meta,
+      changes: {
+        ...feed.changes,
+        entries: feed.changes.entries.map((e) => ({
+          ...e,
+          title: titles.get(e.id) || null,
+        })),
+      },
+    };
+  }
   if (id) {
     const record = feed.rows.find((r) => r.id === id);
     insist(record, "Unknown public target", 404);
@@ -290,13 +302,15 @@ export function returnPage(data, params) {
                       "<li>" +
                       (e.kind === "tracking_ended"
                         ? esc(e.id) + " · tracking ended"
-                        : link("/proof-returns/" + e.id, e.id) +
+                        : link("/proof-returns/" + e.id, e.title || e.id) +
                           " · " +
                           (e.kind === "tracking_started"
                             ? "tracking started · " + esc(e.status)
-                            : esc(e.previous_status) +
-                              " → " +
-                              esc(e.status) +
+                            : (e.previous_status === e.status
+                                ? esc(e.status)
+                                : esc(e.previous_status) +
+                                  " → " +
+                                  esc(e.status)) +
                               (e.added_submissions.length
                                 ? " · " +
                                   e.added_submissions
