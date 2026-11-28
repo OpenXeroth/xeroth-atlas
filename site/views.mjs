@@ -185,6 +185,20 @@ export function showRecord(v) {
           .join("<br>") +
         "</p>"
       : "") +
+    (v.live_premises?.length
+      ? "<h2>Current proofs for this question’s premises</h2><ul>" +
+        v.live_premises
+          .map(
+            (r) =>
+              "<li>" +
+              link("/proof-returns/" + r.id, r.theorem || r.id) +
+              " · " +
+              esc(r.status) +
+              "</li>",
+          )
+          .join("") +
+        "</ul>"
+      : "") +
     (v.latest_export
       ? "<p>" +
         link(

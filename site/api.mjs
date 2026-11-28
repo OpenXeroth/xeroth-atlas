@@ -174,6 +174,21 @@ export async function query(env, path, params) {
     if (!sub || sub === "revisions" || sub === "brief") {
       const live = await linkedReturn(env, r.record?.content?.formal);
       if (live) r.live_proof_return = live;
+      if (r.record?.kind === "question") {
+        const premises = await all(
+          env,
+          `WITH RECURSIVE used(id,revision) AS (
+          SELECT ?,? UNION SELECT e.target,e.consumed FROM used u JOIN relations e ON e.id=u.id AND e.revision=u.revision WHERE e.type IN ('explores','requires','interprets','proves','disproves','answers'))
+          SELECT DISTINCT json_extract(v.body,'$.content.formal') AS formal FROM used u JOIN revisions v USING(id,revision) WHERE v.kind='statement' AND json_extract(v.body,'$.content.formal.theorem_id') IS NOT NULL`,
+          r.record.id,
+          r.record.revision,
+        );
+        r.live_premises = (
+          await Promise.all(
+            premises.map((p) => linkedReturn(env, JSON.parse(p.formal))),
+          )
+        ).filter(Boolean);
+      }
     }
     if (
       !sub &&

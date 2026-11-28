@@ -145,6 +145,7 @@ export async function linkedReturn(env, formal) {
   return row
     ? {
         id: row.id,
+        theorem: row.theorem,
         status: row.status,
         checked_at: feed.checked_at,
         papers: row.papers,
@@ -290,6 +291,21 @@ export function returnPage(data, params) {
           )
           .join("") +
         "</ul>" +
+        (data.related_questions?.length
+          ? "<h2>Atlas questions using this theorem</h2><ul>" +
+            data.related_questions
+              .map(
+                (q) =>
+                  "<li>" +
+                  link(
+                    "/records/" + url(q.id) + "/revisions/" + q.revision,
+                    q.title,
+                  ) +
+                  "</li>",
+              )
+              .join("") +
+            "</ul>"
+          : "") +
         (data.atlas_record
           ? link(
               "/records/" + url(data.atlas_record),

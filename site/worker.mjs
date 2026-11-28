@@ -239,6 +239,15 @@ async function site(req, env, ctx) {
   if (returnsRoute) {
     const data = await proofReturns(env, sp, returnsRoute[2]);
     if (data.record) {
+      data.related_questions = await all(
+        env,
+        `WITH RECURSIVE users(id,revision) AS (
+        SELECT id,revision FROM revisions WHERE kind='statement' AND json_extract(body,'$.content.formal.theorem_id')=? AND json_extract(body,'$.content.formal.environment.mathlib')=?
+        UNION SELECT e.id,e.revision FROM users u JOIN relations e ON e.target=u.id AND e.consumed=u.revision WHERE e.type IN ('explores','requires','interprets','proves','disproves','answers'))
+        SELECT v.id,v.revision,v.title FROM users JOIN heads USING(id,revision) JOIN revisions v USING(id,revision) WHERE v.kind='question' ORDER BY v.id`,
+        data.record.id,
+        data.record.environment,
+      );
       const library = await currentLibrary(env);
       if (library) {
         const item = await formalTarget(
