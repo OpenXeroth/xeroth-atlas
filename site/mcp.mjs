@@ -14,7 +14,7 @@ export async function mcp(req, env) {
       "library",
     ],
     search_atlas: [{ q, kind: q, field: q }, "records"],
-    find_questions: [{ q }, "questions"],
+    find_questions: [{ q, disposition: q }, "questions"],
     get_record: [{ id }, "records/:id"],
     get_question_brief: [{ id }, "questions/:id/brief"],
     get_dependencies: [
@@ -22,7 +22,7 @@ export async function mcp(req, env) {
       "records/:id/relations",
     ],
     get_changes: [{}, "changes"],
-    find_work: [{ q }, "questions"],
+    find_work: [{ q, disposition: q }, "questions"],
     get_task_brief: [{ id }, "questions/:id/brief"],
     search_catalogue: [{ q }, "records"],
   };

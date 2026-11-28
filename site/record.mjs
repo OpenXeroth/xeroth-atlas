@@ -135,12 +135,27 @@ export async function fields(req, withFiles = false) {
   }
   return out;
 }
-export function markdown(r) {
+export function markdown(r, view = {}) {
   const c = r.content;
   return [
     "# " + c.title,
     "Revision " + r.revision,
     c.body,
+    ...(view.status?.question_disposition
+      ? [
+          "Question disposition: " +
+            view.status.question_disposition.replaceAll("_", " "),
+        ]
+      : []),
+    ...(view.question_review
+      ? [
+          view.question_review.reason,
+          "Editorial decision: https://atlas.xeroth.ai/records/" +
+            encodeURIComponent(view.question_review.id) +
+            "/revisions/" +
+            view.question_review.revision,
+        ]
+      : []),
     ...Object.entries(c)
       .filter(([k]) => !["title", "body"].includes(k))
       .map(
@@ -151,7 +166,13 @@ export function markdown(r) {
           (typeof v === "string" ? v : JSON.stringify(v, null, 2)),
       ),
     "## Return your contribution",
-    "Include your conclusion, assumptions, evidence and locators, limitations, intended credit, assistance and next step. Refer to external data by URL. Preview at /contribute.",
+    "Include your conclusion, assumptions, evidence and locators, limitations, intended credit, assistance and next step. Refer to external data by URL.",
+    "Preview at https://atlas.xeroth.ai/contribute?record=" +
+      encodeURIComponent(r.id) +
+      " (check revision " +
+      r.revision +
+      ").",
+    "Return schema: https://atlas.xeroth.ai/api/v1/return-schema.json",
   ].join("\n\n");
 }
 

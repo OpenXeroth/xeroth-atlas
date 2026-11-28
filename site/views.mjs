@@ -90,7 +90,12 @@ export const listing = (rows) =>
             entry(r.id, r.title || r.name) +
             "<div class=dim>" +
             esc(
-              [r.kind, r.status?.review, r.environment]
+              [
+                r.kind,
+                r.status?.question_disposition,
+                r.status?.review,
+                r.environment,
+              ]
                 .filter(Boolean)
                 .join(" · ")
                 .replaceAll("_", " "),
@@ -180,8 +185,22 @@ export function showRecord(v) {
           .join("<br>") +
         "</p>"
       : "") +
+    (v.question_review
+      ? "<h2>Question review</h2><p>" +
+        esc(v.status.question_disposition.replaceAll("_", " ")) +
+        " · " +
+        esc(v.question_review.reason) +
+        "</p>" +
+        link(
+          "/records/" +
+            url(v.question_review.id) +
+            "/revisions/" +
+            v.question_review.revision,
+          "Read the editorial decision",
+        )
+      : "") +
     (c.opportunity
-      ? "<h2>Investigate this question</h2>" +
+      ? "<h2>Question brief</h2>" +
         dl(c.opportunity) +
         link("/missions/new?record=" + url(r.id), "Prepare a mission")
       : "") +
@@ -190,6 +209,10 @@ export function showRecord(v) {
         [
           "assumptions",
           "conclusion",
+          "reviewer",
+          "basis",
+          "inspected",
+          "reasons",
           "regime",
           "method",
           "outcome",
@@ -309,7 +332,7 @@ export function showRecord(v) {
     "<p>" +
     link("/api/v1" + hist, "JSON") +
     " · " +
-    link(base + ".md", "Markdown brief") +
+    link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
     link("/contribute?record=" + url(r.id), "Contribute a finding") +
     (!v.snapshot

@@ -92,6 +92,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "disposition",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -305,6 +312,13 @@
             "name": "after",
             "in": "query",
             "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "disposition",
+            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -828,6 +842,9 @@
                   },
                   "inspected": {
                     "type": "string"
+                  },
+                  "proposal_sha": {
+                    "type": "string"
                   }
                 }
               }
@@ -879,6 +896,21 @@
                     "type": "string"
                   },
                   "reason": {
+                    "type": "string"
+                  },
+                  "proposal_sha": {
+                    "type": "string"
+                  },
+                  "assessment": {
+                    "type": "string"
+                  },
+                  "previous_question_review": {
+                    "type": "string"
+                  },
+                  "disposition": {
+                    "type": "string"
+                  },
+                  "question_reason": {
                     "type": "string"
                   }
                 }
@@ -1074,6 +1106,80 @@
             }
           }
         ]
+      }
+    },
+    "/actions/review-question": {
+      "post": {
+        "security": [
+          {
+            "account": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "record",
+                  "revision",
+                  "previous",
+                  "disposition",
+                  "reason",
+                  "inspected"
+                ],
+                "properties": {
+                  "record": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "string"
+                  },
+                  "previous": {
+                    "type": "string"
+                  },
+                  "disposition": {
+                    "type": "string",
+                    "enum": [
+                      "available",
+                      "being_investigated",
+                      "parked",
+                      "withdrawn"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "inspected": {
+                    "type": "string"
+                  },
+                  "disclosure": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation"
+          },
+          "403": {
+            "description": "Role or origin refused"
+          },
+          "409": {
+            "description": "Changed revision"
+          },
+          "413": {
+            "description": "Body too large"
+          },
+          "422": {
+            "description": "Missing or invalid scientific fields"
+          }
+        },
+        "description": "An editor records a disposition against the exact question revision. Supply the previous decision revision, or an empty string for its first review."
       }
     }
   },

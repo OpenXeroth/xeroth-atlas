@@ -1,3 +1,4 @@
+import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
@@ -50,6 +51,19 @@ const txt = (v) =>
       "cache-control": "no-cache",
     },
   });
+const choices = (values, selected = "") =>
+  values
+    .map(
+      (v) =>
+        '<option value="' +
+        esc(v) +
+        '"' +
+        (v === selected ? " selected" : "") +
+        ">" +
+        esc(v.replaceAll("_", " ")) +
+        "</option>",
+    )
+    .join("");
 const login = () =>
   heading("Contributor account") +
   form(
@@ -282,6 +296,14 @@ async function site(req, env, ctx) {
         '<form><label>Search text<input name=q value="' +
         esc(sp.get("q") || "") +
         '"></label>' +
+        (p === "/questions"
+          ? '<label>Question disposition<select name=disposition><option value="">All questions</option>' +
+            choices(
+              ["candidate", ...new Set([...selectionStates, ...outcomeStates])],
+              sp.get("disposition"),
+            ) +
+            "</select></label>"
+          : "") +
         (p === "/explore"
           ? "<details><summary>Filter records</summary>" +
             [
@@ -437,7 +459,7 @@ async function site(req, env, ctx) {
       v = await query(env, (md ? p.slice(0, -3) : p).slice(1), sp);
     if (md) {
       insist(v.record, "Unknown brief", 404);
-      return txt(markdown(v.record));
+      return txt(markdown(v.record, v));
     }
     return page(
       v.record?.content.title || v.target?.title || "Record",
@@ -474,7 +496,10 @@ async function site(req, env, ctx) {
     );
     const pending = await all(
       env,
-      "SELECT id,status,feedback,publication FROM drafts WHERE owner=? ORDER BY rowid DESC LIMIT 30",
+      `SELECT d.id,d.status,d.feedback,d.publication,p.archived,
+        (SELECT json_extract(r.body,'$.content.target.id') FROM revisions r WHERE r.seq=p.seq AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1) AS output,
+        (SELECT json_extract(r.body,'$.content.target.revision') FROM revisions r WHERE r.seq=p.seq AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1) AS output_revision
+        FROM drafts d LEFT JOIN publications p ON p.id=d.publication WHERE d.owner=? ORDER BY d.rowid DESC LIMIT 30`,
       a.id,
     );
     return page(
@@ -592,7 +617,23 @@ async function site(req, env, ctx) {
         pending
           .map(
             (x) =>
-              dl(x) +
+              dl({ id: x.id, status: x.status, feedback: x.feedback }) +
+              (x.output
+                ? link(
+                    "/records/" +
+                      url(x.output) +
+                      "/revisions/" +
+                      x.output_revision,
+                    "Open your credited publication",
+                  )
+                : "") +
+              (x.archived
+                ? " · " +
+                  link(
+                    "/releases/" + x.publication + "/manifest.json",
+                    "Download the release manifest",
+                  )
+                : "") +
               (x.status === "revision requested"
                 ? link(
                     "/contribute?revise=" + url(x.id),
@@ -612,8 +653,41 @@ async function site(req, env, ctx) {
     insist(a.role !== "contributor", "Reviewer account required", 403);
     const drafts = await all(
       env,
-      "SELECT id,proposal,status FROM drafts WHERE status IN ('received','screening','review','revision requested') ORDER BY rowid LIMIT 24",
+      `SELECT d.id,d.proposal,d.status,d.nonce,
+      (SELECT json_object('id',s.id,'body',json(s.body)) FROM assessments s WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (?='editor' OR s.reviewer=?) ORDER BY s.rowid DESC LIMIT 1) AS assessment
+      FROM drafts d WHERE d.status IN ('received','screening','review','revision requested') ORDER BY d.rowid LIMIT 24`,
+      a.role,
+      a.id,
     );
+    const questionPage =
+      a.role === "editor"
+        ? await query(
+            env,
+            "questions",
+            new URLSearchParams({ limit: "24", after: sp.get("after") || "" }),
+          )
+        : { results: [] };
+    const questions = new Map(questionPage.results.map((q) => [q.id, q]));
+    for (const d of drafts) {
+      d.proposal = JSON.parse(d.proposal);
+      if (d.assessment) d.assessment = JSON.parse(d.assessment);
+      const { target } = d.proposal;
+      if (
+        a.role === "editor" &&
+        target.id.startsWith("urn:xeroth-atlas:question:") &&
+        !questions.has(target.id)
+      ) {
+        const q = await query(
+          env,
+          "questions/" + url(target.id),
+          new URLSearchParams(),
+        );
+        questions.set(target.id, {
+          ...q.record,
+          question_review_revision: q.question_review?.revision,
+        });
+      }
+    }
     const requests = await all(
       env,
       "SELECT m.id,m.record,a.credit FROM mission_requests m JOIN desk_accounts a ON a.id=m.owner WHERE m.state='steward requested' ORDER BY m.rowid LIMIT 24",
@@ -639,8 +713,19 @@ async function site(req, env, ctx) {
           .map(
             (d) =>
               "<section>" +
-              dl(JSON.parse(d.proposal)) +
-              (JSON.parse(d.proposal).artifacts || [])
+              link(
+                "/records/" +
+                  url(d.proposal.target.id) +
+                  "/revisions/" +
+                  d.proposal.target.revision,
+                "Inspect the exact research record",
+              ) +
+              dl(d.proposal) +
+              (d.assessment
+                ? "<h3>Retained assessment of this submission</h3>" +
+                  dl(d.assessment.body)
+                : "") +
+              (d.proposal.artifacts || [])
                 .map((a) =>
                   link(
                     "/draft-files/" + d.id + "/" + a.sha256,
@@ -651,6 +736,7 @@ async function site(req, env, ctx) {
               form(
                 "assess",
                 hidden("draft", d.id) +
+                  hidden("proposal_sha", d.nonce) +
                   field("reason", "Assessment", true) +
                   field("inspected", "Evidence inspected", true) +
                   "<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=second_model>Second-model assessment</option><option value=independent_person>Independent human assessment</option><option value=unknown>Unknown</option></select></label><label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>",
@@ -660,6 +746,18 @@ async function site(req, env, ctx) {
                 ? form(
                     "decide",
                     hidden("draft", d.id) +
+                      hidden("proposal_sha", d.nonce) +
+                      hidden("assessment", d.assessment?.id || "") +
+                      (questions.has(d.proposal.target.id)
+                        ? hidden(
+                            "previous_question_review",
+                            questions.get(d.proposal.target.id)
+                              .question_review_revision || "",
+                          ) +
+                          '<label>Question disposition on acceptance<select name=disposition><option value="">Keep current disposition</option>' +
+                          choices(outcomeStates) +
+                          "</select></label>"
+                        : "") +
                       "<label>Decision<select name=decision><option>accepted</option><option>revision requested</option><option>closed</option></select></label>" +
                       field("reason", "Reason", true),
                     "Record decision",
@@ -667,7 +765,44 @@ async function site(req, env, ctx) {
                 : "") +
               "</section>",
           )
-          .join(""),
+          .join("") +
+        (a.role === "editor"
+          ? "<h2>Review research questions</h2>" +
+            questionPage.results
+              .map(
+                (q) =>
+                  "<details><summary>" +
+                  esc(q.title) +
+                  " · " +
+                  esc(q.status.question_disposition || "candidate") +
+                  "</summary>" +
+                  entry(q.id, "Read the question and its sources") +
+                  form(
+                    "review-question",
+                    hidden("record", q.id) +
+                      hidden("revision", q.revision) +
+                      hidden("previous", q.question_review_revision || "") +
+                      "<label>Disposition<select name=disposition>" +
+                      choices(selectionStates) +
+                      "</select></label>" +
+                      field(
+                        "inspected",
+                        "Evidence and source locators inspected",
+                        true,
+                      ) +
+                      field("reason", "Relevance, scope and reason", true),
+                    "Publish question review",
+                  ) +
+                  "</details>",
+              )
+              .join("") +
+            (questionPage.next
+              ? link(
+                  "/review-desk?after=" + url(questionPage.next),
+                  "More research questions",
+                )
+              : "")
+          : ""),
     );
   }
   if (p === "/changes" || p === "/downloads") {
@@ -813,7 +948,9 @@ export default {
       }
       let status =
         e.status ||
-        (/conflict|UNIQUE constraint|already closed/i.test(e.message)
+        (/conflict|UNIQUE constraint|NOT NULL constraint failed: drafts.feedback|already closed/i.test(
+          e.message,
+        )
           ? 409
           : 503);
       const msg =

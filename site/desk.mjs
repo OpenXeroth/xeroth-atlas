@@ -1,3 +1,4 @@
+import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { publicMission } from "./public-mission.mjs";
 import { formalTarget, libraryRecord } from "./library.mjs";
@@ -497,6 +498,50 @@ export async function action(req, env, path, d, ctx) {
     } else await insertRequest.run();
     return { data: { id, state, record: d.record, revision: d.revision } };
   }
+  if (path === "review-question") {
+    insist(a.role === "editor", "Editor role required", 403);
+    const request = await sha(
+      canonical([
+        "review-question",
+        a.id,
+        d.record ?? null,
+        d.revision ?? null,
+        d.previous ?? null,
+        d.disposition ?? null,
+        d.reason ?? null,
+        d.inspected ?? null,
+        d.disclosure ?? null,
+      ]),
+    );
+    const prior = await first(
+      env,
+      "SELECT id,payload FROM publications WHERE json_extract(payload,'$.request')=?",
+      request,
+    );
+    if (prior) {
+      const [change] = JSON.parse(prior.payload).changes;
+      return {
+        data: {
+          publication: prior.id,
+          record: { id: change.id, revision: change.record },
+          question: { id: d.record, revision: d.revision },
+          disposition: d.disposition,
+        },
+      };
+    }
+    const { record: q } = await resolveTarget(env, d.record, d.revision);
+    const change = await questionReview(env, q, a, d);
+    const pid = await publish(env, [change], [], request);
+    ctx.waitUntil(flush(env));
+    return {
+      data: {
+        publication: pid,
+        record: pin(change.r),
+        question: pin(q),
+        disposition: d.disposition,
+      },
+    };
+  }
   const draft = await first(env, "SELECT * FROM drafts WHERE id=?", d.draft);
   insist(draft, "Unknown submission", 404);
   if (path === "withdraw") {
@@ -510,6 +555,11 @@ export async function action(req, env, path, d, ctx) {
     return { data: { status: "withdrawn" } };
   }
   insist(["editor", "reviewer"].includes(a.role), "Review role required", 403);
+  insist(
+    d.proposal_sha === undefined || d.proposal_sha === draft.nonce,
+    "The submitted finding changed; reopen the review",
+    409,
+  );
   if (path === "assess") {
     insist(
       !["accepted", "closed", "withdrawn"].includes(draft.status),
@@ -543,18 +593,25 @@ export async function action(req, env, path, d, ctx) {
       credit: a.credit,
     });
     const aid = crypto.randomUUID();
-    await env.DB.batch([
+    const assessed = await env.DB.batch([
       sql(
         env,
-        "INSERT INTO assessments VALUES(?,?,?,?,?)",
+        "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')",
         aid,
-        draft.id,
         a.id,
-        draft.nonce,
         body,
+        draft.id,
+        draft.nonce,
       ),
-      sql(env, "UPDATE drafts SET status='review' WHERE id=?", draft.id),
+      sql(
+        env,
+        "UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND EXISTS(SELECT 1 FROM assessments WHERE id=?)",
+        draft.id,
+        draft.nonce,
+        aid,
+      ),
     ]);
+    insist(assessed[1].meta.changes, "The submission changed", 409);
     return { data: { assessment: aid, status: "review" } };
   }
   insist(path === "decide" && a.role === "editor", "Editor role required", 403);
@@ -567,14 +624,16 @@ export async function action(req, env, path, d, ctx) {
   );
   const reason = words(d.reason, "decision reason");
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
-    await sql(
+    const updated = await sql(
       env,
-      "UPDATE drafts SET feedback=?,status=? WHERE id=? AND status=?",
+      "UPDATE drafts SET feedback=?,status=? WHERE id=? AND status=? AND nonce=?",
       reason,
       d.decision,
       draft.id,
       draft.status,
+      draft.nonce,
     ).run();
+    insist(updated.meta.changes, "The submission changed", 409);
     return { data: { status: d.decision } };
   }
   insist(d.decision === "accepted", "Invalid decision");
@@ -585,6 +644,11 @@ export async function action(req, env, path, d, ctx) {
     draft.nonce,
   );
   insist(assessment, "A retained assessment of this preview is required");
+  insist(
+    d.assessment === undefined || d.assessment === assessment.id,
+    "Assessment changed; reopen the review",
+    409,
+  );
   const f = JSON.parse(draft.proposal);
   const { record: t, imports } = await resolveTarget(
     env,
@@ -607,7 +671,13 @@ export async function action(req, env, path, d, ctx) {
         correspondence: "as submitted",
       },
     ],
-    relations: [edge(t, "explores", "revision investigated")],
+    relations: [
+      edge(
+        t,
+        d.disposition === "answered" ? "answers" : "explores",
+        "revision investigated",
+      ),
+    ],
     artifacts: [],
     provenance: {
       origin: "native_atlas",
@@ -694,20 +764,39 @@ export async function action(req, env, path, d, ctx) {
       reasons: reason,
     },
   );
+  const outcome = d.disposition
+    ? await questionReview(
+        env,
+        t,
+        a,
+        {
+          ...d,
+          previous: d.previous_question_review,
+          reason: d.question_reason || reason,
+          inspected: reviewed.inspected,
+        },
+        investigation,
+      )
+    : null;
   const pid = await publish(
     env,
     [
       ...imports,
       { r: investigation, base, status },
       { r: decision, base: null, status },
+      ...(outcome ? [outcome] : []),
     ],
     [],
     await sha("accepted:" + draft.id + ":" + draft.nonce),
     (p) => [
       sql(
         env,
-        "UPDATE drafts SET status='accepted',publication=?,feedback=? WHERE id=?",
+        "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
         p,
+        draft.nonce,
+        draft.id,
+        draft.nonce,
+        assessment.id,
         reason,
         draft.id,
       ),

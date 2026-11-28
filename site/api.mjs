@@ -1,3 +1,4 @@
+import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
 import { currentLibrary, hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
 import { portable, browse } from "./portable.mjs";
@@ -33,18 +34,13 @@ export async function query(env, path, params) {
     400,
   );
   const current = async (id, revision) => {
-    const r = revision
-      ? await first(
-          env,
-          "SELECT * FROM revisions WHERE id=? AND revision=?",
-          id,
-          revision,
-        )
-      : await first(
-          env,
-          "SELECT r.* FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
-          id,
-        );
+    const r = await first(
+      env,
+      `SELECT r.*, ${statusSQL} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
+      cp.publication,
+      id,
+      ...(revision ? [revision] : []),
+    );
     if (!r) return null;
     const outdated = await first(
       env,
@@ -72,7 +68,16 @@ export async function query(env, path, params) {
         r.id,
         r.revision,
       ),
-      status: JSON.parse(r.status),
+      status: JSON.parse(r.effective_status),
+      ...(r.decision_id
+        ? {
+            question_review: {
+              id: r.decision_id,
+              revision: r.decision_revision,
+              reason: r.decision_reason,
+            },
+          }
+        : {}),
       support: outdated
         ? "revalidation required"
         : "no superseded premise recorded",
@@ -168,7 +173,7 @@ export async function query(env, path, params) {
         checkpoint: cp,
       };
     }
-    if (sub === "brief") return { ...r, markdown: markdown(r.record) };
+    if (sub === "brief") return { ...r, markdown: markdown(r.record, r) };
     if (sub === "package") {
       const captain = params.get("captain") || "contributor";
       insist(
@@ -294,7 +299,7 @@ export async function query(env, path, params) {
   );
   const q = (params.get("q") || "").trim();
   insist(q.length <= 120, "Search too long", 400);
-  const args = [snap, params.get("after") || ""],
+  const args = [snap, snap, params.get("after") || ""],
     where = ["r.id>?"];
   if (q) {
     where.push(
@@ -306,6 +311,7 @@ export async function query(env, path, params) {
     kind: "r.kind",
     field: "json_extract(r.body,'$.content.field')",
     environment: "json_extract(r.body,'$.content.formal.environment.mathlib')",
+    disposition: dispositionSQL,
     opportunity:
       "json_extract(r.body,'$.content.opportunity.opportunity_class')",
     review: "json_extract(r.status,'$.review')",
@@ -342,7 +348,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    "WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,r.status FROM revisions r JOIN h USING(id,seq) WHERE " +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,

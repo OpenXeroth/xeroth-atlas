@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import secrets
+import sqlite3
 import subprocess
 import tempfile
 from urllib.error import HTTPError
@@ -78,7 +79,8 @@ def run(args):
         "/contribute",
     ]:
         request(p, raw=True)
-    q = request("/api/v1/questions")["results"][0]
+    initial = request("/api/v1/questions")
+    q = initial["results"][0]
 
     def act(path, d, **kw):
         return request("/actions/" + path, d, **kw)
@@ -171,7 +173,31 @@ def run(args):
         key=user,
         expected=403,
     )
+    selection = dict(
+        record=q["id"],
+        revision=q["revision"],
+        previous=q.get("question_review_revision") or "",
+        disposition="available",
+        reason="A finite example can test the normalization.",
+        inspected=d["locator"],
+    )
+    act("review-question", selection, key=user, expected=403)
+    selected = act("review-question", selection, key=reviewer)
+    assert act("review-question", selection, key=reviewer) == selected
     act(
+        "review-question",
+        {**selection, "disposition": "parked"},
+        key=reviewer,
+        expected=409,
+    )
+    board = request("/api/v1/questions?disposition=available")
+    assert any(row["id"] == q["id"] for row in board["results"])
+    assert (
+        request("/api/v1/questions?snapshot=" + str(initial["snapshot"]))["results"][0]
+        == q
+    )
+    assert b"Publish question review" in request("/review-desk", key=reviewer, raw=True)
+    assessed = act(
         "assess",
         dict(
             draft=draft["id"],
@@ -180,14 +206,41 @@ def run(args):
         ),
         key=reviewer,
     )
+    decision = dict(
+        draft=draft["id"],
+        decision="accepted",
+        proposal_sha=preview["preview"],
+        assessment=assessed["assessment"],
+        previous_question_review=selected["record"]["revision"],
+        disposition="narrowed",
+        reason="Accept the finite calculation for these two gains.",
+    )
+    act("decide", {**decision, "assessment": "stale"}, key=reviewer, expected=409)
+    act(
+        "decide",
+        {**decision, "previous_question_review": ""},
+        key=reviewer,
+        expected=409,
+    )
     result = act(
         "decide",
-        dict(
-            draft=draft["id"],
-            decision="accepted",
-            reason="Accept the finite calculation for these two gains.",
-        ),
+        decision,
         key=reviewer,
+    )
+
+    brief = request("/api/v1/questions/" + quote(q["id"]) + "/brief")
+    assert brief["status"]["question_disposition"] == "narrowed"
+    assert brief["question_review"]["id"] == selected["record"]["id"]
+    decision_revision = brief["question_review"]["revision"]
+    assert (
+        decision_revision != selected["record"]["revision"]
+        and decision_revision in brief["markdown"]
+    )
+    assert (
+        request(
+            "/api/v1/questions?disposition=available&snapshot=" + str(board["snapshot"])
+        )["results"]
+        == board["results"]
     )
 
     def correct(target):
@@ -309,6 +362,13 @@ def run(args):
         and r["checkpoint"]["archived"] >= r["recorded_publication"]
     )
 
+    desk = request("/contribute", raw=True, key=user)
+    assert (
+        b"Open your credited publication" in desk
+        and result["record"]["revision"].encode() in desk
+    )
+    assert ("/releases/" + result["publication"] + "/manifest.json").encode() in desk
+
     class Reader:
         def get(self, key):
             return request("/" + key, raw=True)
@@ -316,6 +376,12 @@ def run(args):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "restored.sqlite"
         restore(Reader(), path)
+        with sqlite3.connect(path) as db:
+            row = db.execute(
+                "SELECT json_extract(status,'$.question_disposition'),json_extract(body,'$.content.target.revision') FROM revisions WHERE revision=?",
+                (decision_revision,),
+            ).fetchone()
+            assert row == ("narrowed", q["revision"])
         restored = path.read_bytes()
         assert (
             credit.encode() in restored
