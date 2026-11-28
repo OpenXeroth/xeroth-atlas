@@ -1,3 +1,4 @@
+import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
@@ -9,6 +10,10 @@ export async function mcp(req, env) {
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
   const reads = {
+    find_proof_returns: [
+      { q, status: q, paper: q, after: q, snapshot: q },
+      "proof-returns",
+    ],
     search_formalpedia: [
       { q, after: z.string().optional(), snapshot: z.string().optional() },
       "library",
@@ -40,13 +45,15 @@ export async function mcp(req, env) {
       },
       async (args) => {
         const value =
-          path === "library"
-            ? await librarySearch(env, new URLSearchParams(args))
-            : await query(
-                env,
-                path.replace(":id", encodeURIComponent(args.id || "")),
-                new URLSearchParams(args),
-              );
+          path === "proof-returns"
+            ? await proofReturns(env, new URLSearchParams(args))
+            : path === "library"
+              ? await librarySearch(env, new URLSearchParams(args))
+              : await query(
+                  env,
+                  path.replace(":id", encodeURIComponent(args.id || "")),
+                  new URLSearchParams(args),
+                );
         if (
           ["search_atlas", "search_catalogue"].includes(name) &&
           !args.field &&

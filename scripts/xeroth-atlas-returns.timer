@@ -1,0 +1,7 @@
+[Unit]
+Description=Check published Aether theorems on Prove2Me twice an hour
+[Timer]
+OnCalendar=*-*-* *:07,37:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target

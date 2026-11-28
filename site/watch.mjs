@@ -35,6 +35,29 @@ export async function observe(env) {
   )?.[1];
   insist(snap, "No pinned public HEAD in Git advertisement", 503);
   const manifest = await (await get(raw + snap + "/MANIFEST.json")).json();
+  const exportView = {
+    snapshot: snap,
+    generated_at: manifest.generated_at,
+    checked_at: now(),
+    environments: manifest.environments.map(
+      ({ mathlib_rev, theorems, definitions, solutions }) => ({
+        mathlib_rev,
+        theorems,
+        definitions,
+        solutions,
+      }),
+    ),
+  };
+  const existing = await env.ARCHIVE.head("feeds/formalpedia-export.json");
+  await env.ARCHIVE.put(
+    "feeds/formalpedia-export.json",
+    JSON.stringify(exportView),
+    {
+      onlyIf: existing
+        ? { etagMatches: existing.etag }
+        : { etagDoesNotMatch: "*" },
+    },
+  );
   const targets = await all(
     env,
     "SELECT r.id,r.revision,r.body,w.attempted FROM heads JOIN revisions r USING(id,revision) LEFT JOIN watch_attempts w ON w.id=r.id WHERE r.kind IN ('statement','mission_link') AND json_extract(r.body,'$.content.formal.theorem_id') IS NOT NULL ORDER BY coalesce(w.attempted,'') LIMIT 12",

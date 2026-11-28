@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  linkedReturn,
+  proofReturns,
+  validateFeed,
+  syncReturns,
+} from "./proof-returns.mjs";
+const row = {
+  id: "8e898505-1866-44d1-b3f8-b861f9e70989",
+  environment: "a".repeat(40),
+  theorem: "Optics.gain",
+  title: "Gain",
+  status: "Proved",
+  papers: [{ paper: "1904.10695v1", claims: ["c003"], result: "p001" }],
+  submissions: [],
+  changed_at: "2026-01-01T00:00:00Z",
+  first_seen_at: "2026-01-01T00:00:00Z",
+  submissions_checked_at: "2026-01-01T00:00:00Z",
+};
+const feed = {
+  aether_commit: "f".repeat(40),
+  checked_at: row.changed_at,
+  rows: [row],
+};
+const env = { ARCHIVE: { get: async () => ({ json: async () => feed }) } };
+test("public paper and theorem links require the exact environment", async () => {
+  validateFeed(feed);
+  assert.equal(
+    (await proofReturns(env, new URLSearchParams({ q: "1904.10695" }))).total,
+    1,
+  );
+  assert.equal(
+    await linkedReturn(env, {
+      theorem_id: row.id,
+      environment: { mathlib: "another environment" },
+    }),
+    null,
+  );
+  assert.equal(
+    (
+      await linkedReturn(env, {
+        theorem_id: row.id,
+        environment: { mathlib: row.environment },
+      })
+    ).status,
+    "Proved",
+  );
+  await assert.rejects(
+    proofReturns(env, new URLSearchParams({ snapshot: "stale" })),
+    /refreshed/,
+  );
+});
+test("refuse private source fields and concurrent replacements", async () => {
+  assert.throws(
+    () => validateFeed({ ...feed, rows: [{ ...row, contact: "private" }] }),
+    /Invalid public theorem/,
+  );
+  const req = new Request("https://atlas.xeroth.ai/internal/proof-returns", {
+    method: "PUT",
+    headers: { authorization: "Bearer test" },
+  });
+  await assert.rejects(
+    syncReturns(req, {
+      PROOF_FEED_KEY: "test",
+      ARCHIVE: {
+        head: async () => ({ customMetadata: { checked_at: feed.checked_at } }),
+      },
+    }),
+    /changed during refresh/,
+  );
+});

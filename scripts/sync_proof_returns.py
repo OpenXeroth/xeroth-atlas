@@ -1,0 +1,300 @@
+"""Read public Prove2Me results for the exact theorem identities recorded by Aether."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from uuid import UUID
+
+
+def git(repo, *args):
+    return subprocess.check_output(
+        ["git", "--git-dir", str(repo), *args], text=True
+    ).strip()
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def collect(root, revision, previous):
+    sys.path[:0] = [str(root / "aether"), str(root / "lean-agent")]
+    import dependencies
+    import p2m
+
+    # Refresh the existing upstream session before concurrent read requests.
+    p2m.tok()
+
+    def get(path):
+        for attempt in range(4):
+            status, body = p2m.call(path)
+            if status == 200 and isinstance(body, dict):
+                return body
+            if status == 400 and path.startswith("/theorems?"):
+                return {
+                    "theorems": []
+                }  # Long search expressions can exceed the batch API limits.
+            if status in {404, 410}:
+                return {}
+            if status != 429 and status < 500:
+                break
+            time.sleep(5 * (attempt + 1))
+        raise RuntimeError(f"Prove2Me HTTP {status} reading {path.split('?')[0]}")
+
+    candidates = []
+    for paper in dependencies.index(root / "aether2/records").values():
+        for row in paper["results"]:
+            if (
+                row.get("type") != "proof"
+                or row.get("withdrawal")
+                or not re.fullmatch(
+                    r"[0-9]{4}\.[0-9]{4,5}v[0-9]+", row.get("paper", "")
+                )
+            ):
+                continue
+            rec = None
+            if row.get("replay_bundle"):
+                data = (
+                    Path(row["file"]).parents[1] / row["replay_bundle"] / "receipt.json"
+                ).read_bytes()
+                if hashlib.sha256(data).hexdigest() != row.get("receipt_digest"):
+                    raise ValueError("Aether receipt changed during read")
+                rec = json.loads(data)
+                if rec["theorem"] != row.get("theorem"):
+                    raise ValueError("Receipt names a different target")
+            if rec or row.get("proposal"):
+                candidates.append((row, rec))
+
+    now = stamp()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        proposals = sorted(
+            {str(UUID(r["proposal"])) for r, rec in candidates if not rec}
+        )
+
+        def mission(pid):
+            d = get("/mission-proposals/" + pid)
+            d = d.get("proposal", d)
+            if d.get("visibility") != "public" or not d.get("mission_id"):
+                return {}
+            if d.get("id") != pid:
+                raise ValueError("Proposal identity mismatch")
+            return {
+                i["theorem_name"]: (i["theorem_id"], d["env"])
+                for i in d["items"]
+                if i.get("kind") == "reference"
+                and i.get("theorem_id")
+                and i.get("theorem_name")
+            }
+
+        missions = dict(zip(proposals, pool.map(mission, proposals), strict=True))
+        targets = {}
+        for r, rec in candidates:
+            name = r["theorem"]
+            identity = (
+                (rec["theorem_id"], rec["mathlib"])
+                if rec
+                else missions.get(r["proposal"], {}).get(name)
+            )
+            if not identity:
+                continue
+            uid, env = identity
+            target = targets.setdefault(
+                str(UUID(uid)), dict(theorem=name, environment=env, papers=[])
+            )
+            if (target["theorem"], target["environment"]) != (name, env):
+                raise ValueError("Conflicting target identity")
+            target["papers"].append(
+                dict(
+                    paper=r["paper"],
+                    result=r["id"],
+                    claims=re.findall(r"\bc[0-9]+\b", r.get("claim", "")),
+                )
+            )
+        ids = sorted(targets)
+        batches = [ids[i : i + 4] for i in range(0, len(ids), 4)]
+
+        def public_batch(batch):
+            q = urlencode([("q", targets[i]["theorem"]) for i in batch])
+            # Search is a transport optimization. Only an exact UUID, environment and name may join.
+            found = (
+                {}
+                if len(batch) == 1
+                or any(len(targets[i]["theorem"]) > 160 for i in batch)
+                else {
+                    x["theorem_id"]: x
+                    for x in get("/theorems?env=all&view=full&limit=2&" + q)["theorems"]
+                }
+            )
+            rows = []
+            for uid in batch:
+                t = found.get(uid) or get("/theorems/" + uid)
+                if not t or t.get("visibility") != "public" or t.get("deprecated_at"):
+                    continue
+                r = targets[uid]
+                if (t["theorem_id"], t["theorem_name"], t["mathlib_rev"]) != (
+                    uid,
+                    r["theorem"],
+                    r["environment"],
+                ):
+                    raise ValueError("Public theorem identity mismatch")
+                if t["status"] not in {"Open", "Proved", "Disproved"}:
+                    continue
+                rows.append(
+                    {
+                        **r,
+                        "id": uid,
+                        "title": t.get("theorem_title") or r["theorem"],
+                        "status": t["status"],
+                    }
+                )
+            return rows
+
+        print(
+            f"Checking {len(ids)} exact targets from {len(candidates)} eligible paper records",
+            flush=True,
+        )
+        rows = [r for batch in pool.map(public_batch, batches) for r in batch]
+        print(f"Reading submissions for {len(rows)} public theorems", flush=True)
+        old = {r["id"]: r for r in previous.get("rows", [])}
+        refresh = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+
+        def submissions(row):
+            before = old.get(row["id"], {})
+            if (
+                before.get("status") == row["status"]
+                and before.get("submissions_checked_at", "") > refresh
+            ):
+                proofs = before["submissions"]
+                checked = before["submissions_checked_at"]
+            else:
+                proofs = []
+                offset = 0
+                while True:
+                    d = get(
+                        "/theorems/"
+                        + row["id"]
+                        + "/submissions?status=ACCEPTED,SKETCH_ACCEPTED&limit=100&offset="
+                        + str(offset)
+                    )
+                    batch = d["submissions"]
+                    for s in batch:
+                        if s.get("theorem_id") != row["id"]:
+                            raise ValueError("Submission target mismatch")
+                        if (
+                            s.get("status") not in {"ACCEPTED", "SKETCH_ACCEPTED"}
+                            or s.get("deprecated_at")
+                            or not s.get("accepted_at")
+                        ):
+                            continue
+                        proofs.append(
+                            dict(
+                                id=str(UUID(s["id"])),
+                                author=s.get("username"),
+                                status=s["status"],
+                                accepted_at=s["accepted_at"],
+                            )
+                        )
+                    offset += len(batch)
+                    if offset >= d["total"]:
+                        break
+                    if not batch:
+                        raise ValueError("Incomplete submission pagination")
+                proofs.sort(key=lambda x: (x["accepted_at"], x["id"]), reverse=True)
+                if len({s["id"] for s in proofs}) != len(proofs):
+                    raise ValueError("Submission pagination overlapped")
+                checked = now
+            row.update(submissions=proofs, submissions_checked_at=checked)
+            if before.get("status") and before["status"] != row["status"]:
+                row["previous_status"] = before["status"]
+                row["status_changed_at"] = now
+            elif "previous_status" in before:
+                row["previous_status"] = before["previous_status"]
+                row["status_changed_at"] = before["status_changed_at"]
+            same = all(
+                before.get(k) == row.get(k)
+                for k in ["status", "title", "papers", "submissions"]
+            )
+            row["changed_at"] = before["changed_at"] if same else now
+            if before:
+                row["first_seen_at"] = before.get("first_seen_at", now)
+            else:
+                row["first_seen_at"] = now
+            return row
+
+        rows = list(pool.map(submissions, rows))
+    if not rows:
+        raise ValueError("Empty proof collection")
+    rows.sort(key=lambda r: r["id"])
+    return dict(aether_commit=revision, checked_at=now, rows=rows)
+
+
+def run(args):
+    origin = args.origin.rstrip("/")
+    headers = {
+        "User-Agent": "Xeroth-Atlas-proof-returns",
+        "Authorization": "Bearer " + args.key.read_text().strip(),
+    }
+    try:
+        with urlopen(
+            Request(origin + "/internal/proof-returns", headers=headers), timeout=60
+        ) as r:
+            prior = json.load(r)
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+        prior = {}
+    git(
+        args.repository,
+        "fetch",
+        "--quiet",
+        "--no-write-fetch-head",
+        "origin",
+        "+refs/heads/main:refs/atlas/aether-main",
+    )
+    commit = git(args.repository, "rev-parse", "refs/atlas/aether-main")
+    with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
+        checkout = Path(tmp) / "aether"
+        git(
+            args.repository,
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            str(checkout),
+            commit,
+        )
+        try:
+            feed = collect(checkout, commit, prior)
+        finally:
+            git(args.repository, "worktree", "remove", "--force", str(checkout))
+    headers["Content-Type"] = "application/json"
+    headers["x-atlas-previous-check"] = prior.get("checked_at", "")
+    with urlopen(
+        Request(
+            origin + "/internal/proof-returns",
+            method="PUT",
+            headers=headers,
+            data=json.dumps(feed, separators=(",", ":")).encode(),
+        ),
+        timeout=90,
+    ) as r:
+        print(json.load(r), flush=True)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--repository", type=Path, required=True)
+    p.add_argument("--scratch", type=Path, required=True)
+    p.add_argument("--key", type=Path, required=True)
+    p.add_argument("--origin", default="https://atlas.xeroth.ai")
+    run(p.parse_args())

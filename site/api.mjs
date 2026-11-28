@@ -1,3 +1,4 @@
+import { linkedReturn } from "./proof-returns.mjs";
 import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
 import { currentLibrary, hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
@@ -133,6 +134,10 @@ export async function query(env, path, params) {
       if (imported) r = { ...imported, checkpoint: cp };
     }
     insist(r, "Unknown public record or revision", 404);
+    if (!sub || sub === "revisions" || sub === "brief") {
+      const live = await linkedReturn(env, r.record?.content?.formal);
+      if (live) r.live_proof_return = live;
+    }
     if (sub === "solutions" && r.snapshot) {
       const after = params.get("after") || "";
       const rows = await solutions(env, r.snapshot, r.number, after, n + 1);
@@ -237,11 +242,17 @@ export async function query(env, path, params) {
   }
   if (group === "imports" && id === "formalpedia") {
     const run = await currentLibrary(env);
+    const exportObject = await env.ARCHIVE.get("feeds/formalpedia-export.json");
+    const latest_export = exportObject ? await exportObject.json() : null;
     const scientific = await first(
       env,
       "SELECT count(CASE WHEN kind='interpretation' THEN 1 END) AS curated_interpretations,count(CASE WHEN kind='evidence' AND json_extract(status,'$.atlas_proof_check')='replayed' THEN 1 END) AS replayed_evidence_records FROM heads JOIN revisions USING(id,revision)",
     );
     return {
+      latest_export,
+      index_matches_latest_export: latest_export
+        ? run?.snapshot === latest_export.snapshot
+        : null,
       completed: run
         ? { snapshot: run.snapshot, manifest: JSON.parse(run.manifest) }
         : null,

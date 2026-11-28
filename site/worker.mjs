@@ -1,3 +1,10 @@
+import {
+  syncReturns,
+  proofReturns,
+  returnPage,
+  returnList,
+} from "./proof-returns.mjs";
+import { formalTarget } from "./library.mjs";
 import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
@@ -123,6 +130,7 @@ async function site(req, env, ctx) {
     req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
   )
     return new Response("Restricted preview", { status: 403 });
+  if (p === "/internal/proof-returns") return syncReturns(req, env);
   if (p.startsWith("/internal/native/"))
     return json(await manage(req, env, p.slice("/internal/native/".length)));
   if (env.NATIVE_STATE === "frozen" && req.method === "POST" && p !== "/mcp")
@@ -226,6 +234,24 @@ async function site(req, env, ctx) {
     insist(a, "Sign in to view your account", 401);
     return json(a);
   }
+  const returnsRoute =
+    /^\/(api\/v1\/)?proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
+  if (returnsRoute) {
+    const data = await proofReturns(env, sp, returnsRoute[2]);
+    if (data.record) {
+      const library = await currentLibrary(env);
+      if (library) {
+        const item = await formalTarget(
+          env,
+          library.snapshot,
+          data.record.environment,
+          data.record.id,
+        );
+        if (item) data.atlas_record = item.atlas_id;
+      }
+    }
+    return returnsRoute[1] ? json(data) : returnPage(data, sp);
+  }
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
   if (["/api/catalogue", "/api/work"].includes(p))
@@ -248,6 +274,12 @@ async function site(req, env, ctx) {
           : "") +
         "</p></section></section><h2>Questions to investigate</h2>" +
         listing(questions.results) +
+        "<h2>" +
+        link("/proof-returns", "Latest proof returns") +
+        "</h2>" +
+        returnList(
+          await proofReturns(env, new URLSearchParams({ limit: "4" })),
+        ) +
         "<h2>Fields</h2>" +
         link("/fields/mathematical-optics", "Mathematical optics") +
         " · " +
@@ -288,6 +320,21 @@ async function site(req, env, ctx) {
     return page(
       title,
       heading(title) +
+        (p === "/proofs" || (p === "/explore" && sp.get("q"))
+          ? "<h2>" +
+            link(
+              "/proof-returns" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
+              "Live proof returns",
+            ) +
+            "</h2>" +
+            returnList(
+              await proofReturns(
+                env,
+                new URLSearchParams({ limit: "5", q: sp.get("q") || "" }),
+              ),
+            ) +
+            "<h2>Atlas records</h2>"
+          : "") +
         (p === "/fields/mathematical-optics"
           ? "<p>Read the assumptions behind reference-field recovery, inspect the finite counterexample and investigate how variable gain changes the estimate.</p>"
           : p === "/fields/abstract-algebra"
@@ -381,12 +428,39 @@ async function site(req, env, ctx) {
   }
   if (p === "/library") {
     const result = await librarySearch(env, sp);
+    const coverage = await query(
+      env,
+      "imports/formalpedia",
+      new URLSearchParams(),
+    );
     const next = new URLSearchParams(sp);
     next.set("after", result.next || "");
     next.set("snapshot", result.snapshot || "");
     return page(
       "Formalpedia",
       heading("Formalpedia") +
+        (coverage.completed
+          ? "<p>Search index from " +
+            esc(coverage.completed.manifest.generated_at) +
+            ".</p>"
+          : "") +
+        (coverage.latest_export
+          ? "<p>" +
+            link(
+              "https://github.com/prove2me/formalpedia/tree/" +
+                coverage.latest_export.snapshot,
+              "Latest observed export",
+            ) +
+            " · " +
+            esc(coverage.latest_export.generated_at) +
+            (coverage.index_matches_latest_export
+              ? ""
+              : " · released since this search index") +
+            "</p>"
+          : "") +
+        "<p>" +
+        link("/proof-returns", "Live Prove2Me results for Aether papers") +
+        "</p>" +
         listing(result.results) +
         (result.next ? link("?" + next, "Next library records") : ""),
     );

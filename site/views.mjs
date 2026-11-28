@@ -185,6 +185,18 @@ export function showRecord(v) {
           .join("<br>") +
         "</p>"
       : "") +
+    (v.live_proof_return
+      ? "<p>" +
+        link(
+          "/proof-returns/" + v.live_proof_return.id,
+          "Current Prove2Me result",
+        ) +
+        " · " +
+        esc(v.live_proof_return.status) +
+        " · " +
+        esc(v.live_proof_return.checked_at) +
+        "</p>"
+      : "") +
     (v.question_review
       ? "<h2>Question review</h2><p>" +
         esc(v.status.question_disposition.replaceAll("_", " ")) +
