@@ -26,6 +26,12 @@ const feed = {
 const env = { ARCHIVE: { get: async () => ({ json: async () => feed }) } };
 test("public paper and theorem links require the exact environment", async () => {
   validateFeed(feed);
+  validateFeed({
+    ...feed,
+    rows: [
+      { ...row, previous_status: "Open", status_changed_at: row.changed_at },
+    ],
+  });
   assert.equal(
     (await proofReturns(env, new URLSearchParams({ q: "1904.10695" }))).total,
     1,

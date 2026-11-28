@@ -32,6 +32,8 @@ export function validateFeed(feed) {
         "submissions_checked_at",
         "changed_at",
         "first_seen_at",
+        "previous_status",
+        "status_changed_at",
       ]) &&
         uuid.test(r.id) &&
         !ids.has(r.id) &&
