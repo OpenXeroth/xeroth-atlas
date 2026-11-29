@@ -22,7 +22,7 @@ def fetch(url, **kwargs):
         return json.load(res)
 
 
-def pages(url):
+def pages(url, origin):
     rows, seen = [], set()
     while url:
         address = urlsplit(url)
@@ -33,7 +33,12 @@ def pages(url):
         ):
             raise ValueError("Invalid legacy pagination")
         seen.add(url)
-        data = fetch(url)
+        data = fetch(
+            origin
+            + "/history"
+            + address.path
+            + ("?" + address.query if address.query else "")
+        )
         rows.extend(data["items"])
         url = data["next"]
     return rows
@@ -41,9 +46,9 @@ def pages(url):
 
 def sync(origin, key):
     old = "https://aether.xeroth.ai"
-    catalogue = pages(old + "/api/catalogue")
-    tasks = pages(old + "/api/work")
-    reviews = {t["id"]: pages(t["reviews_url"]) for t in tasks}
+    catalogue = pages(old + "/api/catalogue", origin)
+    tasks = pages(old + "/api/work", origin)
+    reviews = {t["id"]: pages(t["reviews_url"], origin) for t in tasks}
     if not tasks or not catalogue:
         raise ValueError("Empty legacy catalogue or work directory")
     return fetch(

@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import gzip
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -60,6 +61,63 @@ SENSITIVE = re.compile(
     r"\b(?:weapon(?:ization|isation|s)?|warhead|missiles?|munition|pathogen|virulence|bioweapon|malware|exploit chain|remote code execution|synthesis screening)\b",
     re.I,
 )
+
+
+# Publish original calculator programs from numerical research areas. Scripts with
+# external I/O, embedded datasets or unclear attribution retain their private source.
+NUMERICAL_SUBJECT = re.compile(
+    r"astronom|cosmolog|galax|interferomet|black hole|gravit|quantum|optical|optics|"
+    r"thermodynamic|conductivity|dielectric|mathematical|super.resolution|benford|"
+    r"stochastic|integral equation|radiative transfer|spectral|exoplanet|glaci|sea ice|"
+    r"calibration|snow|crystal|gibbs|scattering|polariz|sampling theorem",
+    re.I,
+)
+CHECK_LINE = re.compile(
+    r"^(?:shared dataset:|paper's own data:|independence unverified:|declared independent:|NO PRINTED NUMERICAL TARGET|[\w.() -]+: (?:REPRODUCED|NOT REPRODUCED|NOT_REPRODUCED)\b)"
+)
+RESTRICTED_TOPIC = re.compile(
+    r"\b(?:military|ballistic|attack|targeting|firearm|explosive|munitions?|pathogens?|virus|viruses|viral|vaccine|viral vector|bacteria|bacterial|genome|biological agent|missiles?|tactical|combat|malware|vulnerabilit\w*|intrusion|shellcode|exploit\w*|synthesis screening|radiological dispersal)\b",
+    re.I,
+)
+NUMERICAL_MODULES = set(
+    "math cmath statistics fractions decimal itertools functools collections operator typing dataclasses numpy scipy sympy mpmath random __future__".split()
+)
+
+
+def original_calculator(text, subject):
+    if (
+        not NUMERICAL_SUBJECT.search(subject)
+        or SENSITIVE.search(subject + " " + text)
+        or RESTRICTED_TOPIC.search(subject + " " + text)
+    ):
+        return False
+    if len(text) > 32000 or "\ufffd" in text:
+        return False
+    if re.search(
+        r"https?://|copyright|SPDX|license|/home/|/Users/|/mnt/|\b(?:open|exec|eval|compile|__import__|getattr|load|save|tofile|fromfile|ctypeslib|f2py)\s*\(|(?:[+-]?[\d.]+\s*,\s*){16}",
+        text,
+        re.I,
+    ):
+        return False
+    try:
+        nodes = list(ast.walk(ast.parse(text)))
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            if any(a.name.split(".")[0] not in NUMERICAL_MODULES for a in node.names):
+                return False
+        if isinstance(node, ast.ImportFrom) and (
+            node.level or (node.module or "").split(".")[0] not in NUMERICAL_MODULES
+        ):
+            return False
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, (str, bytes))
+            and len(node.value) > 800
+        ):
+            return False
+    return True
 
 
 def digest(b):
@@ -236,6 +294,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
         if previous_titles is not None
         else {}
     )
+    result_files = {}
     for pid, paper in paper_index.items():
         slug = group(pid, "Papers", pid.replace("_", "/"))
         for kind, found in paper.items():
@@ -268,6 +327,43 @@ def project(root, commit, paper_index, store, previous_titles=None):
                     r["id"],
                 )
                 add(slug, kind + "/" + r["id"], path, files[path], typ, title[:230], f)
+                if kind == "results":
+                    parent = Path(path).parent
+                    candidates = [("check output", str(parent / (r["id"] + ".check")))]
+                    for label, name in (
+                        ("calculation", r.get("code")),
+                        ("artifact", r.get("artifact")),
+                    ):
+                        if isinstance(name, str) and name:
+                            candidates.extend(
+                                (label, str(base / name))
+                                for base in (Path(), parent, parent.parent)
+                            )
+                    if r.get("replay_bundle"):
+                        bundle = parent.parent / r["replay_bundle"]
+                        candidates.extend(
+                            ("proof replay", str(bundle / n))
+                            for n in ("receipt.json", "Solution.lean")
+                        )
+                    refs = list(
+                        dict.fromkeys(
+                            (label, name)
+                            for label, name in candidates
+                            if name in files
+                            and name.startswith(str(parent.parent) + "/")
+                        )
+                    )
+                    row = rows[slug][kind + "/" + r["id"]]
+                    if refs and "availability" not in row["fields"]:
+                        row["evidence"] = [
+                            dict(
+                                label=label,
+                                key=str(Path(name).relative_to(parent.parent)),
+                            )
+                            for label, name in refs
+                        ]
+                        for _, name in refs:
+                            result_files.setdefault(name, set()).add(row["key"])
                 totals[kind + "_files"] += 1
         reader = root / "aether2/records" / pid / "READER.md"
         if reader.exists():
@@ -456,6 +552,37 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         f["account"] = body
                 add(slug, key, path, oid, kind, title, f)
                 row = rows[slug][key]
+                if (
+                    not historical
+                    and path in result_files
+                    and "availability" not in row["fields"]
+                ):
+                    row["results"] = sorted(result_files[path])
+                    subject = titles.get(versions.get(slug), groups[slug]["title"])
+                    if p.suffix in (".check", ".py"):
+                        text = blob(oid)
+                        if (
+                            p.suffix == ".check"
+                            and len(text) <= 32000
+                            and not SENSITIVE.search(subject + " " + text)
+                            and not RESTRICTED_TOPIC.search(subject + " " + text)
+                            and clean(text) == text.strip()
+                            and not re.search(
+                                r'https?://[^\s]*@|--- quote|BEGIN .*KEY|[“"][^”"\n]{160}',
+                                text,
+                            )
+                            and all(
+                                CHECK_LINE.match(line)
+                                for line in text.strip().splitlines()
+                            )
+                        ):
+                            row["check_output"] = text.strip()
+                        elif p.suffix == ".py" and original_calculator(text, subject):
+                            row["file"] = dict(
+                                text=text,
+                                sha256=digest(text.encode()),
+                                license="Apache-2.0",
+                            )
                 original_math = (
                     part[0] in ("reference", "cards") and p.suffix == ".py"
                 ) or (
@@ -582,7 +709,12 @@ def project(root, commit, paper_index, store, previous_titles=None):
         meta["count"] = len(group_rows)
         meta["locator_only"] = sum(
             (not r["fields"] or set(r["fields"]) == {"availability"})
-            and not (r.get("file") or r.get("upstream") or r.get("external_artifacts"))
+            and not (
+                r.get("file")
+                or r.get("upstream")
+                or r.get("external_artifacts")
+                or r.get("check_output")
+            )
             for r in group_rows
         )
 

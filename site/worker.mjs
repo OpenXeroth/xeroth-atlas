@@ -28,6 +28,8 @@ import { formalTarget } from "./library.mjs";
 import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
+import { caseOperation } from "./case-store.mjs";
+export { AtlasCases } from "./case-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
@@ -151,6 +153,24 @@ async function site(req, env, ctx) {
     req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
   )
     return new Response("Restricted preview", { status: 403 });
+  if (p.startsWith("/internal/proof-return/")) {
+    insist(
+      !env.PREVIEW_KEY && env.CASE_DESK,
+      "Case publisher unavailable",
+      503,
+    );
+    return env.CASE_DESK.fetch(
+      new Request("https://aether.xeroth.ai" + p, req),
+    );
+  }
+  if (/^\/history\/api\/(catalogue|work(?:\/[a-z0-9-]+\/reviews)?)$/.test(p)) {
+    insist(["GET", "HEAD"].includes(req.method), "Read-only case index", 405);
+    return env.CASE_DESK.fetch(
+      new Request("https://aether.xeroth.ai" + p.slice(8) + u.search, {
+        method: req.method,
+      }),
+    );
+  }
   if (p === "/history" || p.startsWith("/history/"))
     return historicalDesk(req, env);
   if (p === "/internal/cloud-collections") return storeCloud(req, env);
@@ -158,6 +178,10 @@ async function site(req, env, ctx) {
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
   if (p === "/internal/proof-returns") return syncReturns(req, env);
+  if (p.startsWith("/internal/native/cases-"))
+    return json(
+      await caseOperation(req, env, p.slice("/internal/native/cases-".length)),
+    );
   if (p.startsWith("/internal/native/"))
     return json(await manage(req, env, p.slice("/internal/native/".length)));
   if (env.NATIVE_STATE === "frozen" && req.method === "POST" && p !== "/mcp")

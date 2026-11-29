@@ -34,34 +34,51 @@ def backup_cases(config, database, bucket, destination=None):
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        objects = schema()
-        tables = [
-            r for r in objects if r["type"] == "table" and r["name"] != "catalogue_fts"
-        ]
-        data = tmp / "rows.sql"
-        run(
-            "d1",
-            "export",
-            database,
-            "--remote",
-            "--no-schema",
-            "-y",
-            "--output",
-            str(data),
-            "--table",
-            *[r["name"] for r in tables],
-        )
-        if schema() != objects:
-            raise ValueError("Case schema changed during backup")
-        later = [r for r in objects if r["type"] != "table"]
-        statements = [r["sql"] + ";" for r in objects if r["type"] == "table"]
-        statements += [
-            data.read_text(),
-            "INSERT INTO catalogue_fts(catalogue_fts) VALUES('rebuild');",
-        ]
-        statements += [r["sql"] + ";" for r in later]
-        sql = "\n".join(statements).encode()
-        packed = gzip.compress(sql, mtime=0)
+        settings = json.loads(Path(config).read_bytes()).get("vars", {})
+        if settings.get("CASE_STATE") == "active":
+            from native_operator import call
+            from case_snapshot import write_sql
+
+            snapshot = call(config, "cases-backup")
+            objects = snapshot["schema"]
+            packed = write_sql(snapshot)
+            tables = [
+                r
+                for r in objects
+                if r["type"] == "table" and r["name"] != "catalogue_fts"
+            ]
+            later = [r for r in objects if r["type"] != "table"]
+        else:
+            objects = schema()
+            tables = [
+                r
+                for r in objects
+                if r["type"] == "table" and r["name"] != "catalogue_fts"
+            ]
+            data = tmp / "rows.sql"
+            run(
+                "d1",
+                "export",
+                database,
+                "--remote",
+                "--no-schema",
+                "-y",
+                "--output",
+                str(data),
+                "--table",
+                *[r["name"] for r in tables],
+            )
+            if schema() != objects:
+                raise ValueError("Case schema changed during backup")
+            later = [r for r in objects if r["type"] != "table"]
+            statements = [r["sql"] + ";" for r in objects if r["type"] == "table"]
+            statements += [
+                data.read_text(),
+                "INSERT INTO catalogue_fts(catalogue_fts) VALUES('rebuild');",
+            ]
+            statements += [r["sql"] + ";" for r in later]
+            sql = "\n".join(statements).encode()
+            packed = gzip.compress(sql, mtime=0)
         digest = hashlib.sha256(packed).hexdigest()
         key = bucket + "/backups/cases/" + digest + ".sql.gz"
         archive = tmp / "cases.sql.gz"

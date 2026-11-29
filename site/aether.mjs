@@ -411,6 +411,14 @@ export async function corpus(env, params, slug) {
         ...(row.external_artifacts
           ? { external_artifacts: row.external_artifacts }
           : {}),
+        source_url:
+          "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" +
+          common.commit +
+          "/" +
+          row.path.split("/").map(encodeURIComponent).join("/"),
+        ...(row.check_output ? { check_output: row.check_output } : {}),
+        ...(row.evidence ? { evidence: row.evidence } : {}),
+        ...(row.results ? { results: row.results } : {}),
         ...(row.file ? { file: row.file } : {}),
         ...(row.upstream ? { upstream: row.upstream } : {}),
         ...(row.fields.theorem_ids?.length ||
@@ -821,6 +829,13 @@ export async function corpusPage(env, params, slug) {
         " · " +
         esc(r.file.license) +
         "</p>";
+    if (r.check_output)
+      body +=
+        "<h2>Recorded check output</h2><pre>" + esc(r.check_output) + "</pre>";
+    body +=
+      "<p>" +
+      link(r.source_url, "Original file in the private research repository") +
+      " · Repository access required</p>";
     if (r.external_artifacts)
       body +=
         "<h2>Versioned external artifacts</h2><p>These objects are held by the source project. Access follows the source permissions.</p>" +
@@ -840,7 +855,8 @@ export async function corpusPage(env, params, slug) {
       (Object.keys(r.fields).length ||
       r.file ||
       r.upstream ||
-      r.external_artifacts
+      r.external_artifacts ||
+      r.check_output
         ? ""
         : "<p>This entry preserves the file location and Git digest. File contents are unavailable here.</p>") +
       dl(
@@ -900,6 +916,20 @@ export async function corpusPage(env, params, slug) {
           .map((k) => local("claims/" + k, k))
           .join(" · ") +
         "</p>";
+      if (r.evidence?.length)
+        body +=
+          "<h2>Supporting files</h2><ul>" +
+          r.evidence
+            .map(
+              (x) => "<li>" + local(x.key, x.label + " · " + x.key) + "</li>",
+            )
+            .join("") +
+          "</ul>";
+      if (r.results?.length)
+        body +=
+          "<h2>Used by results</h2><ul>" +
+          r.results.map((k) => "<li>" + local(k, k) + "</li>").join("") +
+          "</ul>";
       if (r.key.startsWith("claims/"))
         body +=
           "<p>" +

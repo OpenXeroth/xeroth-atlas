@@ -14,18 +14,22 @@ const objects =
   ") AND sql IS NOT NULL ORDER BY type,name";
 const rows = (name) => "SELECT * FROM " + name + " ORDER BY rowid";
 
+export function executeBatch(storage, statements) {
+  const db = storage.sql;
+  return storage.transactionSync(() =>
+    statements.map(({ query, args }) => {
+      const results = db.exec(query, ...args).toArray();
+      return {
+        results,
+        meta: { changes: db.exec("SELECT changes() AS n").one().n },
+      };
+    }),
+  );
+}
+
 export class AtlasWriter extends DurableObject {
   exec(statements) {
-    const db = this.ctx.storage.sql;
-    return this.ctx.storage.transactionSync(() =>
-      statements.map(({ query, args }) => {
-        const results = db.exec(query, ...args).toArray();
-        return {
-          results,
-          meta: { changes: db.exec("SELECT changes() AS n").one().n },
-        };
-      }),
-    );
+    return executeBatch(this.ctx.storage, statements);
   }
   snapshot() {
     const db = this.ctx.storage.sql;

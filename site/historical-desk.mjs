@@ -1,6 +1,6 @@
 import { insist } from "./record.mjs";
 
-// Both hostnames reach the original case writer. Keep its session separate from the Atlas publication desk.
+// Both hostnames reach the Atlas case writer. Keep its session separate from the Atlas publication desk.
 const oldOrigin = "https://aether.xeroth.ai";
 const mount = "/history";
 const routes =
