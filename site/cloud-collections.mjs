@@ -29,6 +29,8 @@ export async function storeCloud(req, env) {
         "updated",
         "fingerprint",
         "references",
+        "noncurrent",
+        "noncurrent_bytes",
       ]) &&
         ["aether-xeroth-memory", "aether-xeroth-evidence"].includes(g.bucket) &&
         typeof g.prefix === "string" &&
@@ -38,13 +40,23 @@ export async function storeCloud(req, env) {
         Number.isSafeInteger(g.bytes) &&
         g.bytes >= 0 &&
         Number.isSafeInteger(g.objects) &&
-        g.objects > 0 &&
+        g.objects >= 0 &&
+        (g.objects || g.noncurrent) &&
+        [g.noncurrent ?? 0, g.noncurrent_bytes ?? 0].every(
+          (n) => Number.isSafeInteger(n) && n >= 0,
+        ) &&
         Number.isFinite(Date.parse(g.updated)) &&
         (!g.references ||
           (Array.isArray(g.references) &&
             g.references.every(
               (r) =>
-                fields(r, ["name", "generation", "crc32c", "bytes"]) &&
+                fields(r, [
+                  "name",
+                  "generation",
+                  "crc32c",
+                  "bytes",
+                  "noncurrent",
+                ]) &&
                 allowedName.test(r.name) &&
                 /^\d+$/.test(r.generation) &&
                 /^[A-Za-z0-9+/]{6}==$/.test(r.crc32c) &&
@@ -74,6 +86,8 @@ export async function storeCloud(req, env) {
     versions: [...new Set([snapshot, ...(previous?.versions || [])])],
     checked_at: new Date().toISOString(),
     groups: groups.length,
+    noncurrent: groups.reduce((n, g) => n + (g.noncurrent || 0), 0),
+    noncurrent_bytes: groups.reduce((n, g) => n + (g.noncurrent_bytes || 0), 0),
     objects: groups.reduce((n, r) => n + r.objects, 0),
     bytes: groups.reduce((n, r) => n + r.bytes, 0),
   };
@@ -122,6 +136,8 @@ export async function cloud(env, sp) {
     snapshot,
     checked_at: snapshot === pointer.snapshot ? pointer.checked_at : null,
     groups: groups.length,
+    noncurrent: groups.reduce((n, g) => n + (g.noncurrent || 0), 0),
+    noncurrent_bytes: groups.reduce((n, g) => n + (g.noncurrent_bytes || 0), 0),
     objects: groups.reduce((n, r) => n + r.objects, 0),
     bytes: groups.reduce((n, r) => n + r.bytes, 0),
     total: found.length,
@@ -148,7 +164,9 @@ export function cloudPage(d, sp) {
       d.objects.toLocaleString() +
       " objects in " +
       d.groups.toLocaleString() +
-      " source groups. These totals include data, working files and caches. Source access follows the Google Cloud project’s permissions.</p>" +
+      " source groups, with " +
+      d.noncurrent.toLocaleString() +
+      " earlier object generations. These totals include data, working files and caches. Source access follows the Google Cloud project’s permissions.</p>" +
       '<form><label>Search source groups<input type=search name=q value="' +
       esc(sp.get("q") || "") +
       '"></label><button>Search</button></form>' +

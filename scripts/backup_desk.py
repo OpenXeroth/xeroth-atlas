@@ -8,6 +8,9 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
+import os
+import re
+import zipfile
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +21,7 @@ from native_operator import call  # noqa: E402
 TABLES = "publications revisions heads relations aliases observations desk_accounts drafts assessments followers mission_requests watch_attempts stewardship linked_targets draft_versions draft_handoffs".split()
 
 
-def backup(config):
+def backup(config, destination=None):
     config = Path(config).resolve()
     bindings = json.loads(config.read_bytes())["r2_buckets"]
     private = next(x["bucket_name"] for x in bindings if x["binding"] == "STAGING")
@@ -99,6 +102,39 @@ def backup(config):
         ):
             raise ValueError("Cannot reconstruct private writer")
         seq = check.execute("SELECT max(seq) FROM publications").fetchone()[0]
+        if destination is not None:
+            rows = check.execute(
+                "SELECT owner,proposal FROM drafts UNION ALL SELECT d.owner,v.proposal FROM draft_versions v JOIN drafts d ON v.draft=d.id"
+            )
+            for owner, proposal in rows:
+                for artifact in json.loads(proposal).get("artifacts", []):
+                    h = artifact["sha256"]
+                    if not re.fullmatch(r"[a-f0-9]{64}", h) or not re.fullmatch(
+                        r"[A-Za-z0-9_-]+", owner
+                    ):
+                        raise ValueError("Invalid private evidence locator")
+                    target = destination / "objects" / h
+                    if target.exists():
+                        continue
+                    target.parent.mkdir(exist_ok=True)
+                    subprocess.run(
+                        [
+                            wr,
+                            "r2",
+                            "object",
+                            "get",
+                            private + "/drafts/" + owner + "/" + h,
+                            "--remote",
+                            "--config",
+                            str(config),
+                            "--file",
+                            str(target),
+                        ],
+                        capture_output=True,
+                        check=True,
+                    )
+                    if digest(target.read_bytes()) != h:
+                        raise ValueError("Private evidence digest differs")
         check.close()
         file = Path(temp) / "writer.sql.gz"
         file.write_bytes(gzip.compress(data, mtime=0))
@@ -144,22 +180,55 @@ def backup(config):
         )
         if gzip.decompress(verify.read_bytes()) != data:
             raise ValueError("Private backup read-back differs")
+        if destination is not None:
+            (destination / "writer.sql.gz").write_bytes(verify.read_bytes())
         return dict(through_publication=seq, backup=name)
+
+
+def run(config, directory):
+    settings = json.loads(config.read_bytes())
+    with tempfile.TemporaryDirectory() as tmp:
+        staging = Path(tmp) if directory else None
+        result = backup(config, staging)
+        if settings.get("vars", {}).get("CASE_DB_NAME"):
+            from backup_cases import backup_cases
+
+            bucket = next(
+                r["bucket_name"]
+                for r in settings["r2_buckets"]
+                if r["binding"] == "STAGING"
+            )
+            result["cases"] = backup_cases(
+                config, settings["vars"]["CASE_DB_NAME"], bucket, staging
+            )
+        if directory:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if directory.stat().st_mode & 0o077:
+                raise ValueError("Independent recovery directory must be private")
+            with tempfile.NamedTemporaryFile(dir=directory) as out:
+                with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+                    for f in staging.rglob("*"):
+                        if f.is_file():
+                            z.write(f, f.relative_to(staging))
+                out.flush()
+                os.fsync(out.fileno())
+                with zipfile.ZipFile(out) as z:
+                    if z.testzip() is not None:
+                        raise ValueError("Local recovery copy differs")
+                # The temporary file owns its pathname until context exit. A link permits atomic replacement.
+                ready = Path(out.name + ".verified")
+                os.link(out.name, ready)
+                try:
+                    os.replace(ready, directory / "desk-recovery.zip")
+                finally:
+                    ready.unlink(missing_ok=True)
+            result["independent_copy"] = str(directory / "desk-recovery.zip")
+        return result
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--config", required=True)
-    config = Path(p.parse_args().config).resolve()
-    result = backup(config)
-    settings = json.loads(config.read_bytes())
-    if settings.get("vars", {}).get("CASE_DB_NAME"):
-        from backup_cases import backup_cases
-
-        bucket = next(
-            r["bucket_name"]
-            for r in settings["r2_buckets"]
-            if r["binding"] == "STAGING"
-        )
-        result["cases"] = backup_cases(config, settings["vars"]["CASE_DB_NAME"], bucket)
-    print(json.dumps(result))
+    p.add_argument("--independent-directory", type=Path)
+    args = p.parse_args()
+    print(json.dumps(run(Path(args.config).resolve(), args.independent_directory)))

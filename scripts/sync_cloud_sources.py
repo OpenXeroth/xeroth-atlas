@@ -3,7 +3,6 @@
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -46,8 +45,9 @@ def collect(bucket, token):
     page = None
     while True:
         params = {
-            "fields": "nextPageToken,items(name,generation,crc32c,size,updated)",
+            "fields": "nextPageToken,items(name,generation,crc32c,size,updated,timeDeleted)",
             "maxResults": 1000,
+            "versions": "true",
         }
         if page:
             params["pageToken"] = page
@@ -92,10 +92,19 @@ def collect(bucket, token):
                 prefix = "field_maps/_content_cache"
             row = groups.setdefault(
                 prefix,
-                dict(bucket=bucket, prefix=prefix, objects=0, bytes=0, updated=""),
+                dict(
+                    bucket=bucket,
+                    prefix=prefix,
+                    objects=0,
+                    bytes=0,
+                    noncurrent=0,
+                    noncurrent_bytes=0,
+                    updated="",
+                ),
             )
-            row["objects"] += 1
-            row["bytes"] += int(obj["size"])
+            old = bool(obj.get("timeDeleted"))
+            row["noncurrent" if old else "objects"] += 1
+            row["noncurrent_bytes" if old else "bytes"] += int(obj["size"])
             row["updated"] = max(row["updated"], obj["updated"])
             hashes[prefix].update(
                 json.dumps(
@@ -113,6 +122,7 @@ def collect(bucket, token):
             ):
                 row.setdefault("references", []).append(
                     dict(
+                        noncurrent=old,
                         name=path[-1],
                         generation=obj["generation"],
                         crc32c=obj["crc32c"],

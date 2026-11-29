@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def backup_cases(config, database, bucket):
+def backup_cases(config, database, bucket, destination=None):
     def run(*args):
         cmd = [
             str(ROOT / "site/node_modules/.bin/wrangler"),
@@ -98,6 +98,8 @@ def backup_cases(config, database, bucket):
         run("r2", "object", "get", key, "--remote", "--file", str(archive))
         if archive.read_bytes() != packed or verify(archive.read_bytes()) != counts:
             raise ValueError("Restricted case backup read-back differs")
+        if destination is not None:
+            (destination / "cases.sql.gz").write_bytes(packed)
         return dict(
             backup=key,
             rows=counts,
