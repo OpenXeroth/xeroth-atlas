@@ -2,7 +2,6 @@ import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
 import { historicalDesk, caseService } from "./historical-desk.mjs";
 import {
   workRoute,
-  taskList,
   findTasks,
   legacyCatalogue,
   saveWorkHistory,
@@ -40,6 +39,17 @@ import { query, librarySearch, latestTheorems, checkpoint } from "./api.mjs";
 import { account, action } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { mcp } from "./mcp.mjs";
+import {
+  missionView,
+  missionBrief,
+  missionList,
+  missionsPage,
+  missionPage,
+  proposePage,
+  howPage,
+  milestonesOf,
+  evidenceKinds,
+} from "./missions.mjs";
 import {
   Failure,
   all,
@@ -238,7 +248,7 @@ async function site(req, env, ctx) {
     const headers = cookie ? { "set-cookie": cookie } : {};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
-    if (name === "preview") {
+    if (name === "preview" || name === "mission-preview") {
       const confirm =
         Object.entries(d)
           .map(([k, v]) => hidden(k, v))
@@ -246,10 +256,20 @@ async function site(req, env, ctx) {
         hidden("preview", data.preview) +
         "<label><input type=checkbox name=attest value=yes required> I can share the prose under CC BY 4.0 and submitted proofs under Apache-2.0.</label>";
       return page(
-        "Contribution preview",
-        heading("Contribution preview") +
+        name === "preview"
+          ? "Contribution preview"
+          : "Mission proposal preview",
+        heading(
+          name === "preview"
+            ? "Contribution preview"
+            : "Mission proposal preview",
+        ) +
           dl(data.public_fields) +
-          form("submit", confirm, "Submit for review"),
+          form(
+            name === "preview" ? "submit" : "mission-submit",
+            confirm,
+            "Submit for review",
+          ),
       );
     }
     return page(
@@ -278,8 +298,73 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records and /api/v1/questions. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
+  if (p === "/questions") {
+    u.pathname = "/missions";
+    return Response.redirect(u.href, 301);
+  }
+  if (p === "/missions" || p === "/api/v1/missions") {
+    const params = new URLSearchParams(sp);
+    params.set("limit", sp.get("limit") || "24");
+    const result = await query(env, "questions", params);
+    const list = await missionList(env, result.results);
+    const next = new URLSearchParams(sp);
+    next.set("after", result.next || "");
+    next.set("snapshot", result.snapshot);
+    if (p.startsWith("/api/"))
+      return json({
+        results: list,
+        next: result.next,
+        snapshot: result.snapshot,
+        propose_url: "https://atlas.xeroth.ai/missions/propose",
+        evidence_kinds: evidenceKinds,
+        checkpoint: result.checkpoint,
+      });
+    return missionsPage(list, sp, result.next ? next : null);
+  }
+  if (p === "/missions/propose") {
+    const a = await account(req, env);
+    const anchor = sp.get("record")
+      ? (await query(env, "records/" + url(sp.get("record")), sp)).record
+      : null;
+    return proposePage(a, anchor);
+  }
+  if (p === "/missions/how") return howPage();
+  const missionRoute =
+    /^\/(api\/v1\/)?missions\/(urn(?::|%3A)xeroth-atlas(?::|%3A)question(?::|%3A)[a-f0-9-]{36})(\/brief)?$/i.exec(
+      p,
+    );
+  if (missionRoute) {
+    const id = decodeURIComponent(missionRoute[2]);
+    const m = await missionView(
+      env,
+      await query(env, "questions/" + url(id), new URLSearchParams()),
+    );
+    if (missionRoute[3]) return txt(missionBrief(m));
+    if (missionRoute[1]) return json(m);
+    return missionPage(m, await account(req, env));
+  }
+  if (p === "/api/v1/desk/queue") {
+    const a = await account(req, env);
+    insist(a && a.role !== "contributor", "Reviewer account required", 403);
+    const rows = await all(
+      env,
+      `SELECT d.id,d.nonce,d.status,d.feedback,d.proposal,o.credit AS owner_credit,o.role AS owner_role,
+      (SELECT json_object('id',s.id,'reviewer',s.reviewer,'body',json(s.body)) FROM assessments s WHERE s.draft=d.id AND s.proposal_sha=d.nonce ORDER BY s.rowid DESC LIMIT 1) AS assessment
+      FROM drafts d JOIN desk_accounts o ON o.id=d.owner WHERE d.status IN ('received','screening','review') ORDER BY d.rowid LIMIT 50`,
+    );
+    return json({
+      results: rows.map((r) => ({
+        ...r,
+        proposal: JSON.parse(r.proposal),
+        assessment: r.assessment ? JSON.parse(r.assessment) : null,
+        files: JSON.parse(r.proposal).artifacts?.map(
+          (x) => "/draft-files/" + r.id + "/" + x.sha256,
+        ),
+      })),
+    });
+  }
   if (
     p.startsWith("/work") ||
     p.startsWith("/api/work") ||
@@ -404,7 +489,7 @@ async function site(req, env, ctx) {
         "</h2>" +
         listing(work.results) +
         "<p>" +
-        link("/questions", "Research questions") +
+        link("/missions", "Missions") +
         " · " +
         link("/investigations", "Published investigations") +
         " · " +
@@ -423,7 +508,7 @@ async function site(req, env, ctx) {
   }
   if (
     p === "/explore" ||
-    ["/questions", "/proofs", "/investigations"].includes(p) ||
+    ["/proofs", "/investigations"].includes(p) ||
     p.startsWith("/fields/")
   ) {
     const title = p.startsWith("/fields/")
@@ -459,29 +544,18 @@ async function site(req, env, ctx) {
     return page(
       title,
       heading(title) +
-        (p === "/questions"
+        (p === "/investigations"
           ? "<p>" +
-            link("/collections?kind=gap", "Gaps recorded in papers") +
-            " · " +
             link(
-              "/collections/work-research?record=research%2FCANDIDATES.md",
-              "Research candidates and revival conditions",
+              "/collections/work-research?record=research%2FINDEX.md",
+              "Experiment index",
             ) +
-            "</p><h2>Research tasks</h2>" +
-            taskList(sp) +
-            "<h2>Reviewed questions and candidates</h2>"
-          : p === "/investigations"
-            ? "<p>" +
-              link(
-                "/collections/work-research?record=research%2FINDEX.md",
-                "Experiment index",
-              ) +
-              " · " +
-              link("/contribute?record=new", "Start a new investigation") +
-              "</p>" +
-              studiesList(await studies(env, sp)) +
-              "<h2>Published through the contribution desk</h2>"
-            : "") +
+            " · " +
+            link("/contribute?record=new", "Start a new investigation") +
+            "</p>" +
+            studiesList(await studies(env, sp)) +
+            "<h2>Published through the contribution desk</h2>"
+          : "") +
         (aether?.available
           ? "<h2>" +
             link(
@@ -519,14 +593,6 @@ async function site(req, env, ctx) {
         '<form><label>Search text<input name=q value="' +
         esc(sp.get("q") || "") +
         '"></label>' +
-        (p === "/questions"
-          ? '<label>Question disposition<select name=disposition><option value="">All questions</option>' +
-            choices(
-              ["candidate", ...new Set([...selectionStates, ...outcomeStates])],
-              sp.get("disposition"),
-            ) +
-            "</select></label>"
-          : "") +
         (p === "/explore"
           ? "<details><summary>Filter records</summary>" +
             [
@@ -693,8 +759,8 @@ async function site(req, env, ctx) {
     const r = (await query(env, "questions/" + url(chosen), sp)).record;
     const base = hidden("record", r.id) + hidden("revision", r.revision);
     return page(
-      "Prepare a mission",
-      heading("Prepare a mission") +
+      "Captain a Prove2Me mission",
+      heading("Captain a Prove2Me mission") +
         "<p>" +
         esc(r.content.title) +
         "</p>" +
@@ -841,6 +907,37 @@ async function site(req, env, ctx) {
               ? hidden("revision", r.revision)
               : field("field", "Research field", false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction>Correction</option></select></label>" +
+            (r?.kind === "question"
+              ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +
+                milestonesOf(r)
+                  .map(
+                    (m) =>
+                      '<option value="' +
+                      m.id +
+                      '"' +
+                      ((old.milestone?.id || sp.get("milestone")) === m.id
+                        ? " selected"
+                        : "") +
+                      ">" +
+                      esc(m.id + ". " + m.title) +
+                      "</option>",
+                  )
+                  .join("") +
+                "</select></label><label>Kind of evidence<select name=evidence_kind><option value=''>Choose for a milestone</option>" +
+                Object.entries(evidenceKinds)
+                  .map(
+                    ([k, label]) =>
+                      '<option value="' +
+                      k +
+                      '"' +
+                      (old.milestone?.evidence_kind === k ? " selected" : "") +
+                      ">" +
+                      esc(label) +
+                      "</option>",
+                  )
+                  .join("") +
+                "</select></label>"
+              : "") +
             field("title", "Title", false, old.title || "") +
             field(
               "finding",
@@ -872,11 +969,11 @@ async function site(req, env, ctx) {
             Array.from(
               { length: 6 },
               (_, i) =>
-                "<details><summary>Add proof or explanation " +
+                "<details><summary>Add a proof, calculation or explanation " +
                 (i + 1) +
                 '</summary><label>Purpose<select name="attachment' +
                 (i + 1) +
-                '_purpose"><option value="explanation">Explanation (CC BY 4.0)</option><option value="proof">Lean proof (Apache-2.0)</option></select></label><label>UTF-8 text, up to 2 MiB<input type=file name="attachment' +
+                '_purpose"><option value="explanation">Explanation (CC BY 4.0)</option><option value="proof">Lean proof (Apache-2.0)</option><option value="calculation">Calculation code or output (Apache-2.0)</option></select></label><label>UTF-8 text, up to 2 MiB<input type=file name="attachment' +
                 (i + 1) +
                 '_text"></label></details>',
             ).join("") +
@@ -1233,7 +1330,7 @@ async function site(req, env, ctx) {
     ],
     assistants: [
       "Using Atlas with an assistant",
-      "Read the question’s Markdown brief and follow its pinned sources. The return schema at /api/v1/return-schema.json describes the form fields for /actions/preview. Public records and proof evidence are accessible through /api/v1/records and /mcp.",
+      "List missions at /api/v1/missions and read one mission's brief at /api/v1/missions/{id}/brief, or use the find_missions, get_mission and get_mission_brief tools at /mcp. To work a milestone, post the contribution fields to /actions/preview and then /actions/submit with your account key as a bearer token, adding milestone and evidence_kind. To propose a mission, post the fields of the form at /missions/propose to /actions/mission-preview and then /actions/mission-submit. The return schema at /api/v1/return-schema.json describes the contribution fields. Public records and proof evidence are accessible through /api/v1/records and /mcp.",
     ],
     governance: [
       "Governance",

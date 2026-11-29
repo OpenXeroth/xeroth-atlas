@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import { librarySearch, latestTheorems, query } from "./api.mjs";
+import { missionList, missionView, missionBrief } from "./missions.mjs";
 export async function mcp(req, env) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
@@ -74,6 +75,9 @@ export async function mcp(req, env) {
     "cloud-collections",
   ];
   reads.find_investigations = [{ q }, "investigations"];
+  reads.find_missions = [{ q, disposition: q, after: q }, "missions"];
+  reads.get_mission = [{ id }, "missions/:id"];
+  reads.get_mission_brief = [{ id }, "missions/:id/brief"];
   for (const [name, [schema, path]] of Object.entries(reads))
     server.registerTool(
       name,
@@ -103,6 +107,37 @@ export async function mcp(req, env) {
               },
             ],
           };
+        if (path.startsWith("missions")) {
+          let value;
+          if (path === "missions") {
+            const result = await query(
+              env,
+              "questions",
+              new URLSearchParams(args),
+            );
+            value = {
+              results: await missionList(env, result.results),
+              next: result.next,
+              snapshot: result.snapshot,
+            };
+          } else {
+            const m = await missionView(
+              env,
+              await query(
+                env,
+                "questions/" + encodeURIComponent(args.id),
+                new URLSearchParams(),
+              ),
+            );
+            value = path.endsWith("brief")
+              ? { id: m.id, markdown: missionBrief(m) }
+              : m;
+          }
+          return {
+            content: [{ type: "text", text: JSON.stringify(value) }],
+            structuredContent: value,
+          };
+        }
         let value =
           path === "aether" || path === "aether/:slug"
             ? await corpus(env, new URLSearchParams(args), args.slug)

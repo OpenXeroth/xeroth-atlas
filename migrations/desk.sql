@@ -24,3 +24,4 @@ BEGIN SELECT RAISE(ABORT,'private proposal identity conflict'); END;
 CREATE TRIGGER IF NOT EXISTS closed_mission BEFORE UPDATE OF state ON mission_requests
 WHEN OLD.state IN ('closed','public target linked') AND NEW.state<>OLD.state
 BEGIN SELECT RAISE(ABORT,'mission request already closed'); END;
+CREATE TABLE IF NOT EXISTS mission_crew(account TEXT NOT NULL REFERENCES desk_accounts,mission TEXT NOT NULL REFERENCES heads,joined_at TEXT NOT NULL,PRIMARY KEY(account,mission));

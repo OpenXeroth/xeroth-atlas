@@ -191,7 +191,8 @@
                   "definition",
                   "checker_receipt",
                   "explanation",
-                  "replay_input"
+                  "replay_input",
+                  "calculation"
                 ]
               },
               "media_type": {
@@ -751,6 +752,130 @@
               "format": "date-time"
             }
           }
+        },
+        "mission": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "milestones": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^m[1-9][0-9]?$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "enum": [
+                        "lean_proof",
+                        "counterexample",
+                        "calculation",
+                        "literature_search",
+                        "argument",
+                        "dataset_reference",
+                        "experiment",
+                        "source_reading"
+                      ]
+                    }
+                  },
+                  "done_when": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "depends_on": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^m[1-9][0-9]?$"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "task",
+                  "evidence",
+                  "done_when"
+                ]
+              }
+            },
+            "proposed_by": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "enum": [
+                    "person",
+                    "agent"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ]
+            },
+            "origin": {
+              "enum": [
+                "proposal",
+                "scout"
+              ]
+            },
+            "lens": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "milestones",
+            "proposed_by",
+            "origin"
+          ]
+        },
+        "milestone": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^m[1-9][0-9]?$"
+            },
+            "evidence_kind": {
+              "enum": [
+                "lean_proof",
+                "counterexample",
+                "calculation",
+                "literature_search",
+                "argument",
+                "dataset_reference",
+                "experiment",
+                "source_reading"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "evidence_kind"
+          ]
         }
       },
       "required": [
@@ -1044,7 +1169,8 @@
                 "submission",
                 "historical_replay",
                 "annotation",
-                "legacy_aliases"
+                "legacy_aliases",
+                "mission"
               ]
             }
           }
@@ -1093,7 +1219,8 @@
                 "submission",
                 "historical_replay",
                 "annotation",
-                "legacy_aliases"
+                "legacy_aliases",
+                "milestone"
               ]
             }
           }

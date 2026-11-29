@@ -35,11 +35,11 @@ def backup(config, destination=None):
             == "active"
         ):
             snap = call(config, "backup")
-            native_tables = TABLES + (
-                ["native_role_decisions"]
-                if "native_role_decisions" in snap["data"]
-                else []
-            )
+            native_tables = TABLES + [
+                t
+                for t in ("native_role_decisions", "mission_crew")
+                if t in snap["data"]
+            ]
             if set(snap["data"]) != set(native_tables):
                 raise ValueError("Unexpected native writer tables")
             copy = sqlite3.connect(":memory:")
@@ -93,7 +93,7 @@ def backup(config, destination=None):
                 )
             }
             - set(TABLES)
-            - {"sqlite_sequence", "native_role_decisions"}
+            - {"sqlite_sequence", "native_role_decisions", "mission_crew"}
         ):
             raise ValueError("Unexpected table")
         if (

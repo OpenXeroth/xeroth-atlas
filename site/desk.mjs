@@ -21,6 +21,12 @@ import {
   hex,
 } from "./record.mjs";
 import { publish, flush } from "./publication.mjs";
+import {
+  proposalFields,
+  acceptedMission,
+  submittedMilestone,
+  crewAction,
+} from "./missions.mjs";
 export async function account(req, env) {
   const auth =
     req.headers.get("authorization")?.replace(/^Bearer /, "") ||
@@ -175,6 +181,14 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
+  const milestone = submittedMilestone(target, d);
+  if (milestone) {
+    insist(
+      fields.mode === "investigation",
+      "Submit milestone evidence as an investigation",
+    );
+    fields.milestone = milestone;
+  }
   return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {
@@ -214,8 +228,17 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if (path === "join-mission" || path === "leave-mission")
+    return crewAction(env, a, path, d);
+  const proposing = path === "mission-preview" || path === "mission-submit";
+  if (proposing) path = path.slice("mission-".length);
   if (path === "preview" || path === "submit") {
-    const { fields, files } = await prepared(env, d, a);
+    const { fields, files } = proposing
+      ? {
+          fields: await proposalFields(env, d, a, resolveTarget, citedSource),
+          files: [],
+        }
+      : await prepared(env, d, a);
     const prior = d.revise
       ? await first(
           env,
@@ -236,7 +259,9 @@ export async function action(req, env, path, d, ctx) {
       insist(
         prior.status === "revision requested" &&
           prior.nonce === d.previous &&
-          fields.target.id === JSON.parse(prior.proposal).target.id,
+          fields.target.id === JSON.parse(prior.proposal).target.id &&
+          (fields.mode === "mission") ===
+            (JSON.parse(prior.proposal).mode === "mission"),
         "The previous submission or decision changed",
         409,
       );
@@ -743,6 +768,36 @@ export async function action(req, env, path, d, ctx) {
   );
   const f = JSON.parse(draft.proposal);
   const { record: t, imports } = await submissionTarget(env, f);
+  if (f.mode === "mission") {
+    const changes = await acceptedMission(
+      env,
+      draft,
+      f,
+      t,
+      a,
+      assessment,
+      reason,
+    );
+    const pid = await publish(
+      env,
+      [...imports, ...changes],
+      [],
+      await sha("accepted:" + draft.id + ":" + draft.nonce),
+      (p) => [
+        sql(
+          env,
+          "UPDATE drafts SET status='accepted',publication=?,feedback=? WHERE id=?",
+          p,
+          reason,
+          draft.id,
+        ),
+      ],
+    );
+    ctx.waitUntil(flush(env));
+    return {
+      data: { status: "accepted", publication: pid, record: pin(changes[0].r) },
+    };
+  }
   const time = now(),
     id = () => crypto.randomUUID();
   const c = {
@@ -789,6 +844,7 @@ export async function action(req, env, path, d, ctx) {
       outcome: f.body,
       limits: f.limits,
       next_inference: f.next_inference,
+      ...(f.milestone ? { milestone: f.milestone } : {}),
     },
   );
   let base = null;
