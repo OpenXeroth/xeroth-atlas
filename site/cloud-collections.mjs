@@ -167,6 +167,11 @@ export function cloudPage(d, sp) {
       " source groups, with " +
       d.noncurrent.toLocaleString() +
       " earlier object generations. These totals include data, working files and caches. Source access follows the Google Cloud project’s permissions.</p>" +
+      (d.checked_at
+        ? "<p>Inventory checked " +
+          esc(new Date(d.checked_at).toUTCString()) +
+          "</p>"
+        : "") +
       '<form><label>Search source groups<input type=search name=q value="' +
       esc(sp.get("q") || "") +
       '"></label><button>Search</button></form>' +

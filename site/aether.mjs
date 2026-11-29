@@ -150,7 +150,12 @@ async function catalogue(env, pin) {
   const head = pin
     ? null
     : await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).head(headKey);
-  const snapshot = pin || head?.customMetadata?.snapshot;
+  let snapshot = pin || head?.customMetadata?.snapshot;
+  if (head && !snapshot) {
+    // A recovered object store can contain the verified bytes without R2's custom headers.
+    const pointer = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(headKey);
+    snapshot = pointer && (await pointer.json()).snapshot;
+  }
   if (!snapshot) return null;
   const m = await object(env, snapshot, true);
   insist(

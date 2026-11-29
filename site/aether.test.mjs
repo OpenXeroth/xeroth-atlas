@@ -271,3 +271,10 @@ test("review publishes work on a migrated record and on a new source with portab
     db.close();
   }
 });
+
+test("a restored corpus opens from its pointer bytes without R2 custom metadata", async () => {
+  const { env, snapshot } = await fixture();
+  const original = env.ARCHIVE.head;
+  env.ARCHIVE.head = async (key) => ((await original(key)) ? {} : null);
+  assert.equal((await corpus(env, new URLSearchParams())).snapshot, snapshot);
+});
