@@ -365,6 +365,20 @@ async function site(req, env, ctx) {
       })),
     });
   }
+  if (p === "/api/v1/desk/mine") {
+    // An account's own submissions with their current state and the reviewer's feedback, so an
+    // agent can revise what it was asked to revise.
+    const a = await account(req, env);
+    insist(a, "Sign in to view your submissions", 401);
+    const rows = await all(
+      env,
+      "SELECT id,nonce,status,feedback,proposal,publication FROM drafts WHERE owner=? ORDER BY rowid DESC LIMIT 100",
+      a.id,
+    );
+    return json({
+      results: rows.map((r) => ({ ...r, proposal: JSON.parse(r.proposal) })),
+    });
+  }
   if (
     p.startsWith("/work") ||
     p.startsWith("/api/work") ||
