@@ -74,6 +74,7 @@ def main():
     )
     proposal = dict(
         target=anchor["id"], revision=anchor["revision"],
+        field="Mathematical optics",
         title="Does the normalized profile error vanish linearly in the gain variation?",
         question="For finite nonnegative profiles with column gains in [1-e, 1+e], bound the error of maximum normalization and find whether the bound is linear in e.",
         importance="It says how much gain variation the reference recovery tolerates.",
@@ -100,6 +101,7 @@ def main():
         assistance="Integration exercise; no assistant.",
     )
     act("mission-preview", {**proposal, "milestone1_evidence": "telepathy"}, key=proposer, expected=422)
+    act("mission-preview", {**proposal, "field": "Papers"}, key=proposer, expected=422)
     act("mission-preview", {**proposal, "milestone2_after": "7"}, key=proposer, expected=422)
     preview = act("mission-preview", proposal, key=proposer)
     assert preview["public_fields"]["milestones"][1]["depends_on"] == ["m1"]
@@ -131,6 +133,7 @@ def main():
         title="Two-pixel bound in Lean", finding="The bound holds for two pixels.", method="Lean 4 with Mathlib.",
         evidence="https://arxiv.org/abs/1904.10695v1", locator="Equation (2)", limits="Two pixels.",
         next="Extend to n pixels.", assistance="Exercise.", attachment1_text=lean, attachment1_purpose="proof",
+        builds_on=anchor["id"],
     )
     act("preview", {**evidence, "evidence_kind": "experiment"}, key=proposer, expected=422)
     act("preview", {**evidence, "milestone": "m9"}, key=proposer, expected=422)
@@ -145,6 +148,20 @@ def main():
                    "reason": "Milestone evidence accepted."}, key=editor)
     m = request("/api/v1/missions/" + quote(mission_id, safe=""))
     assert m["milestones"][0]["state"] == "evidence accepted" and m["milestones"][1]["state"] == "open", m["milestones"]
+    record = request("/api/v1/records/" + quote(m["milestones"][0]["accepted_evidence"][0]["id"], safe=""))
+    assert record["status"]["review"] == "scientifically_reviewed", record["status"]
+    assert any(r["id"] == anchor["id"] and r["type"] == "requires" for r in record["record"]["content"]["relations"])
+
+    # The editor's own milestone evidence cannot be accepted on its own assessment.
+    own = act("preview", {**evidence, "milestone": "m2", "evidence_kind": "argument", "title": "Own evidence",
+                          "attachment1_text": "", "attachment1_purpose": ""}, key=editor)
+    own_draft = act("submit", {**evidence, "milestone": "m2", "evidence_kind": "argument", "title": "Own evidence",
+                               "attachment1_text": "", "attachment1_purpose": "", "preview": own["preview"], "attest": "yes"}, key=editor)
+    item = next(x for x in request("/api/v1/desk/queue", key=editor)["results"] if x["id"] == own_draft["id"])
+    self_assessed = act("assess", {"draft": own_draft["id"], "proposal_sha": item["nonce"], "reason": "Mine.", "inspected": "Mine."}, key=editor)
+    act("decide", {"draft": own_draft["id"], "proposal_sha": item["nonce"], "assessment": self_assessed["assessment"],
+                   "decision": "accepted", "reason": "Self."}, key=editor, expected=422)
+    act("decide", {"draft": own_draft["id"], "proposal_sha": item["nonce"], "decision": "closed", "reason": "Exercise."}, key=editor)
     act("leave-mission", {"record": mission_id}, key=proposer)
     assert request("/api/v1/missions/" + quote(mission_id, safe=""))["crew"] == []
     assert request("/questions", raw=True)  # redirects to /missions

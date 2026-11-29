@@ -615,6 +615,7 @@ async function site(req, env, ctx) {
                 [
                   "unreviewed",
                   "scientifically_reviewed",
+                  "self_reviewed",
                   "mechanically_checked",
                 ],
               ],
@@ -960,6 +961,9 @@ async function site(req, env, ctx) {
             ) +
             field("limits", "Limits", true, old.limits || "") +
             field("next", "Next inference", true, old.next_inference || "") +
+            '<label for="builds_on">Earlier Atlas results this builds on <span class=dim>one record ID per line, for example an accepted proof</span></label><textarea id="builds_on" name="builds_on">' +
+            esc((old.builds_on || []).map((x) => x.id).join("\n")) +
+            "</textarea>" +
             field(
               "assistance",
               "Material assistance and prior exposure",

@@ -142,6 +142,50 @@ function searchedAt(value) {
   return t.toISOString().replace(/\.\d+Z$/, "Z");
 }
 
+// A research field stated by the proposer; the collection a source sits in is not one.
+function researchField(value) {
+  const f = words(value, "research field", 120);
+  insist(
+    !/^(papers?|sources?|records?|collections?)$/i.test(f.trim()),
+    "Name the research field, for example Machine learning theory",
+  );
+  return f;
+}
+
+// Pins of Atlas records named one per line: records published in Atlas or
+// records of the research collections, at their current revisions.
+export async function recordPins(env, value, label) {
+  const out = [];
+  for (const id of lines(value, label, false, 12)) {
+    const row = await first(
+      env,
+      "SELECT r.id,r.revision FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
+      id,
+    );
+    const current = row || (await aetherRecord(env, id))?.record;
+    insist(current, "Unknown Atlas record " + id, 422);
+    out.push(pin(current));
+  }
+  return out;
+}
+
+// Records, and the imports they need, for pinned records a submission names.
+export async function earlierResults(env, pins, resolveTarget) {
+  const records = [],
+    imports = [];
+  for (const r of pins || []) {
+    const resolved = await resolveTarget(env, r.id, r.revision);
+    records.push(resolved.record);
+    for (const change of resolved.imports)
+      if (!imports.some((x) => x.r.id === change.r.id)) imports.push(change);
+  }
+  return { records, imports };
+}
+
+// The review label a decision may claim, from the basis of its assessment.
+export const reviewLabel = (basis) =>
+  basis === "self" ? "self_reviewed" : "scientifically_reviewed";
+
 // The fields of a proposal, exactly as they will be reviewed. The anchor is
 // the Atlas record the mission starts from, or a newly cited public source.
 export async function proposalFields(env, d, a, resolveTarget, citedSource) {
@@ -152,18 +196,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
         words(d.locator, "source locator", 500),
       )
     : (await resolveTarget(env, d.target, d.revision)).record;
-  const related = [];
-  for (const id of lines(d.related, "related record", false, 12)) {
-    // A record published in Atlas, or a record of the research collections.
-    const row = await first(
-      env,
-      "SELECT r.id,r.revision FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
-      id,
-    );
-    const current = row || (await aetherRecord(env, id))?.record;
-    insist(current, "Unknown related Atlas record " + id, 422);
-    related.push(pin(current));
-  }
+  const related = await recordPins(env, d.related, "related record");
   insist(
     opportunityClasses.includes(d.opportunity_class),
     "Choose the kind of opportunity",
@@ -177,10 +210,10 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
           new_source: true,
           source: external(d.source),
           locator: words(d.locator, "source locator", 500),
-          field: words(d.field, "research field", 120),
+          field: researchField(d.field),
         }
       : {
-          field: anchor.content.field || words(d.field, "research field", 120),
+          field: researchField(d.field),
         }),
     title: words(d.title, "mission question", 300),
     body: words(d.question, "mission statement"),
@@ -261,14 +294,11 @@ export async function acceptedMission(
             correspondence: "Atlas record the mission starts from",
           },
         ];
-  const relatedRecords = [],
-    imports = [];
-  for (const r of f.related || []) {
-    const resolved = await resolveTarget(env, r.id, r.revision);
-    relatedRecords.push(resolved.record);
-    for (const change of resolved.imports)
-      if (!imports.some((x) => x.r.id === change.r.id)) imports.push(change);
-  }
+  const { records: relatedRecords, imports } = await earlierResults(
+    env,
+    f.related,
+    resolveTarget,
+  );
   const digest = await sha("mission:" + draft.id + ":" + draft.nonce);
   const q = await make(
     "question",
@@ -345,7 +375,7 @@ export async function acceptedMission(
         publication: "published_contribution",
         atlas_proof_check: "not_requested",
         source_correspondence: "not_reviewed",
-        review: "scientifically_reviewed",
+        review: reviewLabel(reviewed.basis),
         novelty: "not_assessed",
         question_disposition: "available",
       },
@@ -430,11 +460,24 @@ export async function missionView(env, view) {
     "SELECT count(*) AS n FROM drafts WHERE json_extract(proposal,'$.target.id')=? AND status IN ('received','screening','review','revision requested')",
     q.id,
   );
+  const decided = view.question_review
+    ? await first(
+        env,
+        "SELECT json_extract(body,'$.content.basis') AS basis,json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
+        view.question_review.id,
+        view.question_review.revision,
+      )
+    : null;
   const milestones = milestonesOf(q).map((m) => {
     const evidence = accepted.filter((x) => x.milestone === m.id);
     return {
       ...m,
-      state: evidence.length ? "evidence accepted" : "open",
+      // Evidence accepted only on its submitter's own assessment does not complete a milestone.
+      state: evidence.some((e) => e.basis && e.basis !== "self")
+        ? "evidence accepted"
+        : evidence.length
+          ? "self-reviewed evidence only"
+          : "open",
       accepted_evidence: evidence,
     };
   });
@@ -445,7 +488,13 @@ export async function missionView(env, view) {
     statement: q.content.body,
     field: q.content.field,
     disposition: view.status?.question_disposition || "candidate",
-    decision: view.question_review || null,
+    decision: view.question_review
+      ? {
+          ...view.question_review,
+          basis: decided?.basis,
+          reviewer: decided?.reviewer,
+        }
+      : null,
     proposed_by: q.content.mission?.proposed_by || {
       name: "Atlas record",
       kind: "person",
@@ -535,7 +584,8 @@ export async function missionList(env, results) {
     const evidence = await all(
       env,
       `SELECT DISTINCT json_extract(v.body,'$.content.milestone.id') AS m FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision
-       WHERE e.target=? AND v.kind='investigation' AND json_extract(v.body,'$.content.milestone.id') IS NOT NULL`,
+       WHERE e.target=? AND v.kind='investigation' AND json_extract(v.body,'$.content.milestone.id') IS NOT NULL
+       AND EXISTS(SELECT 1 FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' AND json_extract(d.body,'$.content.basis')<>'self')`,
       q.id,
     );
     const ms = milestonesOf(q);
@@ -558,6 +608,14 @@ export async function missionList(env, results) {
   return out;
 }
 
+const basisLabel = (b) =>
+  ({
+    self: "self-reviewed by the submitter",
+    operator: "checked by an operator or the same model family",
+    second_model: "checked by a second model",
+    independent_person: "checked by an independent person",
+    unknown: "review basis unknown",
+  })[b] || "";
 const dispositionLabel = (d) => (d || "candidate").replaceAll("_", " ");
 
 export function missionsPage(list, sp, next, signedIn) {
@@ -658,9 +716,15 @@ export function missionPage(m, a) {
               url(m.decision.id) +
               "/revisions/" +
               m.decision.revision,
-            "Why this mission was published",
+            "Latest decision on this mission",
           ) +
-          "</p>"
+          " <span class=dim>(" +
+          esc(
+            [m.decision.reviewer, basisLabel(m.decision.basis)]
+              .filter(Boolean)
+              .join(", "),
+          ) +
+          ")</span></p>"
         : "") +
       "<h2>Why it matters</h2><p>" +
       esc(o.importance) +
@@ -695,6 +759,8 @@ export function missionPage(m, a) {
                       esc(e.credit || "") +
                       " · " +
                       esc((e.evidence_kind || "").replaceAll("_", " ")) +
+                      " · " +
+                      esc(basisLabel(e.basis)) +
                       "</li>",
                   )
                   .join("") +
@@ -825,7 +891,11 @@ export function proposePage(a, anchor) {
               "locator",
               "Version and locator (for example arXiv 2611.12137v1, Theorem 4)",
             ) +
-            field("field", "Research field")) +
+            "") +
+          field(
+            "field",
+            "Research field (for example Machine learning theory)",
+          ) +
           field("title", "The question, in one sentence") +
           textField(
             "question",
