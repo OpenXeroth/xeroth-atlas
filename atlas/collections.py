@@ -68,7 +68,11 @@ def restore(upstream, disk):
                         raise ValueError("Invalid research record chunk " + identifier)
                     return sum(
                         (not row["fields"] or set(row["fields"]) == {"availability"})
-                        and not (row.get("file") or row.get("upstream"))
+                        and not (
+                            row.get("file")
+                            or row.get("upstream")
+                            or row.get("external_artifacts")
+                        )
                         for row in obj
                     )
                 return 0
@@ -96,6 +100,11 @@ def restore(upstream, disk):
     ids = [r["id"] for r in feed["rows"]]
     if not ids or len(set(ids)) != len(ids) or not feed["checked_at"]:
         raise ValueError("Invalid theorem feed")
+    work_bytes = upstream.get("migration/work-history.json")
+    history = json.loads(work_bytes)
+    if not history["catalogue"] or not isinstance(history["reviews"], dict):
+        raise ValueError("Invalid historical catalogue")
+    replace("migration/work-history.json", work_bytes)
     replace(FEED, feed_bytes)
     replace(HEAD, pointer)
     return dict(

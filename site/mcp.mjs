@@ -1,3 +1,4 @@
+import { findTasks } from "./work.mjs";
 import { corpus } from "./aether.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -65,8 +66,8 @@ export async function mcp(req, env) {
     get_task_brief: [{ id }, "questions/:id/brief"],
     search_catalogue: [{ q }, "records"],
   };
-  reads.search_collections=reads.search_aether;
-  reads.read_collection=reads.read_aether_collection;
+  reads.search_collections = reads.search_aether;
+  reads.read_collection = reads.read_aether_collection;
   for (const [name, [schema, path]] of Object.entries(reads))
     server.registerTool(
       name,
@@ -80,7 +81,12 @@ export async function mcp(req, env) {
         },
       },
       async (args) => {
-        const value =
+        const task =
+          name === "get_task_brief" &&
+          findTasks(new URLSearchParams()).find((t) => t.id === args.id);
+        if (task)
+          return { content: [{ type: "text", text: JSON.stringify(task) }] };
+        let value =
           path === "aether" || path === "aether/:slug"
             ? await corpus(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
@@ -109,6 +115,13 @@ export async function mcp(req, env) {
             new URLSearchParams({ ...args, limit: "10" }),
           );
         }
+        if (name === "find_work")
+          value = { ...value, tasks: findTasks(new URLSearchParams(args)) };
+        if (name === "search_atlas" || name === "search_catalogue")
+          value = {
+            ...value,
+            collections: await corpus(env, new URLSearchParams(args)),
+          };
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: value,

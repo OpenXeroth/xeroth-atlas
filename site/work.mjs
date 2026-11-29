@@ -12,8 +12,11 @@ const response = (data) =>
       "cache-control": "no-cache",
     },
   });
-const local = (href) => href.replace(/^https:\/\/atlas\.xeroth\.ai(?=\/)/, "");
-const find = (sp) => {
+const local = (href) =>
+  href
+    .replace("https://aether.xeroth.ai/", "/history/")
+    .replace(/^https:\/\/atlas\.xeroth\.ai(?=\/)/, "");
+export const findTasks = (sp) => {
   const words = (sp.get("q") || "").trim().toLowerCase().split(/\s+/);
   return tasks.filter(
     (t) =>
@@ -36,7 +39,7 @@ const find = (sp) => {
 };
 export const taskList = (sp) =>
   "<ul>" +
-  find(sp)
+  findTasks(sp)
     .map(
       (t) =>
         "<li>" + link(local(t.url), t.title) + " · " + esc(t.kind) + "</li>",
@@ -118,7 +121,7 @@ export async function workRoute(env, u) {
       "Invalid task query or page",
       400,
     );
-    const found = find(sp),
+    const found = findTasks(sp),
       start = (pageNo - 1) * size,
       next = new URL(u);
     next.searchParams.set("page", pageNo + 1);
@@ -369,7 +372,10 @@ export async function catalogueEntry(env, u) {
           link("/collections/" + paper[1], "Read the paper collection") +
           "</p>"
         : "") +
-      link(row.url, "Original source and supporting material"),
+      link(
+        "/history" + new URL(row.url).pathname,
+        "Original source and supporting material",
+      ),
   );
 }
 

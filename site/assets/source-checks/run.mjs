@@ -16,7 +16,9 @@ form.addEventListener("submit", async (event) => {
       if (!Object.hasOwn(source.files, name))
         throw Error("File outside the registered source.");
       const file = files.find(
-        (f) => f.name === name || f.webkitRelativePath.endsWith("/" + name),
+        (f) =>
+          f.name === name.split("/").pop() ||
+          f.webkitRelativePath.endsWith("/" + name),
       );
       if (!file) throw Error("Choose the source file " + name + ".");
       const bytes = await file.arrayBuffer();

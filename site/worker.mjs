@@ -1,3 +1,4 @@
+import { historicalDesk } from "./historical-desk.mjs";
 import {
   workRoute,
   taskList,
@@ -146,6 +147,8 @@ async function site(req, env, ctx) {
     req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
   )
     return new Response("Restricted preview", { status: 403 });
+  if (p === "/history" || p.startsWith("/history/"))
+    return historicalDesk(req, env);
   if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
@@ -711,7 +714,17 @@ async function site(req, env, ctx) {
   }
   if (p === "/contribute") {
     const a = await account(req, env);
-    if (!a) return page("Contribute", login(sp.get("record") || ""));
+    if (!a)
+      return page(
+        "Contribute",
+        login(sp.get("record") || "") +
+          "<p>" +
+          link(
+            "/history/review-desk",
+            "Sign in to an earlier case or submission",
+          ) +
+          "</p>",
+      );
     const edit = sp.get("revise")
       ? await first(
           env,
@@ -905,7 +918,13 @@ async function site(req, env, ctx) {
   }
   if (p === "/review-desk") {
     const a = await account(req, env);
-    if (!a) return page("Review desk", login());
+    if (!a)
+      return page(
+        "Review desk",
+        login() +
+          "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
+          link("/history/review-desk", "Open the case review desk"),
+      );
     insist(a.role !== "contributor", "Reviewer account required", 403);
     const drafts = await all(
       env,

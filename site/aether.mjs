@@ -370,6 +370,7 @@ export async function corpus(env, params, slug) {
       commit: m.commit,
       archive: m.archive,
       counts: m.counts,
+      coverage: m.coverage,
       families,
       total: groups.length,
       results: groups.slice(offset, offset + 35).map(groupInfo),
@@ -393,6 +394,9 @@ export async function corpus(env, params, slug) {
       record: {
         ...item(g, row, snapshot),
         fields: row.fields,
+        ...(row.external_artifacts
+          ? { external_artifacts: row.external_artifacts }
+          : {}),
         ...(row.file ? { file: row.file } : {}),
         ...(row.upstream ? { upstream: row.upstream } : {}),
         ...(row.fields.theorem_ids?.length ||
@@ -528,6 +532,13 @@ export function coverage(d) {
     " claim-register entries and " +
     d.counts.results_files.toLocaleString() +
     " result-register entries, including withdrawn work.</p>" +
+    (d.coverage
+      ? "<p>" +
+        d.coverage.records.toLocaleString() +
+        " indexed entries. " +
+        d.coverage.locator_only.toLocaleString() +
+        " provide a file location and digest only.</p>"
+      : "") +
     (d.checked_at
       ? "<p class=dim>Last checked on " +
         esc(new Date(d.checked_at).toUTCString()) +
@@ -726,6 +737,10 @@ export async function corpusPage(env, params, slug) {
         " · " +
         esc(r.file.license) +
         "</p>";
+    if (r.external_artifacts)
+      body +=
+        "<h2>Versioned external artifacts</h2><p>These objects are held by the source project. Access follows the source permissions.</p>" +
+        dl({ objects: r.external_artifacts });
     if (r.upstream)
       body +=
         "<p>" +
@@ -738,7 +753,10 @@ export async function corpusPage(env, params, slug) {
       (r.withdrawal
         ? "<p><strong>Withdrawn</strong> " + esc(r.withdrawal) + "</p>"
         : "") +
-      (Object.keys(r.fields).length || r.file || r.upstream
+      (Object.keys(r.fields).length ||
+      r.file ||
+      r.upstream ||
+      r.external_artifacts
         ? ""
         : "<p>This entry preserves the file location and Git digest. File contents are unavailable here.</p>") +
       dl(

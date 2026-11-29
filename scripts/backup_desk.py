@@ -150,4 +150,16 @@ def backup(config):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--config", required=True)
-    print(json.dumps(backup(p.parse_args().config)))
+    config = Path(p.parse_args().config).resolve()
+    result = backup(config)
+    settings = json.loads(config.read_bytes())
+    if settings.get("vars", {}).get("CASE_DB_NAME"):
+        from backup_cases import backup_cases
+
+        bucket = next(
+            r["bucket_name"]
+            for r in settings["r2_buckets"]
+            if r["binding"] == "STAGING"
+        )
+        result["cases"] = backup_cases(config, settings["vars"]["CASE_DB_NAME"], bucket)
+    print(json.dumps(result))

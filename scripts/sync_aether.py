@@ -25,6 +25,7 @@ CURRENT = (
     "lean-agent/docs",
     "lean-agent/proofs",
     "lean-agent/replay",
+    "aether2/not_reproduced.md",
 )
 HISTORIC = (
     "field_maps",
@@ -357,7 +358,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         (
                             x
                             for x in (HISTORIC if historical else CURRENT)
-                            if path.startswith(x + "/")
+                            if path == x or path.startswith(x + "/")
                         ),
                         None,
                     )
@@ -455,6 +456,53 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         f["account"] = body
                 add(slug, key, path, oid, kind, title, f)
                 row = rows[slug][key]
+                original_math = (
+                    part[0] in ("reference", "cards") and p.suffix == ".py"
+                ) or (
+                    part[0] == "formal"
+                    and (
+                        p.suffix == ".lean"
+                        or p.name in ("lean-toolchain", "lakefile.toml")
+                    )
+                )
+                if original_math and "availability" not in row["fields"]:
+                    code = blob(oid)
+                    if len(code.encode()) < 256000 and not SENSITIVE.search(code):
+                        row["file"] = dict(
+                            text=code,
+                            sha256=digest(code.encode()),
+                            license="Apache-2.0",
+                        )
+                if p.name == "artifacts.json" and (part[0] == "research" or historical):
+                    value = json.loads(blob(oid))
+
+                    def locations(value):
+                        if isinstance(value, list):
+                            for item in value:
+                                yield from locations(item)
+                        elif isinstance(value, dict):
+                            uri, sha256, generation = (
+                                value.get("uri"),
+                                value.get("sha256"),
+                                value.get("generation"),
+                            )
+                            if (
+                                isinstance(uri, str)
+                                and re.fullmatch(
+                                    r"gs://[a-z0-9.-]+/[A-Za-z0-9._/+~-]+", uri
+                                )
+                                and re.fullmatch(r"[0-9a-f]{64}", str(sha256))
+                                and str(generation).isdigit()
+                            ):
+                                yield dict(
+                                    uri=uri, sha256=sha256, generation=str(generation)
+                                )
+                            for item in value.values():
+                                yield from locations(item)
+
+                    pins = list(locations(value))
+                    if pins and "availability" not in row["fields"]:
+                        row["external_artifacts"] = pins
                 if oid in retained_code:
                     text = blob(oid)
                     row["file"] = dict(
@@ -509,6 +557,12 @@ def project(root, commit, paper_index, store, previous_titles=None):
         meta["counts"] = dict(Counter(r["kind"] for r in group_rows))
         meta["withdrawn"] = sum(bool(r["fields"].get("withdrawal")) for r in group_rows)
         meta["count"] = len(group_rows)
+        meta["locator_only"] = sum(
+            (not r["fields"] or set(r["fields"]) == {"availability"})
+            and not (r.get("file") or r.get("upstream") or r.get("external_artifacts"))
+            for r in group_rows
+        )
+
         meta["parts"] = []
         vocab = words(slug + " " + meta["title"] + " " + meta["family"])
         page_index = defaultdict(list)
@@ -555,6 +609,10 @@ def project(root, commit, paper_index, store, previous_titles=None):
         commit=commit,
         archive=ARCHIVE,
         counts=dict(totals),
+        coverage=dict(
+            records=sum(g["count"] for g in packed),
+            locator_only=sum(g["locator_only"] for g in packed),
+        ),
         groups=packed,
         index={k: store(v) for k, v in buckets.items()},
     )
