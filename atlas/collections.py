@@ -66,12 +66,20 @@ def restore(upstream, disk):
                         or suffixes[-1] != end
                     ):
                         raise ValueError("Invalid research record chunk " + identifier)
+                    for row in obj:
+                        retained = row.get("file")
+                        if (
+                            retained
+                            and digest(retained["text"].encode()) != retained["sha256"]
+                        ):
+                            raise ValueError("Retained research file digest mismatch")
                     return sum(
                         (not row["fields"] or set(row["fields"]) == {"availability"})
                         and not (
                             row.get("file")
                             or row.get("upstream")
                             or row.get("external_artifacts")
+                            or row.get("check_output")
                         )
                         for row in obj
                     )
@@ -89,6 +97,13 @@ def restore(upstream, disk):
                     raise ValueError("Corpus pointer differs from manifest")
                 if set(head["objects"]) != objects | {snapshot}:
                     raise ValueError("Incomplete corpus object set")
+                if "coverage" in manifest and manifest["coverage"] != {
+                    "records": total,
+                    "locator_only": empty,
+                }:
+                    raise ValueError(
+                        "Offline research coverage differs from the published inventory"
+                    )
                 stats.update(
                     collections=len(manifest["groups"]),
                     records=total,

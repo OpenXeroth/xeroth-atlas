@@ -33,6 +33,24 @@ def historical_targets(root, captain):
     base = root / "lean-agent/captain"
     receipts = []
     proposals = []
+    readbacks = defaultdict(lambda: defaultdict(list))
+
+    def register(proposal, source, folder):
+        metadata = json.loads(proposal.read_bytes())
+        pid = str(UUID(metadata["proposal"]))
+        proposals.append((pid, source))
+        items = metadata.get("items", {})
+        if isinstance(items, dict):
+            for path in sorted((folder / "rb").glob("*.md")):
+                item = items.get(path.stem)
+                if isinstance(item, str):
+                    readbacks[pid][str(UUID(item))].append(
+                        {
+                            "group": source["group"],
+                            "record": path.relative_to(root).as_posix(),
+                        }
+                    )
+
     for path in sorted((root / "lean-agent").glob("**/receipt.json")):
         name = path.relative_to(root).as_posix()
         if not (
@@ -79,23 +97,23 @@ def historical_targets(root, captain):
         if not proposal.is_file() and captain:
             proposal = captain / "batch" / directory.name / "proposal.json"
         if proposal.is_file():
-            pid = str(UUID(json.loads(proposal.read_text())["proposal"]))
-            proposals.append(
-                (pid, {"group": group, "record": paper.relative_to(root).as_posix()})
+            register(
+                proposal,
+                {"group": group, "record": paper.relative_to(root).as_posix()},
+                directory,
             )
     for description in sorted((base / "reviews").glob("m[0-9]*/description.txt")):
         proposal = (
             captain / description.parent.name / "proposal.json" if captain else None
         )
         if proposal and proposal.is_file():
-            proposals.append(
-                (
-                    str(UUID(json.loads(proposal.read_text())["proposal"])),
-                    {
-                        "group": "captain-" + description.parent.name,
-                        "record": description.relative_to(root).as_posix(),
-                    },
-                )
+            register(
+                proposal,
+                {
+                    "group": "captain-" + description.parent.name,
+                    "record": description.relative_to(root).as_posix(),
+                },
+                description.parent,
             )
     if captain:
         known = {pid for pid, _ in proposals}
@@ -106,7 +124,7 @@ def historical_targets(root, captain):
             if pid not in known:
                 proposals.append((pid, None))
                 known.add(pid)
-    return receipts, proposals
+    return receipts, proposals, readbacks
 
 
 def collect(root, revision, previous, captain=None, cited_sources=None):
@@ -160,7 +178,7 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
             if rec or row.get("proposal"):
                 candidates.append((row, rec))
 
-    receipts, captain_proposals = historical_targets(root, captain)
+    receipts, captain_proposals, readbacks = historical_targets(root, captain)
     with ThreadPoolExecutor(max_workers=4) as pool:
         proposals = sorted(
             {str(UUID(r["proposal"])) for r, rec in candidates if not rec}
@@ -171,10 +189,10 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
             d = get("/mission-proposals/" + pid)
             d = d.get("proposal", d)
             if d.get("visibility") != "public" or not d.get("mission_id"):
-                return None, {}
+                return None, {}, {}
             if d.get("id") != pid:
                 raise ValueError("Proposal identity mismatch")
-            return str(UUID(d["mission_id"])), {
+            targets = {
                 i["theorem_name"]: (i["theorem_id"], d["env"])
                 for i in d["items"]
                 if i.get("kind") == "reference"
@@ -182,8 +200,15 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                 and i.get("theorem_name")
             }
 
+            item_names = {
+                i["id"]: i["theorem_name"]
+                for i in d["items"]
+                if i.get("kind") == "reference" and i.get("theorem_name") in targets
+            }
+            return str(UUID(d["mission_id"])), targets, item_names
+
         public = dict(zip(proposals, pool.map(mission, proposals), strict=True))
-        missions = {pid: items for pid, (_, items) in public.items()}
+        missions = {pid: items for pid, (_, items, _) in public.items()}
         targets = {}
         for r, rec in candidates:
             name = r["theorem"]
@@ -212,6 +237,13 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
             for name, (uid, env) in missions[pid].items():
                 target_missions[str(UUID(uid))].add(public[pid][0])
                 receipts.append((name, uid, env, source))
+        for pid, by_item in readbacks.items():
+            _, mission_targets, item_names = public[pid]
+            for item, paths in by_item.items():
+                name = item_names.get(item)
+                if name:
+                    uid, env = mission_targets[name]
+                    receipts.extend((name, uid, env, source) for source in paths)
         for name, uid, env, source in receipts:
             target = targets.setdefault(
                 str(UUID(uid)), dict(theorem=name, environment=env, papers=[])

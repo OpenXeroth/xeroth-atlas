@@ -444,6 +444,7 @@ export async function corpus(env, params, slug) {
         row.kind === "proof" ||
         row.kind === "claim" ||
         row.kind === "proof receipt" ||
+        row.key.includes("/rb/") ||
         row.key.endsWith("/paper.txt") ||
         row.key.endsWith("/description.txt")
           ? {

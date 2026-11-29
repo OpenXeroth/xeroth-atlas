@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { corpus, corpusPage, aetherRecord, syncCorpus } from "./aether.mjs";
 import { sha } from "./record.mjs";
 
-async function fixture() {
+async function fixture(sourceProject) {
   const objects = new Map();
   const env = {
     PROOF_FEED_KEY: "test",
@@ -66,6 +66,7 @@ async function fixture() {
     path: "aether2/records/1234.56789/claims/c003.txt",
     kind: "claim",
     blob: "b".repeat(40),
+    ...(sourceProject ? { source_project: sourceProject } : {}),
     title: "Equal intensity",
     fields: {
       withdrawal: "superseded by claims/c004",
@@ -144,6 +145,24 @@ test("stale refresh and incorrect content address cannot change the public head"
   await assert.rejects(put("objects/" + snapshot, "different"), /digest/);
   assert.equal((await corpus(env, new URLSearchParams())).snapshot, snapshot);
 });
+test("new research belongs to Atlas and historical records keep their original attribution", async () => {
+  for (const [project, origin, author] of [
+    [undefined, "migrated_aether", "Aether"],
+    ["atlas", "native_atlas", "Xeroth Atlas research"],
+  ]) {
+    const { env, snapshot } = await fixture(project);
+    const { record: row } = await corpus(
+      env,
+      new URLSearchParams({ record: "claims/c003", snapshot }),
+      "1234.56789",
+    );
+    const { record, status } = await aetherRecord(env, row.id, null, snapshot);
+    assert.equal(record.content.authors[0].name, author);
+    assert.equal(record.content.provenance.origin, origin);
+    assert.equal(status.review, "superseded");
+  }
+});
+
 test("review publishes work on a migrated record and on a new source with portable revision pins", async () => {
   const { env } = await fixture(),
     db = new DatabaseSync(":memory:");

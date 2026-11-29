@@ -22,13 +22,22 @@ class CorpusRecovery(unittest.TestCase):
                 objects.append(h)
                 return h
 
-            part = store([{"suffix": "00000001", "fields": {"statement": "test"}}])
+            part = store(
+                [
+                    {
+                        "suffix": "00000001",
+                        "fields": {},
+                        "check_output": "NO PRINTED NUMERICAL TARGET",
+                    }
+                ]
+            )
             idx = store({})
             snapshot = store(
                 dict(
                     version=1,
                     commit="a",
                     exporter="b",
+                    coverage={"records": 1, "locator_only": 0},
                     index={"ab": idx},
                     groups=[dict(count=1, parts=[["00000001", part, 1]])],
                 )
