@@ -1,5 +1,6 @@
+import { cloud } from "./cloud-collections.mjs";
 import { findTasks } from "./work.mjs";
-import { corpus } from "./aether.mjs";
+import { corpus, studies } from "./aether.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -68,6 +69,11 @@ export async function mcp(req, env) {
   };
   reads.search_collections = reads.search_aether;
   reads.read_collection = reads.read_aether_collection;
+  reads.search_cloud_sources = [
+    { q, group: q, after: q, snapshot: q },
+    "cloud-collections",
+  ];
+  reads.find_investigations = [{ q }, "investigations"];
   for (const [name, [schema, path]] of Object.entries(reads))
     server.registerTool(
       name,
@@ -86,6 +92,17 @@ export async function mcp(req, env) {
           findTasks(new URLSearchParams()).find((t) => t.id === args.id);
         if (task)
           return { content: [{ type: "text", text: JSON.stringify(task) }] };
+        if (path === "cloud-collections")
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  await cloud(env, new URLSearchParams(args)),
+                ),
+              },
+            ],
+          };
         let value =
           path === "aether" || path === "aether/:slug"
             ? await corpus(env, new URLSearchParams(args), args.slug)
@@ -115,6 +132,11 @@ export async function mcp(req, env) {
             new URLSearchParams({ ...args, limit: "10" }),
           );
         }
+        if (name === "find_investigations")
+          value = {
+            ...value,
+            research_studies: await studies(env, new URLSearchParams(args)),
+          };
         if (name === "find_work")
           value = { ...value, tasks: findTasks(new URLSearchParams(args)) };
         if (name === "search_atlas" || name === "search_catalogue")

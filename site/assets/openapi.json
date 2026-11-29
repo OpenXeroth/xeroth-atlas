@@ -1595,6 +1595,56 @@
           }
         }
       }
+    },
+    "/api/v1/investigations": {
+      "get": {
+        "summary": "Find published investigations, admitted experiments, candidates and evidence collections",
+        "responses": {
+          "200": {
+            "description": "Publications and the research portfolio with its corpus snapshot"
+          }
+        }
+      }
+    },
+    "/api/v1/cloud-collections": {
+      "get": {
+        "summary": "Search historical cloud research and evidence holdings",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Source inventory with dated generation references, storage sizes and fingerprint"
+          }
+        }
+      }
     }
   },
   "components": {

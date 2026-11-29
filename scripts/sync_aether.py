@@ -556,6 +556,29 @@ def project(root, commit, paper_index, store, previous_titles=None):
         meta["identity"] = digest(slug.encode())[:24]
         meta["counts"] = dict(Counter(r["kind"] for r in group_rows))
         meta["withdrawn"] = sum(bool(r["fields"].get("withdrawal")) for r in group_rows)
+        study = re.fullmatch(
+            r"work-research--(experiments|candidates|evidence)--(.+)", slug
+        )
+        if study:
+            family, name = study.groups()
+            readme = rows[slug].get(f"research/{family}/{name}/README.md")
+            info = dict(
+                category={
+                    "experiments": "Admitted experiment",
+                    "evidence": "Research evidence",
+                    "candidates": "Research candidate",
+                }[family]
+            )
+            if readme:
+                info.update(key=readme["key"], title=readme["title"])
+                for label in ("Status", "Last assessed", "Execution order"):
+                    line = re.search(
+                        r"(?mi)^\|\s*" + label + r"\s*\|\s*([^|\n]+)\|",
+                        readme["fields"].get("account", ""),
+                    )
+                    if line:
+                        info[label.lower().replace(" ", "_")] = line[1].strip()
+            meta["study"] = info
         meta["count"] = len(group_rows)
         meta["locator_only"] = sum(
             (not r["fields"] or set(r["fields"]) == {"availability"})

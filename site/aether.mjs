@@ -501,11 +501,81 @@ export function collectionLinks(data, q = "", kind = "") {
     "</ul>"
   );
 }
+export async function studies(env, params) {
+  const c = await catalogue(env, params.get("corpus_snapshot"));
+  if (!c) return { results: [], snapshot: null };
+  const terms = tokens(params.get("q") || "");
+  const results = c.m.groups.flatMap((g) => {
+    const match =
+      /^work-research--(experiments|candidates|evidence)--(.+)$/.exec(g.slug);
+    if (!match) return [];
+    const [, family, name] = match;
+    const meta = g.study || {
+      category: {
+        experiments: "Admitted experiment",
+        candidates: "Research candidate",
+        evidence: "Research evidence",
+      }[family],
+    };
+    const title = meta.title || name.replaceAll("-", " ");
+    if (
+      !terms.every((w) =>
+        (title + " " + g.slug + " " + (meta.status || ""))
+          .toLowerCase()
+          .includes(w),
+      )
+    )
+      return [];
+    const qs = new URLSearchParams({ snapshot: c.snapshot });
+    if (meta.key) qs.set("record", meta.key);
+    return [
+      {
+        ...meta,
+        title,
+        slug: g.slug,
+        url: "/collections/" + url(g.slug) + "?" + qs,
+        records: g.count,
+      },
+    ];
+  });
+  return { snapshot: c.snapshot, results };
+}
+export function studiesList(data) {
+  return ["Admitted experiment", "Research evidence", "Research candidate"]
+    .map((category) => {
+      const rows = data.results.filter((r) => r.category === category);
+      if (!rows.length) return "";
+      const label = {
+        "Admitted experiment": "Admitted experiments",
+        "Research evidence": "Research evidence",
+        "Research candidate": "Research candidates",
+      }[category];
+      return (
+        "<h2>" +
+        label +
+        "</h2><ul>" +
+        rows
+          .map(
+            (r) =>
+              "<li>" +
+              link(r.url, r.title) +
+              (r.status ? "<p>" + esc(r.status) + "</p>" : "") +
+              "</li>",
+          )
+          .join("") +
+        "</ul>"
+      );
+    })
+    .join("");
+}
+
 export function coverage(d) {
   if (!d.available) return "";
   return (
     "<p>" +
     link("/collections?view=changes", "Latest research changes") +
+    " · " +
+    link("/cloud-collections", "Cloud evidence inventory") +
     " · " +
     link("/collections/work-research--areas", "Browse research by field") +
     " · " +

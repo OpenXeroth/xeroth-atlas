@@ -116,7 +116,7 @@ def run(args):
                 "d1",
                 "execute",
                 "DB",
-                "--remote" if args.secrets else "--local",
+                "--local" if hostname in {"localhost", "127.0.0.1"} else "--remote",
                 "--command",
                 statement,
             ],

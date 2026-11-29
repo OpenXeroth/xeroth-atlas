@@ -1,7 +1,9 @@
+import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
 import { historicalDesk } from "./historical-desk.mjs";
 import {
   workRoute,
   taskList,
+  findTasks,
   legacyCatalogue,
   saveWorkHistory,
   importTaskReturn,
@@ -13,6 +15,8 @@ import {
   corpusPage,
   collectionLinks,
   coverage,
+  studies,
+  studiesList,
 } from "./aether.mjs";
 import {
   syncReturns,
@@ -149,6 +153,7 @@ async function site(req, env, ctx) {
     return new Response("Restricted preview", { status: 403 });
   if (p === "/history" || p.startsWith("/history/"))
     return historicalDesk(req, env);
+  if (p === "/internal/cloud-collections") return storeCloud(req, env);
   if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
@@ -316,6 +321,10 @@ async function site(req, env, ctx) {
   }
   if (p === "/api/v1/library/live") return json(await latestTheorems(env, sp));
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
+  if (p === "/cloud-collections" || p === "/api/v1/cloud-collections") {
+    const d = await cloud(env, sp);
+    return p.startsWith("/api/") ? json(d) : cloudPage(d, sp);
+  }
   if (p === "/api/v1/records") {
     const [records, research] = await Promise.all([
       query(env, "records", sp),
@@ -329,6 +338,26 @@ async function site(req, env, ctx) {
       matching_collections: research.total,
     };
     return json({ ...records, collections, aether: collections });
+  }
+  if (p === "/api/v1/investigations")
+    return json({
+      ...(await query(env, "investigations", sp)),
+      research_studies: await studies(env, sp),
+    });
+  if (p === "/api/v1/questions") {
+    const gaps = await corpus(
+      env,
+      new URLSearchParams({ kind: "gap", q: sp.get("q") || "" }),
+    );
+    return json({
+      ...(await query(env, "questions", sp)),
+      research_tasks: findTasks(sp),
+      paper_gaps: {
+        entries: gaps.counts?.gap,
+        collections: gaps.total,
+        url: "/collections?kind=gap",
+      },
+    });
   }
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
   if (p === "/api/catalogue") return legacyCatalogue(env, u);
@@ -346,6 +375,9 @@ async function site(req, env, ctx) {
         link("/collections", "Research collections") +
         "</h2>" +
         coverage(d) +
+        "<p>" +
+        link("/cloud-collections", "Cloud research and evidence inventory") +
+        "</p>" +
         "<h2>" +
         link("/explore", "Atlas publications") +
         "</h2>" +
@@ -425,7 +457,9 @@ async function site(req, env, ctx) {
               ) +
               " · " +
               link("/contribute?record=new", "Start a new investigation") +
-              "</p>"
+              "</p>" +
+              studiesList(await studies(env, sp)) +
+              "<h2>Published through the contribution desk</h2>"
             : "") +
         (aether?.available
           ? "<h2>" +
@@ -1109,6 +1143,8 @@ async function site(req, env, ctx) {
               ) +
               " · " +
               link("/api/v1/collections", "Browse the collections API") +
+              " · " +
+              link("/cloud-collections", "Cloud evidence inventory") +
               "</p><p>Restore the publications, research collections and current theorem observations together.</p>" +
               pre("python scripts/verify_archive.py --directory atlas-recovery")
             : "") +

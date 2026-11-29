@@ -37,6 +37,15 @@ class CorpusRecovery(unittest.TestCase):
                 dict(snapshot=snapshot, objects=objects, commit="a", exporter="b")
             ).encode()
             source.put(collections.HEAD, pointer)
+            cloud = b'{"groups":[{"objects":3,"bytes":28}]}'
+            version = archive.digest(cloud)
+            source.put("collections/cloud/" + version + ".json", cloud)
+            source.put(
+                "collections/cloud/current.json",
+                json.dumps(
+                    dict(snapshot=version, versions=[version], objects=3, bytes=28)
+                ).encode(),
+            )
             source.put(
                 "migration/work-history.json", b'{"catalogue":[{}],"reviews":{}}'
             )

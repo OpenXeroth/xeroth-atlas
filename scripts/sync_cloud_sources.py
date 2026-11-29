@@ -1,0 +1,165 @@
+"""Index the source project's cloud holdings without transferring their data to Atlas."""
+
+import argparse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+BUCKETS = ("aether-xeroth-memory", "aether-xeroth-evidence")
+# Operational queues, private escalation paths and content caches are counted as a whole.
+GROUP_BY_STUDY = {
+    "cards",
+    "certifications",
+    "certification_runs",
+    "certified_observables",
+    "_archived_certified_observables",
+    "field_maps",
+    "qualification",
+    "qualifications",
+    "deferred",
+    "labels",
+    "research",
+    "prove",
+}
+INDIVIDUAL = {
+    "certifications",
+    "certified_observables",
+    "_archived_certified_observables",
+    "deferred",
+    "labels",
+    "cards",
+}
+SAFE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._=-]{0,150}")
+
+
+def collect(bucket, token):
+    groups = {}
+    hashes = defaultdict(hashlib.sha256)
+    page = None
+    while True:
+        params = {
+            "fields": "nextPageToken,items(name,generation,crc32c,size,updated)",
+            "maxResults": 1000,
+        }
+        if page:
+            params["pageToken"] = page
+        address = (
+            "https://storage.googleapis.com/storage/v1/b/"
+            + bucket
+            + "/o?"
+            + urlencode(params)
+        )
+        req = Request(address, headers={"Authorization": "Bearer " + token})
+        with urlopen(req, timeout=60) as r:
+            result = json.load(r)
+        for obj in result.get("items", []):
+            path = obj["name"].split("/")
+            family = path[0]
+            # A directory may contain private submissions or arbitrary job input. Only publish known scientific namespaces.
+            prefix = (
+                family
+                if family in GROUP_BY_STUDY
+                or family
+                in {
+                    "lakehouse",
+                    "aether2",
+                    "batch",
+                    "corpora",
+                    "ci",
+                    "jobs",
+                    "autonomous",
+                    "escalations",
+                    "optics",
+                }
+                else ""
+            )
+            take = 3 if family == "research" else 2
+            if (
+                family in GROUP_BY_STUDY
+                and len(path) > take
+                and all(SAFE.fullmatch(x) for x in path[1:take])
+            ):
+                prefix = "/".join(path[:take])
+            if family == "field_maps" and len(path) > 1 and path[1] == "_content_cache":
+                prefix = "field_maps/_content_cache"
+            row = groups.setdefault(
+                prefix,
+                dict(bucket=bucket, prefix=prefix, objects=0, bytes=0, updated=""),
+            )
+            row["objects"] += 1
+            row["bytes"] += int(obj["size"])
+            row["updated"] = max(row["updated"], obj["updated"])
+            hashes[prefix].update(
+                json.dumps(
+                    [obj["name"], obj["generation"], obj["crc32c"]],
+                    separators=(",", ":"),
+                ).encode()
+                + b"\n"
+            )
+            if (
+                family in INDIVIDUAL
+                and prefix.count("/") == 1
+                and len(path) == 3
+                and SAFE.fullmatch(path[-1])
+                and path[-1].endswith(".json")
+            ):
+                row.setdefault("references", []).append(
+                    dict(
+                        name=path[-1],
+                        generation=obj["generation"],
+                        crc32c=obj["crc32c"],
+                        bytes=int(obj["size"]),
+                    )
+                )
+        page = result.get("nextPageToken")
+        if not page:
+            break
+    for prefix, row in groups.items():
+        row["fingerprint"] = hashes[prefix].hexdigest()
+    return [groups[k] for k in sorted(groups)]
+
+
+def projection():
+    token = subprocess.check_output(
+        ["gcloud", "auth", "print-access-token"], text=True
+    ).strip()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        buckets = list(pool.map(lambda b: collect(b, token), BUCKETS))
+    if not all(buckets):
+        raise ValueError("Incomplete source bucket inventory")
+    return {"groups": [r for rows in buckets for r in rows]}
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--source-host")
+    p.add_argument("--key", type=Path)
+    args = p.parse_args()
+    if not args.source_host:
+        print(json.dumps(projection(), separators=(",", ":")))
+    else:
+        # The source reader keeps its GCP credentials. Only the public projection crosses to the publisher.
+        data = subprocess.check_output(
+            ["ssh", "-o", "BatchMode=yes", args.source_host, "python3", "-"],
+            input=Path(__file__).read_bytes(),
+            timeout=900,
+        )
+        req = Request(
+            "https://atlas.xeroth.ai/internal/cloud-collections",
+            data=data,
+            headers={
+                "User-Agent": "Xeroth-Atlas-Source-Inventory",
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + args.key.read_text().strip(),
+            },
+        )
+        with urlopen(req, timeout=60) as r:
+            print(r.read().decode())

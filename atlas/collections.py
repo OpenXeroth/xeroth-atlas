@@ -105,6 +105,27 @@ def restore(upstream, disk):
     if not history["catalogue"] or not isinstance(history["reviews"], dict):
         raise ValueError("Invalid historical catalogue")
     replace("migration/work-history.json", work_bytes)
+    cloud_pointer = upstream.get("collections/cloud/current.json")
+    cloud = json.loads(cloud_pointer)
+    if cloud["snapshot"] not in cloud["versions"]:
+        raise ValueError("Missing cloud source snapshot")
+    for version in cloud["versions"]:
+        if not HEX.fullmatch(version):
+            raise ValueError("Invalid cloud source version")
+        key = "collections/cloud/" + version + ".json"
+        data = disk.get(key) if disk.path(key).exists() else upstream.get(key)
+        if digest(data) != version:
+            raise ValueError("Cloud source inventory digest mismatch")
+        if version == cloud["snapshot"]:
+            groups = json.loads(data)["groups"]
+            if (
+                sum(g["objects"] for g in groups) != cloud["objects"]
+                or sum(g["bytes"] for g in groups) != cloud["bytes"]
+            ):
+                raise ValueError("Cloud research inventory totals differ")
+        disk.put(key, data)
+    replace("collections/cloud/current.json", cloud_pointer)
+    stats["cloud_objects"] = cloud["objects"]
     replace(FEED, feed_bytes)
     replace(HEAD, pointer)
     return dict(
