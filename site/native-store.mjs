@@ -5,7 +5,9 @@ const tables =
   "publications revisions heads relations aliases observations desk_accounts drafts assessments followers mission_requests watch_attempts stewardship linked_targets draft_versions draft_handoffs".split(
     " ",
   );
-const names = [...tables, "qualified_heads", "native_role_decisions"]
+// Tables created on first use; included in snapshots once they exist.
+const optionalTables = ["native_role_decisions", "mission_crew"];
+const names = [...tables, "qualified_heads", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");
 const objects =
@@ -34,9 +36,10 @@ export class AtlasWriter extends DurableObject {
   snapshot() {
     const db = this.ctx.storage.sql;
     const schema = db.exec(objects).toArray();
-    const included = schema.some((x) => x.name === "native_role_decisions")
-      ? [...tables, "native_role_decisions"]
-      : tables;
+    const included = [
+      ...tables,
+      ...optionalTables.filter((t) => schema.some((x) => x.name === t)),
+    ];
     return {
       schema,
       data: Object.fromEntries(
@@ -151,10 +154,15 @@ export async function manage(req, env, operation) {
       "Freeze the previous writer before copying",
       409,
     );
-    const optional = await env.DB.prepare(
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_role_decisions'",
-    ).first();
-    const included = optional ? [...tables, "native_role_decisions"] : tables;
+    const present = (
+      await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('native_role_decisions','mission_crew')",
+      ).all()
+    ).results.map((x) => x.name);
+    const included = [
+      ...tables,
+      ...optionalTables.filter((t) => present.includes(t)),
+    ];
     const results = await env.DB.batch(
       [objects, ...included.map(rows)].map((q) => env.DB.prepare(q)),
     );

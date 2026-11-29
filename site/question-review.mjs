@@ -113,7 +113,7 @@ export async function questionReview(
     },
     target: pin(question),
     reviewer: { name: actor.credit, role: "editor" },
-    basis: "operator",
+    basis: fields.basis || "operator",
     inspected: [inspected],
     conclusion: fields.disposition,
     reasons: reason,

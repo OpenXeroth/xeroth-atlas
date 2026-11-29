@@ -12,8 +12,8 @@ export async function attachments(d) {
     if (!text) continue;
     const purpose = d["attachment" + n + "_purpose"];
     insist(
-      ["proof", "explanation"].includes(purpose),
-      "Declare proof or explanation purpose",
+      ["proof", "explanation", "calculation"].includes(purpose),
+      "Declare proof, calculation or explanation purpose",
     );
     const data = bytes(text);
     insist(data.length <= 2 * 1024 ** 2, "Attachment too large", 413);
@@ -24,10 +24,10 @@ export async function attachments(d) {
       data,
       meta: {
         purpose,
-        media_type: purpose === "proof" ? "text/plain" : "text/markdown",
+        media_type: purpose === "explanation" ? "text/markdown" : "text/plain",
         bytes: data.length,
         sha256: h,
-        license: purpose === "proof" ? "Apache-2.0" : "CC-BY-4.0",
+        license: purpose === "explanation" ? "CC-BY-4.0" : "Apache-2.0",
         url:
           "https://archive.atlas.xeroth.ai/objects/sha256/" +
           h.slice(0, 2) +

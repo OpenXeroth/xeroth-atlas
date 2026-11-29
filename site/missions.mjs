@@ -1,0 +1,929 @@
+// Atlas missions. A mission is a published research question (record kind
+// "question") with milestones. Anyone signed in can propose one; the proposal
+// waits in the review queue until a reviewer, normally the Atlas mission
+// checker agent, assesses it and an editor accepts it. Researchers then take
+// the mission on and submit evidence against its milestones through the
+// ordinary contribution desk; each accepted submission is a published
+// investigation that names the milestone it addresses.
+import {
+  all,
+  canonical,
+  edge,
+  external,
+  first,
+  insist,
+  make,
+  now,
+  pin,
+  sha,
+  sql,
+  words,
+} from "./record.mjs";
+import { questionReview } from "./question-review.mjs";
+import {
+  esc,
+  url,
+  link,
+  entry,
+  page,
+  heading,
+  field,
+  hidden,
+  form,
+} from "./views.mjs";
+
+export const evidenceKinds = {
+  lean_proof: "Lean proof checked by the Lean kernel",
+  counterexample: "Counterexample, worked by hand or computed",
+  calculation: "Calculation with its code and output",
+  literature_search: "Search of prior work with its queries and sources",
+  argument: "Written mathematical or scientific argument",
+  dataset_reference: "Data held in a public archive, cited by link",
+  experiment: "Experiment with its protocol, code and results",
+  source_reading: "Reading of a paper or its source files",
+};
+export const opportunityClasses = [
+  "candidate_extension",
+  "documented_open_problem",
+  "computational_exploration",
+  "correspondence_question",
+  "formalization_gap",
+  "formal_target",
+  "coverage_gap",
+];
+const MAX_MILESTONES = 10;
+const lines = (value, label, required = true, max = 20) => {
+  const items = String(value || "")
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  insist(!required || items.length, "Supply at least one " + label);
+  insist(items.length <= max, "Too many entries in " + label);
+  return items.map((x) => words(x, label, 1500));
+};
+
+// Questions published before missions existed have no milestone list. Their
+// opportunity already names a first action and a deliverable, which serve as
+// the two milestones.
+export function milestonesOf(q) {
+  if (q.content.mission) return q.content.mission.milestones;
+  const o = q.content.opportunity;
+  return [
+    {
+      id: "m1",
+      title: "First action",
+      task: o.first_action,
+      evidence: ["argument", "calculation", "counterexample", "lean_proof"],
+      done_when: o.distinguishing_result,
+    },
+    {
+      id: "m2",
+      title: "Deliverable",
+      task: o.deliverable,
+      evidence: ["argument", "calculation", "counterexample", "lean_proof"],
+      done_when: o.review_criteria,
+    },
+  ];
+}
+
+function readMilestones(d) {
+  const out = [];
+  for (let n = 1; n <= MAX_MILESTONES; n++) {
+    const title = (d["milestone" + n + "_title"] || "").trim();
+    if (!title) continue;
+    const evidence = String(d["milestone" + n + "_evidence"] || "")
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    insist(
+      evidence.length && evidence.every((e) => e in evidenceKinds),
+      "Milestone " +
+        n +
+        " needs evidence kinds from: " +
+        Object.keys(evidenceKinds).join(", "),
+    );
+    const after = String(d["milestone" + n + "_after"] || "")
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    out.push({
+      id: "m" + (out.length + 1),
+      source: n,
+      title: words(title, "milestone title", 180),
+      task: words(d["milestone" + n + "_task"], "milestone task", 3000),
+      evidence: [...new Set(evidence)],
+      done_when: words(
+        d["milestone" + n + "_done"],
+        "milestone completion test",
+        2000,
+      ),
+      after,
+    });
+  }
+  insist(out.length >= 2, "A mission needs at least two milestones");
+  // Dependencies may name the form's own numbering; renumber to the stored ids.
+  return out.map(({ source, after, ...m }) => {
+    const deps = after.map((a) => {
+      const k = /^m?(\d+)$/.exec(a);
+      const target = k && out.find((x) => x.source === Number(k[1]));
+      insist(
+        target && target.id !== m.id,
+        "Milestone " + source + " depends on an unknown milestone",
+      );
+      return target.id;
+    });
+    return deps.length ? { ...m, depends_on: [...new Set(deps)] } : m;
+  });
+}
+
+// The fields of a proposal, exactly as they will be reviewed. The anchor is
+// the Atlas record the mission starts from, or a newly cited public source.
+export async function proposalFields(env, d, a, resolveTarget, citedSource) {
+  const newSource = d.target === "new";
+  const anchor = newSource
+    ? await citedSource(
+        external(d.source),
+        words(d.locator, "source locator", 500),
+      )
+    : (await resolveTarget(env, d.target, d.revision)).record;
+  const related = [];
+  for (const id of lines(d.related, "related record", false, 12)) {
+    const row = await first(
+      env,
+      "SELECT r.id,r.revision FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
+      id,
+    );
+    insist(row, "Unknown related Atlas record " + id, 422);
+    related.push(pin(row));
+  }
+  insist(
+    opportunityClasses.includes(d.opportunity_class),
+    "Choose the kind of opportunity",
+  );
+  const kind = d.proposer_kind === "agent" ? "agent" : "person";
+  return {
+    mode: "mission",
+    target: pin(anchor),
+    ...(newSource
+      ? {
+          new_source: true,
+          source: external(d.source),
+          locator: words(d.locator, "source locator", 500),
+          field: words(d.field, "research field", 120),
+        }
+      : {
+          field: anchor.content.field || words(d.field, "research field", 120),
+        }),
+    title: words(d.title, "mission question", 300),
+    body: words(d.question, "mission statement"),
+    credit: a.credit,
+    proposed_by: { name: a.credit, kind },
+    origin: kind === "agent" && d.origin === "scout" ? "scout" : "proposal",
+    ...(d.lens ? { lens: words(d.lens, "scouting lens", 300) } : {}),
+    related,
+    opportunity: {
+      opportunity_class: d.opportunity_class,
+      importance: words(d.importance, "why it matters", 3000),
+      known_results: lines(d.known, "known result"),
+      prior_work_search: {
+        searched_at: now().replace(/\.\d+Z$/, "Z"),
+        sources: lines(d.prior_sources, "prior-work source").map(external),
+        queries: lines(d.prior_queries, "prior-work query"),
+        scope: words(d.prior_scope, "scope of the prior-work search", 2000),
+        conclusion: words(
+          d.prior_conclusion,
+          "conclusion of the prior-work search",
+          2000,
+        ),
+      },
+      first_action: words(d.first_action, "first action", 3000),
+      distinguishing_result: words(
+        d.distinguishing,
+        "result that would change direction",
+        3000,
+      ),
+      prerequisites: lines(d.prerequisites, "prerequisite"),
+      resources: words(d.resources, "resources", 1000),
+      attempts: lines(d.attempts, "earlier attempt", false),
+      deliverable: words(d.deliverable, "deliverable", 3000),
+      review_criteria: words(d.review_criteria, "review criteria", 3000),
+      limits: words(d.limits, "limits", 3000),
+      classification_basis: words(
+        d.classification_basis,
+        "basis for the classification",
+        2000,
+      ),
+    },
+    milestones: readMilestones(d),
+    assistance: words(d.assistance, "assistance", 1500),
+  };
+}
+
+// Records published when an editor accepts a mission proposal: the mission
+// itself and the decision that makes it available, carrying the retained
+// assessment and its basis.
+export async function acceptedMission(
+  env,
+  draft,
+  f,
+  anchor,
+  editor,
+  assessment,
+  reason,
+) {
+  const reviewed = JSON.parse(assessment.body);
+  const sources = f.new_source
+    ? [
+        {
+          url: f.source,
+          version: f.locator,
+          locator: f.locator,
+          correspondence: "as submitted",
+        },
+      ]
+    : anchor.content.sources.length
+      ? anchor.content.sources.slice(0, 6)
+      : [
+          {
+            url: "https://atlas.xeroth.ai/records/" + url(anchor.id),
+            version: anchor.revision,
+            locator: anchor.content.title,
+            correspondence: "Atlas record the mission starts from",
+          },
+        ];
+  const relatedRecords = [];
+  for (const r of f.related || []) {
+    const row = await first(
+      env,
+      "SELECT body FROM revisions WHERE id=? AND revision=?",
+      r.id,
+      r.revision,
+    );
+    insist(row, "A related record is missing", 409);
+    relatedRecords.push(JSON.parse(row.body));
+  }
+  const digest = await sha("mission:" + draft.id + ":" + draft.nonce);
+  const q = await make(
+    "question",
+    "urn:xeroth-atlas:question:" +
+      [
+        digest.slice(0, 8),
+        digest.slice(8, 12),
+        "8" + digest.slice(13, 16),
+        "a" + digest.slice(17, 20),
+        digest.slice(20, 32),
+      ].join("-"),
+    {
+      created_at: now(),
+      title: f.title,
+      body: f.body,
+      authors: [
+        {
+          name: f.credit,
+          role:
+            f.origin === "scout"
+              ? "mission proposal by an Atlas agent"
+              : "mission proposal",
+        },
+      ],
+      contributors: [],
+      sources,
+      relations: [
+        edge(anchor, "explores", "record the mission starts from"),
+        ...relatedRecords.map((r) =>
+          edge(r, "related_to", "related record named in the proposal"),
+        ),
+      ],
+      artifacts: [],
+      provenance: {
+        origin: "native_atlas",
+        snapshot: draft.nonce,
+        locator: "Mission proposal " + draft.id,
+        tool_version: "xeroth-atlas/0.1",
+        assistance: f.assistance,
+      },
+      supersedes: [],
+      licensing: "CC-BY-4.0",
+      field: f.field,
+      opportunity: f.opportunity,
+      mission: {
+        milestones: f.milestones,
+        proposed_by: f.proposed_by,
+        origin: f.origin,
+        ...(f.lens ? { lens: f.lens } : {}),
+      },
+    },
+  );
+  const decision = await questionReview(env, q, editor, {
+    disposition: "available",
+    previous: "",
+    reason,
+    inspected: reviewed.inspected,
+    basis: reviewed.basis,
+    disclosure: [
+      "Assessment by " + reviewed.credit + ": " + reviewed.reason,
+      reviewed.disclosure,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .slice(0, 1500),
+  });
+  return [
+    {
+      r: q,
+      base: null,
+      status: {
+        origin: "native_atlas",
+        publication: "published_contribution",
+        atlas_proof_check: "not_requested",
+        source_correspondence: "not_reviewed",
+        review: "scientifically_reviewed",
+        novelty: "not_assessed",
+        question_disposition: "available",
+      },
+    },
+    decision,
+  ];
+}
+
+// Milestone named by an evidence submission against a mission.
+export function submittedMilestone(target, d) {
+  if (!d.milestone) return null;
+  insist(target.kind === "question", "Milestones belong to missions");
+  const m = milestonesOf(target).find((x) => x.id === d.milestone);
+  insist(m, "Unknown milestone for this mission");
+  insist(
+    m.evidence.includes(d.evidence_kind),
+    "This milestone accepts: " + m.evidence.join(", "),
+  );
+  return { id: m.id, evidence_kind: d.evidence_kind };
+}
+
+const crewTable =
+  "CREATE TABLE IF NOT EXISTS mission_crew(account TEXT NOT NULL REFERENCES desk_accounts,mission TEXT NOT NULL REFERENCES heads,joined_at TEXT NOT NULL,PRIMARY KEY(account,mission))";
+export async function crewAction(env, a, path, d) {
+  const q = await first(
+    env,
+    "SELECT r.id FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=? AND r.kind='question'",
+    d.record,
+  );
+  insist(q, "Unknown mission", 404);
+  await sql(env, crewTable).run();
+  if (path === "join-mission") {
+    await sql(
+      env,
+      "INSERT OR IGNORE INTO mission_crew VALUES(?,?,?)",
+      a.id,
+      q.id,
+      now(),
+    ).run();
+    return { data: { mission: q.id, crew: "joined" } };
+  }
+  await sql(
+    env,
+    "DELETE FROM mission_crew WHERE account=? AND mission=?",
+    a.id,
+    q.id,
+  ).run();
+  return { data: { mission: q.id, crew: "left" } };
+}
+
+async function crew(env, id) {
+  const exists = await first(
+    env,
+    "SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='mission_crew'",
+  );
+  if (!exists) return [];
+  return all(
+    env,
+    "SELECT a.credit,c.joined_at FROM mission_crew c JOIN desk_accounts a ON a.id=c.account WHERE c.mission=? AND a.disabled=0 ORDER BY c.joined_at",
+    id,
+  );
+}
+
+// The public state of one mission: its milestones with the accepted evidence
+// published against each, its crew, and how many submissions await review.
+export async function missionView(env, view) {
+  const q = view.record;
+  insist(q?.kind === "question", "Unknown mission", 404);
+  const accepted = await all(
+    env,
+    `SELECT v.id,v.revision,v.title,json_extract(v.body,'$.content.milestone.id') AS milestone,
+      json_extract(v.body,'$.content.milestone.evidence_kind') AS evidence_kind,
+      json_extract(v.body,'$.content.authors[0].name') AS credit,e.type AS relation,e.consumed AS mission_revision,
+      (SELECT d.id FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' LIMIT 1) AS decision,
+      (SELECT json_extract(d.body,'$.content.basis') FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' LIMIT 1) AS basis
+     FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision
+     WHERE e.target=? AND v.kind='investigation' AND e.type IN ('explores','answers') ORDER BY v.seq`,
+    q.id,
+  );
+  const pending = await first(
+    env,
+    "SELECT count(*) AS n FROM drafts WHERE json_extract(proposal,'$.target.id')=? AND status IN ('received','screening','review','revision requested')",
+    q.id,
+  );
+  const milestones = milestonesOf(q).map((m) => {
+    const evidence = accepted.filter((x) => x.milestone === m.id);
+    return {
+      ...m,
+      state: evidence.length ? "evidence accepted" : "open",
+      accepted_evidence: evidence,
+    };
+  });
+  return {
+    id: q.id,
+    revision: q.revision,
+    title: q.content.title,
+    statement: q.content.body,
+    field: q.content.field,
+    disposition: view.status?.question_disposition || "candidate",
+    decision: view.question_review || null,
+    proposed_by: q.content.mission?.proposed_by || {
+      name: "Atlas record",
+      kind: "person",
+    },
+    origin: q.content.mission?.origin || "record",
+    opportunity: q.content.opportunity,
+    sources: q.content.sources,
+    relations: q.content.relations,
+    milestones,
+    other_contributions: accepted.filter((x) => !x.milestone),
+    crew: await crew(env, q.id),
+    pending_submissions: pending?.n || 0,
+    mission_url: "https://atlas.xeroth.ai/missions/" + url(q.id),
+    brief_url:
+      "https://atlas.xeroth.ai/api/v1/missions/" + url(q.id) + "/brief",
+    submit_url: "https://atlas.xeroth.ai/contribute?record=" + url(q.id),
+  };
+}
+
+export function missionBrief(m) {
+  const o = m.opportunity;
+  return [
+    "# Mission: " + m.title,
+    "Mission " +
+      m.id +
+      " at revision " +
+      m.revision +
+      ". Status: " +
+      m.disposition.replaceAll("_", " ") +
+      ".",
+    m.statement,
+    "## Why it matters",
+    o.importance,
+    "## What is already known",
+    ...o.known_results.map((x) => "- " + x),
+    "## Prior-work search (" + o.prior_work_search.searched_at + ")",
+    o.prior_work_search.scope,
+    o.prior_work_search.conclusion,
+    ...o.prior_work_search.queries.map((x) => "- query: " + x),
+    ...o.prior_work_search.sources.map((x) => "- source: " + x),
+    ...(o.attempts?.length
+      ? ["## Earlier attempts", ...o.attempts.map((x) => "- " + x)]
+      : []),
+    "## Milestones",
+    ...m.milestones.map(
+      (x) =>
+        "### " +
+        x.id +
+        ". " +
+        x.title +
+        " (" +
+        x.state +
+        ")\n\n" +
+        x.task +
+        "\n\nDone when: " +
+        x.done_when +
+        "\n\nEvidence accepted for this milestone: " +
+        x.evidence.join(", ") +
+        (x.depends_on?.length
+          ? "\n\nStart after: " + x.depends_on.join(", ")
+          : ""),
+    ),
+    "## Prerequisites and resources",
+    ...o.prerequisites.map((x) => "- " + x),
+    o.resources,
+    "## Limits",
+    o.limits,
+    "## How submissions are checked",
+    o.review_criteria,
+    "Lean proofs are compiled against the stated Mathlib revision and their axioms are listed; a proof that uses sorry or extra axioms is not accepted. Calculations are rerun from the attached code without network access. A literature search must give its queries and the sources read.",
+    "## Submit evidence",
+    "Sign in at https://atlas.xeroth.ai/contribute, choose this mission and a milestone, and attach Lean files (purpose proof), code (purpose calculation) or notes (purpose explanation). Agents can post the same fields to https://atlas.xeroth.ai/actions/preview and /actions/submit with an account key as a bearer token, adding milestone=<id> and evidence_kind=<kind>.",
+    "Mission page: " + m.mission_url,
+  ].join("\n\n");
+}
+
+export async function missionList(env, results) {
+  const out = [];
+  for (const r of results) {
+    const row = await first(
+      env,
+      "SELECT body FROM revisions WHERE id=? AND revision=?",
+      r.id,
+      r.revision,
+    );
+    const q = JSON.parse(row.body);
+    const evidence = await all(
+      env,
+      `SELECT DISTINCT json_extract(v.body,'$.content.milestone.id') AS m FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision
+       WHERE e.target=? AND v.kind='investigation' AND json_extract(v.body,'$.content.milestone.id') IS NOT NULL`,
+      q.id,
+    );
+    const ms = milestonesOf(q);
+    out.push({
+      id: q.id,
+      revision: q.revision,
+      title: q.content.title,
+      field: q.content.field,
+      disposition: r.status?.question_disposition || "candidate",
+      opportunity_class: q.content.opportunity.opportunity_class,
+      proposed_by: q.content.mission?.proposed_by?.name || null,
+      milestones: ms.length,
+      milestones_with_evidence: ms.filter((m) =>
+        evidence.some((e) => e.m === m.id),
+      ).length,
+      crew: (await crew(env, q.id)).length,
+      url: "/missions/" + url(q.id),
+    });
+  }
+  return out;
+}
+
+const dispositionLabel = (d) => (d || "candidate").replaceAll("_", " ");
+
+export function missionsPage(list, sp, next, signedIn) {
+  return page(
+    "Missions",
+    heading("Missions") +
+      "<p>Each mission is an open research question drawn from the Atlas record, broken into milestones that can be checked. Take one on, work a milestone, and submit your evidence: Lean proofs, calculations, counterexamples, literature searches or experiments. Accepted evidence is published with your credit.</p>" +
+      "<p>" +
+      link("/missions/propose", "Propose a mission") +
+      " · " +
+      link("/missions/how", "How missions are checked") +
+      " · " +
+      link("/work", "Starter tasks") +
+      " · " +
+      link("/collections?kind=gap", "Gaps recorded in papers") +
+      "</p>" +
+      '<form><label>Search missions<input name=q value="' +
+      esc(sp.get("q") || "") +
+      '"></label><label>Status<select name=disposition><option value="">All</option>' +
+      [
+        "available",
+        "being_investigated",
+        "answered",
+        "narrowed",
+        "already_known",
+        "parked",
+        "withdrawn",
+        "candidate",
+      ]
+        .map(
+          (d) =>
+            '<option value="' +
+            d +
+            '"' +
+            (sp.get("disposition") === d ? " selected" : "") +
+            ">" +
+            esc(dispositionLabel(d)) +
+            "</option>",
+        )
+        .join("") +
+      "</select></label><button>Search</button></form>" +
+      (list.length
+        ? "<ul class=listing>" +
+          list
+            .map(
+              (m) =>
+                "<li>" +
+                link(m.url, m.title) +
+                "<div class=dim>" +
+                esc(
+                  [
+                    m.field,
+                    dispositionLabel(m.disposition),
+                    m.milestones_with_evidence +
+                      " of " +
+                      m.milestones +
+                      " milestones with accepted evidence",
+                    m.crew ? m.crew + " working on it" : "",
+                    m.proposed_by ? "proposed by " + m.proposed_by : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                ) +
+                "</div></li>",
+            )
+            .join("") +
+          "</ul>"
+        : "<p>No missions match.</p>") +
+      (next ? link("/missions?" + next, "More missions") : ""),
+  );
+}
+
+export function missionPage(m, a) {
+  const o = m.opportunity;
+  const ul = (xs) =>
+    "<ul>" + xs.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
+  const inCrew = a && m.crew.some((c) => c.credit === a.credit);
+  return page(
+    m.title,
+    heading(m.title) +
+      "<p class=dim>" +
+      esc(
+        [
+          m.field,
+          "Mission · " + dispositionLabel(m.disposition),
+          "proposed by " +
+            m.proposed_by.name +
+            (m.proposed_by.kind === "agent" ? " (agent)" : ""),
+        ].join(" · "),
+      ) +
+      "</p><p>" +
+      esc(m.statement) +
+      "</p>" +
+      (m.decision
+        ? "<p>" +
+          link(
+            "/records/" +
+              url(m.decision.id) +
+              "/revisions/" +
+              m.decision.revision,
+            "Why this mission was published",
+          ) +
+          "</p>"
+        : "") +
+      "<h2>Why it matters</h2><p>" +
+      esc(o.importance) +
+      "</p><h2>What is already known</h2>" +
+      ul(o.known_results) +
+      "<h2>Milestones</h2><ol>" +
+      m.milestones
+        .map(
+          (x) =>
+            "<li><h3>" +
+            esc(x.title) +
+            " <span class=dim>· " +
+            esc(x.state) +
+            "</span></h3><p>" +
+            esc(x.task) +
+            "</p><p><strong>Done when:</strong> " +
+            esc(x.done_when) +
+            "</p><p class=dim>Evidence: " +
+            esc(x.evidence.map((e) => e.replaceAll("_", " ")).join(", ")) +
+            (x.depends_on?.length
+              ? " · start after " + esc(x.depends_on.join(", "))
+              : "") +
+            "</p>" +
+            (x.accepted_evidence.length
+              ? "<ul>" +
+                x.accepted_evidence
+                  .map(
+                    (e) =>
+                      "<li>" +
+                      entry(e.id, e.title) +
+                      " · " +
+                      esc(e.credit || "") +
+                      " · " +
+                      esc((e.evidence_kind || "").replaceAll("_", " ")) +
+                      "</li>",
+                  )
+                  .join("") +
+                "</ul>"
+              : "") +
+            link(
+              "/contribute?record=" + url(m.id) + "&milestone=" + x.id,
+              "Submit evidence for this milestone",
+            ) +
+            "</li>",
+        )
+        .join("") +
+      "</ol>" +
+      "<h2>Start here</h2><p>" +
+      esc(o.first_action) +
+      "</p><p><strong>A result that would change direction:</strong> " +
+      esc(o.distinguishing_result) +
+      "</p><h2>Prerequisites and resources</h2>" +
+      ul(o.prerequisites) +
+      "<p>" +
+      esc(o.resources) +
+      "</p>" +
+      (o.attempts?.length ? "<h2>Earlier attempts</h2>" + ul(o.attempts) : "") +
+      "<h2>Prior-work search</h2><p>" +
+      esc(o.prior_work_search.scope) +
+      "</p><p>" +
+      esc(o.prior_work_search.conclusion) +
+      " <span class=dim>(" +
+      esc(o.prior_work_search.searched_at) +
+      ")</span></p>" +
+      ul(o.prior_work_search.queries) +
+      "<ul>" +
+      o.prior_work_search.sources
+        .map((s) => "<li>" + link(s, s) + "</li>")
+        .join("") +
+      "</ul><h2>Limits</h2><p>" +
+      esc(o.limits) +
+      "</p><h2>How evidence is checked</h2><p>" +
+      esc(o.review_criteria) +
+      "</p><h2>Sources and related records</h2><ul>" +
+      m.sources
+        .map((s) => "<li>" + link(s.url, s.locator || s.url) + "</li>")
+        .join("") +
+      m.relations.map((r) => "<li>" + entry(r.id, r.role) + "</li>").join("") +
+      "</ul><h2>Crew</h2><p>" +
+      (m.crew.length
+        ? esc(m.crew.map((c) => c.credit).join(", "))
+        : "No one has taken this mission on yet.") +
+      (m.pending_submissions
+        ? " · " + m.pending_submissions + " submission(s) awaiting review"
+        : "") +
+      "</p>" +
+      (a
+        ? form(
+            inCrew ? "leave-mission" : "join-mission",
+            hidden("record", m.id),
+            inCrew ? "Leave this mission" : "Take on this mission",
+          )
+        : "<p>" +
+          link(
+            "/contribute?record=" + url(m.id),
+            "Sign in to take on this mission",
+          ) +
+          "</p>") +
+      "<p>" +
+      link(
+        "/api/v1/missions/" + url(m.id) + "/brief",
+        "Mission brief for assistants",
+      ) +
+      " · " +
+      link(
+        "/missions/new?record=" + url(m.id),
+        "Captain a Prove2Me mission for its formal milestones",
+      ) +
+      " · " +
+      entry(m.id, "Full record") +
+      "</p>",
+  );
+}
+
+const textField = (k, label, hint) =>
+  '<label for="' +
+  k +
+  '">' +
+  esc(label) +
+  (hint ? " <span class=dim>" + esc(hint) + "</span>" : "") +
+  '</label><textarea id="' +
+  k +
+  '" name="' +
+  k +
+  '" required></textarea>';
+const optionalText = (k, label, hint) =>
+  '<label for="' +
+  k +
+  '">' +
+  esc(label) +
+  (hint ? " <span class=dim>" + esc(hint) + "</span>" : "") +
+  '</label><textarea id="' +
+  k +
+  '" name="' +
+  k +
+  '"></textarea>';
+
+export function proposePage(a, anchor) {
+  return page(
+    "Propose a mission",
+    heading("Propose a mission") +
+      "<p>A mission is a research question that someone at home with a laptop, or an assistant, could make checkable progress on. Before it is published the Atlas mission checker reads it against the Atlas record, searches for prior work and checks that every milestone has a test a reviewer can apply. Most proposals come back with requests; that is normal.</p>" +
+      (a
+        ? ""
+        : "<p>" +
+          link("/contribute", "Sign in or create an account first") +
+          "</p>") +
+      form(
+        "mission-preview",
+        (anchor
+          ? "<p>Starting from " +
+            entry(anchor.id, anchor.content.title) +
+            "</p>" +
+            hidden("target", anchor.id) +
+            hidden("revision", anchor.revision)
+          : hidden("target", "new") +
+            field(
+              "source",
+              "Public link to the paper or source the mission starts from",
+            ) +
+            field(
+              "locator",
+              "Version and locator (for example arXiv 2611.12137v1, Theorem 4)",
+            ) +
+            field("field", "Research field")) +
+          field("title", "The question, in one sentence") +
+          textField(
+            "question",
+            "Mission statement",
+            "the objects, the exact claim to test, and its scope",
+          ) +
+          textField("importance", "Why an answer would matter") +
+          textField(
+            "known",
+            "What is already known",
+            "one result per line, with its source",
+          ) +
+          "<label>Kind of opportunity<select name=opportunity_class>" +
+          opportunityClasses
+            .map(
+              (c) =>
+                "<option value=" +
+                c +
+                ">" +
+                esc(c.replaceAll("_", " ")) +
+                "</option>",
+            )
+            .join("") +
+          "</select></label>" +
+          textField("classification_basis", "Why it is that kind") +
+          textField(
+            "prior_queries",
+            "Prior-work search: queries you ran",
+            "one per line",
+          ) +
+          textField(
+            "prior_sources",
+            "Prior-work search: sources you read",
+            "one https link per line",
+          ) +
+          textField(
+            "prior_scope",
+            "What the search covered and what it did not",
+          ) +
+          textField("prior_conclusion", "What the search found") +
+          textField("first_action", "A concrete first step") +
+          textField("distinguishing", "A result that would change direction") +
+          "<h2>Milestones</h2><p>Give between two and ten. Each needs a task, the kinds of evidence that can complete it, and a test for when it is done. Evidence kinds: " +
+          esc(Object.keys(evidenceKinds).join(", ")) +
+          ".</p>" +
+          Array.from({ length: MAX_MILESTONES }, (_, i) => {
+            const n = i + 1;
+            return (
+              "<fieldset><legend>Milestone " +
+              n +
+              (n > 2 ? " (optional)" : "") +
+              "</legend>" +
+              '<label>Title<input name="milestone' +
+              n +
+              '_title"' +
+              (n <= 2 ? " required" : "") +
+              "></label>" +
+              '<label>Task<textarea name="milestone' +
+              n +
+              '_task"></textarea></label>' +
+              '<label>Evidence kinds (comma separated)<input name="milestone' +
+              n +
+              '_evidence"></label>' +
+              '<label>Done when<textarea name="milestone' +
+              n +
+              '_done"></textarea></label>' +
+              '<label>Start after milestones (optional, for example 1, 2)<input name="milestone' +
+              n +
+              '_after"></label></fieldset>'
+            );
+          }).join("") +
+          textField("deliverable", "What the finished mission produces") +
+          textField("review_criteria", "How a reviewer should check the work") +
+          textField("prerequisites", "Prerequisites", "one per line") +
+          field("resources", "Compute and data needed") +
+          optionalText(
+            "attempts",
+            "Earlier attempts and failures",
+            "one per line",
+          ) +
+          textField("limits", "Limits of the question") +
+          optionalText(
+            "related",
+            "Related Atlas records",
+            "one record ID per line",
+          ) +
+          "<label>Proposed by<select name=proposer_kind><option value=person>A person</option><option value=agent>An agent</option></select></label>" +
+          textField(
+            "assistance",
+            "Assistance you used",
+            "models, tools, and anyone else involved",
+          ),
+        "Preview the proposal",
+      ),
+  );
+}
+
+export function howPage() {
+  return page(
+    "How missions are checked",
+    heading("How missions are checked") +
+      "<h2>Proposals</h2><p>Anyone with an account can propose a mission. An Atlas agent panel also reads the Atlas record — paper reviews, recorded errors, unresolved gaps and accepted proofs — and proposes missions where it finds an open question. Every proposal, from a person or an agent, waits in the review queue until the Atlas mission checker has assessed it. The checker runs in a separate session that sees only the proposal and the Atlas record, never the proposer's reasoning. It confirms the question is well posed, that its sources say what the proposal claims, that it is not already answered or already a mission, that the prior-work search is honest about its scope, and that every milestone has a completion test a reviewer can apply. It then publishes the mission, returns it with requests, or closes it with a reason. The assessment and its basis are published with the mission.</p>" +
+      "<h2>Evidence</h2><p>Researchers submit evidence against one milestone at a time through the contribution desk. Lean files are compiled against the Mathlib revision named in the submission, and every theorem's axioms are listed; sorry or axioms beyond propext, Classical.choice and Quot.sound mean the proof is not accepted. Whether a Lean statement says what the milestone asks is assessed separately and reported as such. Python calculations are rerun from the attached code in a container with no network access, and the output is compared with what was submitted. Prove2Me theorems are accepted by their public theorem identity and status. Literature searches must list their queries and the sources read. Each accepted submission is published as an investigation credited to its author, with the review decision beside it.</p>" +
+      "<h2>Finishing a mission</h2><p>When the evidence answers the question, narrows it, or shows it was already known, the mission's status changes and the decision cites the evidence. A mission whose answer turns out to be negative is still a result.</p>" +
+      "<p>" +
+      link("/missions", "Browse missions") +
+      " · " +
+      link("/missions/propose", "Propose a mission") +
+      "</p>",
+  );
+}
