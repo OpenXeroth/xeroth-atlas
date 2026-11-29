@@ -28,6 +28,7 @@ export function validateFeed(feed) {
         "title",
         "papers",
         "sources",
+        "missions",
         "status",
         "submissions",
         "submissions_checked_at",
@@ -54,7 +55,10 @@ export function validateFeed(feed) {
     ids.add(r.id);
     insist(
       Array.isArray(r.papers) &&
-        (r.papers.length || r.sources?.length) &&
+        (r.papers.length || r.sources?.length || r.missions?.length) &&
+        (!r.missions ||
+          (Array.isArray(r.missions) &&
+            r.missions.every((m) => uuid.test(m)))) &&
         (!r.sources ||
           (Array.isArray(r.sources) &&
             r.sources.every(
@@ -472,7 +476,20 @@ export function returnPage(data, params) {
               "</li>",
           )
           .join("") +
-        "</ul><h2>Upstream submissions</h2><p>" +
+        "</ul>" +
+        (r.missions?.length
+          ? "<h2>Public missions</h2><ul>" +
+            r.missions
+              .map(
+                (id) =>
+                  "<li>" +
+                  link("https://prove2.me/missions/" + id, id) +
+                  "</li>",
+              )
+              .join("") +
+            "</ul>"
+          : "") +
+        "<h2>Upstream submissions</h2><p>" +
         (r.submissions_checked_at
           ? "Checked " + esc(r.submissions_checked_at)
           : "Submission check pending") +

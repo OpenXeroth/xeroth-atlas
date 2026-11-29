@@ -1,5 +1,6 @@
 """Read public Prove2Me results for the exact theorem identities recorded by Aether."""
 
+from collections import defaultdict
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -96,6 +97,15 @@ def historical_targets(root, captain):
                     },
                 )
             )
+    if captain:
+        known = {pid for pid, _ in proposals}
+        for path in sorted(captain.rglob("proposal.json")):
+            # A working proposal is private. Only its confirmed public mission
+            # and targets can become a source for the public feed.
+            pid = str(UUID(json.loads(path.read_bytes())["proposal"]))
+            if pid not in known:
+                proposals.append((pid, None))
+                known.add(pid)
     return receipts, proposals
 
 
@@ -116,7 +126,9 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                 return {
                     "theorems": []
                 }  # Long search expressions can exceed the batch API limits.
-            if status in {404, 410}:
+            if status in {404, 410} or (
+                status == 403 and path.startswith("/mission-proposals/")
+            ):
                 return {}
             if status != 429 and status < 500:
                 break
@@ -159,10 +171,10 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
             d = get("/mission-proposals/" + pid)
             d = d.get("proposal", d)
             if d.get("visibility") != "public" or not d.get("mission_id"):
-                return {}
+                return None, {}
             if d.get("id") != pid:
                 raise ValueError("Proposal identity mismatch")
-            return {
+            return str(UUID(d["mission_id"])), {
                 i["theorem_name"]: (i["theorem_id"], d["env"])
                 for i in d["items"]
                 if i.get("kind") == "reference"
@@ -170,7 +182,8 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                 and i.get("theorem_name")
             }
 
-        missions = dict(zip(proposals, pool.map(mission, proposals), strict=True))
+        public = dict(zip(proposals, pool.map(mission, proposals), strict=True))
+        missions = {pid: items for pid, (_, items) in public.items()}
         targets = {}
         for r, rec in candidates:
             name = r["theorem"]
@@ -194,8 +207,10 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                     claims=re.findall(r"\bc[0-9]+\b", r.get("claim", "")),
                 )
             )
+        target_missions = defaultdict(set)
         for pid, source in captain_proposals:
             for name, (uid, env) in missions[pid].items():
+                target_missions[str(UUID(uid))].add(public[pid][0])
                 receipts.append((name, uid, env, source))
         for name, uid, env, source in receipts:
             target = targets.setdefault(
@@ -204,8 +219,10 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
             if (target["theorem"], target["environment"]) != (name, env):
                 raise ValueError("Conflicting retained theorem identity")
             sources = target.setdefault("sources", [])
-            if source not in sources:
+            if source and source not in sources:
                 sources.append(source)
+            if uid in target_missions:
+                target["missions"] = sorted(target_missions[uid])
         # An Aether review can cite a theorem without a paper-register proof row.
         cited_sources = cited_sources or {}
 
@@ -334,7 +351,14 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                 row["status_changed_at"] = before["status_changed_at"]
             same = all(
                 before.get(k) == row.get(k)
-                for k in ["status", "title", "papers", "sources", "submissions"]
+                for k in [
+                    "status",
+                    "title",
+                    "papers",
+                    "sources",
+                    "missions",
+                    "submissions",
+                ]
             )
             row["changed_at"] = before["changed_at"] if same else now
             if before:

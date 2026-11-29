@@ -411,6 +411,10 @@ export async function corpus(env, params, slug) {
         ...(row.external_artifacts
           ? { external_artifacts: row.external_artifacts }
           : {}),
+        ...(g.paper_version
+          ? { paper_url: "https://arxiv.org/abs/" + g.paper_version }
+          : {}),
+        source_access: "repository membership required",
         source_url:
           "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" +
           common.commit +
@@ -828,6 +832,11 @@ export async function corpusPage(env, params, slug) {
         link(r.url + "&download=1", "Download " + r.path.split("/").pop()) +
         " · " +
         esc(r.file.license) +
+        "</p>";
+    if (r.paper_url)
+      body +=
+        "<p>" +
+        link(r.paper_url, "Read the versioned source paper on arXiv") +
         "</p>";
     if (r.check_output)
       body +=

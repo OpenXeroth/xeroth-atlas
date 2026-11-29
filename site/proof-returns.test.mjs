@@ -25,6 +25,13 @@ const feed = {
 };
 const env = { ARCHIVE: { get: async () => ({ json: async () => feed }) } };
 test("public paper and theorem links require the exact environment", async () => {
+  validateFeed({ ...feed, rows: [{ ...row, papers: [], missions: [row.id] }] });
+  assert.throws(() =>
+    validateFeed({
+      ...feed,
+      rows: [{ ...row, papers: [], missions: ["unconfirmed"] }],
+    }),
+  );
   validateFeed(feed);
   validateFeed({
     ...feed,

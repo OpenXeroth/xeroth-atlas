@@ -8,4 +8,4 @@ User=root
 SetLoginEnvironment=yes
 UMask=0077
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /mnt/data/work/xeroth-atlas-preservation/code/scripts/sync_proof_returns.py --captain /mnt/data/work/captain --repository /mnt/data/work/xeroth-atlas-preservation/source.git --scratch /mnt/data/work --key /mnt/data/work/xeroth-atlas-preservation/proof-feed.key
+ExecStart=/usr/bin/python3 /mnt/data/work/xeroth-atlas-preservation/code/scripts/sync_proof_returns.py --captain /mnt/data/work/xeroth-atlas-research/captain --repository /mnt/data/work/xeroth-atlas-preservation/source.git --scratch /mnt/data/work --key /mnt/data/work/xeroth-atlas-preservation/proof-feed.key
