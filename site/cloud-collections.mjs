@@ -83,12 +83,14 @@ export async function storeCloud(req, env) {
   return Response.json(pointer);
 }
 export async function cloud(env, sp) {
-  const current = await env.ARCHIVE.get(head);
+  const current = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(head);
   if (!current) return { available: false, results: [] };
   const pointer = await current.json(),
     snapshot = sp.get("snapshot") || pointer.snapshot;
   insist(hash.test(snapshot), "Invalid cloud snapshot", 400);
-  const o = await env.ARCHIVE.get(prefix + snapshot + ".json");
+  const o = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(
+    prefix + snapshot + ".json",
+  );
   insist(o, "Unknown cloud inventory", 404);
   const { groups } = await o.json();
   const terms = (sp.get("q") || "").toLowerCase().split(/\s+/).filter(Boolean);

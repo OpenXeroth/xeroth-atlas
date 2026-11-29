@@ -126,6 +126,19 @@ def restore(upstream, disk):
         disk.put(key, data)
     replace("collections/cloud/current.json", cloud_pointer)
     stats["cloud_objects"] = cloud["objects"]
+    event = feed.get("event")
+    seen_events = set()
+    while event:
+        if not HEX.fullmatch(event) or event in seen_events:
+            raise ValueError("Invalid proof event chain")
+        seen_events.add(event)
+        key = "feeds/proof-events/" + event + ".json"
+        data = disk.get(key) if disk.path(key).exists() else upstream.get(key)
+        if digest(data) != event:
+            raise ValueError("Proof observation digest mismatch")
+        disk.put(key, data)
+        event = json.loads(data).get("previous")
+    stats["proof_event_batches"] = len(seen_events)
     replace(FEED, feed_bytes)
     replace(HEAD, pointer)
     return dict(

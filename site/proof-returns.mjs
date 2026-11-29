@@ -1,4 +1,4 @@
-import { insist } from "./record.mjs";
+import { insist, sha } from "./record.mjs";
 import { esc, heading, link, page, url } from "./views.mjs";
 const cache = new WeakMap();
 const key = "feeds/aether-proofs.json";
@@ -154,7 +154,25 @@ export async function syncReturns(req, env) {
     "Older feed",
     409,
   );
-  if (prior) feed.changes = compareReturns(await prior.json(), feed);
+  if (prior) {
+    const before = await prior.json();
+    let event = before.event || null;
+    async function retain(changes) {
+      if (!changes?.entries.length) return;
+      const body = JSON.stringify({ ...changes, previous: event });
+      event = await sha(body);
+      await env.ARCHIVE.put("feeds/proof-events/" + event + ".json", body, {
+        httpMetadata: {
+          contentType: "application/json",
+          cacheControl: "public,max-age=31536000,immutable",
+        },
+      });
+    }
+    if (!event) await retain(before.changes);
+    feed.changes = compareReturns(before, feed);
+    await retain(feed.changes);
+    if (event) feed.event = event;
+  }
   const stored = await env.ARCHIVE.put(key, JSON.stringify(feed), {
     customMetadata: { checked_at: feed.checked_at },
     onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
@@ -167,13 +185,13 @@ export async function syncReturns(req, env) {
   });
 }
 async function readFeed(env) {
-  const cached = cache.get(env.ARCHIVE);
+  const cached = cache.get(env.PUBLISHED_ARCHIVE || env.ARCHIVE);
   if (cached && Date.now() - cached.at < 30000) return cached.feed;
-  const object = await env.ARCHIVE.get(key);
+  const object = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(key);
   const feed = object
     ? await object.json()
     : { checked_at: null, aether_commit: null, rows: [] };
-  cache.set(env.ARCHIVE, { feed, at: Date.now() });
+  cache.set(env.PUBLISHED_ARCHIVE || env.ARCHIVE, { feed, at: Date.now() });
   return feed;
 }
 export async function proofsForSource(env, group, key, version) {
@@ -228,13 +246,28 @@ export async function proofReturns(env, params, id) {
       !feed.checked_at || Date.now() - Date.parse(feed.checked_at) > 7200000,
   };
   if (!id && params.get("view") === "changes") {
-    if (!feed.changes) return { ...meta, changes: null };
+    let changes = feed.changes;
+    const event = params.get("event");
+    if (event) {
+      insist(
+        /^[a-f0-9]{64}$/.test(event),
+        "Invalid proof change revision",
+        400,
+      );
+      const o = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(
+        "feeds/proof-events/" + event + ".json",
+      );
+      insist(o, "Unknown proof change revision", 404);
+      changes = await o.json();
+    }
+    if (!changes) return { ...meta, changes: null };
     const titles = new Map(feed.rows.map((r) => [r.id, r.title]));
     return {
       ...meta,
       changes: {
-        ...feed.changes,
-        entries: feed.changes.entries.map((e) => ({
+        ...changes,
+        history: event ? changes.previous : feed.event || null,
+        entries: changes.entries.map((e) => ({
           ...e,
           title: titles.get(e.id) || null,
         })),
@@ -334,6 +367,14 @@ export function returnPage(data, params) {
     return page(
       "Proof changes",
       heading("Proof changes") +
+        (delta?.history
+          ? "<p>" +
+            link(
+              "/proof-returns?view=changes&event=" + delta.history,
+              "Browse retained status changes",
+            ) +
+            "</p>"
+          : "") +
         (delta
           ? "<p>From " +
             esc(delta.from) +

@@ -156,7 +156,7 @@ export async function workRoute(env, u) {
       t.atlas_id,
       (number - 1) * 12,
     );
-    const raw = await env.ARCHIVE.get(historyKey);
+    const raw = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(historyKey);
     const historical = raw ? (await raw.json()).reviews[id] : null;
     return response({
       task_id: id,
@@ -231,7 +231,7 @@ export async function workRoute(env, u) {
 }
 
 export async function legacyCatalogue(env, u) {
-  const object = await env.ARCHIVE.get(historyKey);
+  const object = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(historyKey);
   insist(object, "The historical catalogue is awaiting recovery", 503);
   const sp = u.searchParams,
     words = (sp.get("q") || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -348,7 +348,7 @@ export async function catalogueEntry(env, u) {
     )
   )
     return null;
-  const obj = await env.ARCHIVE.get(historyKey);
+  const obj = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(historyKey);
   if (!obj) return null;
   const row = (await obj.json()).catalogue.find(
     (r) => new URL(r.url).pathname === u.pathname,

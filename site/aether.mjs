@@ -8,14 +8,17 @@ const cached = new Map();
 const spaces = new WeakMap();
 let space = 0;
 function keyFor(env, hash) {
-  if (!spaces.has(env.ARCHIVE)) spaces.set(env.ARCHIVE, ++space);
-  return spaces.get(env.ARCHIVE) + ":" + hash;
+  if (!spaces.has(env.PUBLISHED_ARCHIVE || env.ARCHIVE))
+    spaces.set(env.PUBLISHED_ARCHIVE || env.ARCHIVE, ++space);
+  return spaces.get(env.PUBLISHED_ARCHIVE || env.ARCHIVE) + ":" + hash;
 }
 async function object(env, hash, cache = false) {
   insist(hex(hash), "Invalid corpus snapshot", 400);
   const k = keyFor(env, hash);
   if (cache && cached.has(k)) return cached.get(k);
-  const o = await env.ARCHIVE.get(prefix + hash + ".gz");
+  const o = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(
+    prefix + hash + ".gz",
+  );
   insist(o, "Corpus object unavailable", 404);
   const data = await new Response(
     o.body.pipeThrough(new DecompressionStream("gzip")),
@@ -27,6 +30,7 @@ async function object(env, hash, cache = false) {
   return data;
 }
 export async function syncCorpus(req, env, path) {
+  env = { ...env, PUBLISHED_ARCHIVE: null };
   insist(
     env.PROOF_FEED_KEY &&
       req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
@@ -143,7 +147,9 @@ export async function syncCorpus(req, env, path) {
   return Response.json({ stored: m[1] });
 }
 async function catalogue(env, pin) {
-  const head = pin ? null : await env.ARCHIVE.head(headKey);
+  const head = pin
+    ? null
+    : await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).head(headKey);
   const snapshot = pin || head?.customMetadata?.snapshot;
   if (!snapshot) return null;
   const m = await object(env, snapshot, true);
@@ -153,7 +159,10 @@ async function catalogue(env, pin) {
     404,
   );
   const observation =
-    !pin && (await env.ARCHIVE.get(prefix + "observation.json"));
+    !pin &&
+    (await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get(
+      prefix + "observation.json",
+    ));
   const o = observation ? await observation.json() : null;
   const checked_at =
     o?.snapshot === snapshot

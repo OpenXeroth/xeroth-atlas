@@ -375,9 +375,6 @@ async function site(req, env, ctx) {
         link("/collections", "Research collections") +
         "</h2>" +
         coverage(d) +
-        "<p>" +
-        link("/cloud-collections", "Cloud research and evidence inventory") +
-        "</p>" +
         "<h2>" +
         link("/explore", "Atlas publications") +
         "</h2>" +
