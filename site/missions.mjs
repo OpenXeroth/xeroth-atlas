@@ -20,6 +20,7 @@ import {
   words,
 } from "./record.mjs";
 import { questionReview } from "./question-review.mjs";
+import { aetherRecord } from "./aether.mjs";
 import {
   esc,
   url,
@@ -134,6 +135,13 @@ function readMilestones(d) {
   });
 }
 
+function searchedAt(value) {
+  if (!value) return now().slice(0, 10) + "T00:00:00Z";
+  const t = new Date(value);
+  insist(!isNaN(t) && t <= new Date(Date.now() + 864e5), "Invalid search date");
+  return t.toISOString().replace(/\.\d+Z$/, "Z");
+}
+
 // The fields of a proposal, exactly as they will be reviewed. The anchor is
 // the Atlas record the mission starts from, or a newly cited public source.
 export async function proposalFields(env, d, a, resolveTarget, citedSource) {
@@ -146,13 +154,15 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     : (await resolveTarget(env, d.target, d.revision)).record;
   const related = [];
   for (const id of lines(d.related, "related record", false, 12)) {
+    // A record published in Atlas, or a record of the research collections.
     const row = await first(
       env,
       "SELECT r.id,r.revision FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
       id,
     );
-    insist(row, "Unknown related Atlas record " + id, 422);
-    related.push(pin(row));
+    const current = row || (await aetherRecord(env, id))?.record;
+    insist(current, "Unknown related Atlas record " + id, 422);
+    related.push(pin(current));
   }
   insist(
     opportunityClasses.includes(d.opportunity_class),
@@ -184,7 +194,8 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
       importance: words(d.importance, "why it matters", 3000),
       known_results: lines(d.known, "known result"),
       prior_work_search: {
-        searched_at: now().replace(/\.\d+Z$/, "Z"),
+        // The date the proposer ran the search; today at midnight UTC unless given.
+        searched_at: searchedAt(d.prior_searched_at),
         sources: lines(d.prior_sources, "prior-work source").map(external),
         queries: lines(d.prior_queries, "prior-work query"),
         scope: words(d.prior_scope, "scope of the prior-work search", 2000),
@@ -228,6 +239,7 @@ export async function acceptedMission(
   editor,
   assessment,
   reason,
+  resolveTarget,
 ) {
   const reviewed = JSON.parse(assessment.body);
   const sources = f.new_source
@@ -249,16 +261,13 @@ export async function acceptedMission(
             correspondence: "Atlas record the mission starts from",
           },
         ];
-  const relatedRecords = [];
+  const relatedRecords = [],
+    imports = [];
   for (const r of f.related || []) {
-    const row = await first(
-      env,
-      "SELECT body FROM revisions WHERE id=? AND revision=?",
-      r.id,
-      r.revision,
-    );
-    insist(row, "A related record is missing", 409);
-    relatedRecords.push(JSON.parse(row.body));
+    const resolved = await resolveTarget(env, r.id, r.revision);
+    relatedRecords.push(resolved.record);
+    for (const change of resolved.imports)
+      if (!imports.some((x) => x.r.id === change.r.id)) imports.push(change);
   }
   const digest = await sha("mission:" + draft.id + ":" + draft.nonce);
   const q = await make(
@@ -327,6 +336,7 @@ export async function acceptedMission(
       .slice(0, 1500),
   });
   return [
+    ...imports,
     {
       r: q,
       base: null,

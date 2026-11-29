@@ -777,10 +777,14 @@ export async function action(req, env, path, d, ctx) {
       a,
       assessment,
       reason,
+      resolveTarget,
     );
     const pid = await publish(
       env,
-      [...imports, ...changes],
+      [
+        ...imports,
+        ...changes.filter((c) => !imports.some((x) => x.r.id === c.r.id)),
+      ],
       [],
       await sha("accepted:" + draft.id + ":" + draft.nonce),
       (p) => [
@@ -795,7 +799,11 @@ export async function action(req, env, path, d, ctx) {
     );
     ctx.waitUntil(flush(env));
     return {
-      data: { status: "accepted", publication: pid, record: pin(changes[0].r) },
+      data: {
+        status: "accepted",
+        publication: pid,
+        record: pin(changes.find((c) => c.r.kind === "question").r),
+      },
     };
   }
   const time = now(),

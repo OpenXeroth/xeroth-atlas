@@ -29,6 +29,8 @@ def main():
     p.add_argument("--origin", default="http://127.0.0.1:8793")
     p.add_argument("--config", default=str(ROOT / "site/wrangler.json"))
     p.add_argument("--secrets")
+    p.add_argument("--anchor", help="ID of a research collection record to start the mission from")
+    p.add_argument("--related", help="ID of a research collection record named as related")
     args = p.parse_args()
     base = args.origin.rstrip("/")
     host = urlsplit(base).hostname
@@ -65,7 +67,11 @@ def main():
              "--command", f"UPDATE desk_accounts SET role='editor' WHERE id='{account['id']}'"],
             cwd=ROOT / "site", check=True, capture_output=True)
 
-    anchor = request("/api/v1/records?kind=statement")["results"][0]
+    anchor = (
+        request("/api/v1/records/" + quote(args.anchor, safe=""))["record"]
+        if args.anchor
+        else request("/api/v1/records?kind=statement")["results"][0]
+    )
     proposal = dict(
         target=anchor["id"], revision=anchor["revision"],
         title="Does the normalized profile error vanish linearly in the gain variation?",
@@ -90,6 +96,7 @@ def main():
         resources="Laptop CPU",
         limits="Positive gains, e below one.",
         proposer_kind="person",
+        related=args.related or "",
         assistance="Integration exercise; no assistant.",
     )
     act("mission-preview", {**proposal, "milestone1_evidence": "telepathy"}, key=proposer, expected=422)
@@ -108,6 +115,8 @@ def main():
                               "decision": "accepted", "reason": "Published as a mission."}, key=editor)
     mission_id = accepted["record"]["id"]
     m = request("/api/v1/missions/" + quote(mission_id, safe=""))
+    if args.related:
+        assert any(r["id"] == args.related for r in m["relations"]), m["relations"]
     assert m["disposition"] == "available" and len(m["milestones"]) == 2, m
     assert any(x["id"] == mission_id for x in request("/api/v1/missions?disposition=available")["results"])
     assert b"Two-pixel bound" in request("/missions/" + quote(mission_id, safe=""), raw=True)
