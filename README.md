@@ -31,7 +31,7 @@ For each output pixel, the observed mean transmission amplitude equals the true 
 
 The independent algebra example credits @wamlart for its statement and solution. Its exported statement contains a proof placeholder. The solution has its own identity and checksum. [Original theorem](https://prove2.me/theorems/8684af4e-46ad-44de-929e-2e7646efff8f)
 
-[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Specification](docs/specification.md) · [Origin and rights](NOTICE)
+[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Migration audit](docs/migration-status.md) · [Specification](docs/specification.md) · [Origin and rights](NOTICE)
 
 ## Public service
 
