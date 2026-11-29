@@ -1,5 +1,5 @@
 import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
-import { historicalDesk } from "./historical-desk.mjs";
+import { historicalDesk, caseService } from "./historical-desk.mjs";
 import {
   workRoute,
   taskList,
@@ -165,7 +165,7 @@ async function site(req, env, ctx) {
   }
   if (/^\/history\/api\/(catalogue|work(?:\/[a-z0-9-]+\/reviews)?)$/.test(p)) {
     insist(["GET", "HEAD"].includes(req.method), "Read-only case index", 405);
-    return env.CASE_DESK.fetch(
+    return caseService(env).fetch(
       new Request("https://aether.xeroth.ai" + p.slice(8) + u.search, {
         method: req.method,
       }),

@@ -110,4 +110,6 @@ The nightly cloud source inventory reads object metadata for `aether-xeroth-memo
 
 The restricted preview reads the published research corpus through its `PUBLISHED_ARCHIVE` binding. Native preview publications and private workflow exercises use separate storage. Proof synchronisation retains changed observations in a hash-linked history. The latest observation reports its check time even when nothing changed. Independent recovery follows the retained change history.
 
+The restricted preview binds `CASE_PREVIEW_DESK` and `CASE_PREVIEW_OPERATIONS` to the private research service deployed with `site/wrangler.preview.json`. Its case writer belongs to the preview Worker and contains synthetic records only. Production case bindings are absent. Restore tests can authenticate an exercise account, revoke it and remove it through the isolated operator entrypoint.
+
 The private backup supports `--independent-directory`. The operator’s scheduled job keeps one verified recovery archive on the FileVault-protected Mac. It contains both database restores and each attachment referenced by a current or revised contribution. A failed backup leaves the previous local recovery file in place.

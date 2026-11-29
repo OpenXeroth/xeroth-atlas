@@ -72,12 +72,11 @@ export async function caseOperation(req, env, action) {
   );
   const obj = env.CASE_WRITER.getByName("atlas-scientific-cases");
   if (action === "operate") {
-    insist(
-      !env.PREVIEW_KEY && env.CASE_OPERATIONS,
-      "Case administration unavailable",
-      503,
-    );
-    return env.CASE_OPERATIONS.perform(await req.json());
+    const operations = env.PREVIEW_KEY
+      ? env.CASE_PREVIEW_OPERATIONS
+      : env.CASE_OPERATIONS;
+    insist(operations, "Case administration unavailable", 503);
+    return operations.perform(await req.json());
   }
   if (action === "backup") return obj.snapshot();
   insist(

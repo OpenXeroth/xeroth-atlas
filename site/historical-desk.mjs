@@ -15,6 +15,11 @@ export function deskLink(href, source) {
   if (!routes.test(u.pathname)) return u.pathname === "/" ? "/" : u.href;
   return mount + u.pathname + u.search + u.hash;
 }
+export function caseService(env) {
+  const service = env.PREVIEW_KEY ? env.CASE_PREVIEW_DESK : env.CASE_DESK;
+  insist(service, "Case desk unavailable", 503);
+  return service;
+}
 export async function historicalDesk(req, env) {
   const u = new URL(req.url),
     path = u.pathname.slice(mount.length) || "/review-desk";
@@ -32,10 +37,8 @@ export async function historicalDesk(req, env) {
       "Cross-origin write refused",
       403,
     );
-    // The restricted preview has no access to the production case writer.
-    insist(!env.PREVIEW_KEY, "Case changes use the production desk", 403);
   }
-  insist(env.CASE_DESK, "Case desk unavailable", 503);
+  const service = caseService(env);
   const source = new URL(oldOrigin);
   source.pathname = path;
   source.search = u.search;
@@ -52,21 +55,22 @@ export async function historicalDesk(req, env) {
     ?.split(/;\s*/)
     .find((x) => x.startsWith(session + "="))
     ?.slice(session.length + 1);
-  if (!env.PREVIEW_KEY && /^[a-f0-9]{64}$/.test(token))
+  if (/^[a-f0-9]{64}$/.test(token))
     headers.set("cookie", "__Host-aether_desk=" + token);
   if (post) headers.set("origin", oldOrigin);
-  const original = await env.CASE_DESK.fetch(
+  const original = await service.fetch(
     new Request(source, {
       method: req.method,
       headers,
       body: post ? req.body : null,
+      duplex: "half",
       redirect: "manual",
     }),
   );
   const result = new Response(original.body, original);
   const cookie = result.headers.get("set-cookie");
   result.headers.delete("set-cookie");
-  if (cookie && !env.PREVIEW_KEY) {
+  if (cookie) {
     const key = /^__Host-aether_desk=([a-f0-9]{64}|);/.exec(cookie);
     if (key)
       result.headers.set(
