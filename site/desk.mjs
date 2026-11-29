@@ -26,6 +26,9 @@ import {
   acceptedMission,
   submittedMilestone,
   crewAction,
+  recordPins,
+  earlierResults,
+  reviewLabel,
 } from "./missions.mjs";
 export async function account(req, env) {
   const auth =
@@ -181,6 +184,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
+  const buildsOn = await recordPins(env, d.builds_on, "earlier Atlas result");
+  if (buildsOn.length) fields.builds_on = buildsOn;
   const milestone = submittedMilestone(target, d);
   if (milestone) {
     insist(
@@ -767,6 +772,15 @@ export async function action(req, env, path, d, ctx) {
     409,
   );
   const f = JSON.parse(draft.proposal);
+  const reviewed = JSON.parse(assessment.body);
+  // Missions, milestone evidence and a mission's outcome are published only on
+  // an assessment by someone other than the submitter.
+  insist(
+    !(f.mode === "mission" || f.milestone || d.disposition) ||
+      (assessment.reviewer !== draft.owner && reviewed.basis !== "self"),
+    "This needs an assessment by someone other than the submitter",
+    422,
+  );
   const { record: t, imports } = await submissionTarget(env, f);
   if (f.mode === "mission") {
     const changes = await acceptedMission(
@@ -808,6 +822,8 @@ export async function action(req, env, path, d, ctx) {
   }
   const time = now(),
     id = () => crypto.randomUUID();
+  const earlier = await earlierResults(env, f.builds_on, resolveTarget);
+  const decided = { ...status, review: reviewLabel(reviewed.basis) };
   const c = {
     created_at: time,
     title: f.title,
@@ -827,6 +843,9 @@ export async function action(req, env, path, d, ctx) {
         t,
         d.disposition === "answered" ? "answers" : "explores",
         "revision investigated",
+      ),
+      ...earlier.records.map((r) =>
+        edge(r, "requires", "earlier result this evidence builds on"),
       ),
     ],
     artifacts: [],
@@ -894,7 +913,6 @@ export async function action(req, env, path, d, ctx) {
       );
     }
   }
-  const reviewed = JSON.parse(assessment.body);
   const decision = await make(
     "review_decision",
     "urn:xeroth-atlas:review_decision:" + id(),
@@ -926,6 +944,7 @@ export async function action(req, env, path, d, ctx) {
           previous: d.previous_question_review,
           reason: d.question_reason || reason,
           inspected: reviewed.inspected,
+          basis: reviewed.basis,
         },
         investigation,
       )
@@ -934,8 +953,9 @@ export async function action(req, env, path, d, ctx) {
     env,
     [
       ...imports,
-      { r: investigation, base, status },
-      { r: decision, base: null, status },
+      ...earlier.imports.filter((x) => !imports.some((y) => y.r.id === x.r.id)),
+      { r: investigation, base, status: decided },
+      { r: decision, base: null, status: decided },
       ...(outcome ? [outcome] : []),
     ],
     [],
