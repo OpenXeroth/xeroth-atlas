@@ -1,3 +1,4 @@
+import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
@@ -164,7 +165,7 @@ export async function query(env, path, params) {
     let r = await current(id, sub === "revisions" ? rev : null);
     if (
       group === "records" &&
-      (!r || r.record.content.provenance.origin === "migrated_aether") &&
+      (!r || fromResearchRegister(r.record.content.provenance)) &&
       (!sub || sub !== "revisions" || !r || params.has("corpus_snapshot"))
     ) {
       const source = await aetherRecord(
@@ -211,8 +212,7 @@ export async function query(env, path, params) {
       }
       if (changes.length) {
         r.changed_aether_sources = changes;
-        r.support =
-          "A source revision has changed. Revalidation is required.";
+        r.support = "A source revision has changed. Revalidation is required.";
       }
     }
     if (!r && ["records", "proofs"].includes(group)) {

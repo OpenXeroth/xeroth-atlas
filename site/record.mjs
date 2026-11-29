@@ -178,3 +178,10 @@ export function markdown(r, view = {}) {
 
 export const catalogueControl = (env) =>
   env.CATALOGUE_CONTROL ? { ...env, DB: env.CATALOGUE_CONTROL } : env;
+
+export function fromResearchRegister(provenance) {
+  return (
+    provenance.origin === "migrated_aether" ||
+    provenance.tool_version === "atlas-research/1"
+  );
+}

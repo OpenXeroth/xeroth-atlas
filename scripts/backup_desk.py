@@ -190,7 +190,8 @@ def run(config, directory):
     with tempfile.TemporaryDirectory() as tmp:
         staging = Path(tmp) if directory else None
         result = backup(config, staging)
-        if settings.get("vars", {}).get("CASE_DB_NAME"):
+        case_vars = settings.get("vars", {})
+        if case_vars.get("CASE_STATE") == "active" or case_vars.get("CASE_DB_NAME"):
             from backup_cases import backup_cases
 
             bucket = next(
@@ -199,7 +200,7 @@ def run(config, directory):
                 if r["binding"] == "STAGING"
             )
             result["cases"] = backup_cases(
-                config, settings["vars"]["CASE_DB_NAME"], bucket, staging
+                config, case_vars.get("CASE_DB_NAME"), bucket, staging
             )
         if directory:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)

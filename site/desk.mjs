@@ -1,3 +1,4 @@
+import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -46,10 +47,7 @@ async function resolveTarget(env, id, revision) {
     "SELECT r.body FROM revisions r JOIN heads USING(id,revision) WHERE id=?",
     id,
   );
-  if (
-    !head ||
-    JSON.parse(head.body).content.provenance.origin === "migrated_aether"
-  ) {
+  if (!head || fromResearchRegister(JSON.parse(head.body).content.provenance)) {
     const aether = await aetherRecord(env, id);
     if (aether) {
       const base = head && JSON.parse(head.body).revision;

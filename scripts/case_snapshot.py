@@ -60,3 +60,23 @@ def write_sql(snapshot):
     if read_sql(packed) != snapshot:
         raise ValueError("Case recovery differs from the writer snapshot")
     return packed
+
+
+if __name__ == "__main__":
+    import argparse
+    import zipfile
+
+    from native_operator import call
+
+    parser = argparse.ArgumentParser(
+        description="Restore and verify cases in an empty Atlas case writer"
+    )
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--recovery", required=True, help="Private desk-recovery.zip")
+    args = parser.parse_args()
+    with zipfile.ZipFile(args.recovery) as recovery:
+        source = read_sql(recovery.read("cases.sql.gz"))
+    receipt = call(args.config, "cases-migrate", source)
+    if call(args.config, "cases-backup") != source:
+        raise RuntimeError("Restored case writer differs from the recovery copy")
+    print("Verified case data and schema", receipt["digest"])

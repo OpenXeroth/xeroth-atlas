@@ -13,6 +13,7 @@ import sys
 from urllib.request import Request, urlopen
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
+RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
 CURRENT = (
     "research",
     "cards",
@@ -220,6 +221,39 @@ def project(root, commit, paper_index, store, previous_titles=None):
     totals = Counter()
     theorem_sources = defaultdict(list)
     files = paths(root, commit, (*CURRENT, "aether2/records", "lean-agent/captain"))
+    changed_since_handoff = set()
+    if (
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                root,
+                "merge-base",
+                "--is-ancestor",
+                RESEARCH_HANDOFF,
+                commit,
+            ],
+            check=False,
+        ).returncode
+        == 0
+    ):
+        changed_since_handoff = set(
+            subprocess.check_output(
+                [
+                    "git",
+                    "-C",
+                    root,
+                    "diff",
+                    "--no-renames",
+                    "--name-only",
+                    "-z",
+                    RESEARCH_HANDOFF,
+                    commit,
+                ]
+            )
+            .decode()
+            .split("\0")
+        )
     archived = paths(root, ARCHIVE, HISTORIC)
 
     def group(slug, family, title):
@@ -264,6 +298,12 @@ def project(root, commit, paper_index, store, previous_titles=None):
             title=title,
             fields=fields,
         )
+        if (
+            path in changed_since_handoff
+            and files.get(path) == oid
+            and groups[slug]["family"] != "Aether1 archive"
+        ):
+            rows[slug][key]["source_project"] = "atlas"
         totals[kind] += 1
 
     def textof(path):

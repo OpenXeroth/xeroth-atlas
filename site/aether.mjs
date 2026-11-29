@@ -230,11 +230,17 @@ export async function aetherRecord(env, id, revision, pin) {
   const r = await rowAt(env, g, s.slice(24));
   if (!r || sourceId(g, r) !== id) return null;
   const f = r.fields;
+  const atlasResearch = r.source_project === "atlas";
+  const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
+  const origin = atlasResearch ? "native_atlas" : "migrated_aether";
   const locator = r.path;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, cat.snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite =
-    "https://api.github.com/repos/OpenXeroth/aether/git/blobs/" + r.blob;
+    "https://api.github.com/repos/OpenXeroth/" +
+    (atlasResearch ? "xeroth-atlas-research" : "aether") +
+    "/git/blobs/" +
+    r.blob;
   const fullBody =
     Object.entries(f)
       .map(
@@ -245,38 +251,47 @@ export async function aetherRecord(env, id, revision, pin) {
   const body =
     fullBody.length > 60000
       ? fullBody.slice(0, 60000).toWellFormed() +
-        "\n\n[Excerpt. The full account is in the Aether collection.]"
+        "\n\n[Excerpt. The full account is in the " +
+        owner +
+        " collection.]"
       : fullBody;
   const record = await make("source", id, {
     created_at: null,
     title: r.title,
     body,
-    authors: [{ name: "Aether", role: "Source collection" }],
+    authors: [{ name: owner, role: "Source collection" }],
     contributors: [],
     sources: [
-      { url: cite, version: r.blob, locator, correspondence: "Aether source" },
+      {
+        url: cite,
+        version: r.blob,
+        locator,
+        correspondence: owner + " source",
+      },
     ],
     relations: [],
     artifacts: [],
     supersedes: [],
     licensing:
-      "CC BY 4.0 for original Aether prose. Referenced material retains its source terms.",
+      "CC BY 4.0 for original " +
+      owner +
+      " prose. Referenced material retains its source terms.",
     field: g.family,
     citation: locator,
     version: r.blob,
     provenance: {
-      origin: "migrated_aether",
+      origin,
       snapshot: r.blob,
       locator,
-      tool_version: "aether-corpus/1",
-      assistance: "Recorded by Aether",
+      tool_version: atlasResearch ? "atlas-research/1" : "aether-corpus/1",
+      assistance: "Recorded by " + owner,
     },
   });
   if (revision && revision !== record.revision) return null;
   return {
     record,
     status: {
-      origin: "migrated_aether",
+      origin,
       publication: "imported_public_record",
       atlas_proof_check: "not_requested",
       source_correspondence: "not_reviewed",
