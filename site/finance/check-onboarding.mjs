@@ -39,6 +39,7 @@ try {
       );
     });
     assert.ok(r.ok(), "HTTP " + r.status() + " for " + route);
+    if (route === "/finance/logout") return; // The UI immediately navigates away.
     return r.json();
   };
   await page.goto(base + "/finance");
