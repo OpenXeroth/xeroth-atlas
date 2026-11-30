@@ -122,8 +122,22 @@ export class AtlasFinance extends DurableObject {
     }
     const session = await this.sessionFor(digest);
     const owner = session?.owner;
-    if (route.startsWith("identity/"))
-      return providerRoute(this, route, req, b, session, digest);
+    if (route.startsWith("identity/")) {
+      if (route !== "identity/google/callback")
+        return providerRoute(this, route, req, b, session, digest);
+      try {
+        return await providerRoute(this, route, req, b, session, digest);
+      } catch {
+        return new Response(null, {
+          status: 303,
+          headers: {
+            Location: "/account?google=retry",
+            "Cache-Control": "no-store",
+            "Set-Cookie": setCookie("__Host-atlas_oauth", "", 0, "Lax"),
+          },
+        });
+      }
+    }
     if (route === "start" && req.method === "POST") {
       requireValue(!owner, "Sign out before creating another account");
       const result = await deskAction(
@@ -235,9 +249,9 @@ export class AtlasFinance extends DurableObject {
     if (route === "statement") {
       const rows = db.sql
         .exec(
-          "SELECT value FROM objects WHERE kind='response' AND substr(id,1,?)=? ORDER BY rowid",
-          owner.length + 1,
+          "SELECT value FROM objects WHERE kind='response' AND id>=? AND id<? ORDER BY rowid",
           owner + ":",
+          owner + ";",
         )
         .toArray();
       const sales = rows
@@ -548,6 +562,8 @@ export class AtlasFinance extends DurableObject {
         );
         requireValue(
           invited &&
+            (!sessionId ||
+              db.get("session", sessionId)?.owner === invited.owner) &&
             !invited.used &&
             (!invited.origin || invited.origin === origin) &&
             (recovery || invited.expires > now),
@@ -734,6 +750,8 @@ export class AtlasFinance extends DurableObject {
       const item = db.get(b.kind === "award" ? "award" : "withdrawal", b.id);
       requireValue(item, "Unknown instruction");
       return {
+        period:
+          b.kind === "award" ? (db.get("offer", item.slot)?.period ?? 0) : null,
         allowed:
           available(db, item.owner) &&
           item.status === (b.kind === "award" ? "approved" : "pending"),
@@ -1093,6 +1111,26 @@ export class AtlasFinance extends DurableObject {
           .map((r) => JSON.parse(r.value)),
       };
     }
+    if (route === "operator/audit-snapshot")
+      return this.atomic(() => {
+        const tables = {};
+        for (const table of ["accounts", "journal", "orders", "fills"]) {
+          const rows = db.sql
+            .exec("SELECT * FROM " + table + " ORDER BY rowid LIMIT 20001")
+            .toArray();
+          requireValue(
+            rows.length <= 20000,
+            "Export this larger ledger in pages before taking a snapshot",
+          );
+          tables[table] = rows;
+        }
+        return {
+          chainId: CHAIN,
+          tables,
+          liabilities: db.liabilities(),
+          at: Date.now(),
+        };
+      });
     if (route === "operator/liabilities")
       return this.atomic(() => db.liabilities());
     throw Error("Unknown operator command");

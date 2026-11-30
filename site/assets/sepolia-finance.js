@@ -1,4 +1,9 @@
 const el = (id) => document.getElementById(id);
+if (new URL(location.href).searchParams.get("google") === "retry") {
+  el("message").textContent =
+    "Google sign-in was cancelled or could not be completed. For a first visit, choose Create an Atlas account and enter a research name. To link an existing account, sign in with its passkey first.";
+  history.replaceState(null, "", "/account");
+}
 let sale, account, config;
 function human(atomic, places) {
   const s = String(atomic).padStart(places + 1, "0");
@@ -531,11 +536,17 @@ for (const [button, operation] of [
     if (r.message) el("message").textContent = r.message;
     else await refresh();
   });
-const options = await api("identity/options");
-el("provider-section").hidden = !options.google && !options.email;
-el("google").hidden = !options.google;
-el("email-options").hidden = !options.email;
-config = await api("status");
 try {
-  await refresh();
-} catch {}
+  const options = await api("identity/options");
+  el("provider-section").hidden = !options.google && !options.email;
+  el("google").hidden = !options.google;
+  el("email-options").hidden = !options.email;
+  config = await api("status");
+  try {
+    await refresh();
+  } catch (e) {
+    if (!e.message.startsWith("Sign in")) throw e;
+  }
+} catch (e) {
+  el("message").textContent = e.message;
+}

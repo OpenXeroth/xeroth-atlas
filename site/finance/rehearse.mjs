@@ -15,11 +15,22 @@ const local = process.argv.includes("--local"),
   prepareOnly = process.argv.includes("--prepare");
 const privateDir = path.join(os.homedir(), ".config/xeroth-atlas/sepolia");
 const publicRun = process.env.ATLAS_SEPOLIA_RUN;
-if (publicRun && !/^[a-z0-9-]{3,60}$/.test(publicRun)) throw Error("Invalid public run name");
-const base = local ? "http://localhost:8893" : publicRun ? "https://atlas-sepolia.xeroth.ai" : "https://xeroth-atlas-sepolia.graham-8a8.workers.dev";
-const dir = local ? path.resolve(process.env.ATLAS_SEPOLIA_FIXTURE || path.join(root,".generated/sepolia-rehearsal"))
-  : publicRun ? path.join(privateDir,"rehearsals",publicRun) : privateDir;
-if (!local && publicRun) fs.mkdirSync(dir,{recursive:true,mode:0o700});
+if (publicRun && !/^[a-z0-9-]{3,60}$/.test(publicRun))
+  throw Error("Invalid public run name");
+const base = local
+  ? "http://localhost:8893"
+  : publicRun
+    ? "https://atlas-sepolia.xeroth.ai"
+    : "https://xeroth-atlas-sepolia.graham-8a8.workers.dev";
+const dir = local
+  ? path.resolve(
+      process.env.ATLAS_SEPOLIA_FIXTURE ||
+        path.join(root, ".generated/sepolia-rehearsal"),
+    )
+  : publicRun
+    ? path.join(privateDir, "rehearsals", publicRun)
+    : privateDir;
+if (!local && publicRun) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const installation = local ? dir : privateDir;
 const statefile = path.join(dir, "journey.json");
 const state = fs.existsSync(statefile)
@@ -47,7 +58,9 @@ const rpc = new JsonRpcProvider(url, undefined, {
   pollingInterval: 1000,
 });
 const signer = new Wallet(
-  JSON.parse(fs.readFileSync(path.join(installation, "operator.json"))).privateKey,
+  JSON.parse(
+    fs.readFileSync(path.join(installation, "operator.json")),
+  ).privateKey,
   rpc,
 );
 assert.equal((await rpc.getNetwork()).chainId, 84532n);

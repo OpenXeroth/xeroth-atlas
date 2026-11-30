@@ -146,7 +146,10 @@ async function bindIdentity(service, provider, profile, flow, idToken) {
     digest = await sha(raw);
   service.atomic(() => {
     const other = db.get("identity", id);
-    requireValue(!other || other.owner === owner, "Sign-in already linked");
+    requireValue(
+      existing ? other?.owner === owner : !other || other.owner === owner,
+      "Sign-in link changed",
+    );
     db.put("identity", id, { provider, owner, email: profile.email });
     db.put("new-provider", id, null);
     newSession(

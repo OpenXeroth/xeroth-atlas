@@ -45,6 +45,7 @@ const token = new Contract(
   m.token,
   [
     "function back(bytes32,uint256)",
+    "function boundaries(uint256) view returns(uint256)",
     "function balanceOf(address) view returns(uint256)",
   ],
   owner,
@@ -55,14 +56,28 @@ const pool = {
   USDC: new Contract(m.cash, abi, owner),
 };
 async function runOne(id, method, args, route, body) {
-  const permitted = async () =>
-    !fs.existsSync(path.join(state, "PAUSED")) &&
-    (
-      await op("can-settle", {
-        kind: route === "back" ? "award" : "withdrawal",
-        id: body.id,
-      })
-    ).allowed;
+  const permitted = async () => {
+    if (fs.existsSync(path.join(state, "PAUSED"))) return false;
+    const instruction = await op("can-settle", {
+      kind: route === "back" ? "award" : "withdrawal",
+      id: body.id,
+    });
+    if (!instruction.allowed) return false;
+    if (route === "back") {
+      const period = instruction.period;
+      const [from, to, head] = await Promise.all([
+        token.boundaries(period),
+        token.boundaries(period + 1),
+        rpc.getBlock("latest"),
+      ]);
+      if (BigInt(head.timestamp) < from || BigInt(head.timestamp) + 120n >= to)
+        throw Error(
+          "Release reservation requires period reconciliation before signing " +
+            id,
+        );
+    }
+    return true;
+  };
   const file = path.join(state, id + ".json");
   let raw;
   if (fs.existsSync(file)) raw = JSON.parse(fs.readFileSync(file)).raw;
@@ -117,7 +132,11 @@ try {
       "paid",
       { id: w.id },
     );
-  if (!pending.awards.length && !pending.payments.length) {
+  if (
+    !pending.awards.length &&
+    !pending.payments.length &&
+    !process.argv.includes("--only-pending")
+  ) {
     const debts = await op("liabilities", {});
     const cash = new Contract(
       USDC,

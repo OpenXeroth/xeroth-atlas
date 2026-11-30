@@ -1,6 +1,6 @@
 # One Atlas account for research and Xeroth payments
 
-Design for implementation, 30 November 2026. All payment acceptance tests use Base Sepolia.
+Integration design, 30 November 2026. The [Sepolia account runbook](sepolia-accounts.md) records the deployed features, operator setup, test evidence and outstanding device checks. All payment acceptance tests use Base Sepolia.
 
 A researcher should sign in once, see their papers, missions, awards and statements under the same research name, and choose a display currency. They can earn and sell before they have a wallet. Connecting a wallet becomes necessary when they fund a bid or choose where to withdraw. An agent running their inference can submit work with a limited key. Only the account owner can manage sign-in methods or authorize a sale or withdrawal.
 

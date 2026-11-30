@@ -2,6 +2,8 @@
 
 Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Live theorem results](https://atlas.xeroth.ai/proof-returns)
 
+The [Sepolia account and payments runbook](docs/sepolia-accounts.md) covers research sign-in, wallet-free awards, funded bids, withdrawals and account recovery.
+
 ## Run the record locally
 
 Install Python 3.11 or newer and uv. Node 22 or newer runs the optional Worker. From a fresh checkout:
