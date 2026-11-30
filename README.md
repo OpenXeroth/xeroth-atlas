@@ -44,3 +44,5 @@ Atlas references the pinned Formalpedia export for ordinary records and proofs. 
 The [Aether inventory](examples/aether-inventory.json) counts the historical paper record files at the migration commit. The [optics migration](examples/migration-result.json) and [acoustics migration](examples/gaussian-migration-result.json) identify individual conversions and exclusions.
 
 [Base Sepolia research payments, setup and verified receipt](docs/sepolia-payments.md)
+
+[Atlas account integration plan](docs/account-integration.md)

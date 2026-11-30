@@ -75,3 +75,5 @@ Use a clean checkout, a recent Node version with `node:sqlite`, Python with the 
 The exercise uses synthetic evidence, a test buyer and a separate reviewer account controlled by the same runner. It verifies the payment path. Judging researchers' scientific independence and the quality of submissions still belongs to the research process. The test runner uses a virtual passkey and a test signing wallet. A human can enrol a device passkey on the public site.
 
 The operator controls award approval and both test vaults with a single test signing key. The signer runs on demand and holds test ETH for gas. This deployment exercises the initial five-year schedule. Mainnet custody, signer separation, longer schedules, disaster recovery and production-scale settlement remain outside this deployment.
+
+The [Atlas account integration plan](account-integration.md) describes Google sign-in, email and password recovery, migrating existing owner IDs, multi-device wallet connections, permissions and acceptance tests.
