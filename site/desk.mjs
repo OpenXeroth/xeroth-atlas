@@ -31,9 +31,27 @@ import {
   reviewLabel,
 } from "./missions.mjs";
 export async function account(req, env) {
-  const auth =
-    req.headers.get("authorization")?.replace(/^Bearer /, "") ||
-    /\batlas_key=([a-f0-9]{64})\b/.exec(req.headers.get("cookie") || "")?.[1];
+  const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
+  const cookies = req.headers.get("cookie") || "";
+  if (env.FINANCE_NETWORK === "base-sepolia" && env.FINANCE) {
+    const finance = env.FINANCE.getByName("sepolia-ledger");
+    if (bearer?.startsWith("atlas_agent_")) {
+      const path = new URL(req.url).pathname;
+      if (
+        req.method !== "POST" ||
+        !/^\/actions\/(preview|submit|mission-preview|mission-submit)$/.test(
+          path,
+        )
+      )
+        return null;
+      return finance.researchAgent(await sha(bearer));
+    }
+    const session = /(?:^|; )__Host-atlas_owner=([a-f0-9-]+)/.exec(
+      cookies,
+    )?.[1];
+    if (!bearer && session) return finance.researchOwner(await sha(session));
+  }
+  const auth = bearer || /\batlas_key=([a-f0-9]{64})\b/.exec(cookies)?.[1];
   return auth && hex(auth)
     ? first(
         env,
@@ -198,6 +216,14 @@ async function prepared(env, d, a) {
 }
 export async function action(req, env, path, d, ctx) {
   const a = await account(req, env);
+  if (a?.agentTarget)
+    insist(
+      ["preview", "submit", "mission-preview", "mission-submit"].includes(
+        path,
+      ) && d.target === a.agentTarget,
+      "Research credential is restricted to its assigned record",
+      403,
+    );
   if (path === "register" || path === "login") {
     let token = d.key;
     if (path === "register") {

@@ -19,6 +19,23 @@ import { sha } from "../record.mjs";
 import { action as deskAction } from "../desk.mjs";
 import { fiatDisplay } from "./valuation.mjs";
 
+import {
+  ownedRows,
+  audit,
+  fresh,
+  financial,
+  validSession,
+  newSession,
+  ownerCookie,
+  setCookie,
+  sessionDigest,
+  limit,
+} from "./owner.mjs";
+import { providerRoute, emailIdentity } from "./providers.mjs";
+import { deliverAward, approveAward } from "./approvals.mjs";
+import { accountStatus, available } from "./incidents.mjs";
+import { settings } from "./settings.mjs";
+
 const json = (value, status = 200, headers = {}) =>
   Response.json(value, {
     status,
@@ -65,17 +82,7 @@ export class AtlasFinance extends DurableObject {
       "Sepolia finance disabled",
     );
     const b = req.method === "POST" ? await req.json() : {};
-    const token = req.headers
-      .get("cookie")
-      ?.match(/(?:^|; )atlas_fin=([a-f0-9-]+)/)?.[1];
-    const digest = token && (await sha(token));
-    const session = digest && db.get("session", digest);
-    const owner =
-      session?.expires > now &&
-      (session.epoch || 0) === (db.get("session-epoch", session.owner) || 0) &&
-      session.created >= (db.get("revoked-before", session.owner) || 0)
-        ? session.owner
-        : null;
+    const digest = await sessionDigest(req);
     if (route === "status")
       return json({
         chainId: CHAIN,
@@ -102,6 +109,7 @@ export class AtlasFinance extends DurableObject {
     if (route === "logout" && req.method === "POST") {
       if (digest) db.put("session", digest, null);
       const response = json({ signedOut: true });
+      response.headers.append("Set-Cookie", setCookie(ownerCookie, "", 0));
       response.headers.append(
         "Set-Cookie",
         "atlas_fin=; Path=/api/v1/finance; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
@@ -112,11 +120,34 @@ export class AtlasFinance extends DurableObject {
       );
       return response;
     }
+    const session = await this.sessionFor(digest);
+    const owner = session?.owner;
+    if (route.startsWith("identity/")) {
+      if (route !== "identity/google/callback")
+        return providerRoute(this, route, req, b, session, digest);
+      try {
+        return await providerRoute(this, route, req, b, session, digest);
+      } catch {
+        return new Response(null, {
+          status: 303,
+          headers: {
+            Location: "/account?google=retry",
+            "Cache-Control": "no-store",
+            "Set-Cookie": setCookie("__Host-atlas_oauth", "", 0, "Lax"),
+          },
+        });
+      }
+    }
     if (route === "start" && req.method === "POST") {
       requireValue(!owner, "Sign out before creating another account");
-      const result = await deskAction(req, this.env, "register", {
-        credit: b.credit,
-      });
+      const result = await deskAction(
+        new Request(req.url),
+        this.env,
+        "register",
+        {
+          credit: b.credit,
+        },
+      );
       const identity = await this.env.DB.prepare(
         "SELECT id FROM desk_accounts WHERE key_hash=?",
       )
@@ -124,17 +155,31 @@ export class AtlasFinance extends DurableObject {
         .first();
       const invite = random() + random();
       db.put("invite", await sha(invite), {
+        origin,
         owner: identity.id,
         expires: now + 600000,
       });
       return json(
         { owner: identity.id, invite, researchKey: result.data.personal_key },
         201,
-        { "Set-Cookie": result.cookie },
       );
     }
-    if (req.method === "POST" && route.startsWith("passkey/"))
-      return await this.passkey(route, b, origin, hostname);
+    if (req.method === "POST" && route.startsWith("passkey/")) {
+      limit(
+        db,
+        "passkey:" +
+          (await sha(req.headers.get("cf-connecting-ip") || "local")),
+        120,
+        600000,
+      );
+      return await this.passkey(
+        route,
+        b,
+        origin,
+        hostname,
+        session ? digest : null,
+      );
+    }
     if (route === "last-sale") {
       const fill = db.sql
         .exec(
@@ -156,12 +201,57 @@ export class AtlasFinance extends DurableObject {
       );
     requireValue(owner, "Sign in with the financial passkey");
     const identity = await this.activeAccount(owner);
+    if (route === "settings" || route.startsWith("settings/")) {
+      requireValue(
+        route === "settings" || req.method === "POST",
+        "POST required",
+      );
+      return json(await settings(this, route, b, session, digest, origin));
+    }
+    if (route === "sample-report" && req.method === "POST") {
+      const award = db.get("award", b.award);
+      requireValue(
+        award?.owner === owner &&
+          award.samplePublication &&
+          award.status === "reserved",
+        "No commissioned published-paper review",
+      );
+      requireValue(
+        b.publication === award.samplePublication &&
+          b.revision === award.revision &&
+          typeof b.report === "string" &&
+          b.report.trim().length >= 20 &&
+          b.report.length <= 8000,
+        "Identify the pinned publication and record the independent review",
+      );
+      const report = {
+        id: award.id,
+        owner,
+        publication: b.publication,
+        revision: b.revision,
+        report: b.report.trim(),
+      };
+      const previous = db.get("sample-report", award.id);
+      requireValue(
+        !previous || previous.report === report.report,
+        "Report already submitted",
+      );
+      return json(db.put("sample-report", award.id, report));
+    }
+    if (req.method === "POST" && route !== "preferences") {
+      requireValue(
+        financial(session),
+        "Confirm your passkey for financial actions",
+      );
+      if (["wallet-challenge", "wallet-link", "withdrawals"].includes(route))
+        requireValue(fresh(session), "Sign in with your passkey again");
+    }
     if (route === "statement") {
       const rows = db.sql
         .exec(
-          "SELECT value FROM objects WHERE kind='response' AND substr(id,1,?)=? ORDER BY rowid",
-          owner.length + 1,
+          "SELECT value FROM objects WHERE kind='response' AND id>=? AND id<? ORDER BY rowid",
           owner + ":",
+          owner + ";",
         )
         .toArray();
       const sales = rows
@@ -234,12 +324,20 @@ export class AtlasFinance extends DurableObject {
         expires,
       );
       return json(
-        db.put("wallet-challenge", owner, { message, address, expires }),
+        db.put("wallet-challenge", owner, {
+          message,
+          address,
+          expires,
+          origin,
+        }),
       );
     }
     if (route === "wallet-link") {
       const c = db.get("wallet-challenge", owner);
-      requireValue(c && c.expires > now, "Wallet challenge expired");
+      requireValue(
+        c && c.expires > now && c.origin === origin,
+        "Wallet challenge expired",
+      );
       let ok = false;
       try {
         ok = getAddress(verifyMessage(c.message, b.signature)) === c.address;
@@ -399,7 +497,49 @@ export class AtlasFinance extends DurableObject {
       return { currency, display: null, reason: "Reference rate unavailable" };
     }
   }
+  async sessionFor(digest) {
+    if (!digest) return null;
+    const s = this.db.get("session", digest);
+    if (!validSession(this.db, s) || !available(this.db, s.owner)) return null;
+    if (s.method === "password") {
+      try {
+        const p = await emailIdentity(this.env, s.idToken);
+        if (p.subject !== s.subject) return null;
+      } catch {
+        return null;
+      }
+    }
+    if (!validSession(this.db, this.db.get("session", digest))) return null;
+    if (s.idleUntil && s.idleUntil - Date.now() < 25 * 60000)
+      this.db.put("session", digest, { ...s, idleUntil: Date.now() + 1800000 });
+    return s;
+  }
+  async researchOwner(digest) {
+    const s = await this.sessionFor(digest);
+    return s
+      ? await this.env.DB.prepare(
+          "SELECT id,credit,role FROM desk_accounts WHERE id=? AND disabled=0",
+        )
+          .bind(s.owner)
+          .first()
+      : null;
+  }
+  async linkedCase(digest) {
+    const owner = await this.researchOwner(digest);
+    return owner && this.db.get("owner-case", owner.id)?.id;
+  }
+  async researchAgent(digest) {
+    const key = this.db.get("agent", digest);
+    if (!key || !available(this.db, key.owner)) return null;
+    const owner = await this.env.DB.prepare(
+      "SELECT id,credit FROM desk_accounts WHERE id=? AND disabled=0",
+    )
+      .bind(key.owner)
+      .first();
+    return owner && { ...owner, role: "contributor", agentTarget: key.target };
+  }
   async activeAccount(owner) {
+    requireValue(available(this.db, owner), "Atlas account unavailable");
     const account = await this.env.DB.prepare(
       "SELECT credit FROM desk_accounts WHERE id=? AND disabled=0",
     )
@@ -408,7 +548,7 @@ export class AtlasFinance extends DurableObject {
     requireValue(account, "Atlas account unavailable");
     return account;
   }
-  async passkey(route, b, origin, rpID) {
+  async passkey(route, b, origin, rpID, sessionId) {
     const db = this.db,
       now = Date.now();
     if (route === "passkey/options") {
@@ -421,7 +561,12 @@ export class AtlasFinance extends DurableObject {
           await sha(recovery ? b.recovery : b.invite),
         );
         requireValue(
-          invited && !invited.used && (recovery || invited.expires > now),
+          invited &&
+            (!sessionId ||
+              db.get("session", sessionId)?.owner === invited.owner) &&
+            !invited.used &&
+            (!invited.origin || invited.origin === origin) &&
+            (recovery || invited.expires > now),
           "Invalid owner invitation",
         );
       }
@@ -446,15 +591,22 @@ export class AtlasFinance extends DurableObject {
         challenge: options.challenge,
         expires: now + 120000,
         enroll,
-        owner: invited?.owner,
+        origin,
+        owner:
+          invited?.owner ?? (sessionId && db.get("session", sessionId)?.owner),
         recovery,
+        additional: invited?.additional || false,
+        label: invited?.label || "Original passkey",
         invite: enroll ? await sha(recovery ? b.recovery : b.invite) : null,
       });
       return json({ id, options });
     }
     requireValue(route === "passkey/verify", "Unknown passkey operation");
     const c = db.get("challenge", b.id);
-    requireValue(c && c.expires > now, "Expired passkey challenge");
+    requireValue(
+      c && c.expires > now && c.origin === origin,
+      "Expired passkey challenge",
+    );
     const expected = {
       expectedChallenge: c.challenge,
       expectedOrigin: origin,
@@ -489,12 +641,16 @@ export class AtlasFinance extends DurableObject {
       });
       requireValue(v.verified, "Passkey verification failed");
       owner = credential.owner;
+      requireValue(
+        !c.owner || c.owner === owner,
+        "Use a passkey for the signed-in account",
+      );
       counter = v.authenticationInfo.newCounter;
     }
     await this.activeAccount(owner);
     const token = random() + random(),
       digest = await sha(token);
-    const recoveryCode = c.enroll ? random() + random() : null;
+    const recoveryCode = c.enroll && !c.additional ? random() + random() : null;
     const recoveryDigest = recoveryCode ? await sha(recoveryCode) : null;
     this.atomic(() => {
       requireValue(
@@ -506,14 +662,28 @@ export class AtlasFinance extends DurableObject {
         const kind = c.recovery ? "recovery" : "invite";
         const invite = db.get(kind, c.invite);
         requireValue(
-          invite && !invite.used && (c.recovery || !db.get("enrolled", owner)),
+          invite &&
+            !invite.used &&
+            (c.recovery || invite.expires > now) &&
+            (!invite.origin || invite.origin === origin) &&
+            (!invite.transferSession ||
+              (validSession(db, db.get("session", invite.transferSession)) &&
+                db.get("session", invite.transferSession).owner === owner)) &&
+            (!invite.grant ||
+              (sessionId === invite.grant &&
+                validSession(db, db.get("session", sessionId)))) &&
+            (c.recovery || c.additional || !db.get("enrolled", owner)),
           "Already enrolled",
         );
         db.put(kind, c.invite, { ...invite, used: true });
-        db.put("recovery", recoveryDigest, { owner });
+        if (recoveryDigest) db.put("recovery", recoveryDigest, { owner });
         if (c.recovery) {
-          const previous = db.get("active-credential", owner);
-          if (previous) db.put("credential", previous, null);
+          for (const k of ownedRows(db, "credential", owner))
+            db.put("credential", k.id, null);
+          for (const invite of ownedRows(db, "invite", owner))
+            db.put("invite", invite.id, null);
+          for (const r of ownedRows(db, "recovery", owner))
+            if (r.id !== recoveryDigest) db.put("recovery", r.id, null);
           db.put("revoked-before", owner, now);
           db.put(
             "session-epoch",
@@ -524,34 +694,69 @@ export class AtlasFinance extends DurableObject {
         }
         db.put("active-credential", owner, credential.id);
         db.put("enrolled", owner, true);
-        db.once("credential", credential.id, credential);
+        db.once("credential", credential.id, {
+          ...credential,
+          label: c.label,
+          lastUsed: now,
+        });
+        audit(db, owner, c.recovery ? "Recovered account" : "Enrolled passkey");
       } else {
         const k = db.get("credential", credential.id);
         requireValue(
-          k &&
-            (!k.counter || counter > k.counter) &&
-            (!db.get("active-credential", owner) ||
-              db.get("active-credential", owner) === k.id),
+          k && (!k.counter || counter > k.counter),
           "Stale passkey assertion",
         );
-        db.put("credential", k.id, { ...k, counter });
+        db.put("credential", k.id, { ...k, counter, lastUsed: now });
       }
-      db.put("session", digest, {
-        owner,
-        epoch: db.get("session-epoch", owner) || 0,
-        created: now,
-        expires: now + 900000,
-      });
+      if (sessionId) db.put("session", sessionId, null);
+      newSession(db, digest, owner, "passkey");
     });
-    return json({ owner, ...(recoveryCode ? { recoveryCode } : {}) }, 200, {
-      "Set-Cookie":
-        "atlas_fin=" +
-        token +
-        "; Path=/api/v1/finance; HttpOnly; SameSite=Strict; Secure; Max-Age=900",
-    });
+    const response = json({ owner, ...(recoveryCode ? { recoveryCode } : {}) });
+    response.headers.append("Set-Cookie", setCookie(ownerCookie, token, 28800));
+    response.headers.append(
+      "Set-Cookie",
+      "atlas_fin=; Path=/api/v1/finance; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+    );
+    return response;
   }
   async operator(route, b) {
     const db = this.db;
+    if (route === "operator/account-status")
+      return this.ctx.blockConcurrencyWhile(() => accountStatus(this, b));
+    if (route === "operator/recovery-cases")
+      return db.sql
+        .exec(
+          "SELECT id,value FROM objects WHERE kind='recovery-case' AND json_extract(value,'$.state')='open' ORDER BY rowid LIMIT 100",
+        )
+        .toArray()
+        .map((row) => ({ id: row.id, ...JSON.parse(row.value) }));
+    if (route === "operator/resolve-case") {
+      const record = db.get("recovery-case", b.id);
+      requireValue(
+        record &&
+          typeof b.note === "string" &&
+          b.note.trim().length >= 8 &&
+          b.note.length <= 500,
+        "Record the reviewed disposition",
+      );
+      return db.put("recovery-case", b.id, {
+        ...record,
+        state: "closed",
+        note: b.note,
+        closed: Date.now(),
+      });
+    }
+    if (route === "operator/can-settle") {
+      const item = db.get(b.kind === "award" ? "award" : "withdrawal", b.id);
+      requireValue(item, "Unknown instruction");
+      return {
+        period:
+          b.kind === "award" ? (db.get("offer", item.slot)?.period ?? 0) : null,
+        allowed:
+          available(db, item.owner) &&
+          item.status === (b.kind === "award" ? "approved" : "pending"),
+      };
+    }
     if (route === "operator/invite") {
       requireValue(
         await this.env.DB.prepare(
@@ -607,7 +812,26 @@ export class AtlasFinance extends DurableObject {
           ["consequential", "disagreement", "sample"].includes(b.reviewReason),
           "Record the reason for a second referee",
         );
+      let publication;
+      if (b.role === "publication") {
+        const study = await this.env.DB.prepare(
+          "SELECT id FROM drafts WHERE id=? AND owner=? AND status='accepted' AND publication IS NOT NULL",
+        )
+          .bind(String(b.study || ""), b.owner)
+          .first();
+        const doi = String(b.doi || "")
+          .trim()
+          .toLowerCase();
+        requireValue(
+          study &&
+            /^10\.\d{4,9}\/[^\s]{1,200}$/.test(doi) &&
+            b.peerReviewed === true,
+          "Confirm the journal peer review, DOI and accepted originating Atlas study",
+        );
+        publication = { study: study.id, doi };
+      }
       const offer = {
+        ...publication,
         ...(b.role === "second-referee"
           ? { reviewReason: b.reviewReason }
           : {}),
@@ -649,7 +873,18 @@ export class AtlasFinance extends DurableObject {
           (v, i) => i < 5 && v <= now && now < boundaries[i + 1],
         );
       }
-      return this.atomic(() => db.reserveOffer(offer, period));
+      return this.atomic(() => {
+        if (publication)
+          for (const value of [publication.study, publication.doi]) {
+            const previous = db.get("publication-slot", value);
+            requireValue(
+              !previous || previous === offer.slot,
+              "This study or publication already has a bonus",
+            );
+            db.put("publication-slot", value, offer.slot);
+          }
+        return db.reserveOffer(offer, period);
+      });
     }
     if (route === "operator/commission" || route === "operator/approve") {
       const draft = await this.env.DB.prepare(
@@ -660,8 +895,24 @@ export class AtlasFinance extends DurableObject {
       requireValue(draft, "Unknown research draft");
       const referee = b.role === "referee" || b.role === "second-referee";
       if (route.endsWith("/commission")) {
+        const sample =
+          draft.status === "accepted" &&
+          draft.publication &&
+          b.role === "second-referee" &&
+          db.get("offer", b.slot)?.reviewReason === "sample";
+        const bonus =
+          draft.status === "accepted" &&
+          b.role === "publication" &&
+          db.get("offer", b.slot)?.study === draft.id;
+        if (b.role === "publication")
+          requireValue(
+            bonus,
+            "Publication bonus must name this accepted originating study",
+          );
         requireValue(
-          !["accepted", "closed", "withdrawn"].includes(draft.status),
+          sample ||
+            bonus ||
+            !["accepted", "closed", "withdrawn"].includes(draft.status),
           "Commission before acceptance",
         );
         const proposal = JSON.parse(draft.proposal),
@@ -720,7 +971,12 @@ export class AtlasFinance extends DurableObject {
             status: "submitted",
             draft: b.draft,
           });
-          return db.put("award", a.id, { ...a, slot: b.slot });
+          return db.put("award", a.id, {
+            ...a,
+            slot: b.slot,
+            ...(sample ? { samplePublication: draft.publication } : {}),
+            ...(bonus ? { doi: offer.doi } : {}),
+          });
         });
       }
       const award = db.get("award", draft.id + ":" + b.role);
@@ -729,7 +985,17 @@ export class AtlasFinance extends DurableObject {
         "Assignment must match the reviewed revision",
       );
       let assessment;
-      if (referee) {
+      if (award.samplePublication) {
+        assessment = db.get("sample-report", award.id);
+        requireValue(
+          assessment &&
+            assessment.owner === award.owner &&
+            award.owner !== draft.owner &&
+            assessment.publication === draft.publication &&
+            assessment.revision === draft.nonce,
+          "The commissioned referee must submit a report on the pinned publication",
+        );
+      } else if (referee) {
         assessment = await this.env.DB.prepare(
           "SELECT id,body FROM assessments WHERE draft=? AND proposal_sha=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
         )
@@ -761,17 +1027,7 @@ export class AtlasFinance extends DurableObject {
         );
       }
       if (award.status !== "reserved") return award;
-      return this.atomic(() => {
-        const current = db.get("award", award.id);
-        return current.status === "reserved"
-          ? db.put("award", award.id, {
-              ...current,
-              status: "approved",
-              assessment: assessment.id,
-              publication: draft.publication,
-            })
-          : current;
-      });
+      return approveAward(this, award, draft, assessment);
     }
     if (route === "operator/back") {
       const award = db.get("award", b.id);
@@ -835,7 +1091,11 @@ export class AtlasFinance extends DurableObject {
         });
       });
     }
-    if (route === "operator/pending")
+    if (route === "operator/pending") {
+      const { results } = await this.env.DB.prepare(
+        "SELECT award FROM research_award_outbox WHERE delivered=0 LIMIT 50",
+      ).all();
+      for (const row of results) await deliverAward(this, row.award);
       return {
         awards: db.sql
           .exec(
@@ -850,6 +1110,27 @@ export class AtlasFinance extends DurableObject {
           .toArray()
           .map((r) => JSON.parse(r.value)),
       };
+    }
+    if (route === "operator/audit-snapshot")
+      return this.atomic(() => {
+        const tables = {};
+        for (const table of ["accounts", "journal", "orders", "fills"]) {
+          const rows = db.sql
+            .exec("SELECT * FROM " + table + " ORDER BY rowid LIMIT 20001")
+            .toArray();
+          requireValue(
+            rows.length <= 20000,
+            "Export this larger ledger in pages before taking a snapshot",
+          );
+          tables[table] = rows;
+        }
+        return {
+          chainId: CHAIN,
+          tables,
+          liabilities: db.liabilities(),
+          at: Date.now(),
+        };
+      });
     if (route === "operator/liabilities")
       return this.atomic(() => db.liabilities());
     throw Error("Unknown operator command");

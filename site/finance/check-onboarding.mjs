@@ -33,8 +33,13 @@ try {
   const post = async (button, route) => {
     const out = page.waitForResponse((r) => r.url().endsWith(route));
     await page.locator(button).click();
-    const r = await out;
+    const r = await out.catch(async (e) => {
+      throw Error(
+        e.message + " / " + (await page.locator("#message").innerText()),
+      );
+    });
     assert.ok(r.ok(), "HTTP " + r.status() + " for " + route);
+    if (route === "/finance/logout") return; // The UI immediately navigates away.
     return r.json();
   };
   await page.goto(base + "/finance");
@@ -93,7 +98,7 @@ try {
     assert.ok((await ctx.request.get(base + "/api/v1/finance/account")).ok());
   }
   const previousSession = await ctx.cookies();
-  await page.locator("summary").click();
+  await page.getByText("Recover a lost passkey", { exact: true }).click();
   await page.locator("#recovery").fill(enrolled.recoveryCode);
   const replaced = await post("#recover", "/passkey/verify");
   assert.equal(replaced.owner, created.owner);
@@ -122,7 +127,7 @@ try {
   assert.ok(!(await ctx.request.get(base + "/api/v1/finance/account")).ok());
   assert.ok(
     !(await ctx.cookies()).some((c) =>
-      ["atlas_key", "atlas_fin"].includes(c.name),
+      ["atlas_key", "atlas_fin", "__Host-atlas_owner"].includes(c.name),
     ),
   );
   const retired = await browser.newContext();

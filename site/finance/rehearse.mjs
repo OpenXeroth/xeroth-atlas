@@ -13,15 +13,25 @@ import { CHAIN, USDC } from "./chain.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const local = process.argv.includes("--local"),
   prepareOnly = process.argv.includes("--prepare");
+const privateDir = path.join(os.homedir(), ".config/xeroth-atlas/sepolia");
+const publicRun = process.env.ATLAS_SEPOLIA_RUN;
+if (publicRun && !/^[a-z0-9-]{3,60}$/.test(publicRun))
+  throw Error("Invalid public run name");
 const base = local
   ? "http://localhost:8893"
-  : "https://xeroth-atlas-sepolia.graham-8a8.workers.dev";
+  : publicRun
+    ? "https://atlas-sepolia.xeroth.ai"
+    : "https://xeroth-atlas-sepolia.graham-8a8.workers.dev";
 const dir = local
   ? path.resolve(
       process.env.ATLAS_SEPOLIA_FIXTURE ||
         path.join(root, ".generated/sepolia-rehearsal"),
     )
-  : path.join(os.homedir(), ".config/xeroth-atlas/sepolia");
+  : publicRun
+    ? path.join(privateDir, "rehearsals", publicRun)
+    : privateDir;
+if (!local && publicRun) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+const installation = local ? dir : privateDir;
 const statefile = path.join(dir, "journey.json");
 const state = fs.existsSync(statefile)
   ? JSON.parse(fs.readFileSync(statefile))
@@ -41,14 +51,16 @@ const ops = local
         "utf8",
       )
       .match(/^FINANCE_OPERATOR=(.+)$/m)[1]
-  : fs.readFileSync(path.join(dir, "finance-operator"), "utf8").trim();
+  : fs.readFileSync(path.join(installation, "finance-operator"), "utf8").trim();
 const url = local ? "http://127.0.0.1:18545" : "https://sepolia.base.org";
 const rpc = new JsonRpcProvider(url, undefined, {
   cacheTimeout: -1,
   pollingInterval: 1000,
 });
 const signer = new Wallet(
-  JSON.parse(fs.readFileSync(path.join(dir, "operator.json"))).privateKey,
+  JSON.parse(
+    fs.readFileSync(path.join(installation, "operator.json")),
+  ).privateKey,
   rpc,
 );
 assert.equal((await rpc.getNetwork()).chainId, 84532n);
@@ -222,8 +234,8 @@ if (prepareOnly) {
 }
 const m = await deploy(
   url,
-  path.join(dir, "operator.json"),
-  path.join(dir, "deployment.json"),
+  path.join(installation, "operator.json"),
+  path.join(installation, "deployment.json"),
 );
 assert.equal(
   conf.token?.toLowerCase(),
@@ -496,6 +508,57 @@ try {
     requireOk(await verified);
     await client.remember();
     accounts[name] = await client.api("account");
+  }
+  if (local) {
+    const terms = {
+      owner: state.buyer.id,
+      target: q.id,
+      revision: q.revision,
+      role: "second-referee",
+      units: "15000000",
+      slot: state.run + "-sample",
+      reviewReason: "sample",
+    };
+    await op("offer", terms);
+    const commissioned = await op("commission", {
+      draft: draft.id,
+      role: terms.role,
+      slot: terms.slot,
+    });
+    await buyer.api("sample-report", {
+      award: commissioned.id,
+      publication: commissioned.samplePublication,
+      revision: commissioned.revision,
+      report:
+        "Recomputed the two synthetic entries independently and checked their correspondence with the published calculation.",
+    });
+    const sampled = await op("approve", { draft: draft.id, role: terms.role });
+    assert.equal(sampled.owner, state.buyer.id);
+    assert.equal(sampled.status, "approved");
+    const bonus = {
+      owner: state.reader.id,
+      target: q.id,
+      revision: q.revision,
+      role: "publication",
+      units: "10000000",
+      slot: state.run + "-journal",
+      study: draft.id,
+      doi: "10.0000/" + state.run,
+      peerReviewed: true,
+    };
+    await op("offer", bonus);
+    await assert.rejects(
+      op("offer", { ...bonus, slot: state.run + "-duplicate" }),
+    );
+    await op("commission", {
+      draft: draft.id,
+      role: bonus.role,
+      slot: bonus.slot,
+    });
+    assert.equal(
+      (await op("approve", { draft: draft.id, role: bonus.role })).doi,
+      bonus.doi,
+    );
   }
   const statement = await reader.api("statement");
   assert.ok(

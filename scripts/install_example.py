@@ -47,7 +47,10 @@ def main():
         ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
     )
     software = args.software or repo.stdout.strip() or "uncommitted-development"
-    for schema in ("public", "desk", "library"):
+    schemas = ["public", "desk", "library"]
+    if cfg.get("vars", {}).get("FINANCE_NETWORK") == "base-sepolia":
+        schemas.append("finance")
+    for schema in schemas:
         run(
             cmd
             + [

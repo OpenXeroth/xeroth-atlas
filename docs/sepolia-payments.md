@@ -33,7 +33,7 @@ The genesis transaction put 100,000,000 tXEROTH in the restricted treasury. Annu
 
 The testnet Worker validates a receipt's chain, contract, event, canonical block and finality before crediting a deposit, releasing an award or marking a withdrawal paid. The financial ledger lives in a single SQLite-backed Durable Object. Transaction signatures are produced separately from the Worker. Vault liabilities are the sum of available, reserved and pending balances.
 
-The private operator routes accept JSON via POST under `/api/v1/finance/operator/` with the scoped bearer credential. For this pilot, the operator commissions work and runs settlement manually.
+The private operator routes accept JSON via POST under `/api/v1/finance/operator/` with the scoped bearer credential. For this pilot, the operator commissions work and can run settlement on demand or through the scheduled test signer described in the [account runbook](sepolia-accounts.md).
 
 | Endpoint | Inputs | Effect |
 | --- | --- | --- |
@@ -74,6 +74,6 @@ Use a clean checkout, a recent Node version with `node:sqlite`, Python with the 
 
 The exercise uses synthetic evidence, a test buyer and a separate reviewer account controlled by the same runner. It verifies the payment path. Judging researchers' scientific independence and the quality of submissions still belongs to the research process. The test runner uses a virtual passkey and a test signing wallet. A human can enrol a device passkey on the public site.
 
-The operator controls award approval and both test vaults with a single test signing key. The signer runs on demand and holds test ETH for gas. This deployment exercises the initial five-year schedule. Mainnet custody, signer separation, longer schedules, disaster recovery and production-scale settlement remain outside this deployment.
+The operator controls award approval and both test vaults with a single test signing key. The test signer holds test ETH for gas. This deployment exercises the initial five-year schedule. Mainnet custody, signer separation, longer schedules, disaster recovery and production-scale settlement remain outside this deployment.
 
 The [Atlas account integration plan](account-integration.md) describes Google sign-in, email and password recovery, migrating existing owner IDs, multi-device wallet connections, permissions and acceptance tests.

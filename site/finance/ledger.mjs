@@ -19,7 +19,12 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS accounts(owner TEXT,asset TEXT,bucket TEXT,amount TEXT,PRIMARY KEY(owner,asset,bucket));
       CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,owner TEXT,asset TEXT,bucket TEXT,delta TEXT,event TEXT);
       CREATE TABLE IF NOT EXISTS orders(seq INTEGER PRIMARY KEY,id TEXT UNIQUE,owner TEXT,price TEXT,quantity TEXT,filled TEXT,expires INTEGER,open INTEGER);
-      CREATE TABLE IF NOT EXISTS fills(seq INTEGER PRIMARY KEY,owner TEXT,buyer TEXT,bid TEXT,units TEXT,usdc TEXT,event TEXT,time INTEGER);`);
+      CREATE TABLE IF NOT EXISTS fills(seq INTEGER PRIMARY KEY,owner TEXT,buyer TEXT,bid TEXT,units TEXT,usdc TEXT,event TEXT,time INTEGER);
+      CREATE INDEX IF NOT EXISTS objects_owner ON objects(kind,json_extract(value,'$.owner'));
+      CREATE INDEX IF NOT EXISTS objects_status ON objects(kind,json_extract(value,'$.status'));
+      CREATE INDEX IF NOT EXISTS journal_owner ON journal(owner,seq);
+      CREATE INDEX IF NOT EXISTS order_expiry ON orders(open,expires);
+      CREATE INDEX IF NOT EXISTS order_book ON orders(open,length(price) DESC,price DESC,seq);`);
   }
   get(kind, id) {
     const r = this.sql
@@ -97,9 +102,16 @@ export class Ledger {
     const existing = this.get("offer", offer.slot);
     if (existing) {
       requireValue(
-        ["owner", "target", "revision", "role", "units", "reviewReason"].every(
-          (k) => existing[k] === offer[k],
-        ),
+        [
+          "owner",
+          "target",
+          "revision",
+          "role",
+          "units",
+          "reviewReason",
+          "study",
+          "doi",
+        ].every((k) => existing[k] === offer[k]),
         "Slot terms differ",
       );
       return existing;

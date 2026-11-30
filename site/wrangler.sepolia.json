@@ -32,7 +32,8 @@
     "SEPOLIA_RPC": "https://sepolia.base.org",
     "XEROTH_TOKEN": "0x738097d232925b190e7dA2B0C1bb6B1717a5bFD8",
     "USDC_VAULT": "0x1a7b61B6fE16951FC0001BA33348dD6B042C74B6",
-    "XEROTH_VAULT": "0x9DA328cD1ED2C1C52Db373573eA3b3a6D93F072a"
+    "XEROTH_VAULT": "0x9DA328cD1ED2C1C52Db373573eA3b3a6D93F072a",
+    "FIREBASE_PROJECT_ID": "xeroth-atlas-sepolia"
   },
   "compatibility_flags": [
     "nodejs_compat"
@@ -51,6 +52,33 @@
       "new_sqlite_classes": [
         "AtlasFinance"
       ]
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "atlas-sepolia.xeroth.ai",
+      "custom_domain": true
+    }
+  ],
+  "dev": {
+    "host": "localhost:8893",
+    "upstream_protocol": "http"
+  },
+  "services": [
+    {
+      "binding": "CASE_DESK",
+      "service": "xeroth-atlas-case-sepolia",
+      "entrypoint": "SepoliaCaseDesk"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "ACCOUNT_INTAKE",
+      "namespace_id": "137420",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
     }
   ]
 }
