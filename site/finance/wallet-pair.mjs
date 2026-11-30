@@ -1,0 +1,186 @@
+import { getAddress, verifyMessage, Interface, hashMessage } from "ethers";
+import { rpc } from "./chain.mjs";
+import { requireValue } from "./ledger.mjs";
+import { fresh, validSession, limit, audit } from "./owner.mjs";
+
+export function walletMessage(origin, reference, address, nonce, expires) {
+  return [
+    new URL(origin).host +
+      " wants you to link this Ethereum address to your Atlas testnet account:",
+    address,
+    "",
+    "Verify your withdrawal destination.",
+    "",
+    "URI: " + origin,
+    "Version: 1",
+    "Chain ID: 84532",
+    "Nonce: " + nonce,
+    "Expiration Time: " + new Date(expires).toISOString(),
+    "Request ID: " + reference,
+  ].join("\n");
+}
+
+export async function verifyWallet(env, challenge, signature) {
+  requireValue(
+    typeof signature === "string" &&
+      /^0x(?:[0-9a-f]{2})*$/i.test(signature) &&
+      signature.length <= 16386,
+    "The wallet did not supply a valid signature",
+  );
+  try {
+    if (
+      getAddress(verifyMessage(challenge.message, signature)) ===
+      challenge.address
+    )
+      return;
+  } catch {}
+  const api = new Interface([
+    "function isValidSignature(bytes32,bytes) view returns(bytes4)",
+  ]);
+  requireValue(
+    BigInt(await rpc(env.SEPOLIA_RPC, "eth_chainId", [])) === 84532n,
+    "Select Base Sepolia",
+  );
+  const result = await rpc(env.SEPOLIA_RPC, "eth_call", [
+    {
+      to: challenge.address,
+      data: api.encodeFunctionData("isValidSignature", [
+        hashMessage(challenge.message),
+        signature,
+      ]),
+    },
+    "latest",
+  ]);
+  requireValue(
+    result.startsWith("0x1626ba7e"),
+    "The wallet signature did not match the selected address",
+  );
+}
+
+export function saveDestination(db, owner, address) {
+  const old = db.get("wallet", owner);
+  return db.put("wallet", owner, {
+    address,
+    available:
+      old?.address === address
+        ? old.available
+        : Date.now() + (old ? 48 * 3600000 : 0),
+  });
+}
+
+function activePair(db, id, origin) {
+  const pair = db.get("wallet-pair", id);
+  requireValue(
+    pair &&
+      pair.origin === origin &&
+      pair.expires > Date.now() &&
+      pair.epoch === (db.get("session-epoch", pair.owner) || 0) &&
+      db.get("owner-pair", pair.owner) === id,
+    "This wallet connection expired. Return to Atlas and choose Connect wallet again.",
+  );
+  return pair;
+}
+
+export async function walletPair(service, route, req, b, session, digest) {
+  const { db, env } = service,
+    origin = new URL(req.url).origin;
+  const owner = session?.owner;
+  if (route === "challenge" || route === "prove") {
+    requireValue(
+      req.method === "POST" && /^[a-f0-9]{32}$/.test(b.id),
+      "Invalid wallet connection",
+    );
+    const pair = activePair(db, b.id, origin);
+    requireValue(
+      !pair.signed,
+      "The signature was received. Return to Atlas to save the address.",
+    );
+    limit(db, "wallet-pair:" + b.id, 20, 600000);
+    if (route === "challenge") {
+      const address = getAddress(b.address);
+      if (pair.challenge?.address === address)
+        return { message: pair.challenge.message };
+      const message = walletMessage(
+        origin,
+        b.id,
+        address,
+        crypto.randomUUID().replaceAll("-", ""),
+        pair.expires,
+      );
+      db.put("wallet-pair", b.id, { ...pair, challenge: { message, address } });
+      return { message };
+    }
+    requireValue(pair.challenge, "Choose an address in MetaMask first");
+    await verifyWallet(env, pair.challenge, b.signature);
+    return service.atomic(() => {
+      const current = activePair(db, b.id, origin);
+      requireValue(
+        !current.signed &&
+          current.challenge?.message === pair.challenge.message,
+        "Wallet selection changed",
+      );
+      db.put("wallet-pair", b.id, { ...current, signed: true });
+      return { signed: true };
+    });
+  }
+  requireValue(owner, "Sign in to your Atlas account");
+  await service.activeAccount(owner);
+  requireValue(
+    validSession(db, db.get("session", digest)),
+    "Sign in to Atlas again",
+  );
+  const id = db.get("owner-pair", owner),
+    previous = id && db.get("wallet-pair", id);
+  const active =
+    previous &&
+    previous.origin === origin &&
+    previous.expires > Date.now() &&
+    previous.epoch === (db.get("session-epoch", owner) || 0);
+  if (route === "status" && req.method === "GET") {
+    return active
+      ? {
+          id,
+          expires: previous.expires,
+          address: previous.signed ? previous.challenge.address : null,
+        }
+      : null;
+  }
+  requireValue(req.method === "POST", "POST required");
+  if (route === "start") {
+    limit(db, "wallet-start:" + owner, 12, 600000);
+    const id = crypto.randomUUID().replaceAll("-", ""),
+      expires = Date.now() + 600000;
+    if (previous) db.put("wallet-pair", previous.id, null);
+    db.put("wallet-pair", id, {
+      id,
+      owner,
+      origin,
+      expires,
+      epoch: db.get("session-epoch", owner) || 0,
+    });
+    db.put("owner-pair", owner, id);
+    return { id, expires };
+  }
+  requireValue(id && id === b.id && active, "Start a new wallet connection");
+  if (route === "cancel") {
+    db.put("owner-pair", owner, null);
+    db.put("wallet-pair", id, null);
+    return { cancelled: true };
+  }
+  requireValue(
+    route === "confirm" && fresh(session),
+    "Confirm your passkey to save this address",
+  );
+  requireValue(
+    previous.signed && previous.challenge.address === b.address,
+    "Check the signed address again",
+  );
+  return service.atomic(() => {
+    db.put("wallet-challenge", owner, null);
+    const wallet = saveDestination(db, owner, b.address);
+    audit(db, owner, "Withdrawal address confirmed");
+    db.put("owner-pair", owner, null);
+    db.put("wallet-pair", id, null);
+    return wallet;
+  });
+}

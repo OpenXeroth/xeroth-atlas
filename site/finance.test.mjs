@@ -285,3 +285,167 @@ test("suspension refunds open bids and survives a retry between the ledger and r
     /Resolve funds/,
   );
 });
+
+test("transient Sepolia node errors retry a read and rejected contract calls stop", async (t) => {
+  const { rpc } = await import("./finance/chain.mjs");
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    if (calls === 1) return new Response(null, { status: 503 });
+    return Response.json(
+      calls === 2
+        ? { result: "0x14a34" }
+        : { error: { code: 3, message: "reverted" } },
+    );
+  });
+  assert.equal(await rpc("https://rpc.invalid", "eth_chainId", []), "0x14a34");
+  await assert.rejects(
+    rpc("https://rpc.invalid", "eth_call", []),
+    /rejected eth_call/,
+  );
+  assert.equal(calls, 3);
+});
+
+test("a new wallet registers Base Sepolia and confirms its selection before using the account", async () => {
+  const { selectBaseSepolia } = await import("./assets/sepolia-wallet.mjs");
+  let chain = "0x1",
+    known = false;
+  const requests = [];
+  await selectBaseSepolia({
+    request: async ({ method, params }) => {
+      requests.push(method);
+      if (method === "eth_chainId") return chain;
+      assert.equal(params[0].chainId, "0x14a34");
+      if (method === "wallet_addEthereumChain") {
+        assert.deepEqual(params[0].rpcUrls, ["https://sepolia.base.org"]);
+        known = true;
+        return;
+      }
+      assert.equal(method, "wallet_switchEthereumChain");
+      if (!known) throw Object.assign(Error("Unknown network"), { code: 4902 });
+      chain = params[0].chainId;
+    },
+  });
+  assert.deepEqual(requests, [
+    "eth_chainId",
+    "wallet_switchEthereumChain",
+    "wallet_addEthereumChain",
+    "eth_chainId",
+    "wallet_switchEthereumChain",
+    "eth_chainId",
+  ]);
+  await assert.rejects(
+    selectBaseSepolia({
+      request: async ({ method }) => {
+        if (method === "eth_chainId") return "0x1";
+        assert.equal(method, "wallet_switchEthereumChain");
+        throw Object.assign(Error("User cancelled"), { code: 4001 });
+      },
+    }),
+    /User cancelled/,
+  );
+});
+
+test("wallet handoff requires separate address proof and fresh owner confirmation", async () => {
+  const { walletPair } = await import("./finance/wallet-pair.mjs");
+  const { newSession } = await import("./finance/owner.mjs");
+  const { Wallet } = await import("ethers");
+  const { ledger: db, atomic } = fixture();
+  const service = { db, atomic, env: {}, activeAccount: async () => {} };
+  const owner = newSession(db, "user", "reader", "passkey"),
+    stranger = newSession(db, "other", "other", "passkey");
+  const call = (route, b, session = owner, digest = "user") =>
+    walletPair(
+      service,
+      route,
+      new Request("https://atlas.example/account", {
+        method: route === "status" ? "GET" : "POST",
+      }),
+      b,
+      session,
+      digest,
+    );
+  const first = await call("start", {}),
+    { id } = await call("start", {});
+  const wallet = Wallet.createRandom(),
+    address = wallet.address;
+  await assert.rejects(
+    call("challenge", { id: first.id, address }, null, null),
+    /expired/,
+  );
+  assert.equal(await call("status", {}, stranger, "other"), null);
+  await assert.rejects(call("confirm", { id, address }), /signed address/);
+  const { message } = await call("challenge", { id, address }, null, null);
+  assert.match(message, /Chain ID: 84532/);
+  await call(
+    "prove",
+    { id, signature: await wallet.signMessage(message) },
+    null,
+    null,
+  );
+  assert.equal(db.get("wallet", "reader"), null);
+  assert.equal((await call("status", {})).address, address);
+  await assert.rejects(
+    call("confirm", { id, address }, stranger, "other"),
+    /new wallet connection/,
+  );
+  const google = newSession(db, "google", "reader", "google");
+  await assert.rejects(
+    call("confirm", { id, address }, google, "google"),
+    /passkey/,
+  );
+  await assert.rejects(
+    call("confirm", { id, address: Wallet.createRandom().address }),
+    /signed address/,
+  );
+  db.put("wallet", "reader", {
+    address: Wallet.createRandom().address,
+    available: 0,
+  });
+  const before = Date.now();
+  const saved = await call("confirm", { id, address });
+  assert.equal(saved.address, address);
+  assert.ok(saved.available >= before + 48 * 3600000);
+  await assert.rejects(
+    call("confirm", { id, address }),
+    /new wallet connection/,
+  );
+  const second = await call("start", {});
+  await call("cancel", second);
+  await assert.rejects(
+    call("challenge", { id: second.id, address }, null, null),
+    /expired/,
+  );
+});
+
+test("address proof renews missing mobile permission and signs for the newly shared address without switching networks", async () => {
+  const { proveDestination } = await import("./assets/sepolia-wallet.mjs");
+  const addresses = ["0x" + "1".repeat(40), "0x" + "2".repeat(40)];
+  let i = 0;
+  const selected = [];
+  const wallet = {
+    request: async ({ method, params }) => {
+      if (method === "eth_requestAccounts") return [addresses[i]];
+      if (method === "wallet_requestPermissions") {
+        assert.deepEqual(params, [{ eth_accounts: {} }]);
+        i++;
+        return [];
+      }
+      assert.equal(method, "personal_sign");
+      assert.equal(params[1], addresses[i]);
+      if (!i)
+        throw Error("Invalid parameters: must provide an Ethereum address.");
+      assert.equal(
+        Buffer.from(params[0].slice(2), "hex").toString(),
+        addresses[1],
+      );
+      return "signed";
+    },
+  };
+  const result = await proveDestination(wallet, async (address) => {
+    selected.push(address);
+    return { message: address };
+  });
+  assert.deepEqual(selected, addresses);
+  assert.deepEqual(result, { address: addresses[1], signature: "signed" });
+});

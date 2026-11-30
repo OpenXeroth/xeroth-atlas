@@ -17,6 +17,7 @@ export async function settings(service, route, b, session, digest, origin) {
   if (route === "settings")
     return {
       owner,
+      passkeyFresh: fresh(session),
       method: session.method || "passkey",
       caseAccount: db.get("owner-case", owner),
       identities: ownedRows(db, "identity", owner).map(
@@ -54,7 +55,9 @@ export async function settings(service, route, b, session, digest, origin) {
         (!enrolled &&
           ["google", "password"].includes(session.method) &&
           Date.now() - session.created < 300000),
-      "Confirm your existing passkey first",
+      enrolled
+        ? "Confirm your existing passkey first"
+        : "Sign in again with Google or email, then add your first passkey within five minutes",
     );
     const invite = randomToken();
     db.put("invite", await sha(invite), {
@@ -185,6 +188,7 @@ export async function settings(service, route, b, session, digest, origin) {
     return { ok: true };
   }
   if (route === "settings/remove-wallet") {
+    db.put("owner-pair", owner, null);
     db.put("wallet", owner, null);
     db.put("wallet-challenge", owner, null);
     db.put("recovery-hold", owner, Date.now() + 48 * 3600000);
