@@ -42,3 +42,5 @@ The acoustic example preserves Aether’s correspondence note on Larose, Lobkis 
 Atlas references the pinned Formalpedia export for ordinary records and proofs. Its hosted indexes support search and dependency navigation. Atlas preserves the exact evidence used by its own publications.
 
 The [Aether inventory](examples/aether-inventory.json) counts the historical paper record files at the migration commit. The [optics migration](examples/migration-result.json) and [acoustics migration](examples/gaussian-migration-result.json) identify individual conversions and exclusions.
+
+[Base Sepolia research payments, setup and verified receipt](docs/sepolia-payments.md)

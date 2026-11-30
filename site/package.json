@@ -16,7 +16,7 @@
   "devDependencies": {
     "@foundry-rs/anvil": "1.7.1",
     "@openzeppelin/contracts": "5.4.0",
-    "ajv": "8.17.1",
+    "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "playwright-core": "1.65.1",
     "solc": "0.8.30",

@@ -16,6 +16,8 @@ To verify this record without a wallet or credentials, run `node finance/verify-
 4. The researcher enters a quantity, selects **Preview sale**, checks proceeds and any unsold quantity, then confirms. An expired quote or changed order requires a fresh preview. The highest funded price wins, followed by the earliest bid at that price. A fill updates both owners' balances atomically. The sale needs no wallet signature or network gas. **Download statement** includes the original test USDC amounts and trade-time currency observation.
 5. To withdraw, sign in again, verify the destination with a Base Sepolia wallet signature, choose USDC or Xeroth, and request a sponsored withdrawal. The operator submits it to Base and the desk records the finalized receipt. The pilot sponsors one request per account per seven days. Changing a previously linked destination or recovering a passkey introduces a 48-hour hold. A GBP estimate is an indicative conversion of USDC. The wallet receives the requested token.
 
+Use **Sign out of the testnet desk** on shared devices. This invalidates the current financial session on the server and clears both browser desk cookies. The saved research key remains usable for its owner's research tools. Replacing a passkey invalidates earlier financial sessions. Disabling a contributor account in the research desk blocks financial sign-in and authenticated account operations. Existing pending vault instructions are a separate operator responsibility.
+
 ## Deployed contracts
 
 | Item | Public address |
@@ -43,6 +45,19 @@ The private operator routes accept JSON via POST under `/api/v1/finance/operator
 A referee commission names the referee's account. The reader and two referee slots for a draft must use distinct accounts. A second referee offer records `reviewReason` as `consequential`, `disagreement`, or `sample`. The research operator decides whether a report meets the agreed standard. An external design commission requires a mission proposal, and a milestone submission must identify its milestone.
 
 From `site/`, run `node finance/settle.mjs` with the dedicated test operator credentials in `~/.config/xeroth-atlas/sepolia/`. Repeat after finality if a transaction is pending. Run one signing process at a time. The command journals signed transactions before broadcast and compares vault balances against liabilities when the queue empties. Direct token transfers to vault addresses do not credit a buyer. Investigate any balance discrepancy before further payments.
+
+## Deploy and maintain the public pilot
+
+Use Node 22.13 or newer with built-in SQLite, the locked packages in `site/package-lock.json` and the Xeroth Cloudflare account. Run `npm ci` in `site/`. The checked-in `wrangler.sepolia.json` identifies the existing test D1 database, two R2 buckets, the ledger Durable Object namespace migration and the three deployed Xeroth contracts. With the existing deployment, preserve these bindings. Deploy application changes from `site/` with `./node_modules/.bin/wrangler deploy --config wrangler.sepolia.json --var "SOFTWARE_COMMIT:$(git rev-parse HEAD)"`. Verify `/api/v1/finance/status`, the public receipt and a disposable account through `node finance/check-onboarding.mjs --public`.
+
+For a fresh isolated Sepolia installation:
+
+1. Create a separate Worker name, D1 and R2 resources. Use a new Durable Object namespace. Supply those bindings to a separate Wrangler config. The checked-in config addresses the running pilot. Apply the desk, public and library schemas. To seed the two public examples on a new empty D1, use `scripts/install_example.py --remote --config <absolute-path-to-new-config>`.
+2. Generate a dedicated test EVM key locally. The deployment command reads a mode-0600 `operator.json` with integer `chainId` 84532 and a hex `privateKey` in the operator's private configuration directory. Keep the directory mode 0700. Fund the public address with Base Sepolia test ETH. A test buyer needs Circle Base Sepolia USDC and test ETH for its deposit. Each installation needs a separate private state directory or OS profile to keep its manifests and signing journals distinct.
+3. Run `node finance/deploy.mjs` from `site/` once. It checks chain identity and the canonical test USDC address, and writes `deployment.json`. Reuse this manifest on restart. Bind its token, awards and cash addresses to the new config. Generate a separate random operator API credential, store it privately as `finance-operator`, and supply the same value to Wrangler's `secret put FINANCE_OPERATOR --config <config>` via stdin. The signing key stays on the operator machine.
+4. Deploy and verify the chain ID, addresses and genesis receipt against the manifest. The account exercise, settlement command and independent verifier target the documented pilot host and chain. Review these destinations before reusing them for a separate installation. Start with a small backed award and funded bid. Check both vaults before opening the new desk.
+
+**Failed or delayed settlement.** Retain the payment ID, manifest, private pending transaction file and signer nonce. Compare the chain receipt with the instruction and the ledger. Re-run the same settlement command after finality. A revert, unknown nonce, unexpected vault difference, or lost journal needs operator reconciliation before another signature. Keep recoverable, private copies of the signer, its journals, the research database and ledger. The pilot has no verified cross-store disaster restore or signer replacement procedure. A Worker rollback must preserve storage and the existing contract bindings. Never use chain balances alone to reconstruct individual accounts.
 
 ## Reproduce the exercise
 

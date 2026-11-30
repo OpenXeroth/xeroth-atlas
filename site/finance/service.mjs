@@ -68,9 +68,11 @@ export class AtlasFinance extends DurableObject {
     const token = req.headers
       .get("cookie")
       ?.match(/(?:^|; )atlas_fin=([a-f0-9-]+)/)?.[1];
-    const session = token && db.get("session", await sha(token));
+    const digest = token && (await sha(token));
+    const session = digest && db.get("session", digest);
     const owner =
       session?.expires > now &&
+      (session.epoch || 0) === (db.get("session-epoch", session.owner) || 0) &&
       session.created >= (db.get("revoked-before", session.owner) || 0)
         ? session.owner
         : null;
@@ -97,7 +99,21 @@ export class AtlasFinance extends DurableObject {
         req.headers.get("origin") === origin,
         "Same-origin request required",
       );
+    if (route === "logout" && req.method === "POST") {
+      if (digest) db.put("session", digest, null);
+      const response = json({ signedOut: true });
+      response.headers.append(
+        "Set-Cookie",
+        "atlas_fin=; Path=/api/v1/finance; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+      );
+      response.headers.append(
+        "Set-Cookie",
+        "atlas_key=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+      );
+      return response;
+    }
     if (route === "start" && req.method === "POST") {
+      requireValue(!owner, "Sign out before creating another account");
       const result = await deskAction(req, this.env, "register", {
         credit: b.credit,
       });
@@ -139,6 +155,7 @@ export class AtlasFinance extends DurableObject {
         }),
       );
     requireValue(owner, "Sign in with the financial passkey");
+    const identity = await this.activeAccount(owner);
     if (route === "statement") {
       const rows = db.sql
         .exec(
@@ -168,6 +185,7 @@ export class AtlasFinance extends DurableObject {
       const sellable = this.atomic(() =>
         db.plan(owner, BigInt(a.balances.XER.available), now),
       );
+      a.credit = identity.credit;
       a.depth = { net: sellable.net, unfilled: sellable.unfilled };
       const locale = db.get("locale", owner) || "en";
       const one = await this.value("1000000", a.currency, locale);
@@ -381,6 +399,15 @@ export class AtlasFinance extends DurableObject {
       return { currency, display: null, reason: "Reference rate unavailable" };
     }
   }
+  async activeAccount(owner) {
+    const account = await this.env.DB.prepare(
+      "SELECT credit FROM desk_accounts WHERE id=? AND disabled=0",
+    )
+      .bind(owner)
+      .first();
+    requireValue(account, "Atlas account unavailable");
+    return account;
+  }
   async passkey(route, b, origin, rpID) {
     const db = this.db,
       now = Date.now();
@@ -464,6 +491,7 @@ export class AtlasFinance extends DurableObject {
       owner = credential.owner;
       counter = v.authenticationInfo.newCounter;
     }
+    await this.activeAccount(owner);
     const token = random() + random(),
       digest = await sha(token);
     const recoveryCode = c.enroll ? random() + random() : null;
@@ -487,6 +515,11 @@ export class AtlasFinance extends DurableObject {
           const previous = db.get("active-credential", owner);
           if (previous) db.put("credential", previous, null);
           db.put("revoked-before", owner, now);
+          db.put(
+            "session-epoch",
+            owner,
+            (db.get("session-epoch", owner) || 0) + 1,
+          );
           db.put("recovery-hold", owner, now + 48 * 3600000);
         }
         db.put("active-credential", owner, credential.id);
@@ -503,7 +536,12 @@ export class AtlasFinance extends DurableObject {
         );
         db.put("credential", k.id, { ...k, counter });
       }
-      db.put("session", digest, { owner, created: now, expires: now + 900000 });
+      db.put("session", digest, {
+        owner,
+        epoch: db.get("session-epoch", owner) || 0,
+        created: now,
+        expires: now + 900000,
+      });
     });
     return json({ owner, ...(recoveryCode ? { recoveryCode } : {}) }, 200, {
       "Set-Cookie":

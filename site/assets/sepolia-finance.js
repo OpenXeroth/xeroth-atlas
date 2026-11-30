@@ -46,6 +46,7 @@ function action(id, fn) {
 async function refresh() {
   account = await api("account");
   el("desk").hidden = false;
+  el("signed-in").textContent = "Research payments account · " + account.credit;
   el("deposit-tx").value =
     localStorage.getItem("sepolia-deposit-tx:" + account.owner) ||
     el("deposit-tx").value;
@@ -209,6 +210,10 @@ action("start", async () => {
 action("enrol", () => auth(true));
 action("recover", () => auth(true, true));
 action("login", () => auth(false));
+action("logout", async () => {
+  await api("logout", {});
+  location.replace("/finance");
+});
 for (const code of Intl.supportedValuesOf("currency"))
   el("currency").add(new Option(code, code));
 action("save-currency", async () => {

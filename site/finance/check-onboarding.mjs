@@ -1,6 +1,8 @@
 // Test the public account entry points with a fresh, disposable browser profile.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 const base = process.argv.includes("--public")
   ? "https://xeroth-atlas-sepolia.graham-8a8.workers.dev"
   : "http://localhost:8893";
@@ -58,6 +60,39 @@ try {
   await page.waitForFunction(() =>
     document.getElementById("cash-estimate").textContent.includes("£"),
   );
+  if (base === "http://localhost:8893") {
+    assert.match(created.owner, /^[0-9a-f-]{36}$/);
+    const directory = fileURLToPath(new URL("../", import.meta.url));
+    const disable = (flag) =>
+      execFileSync(
+        "./node_modules/.bin/wrangler",
+        [
+          "d1",
+          "execute",
+          "DB",
+          "--local",
+          "--config",
+          "wrangler.sepolia.json",
+          "--command",
+          "UPDATE desk_accounts SET disabled=" +
+            flag +
+            " WHERE id='" +
+            created.owner +
+            "'",
+        ],
+        { cwd: directory, stdio: "pipe" },
+      );
+    disable(1);
+    try {
+      assert.ok(
+        !(await ctx.request.get(base + "/api/v1/finance/account")).ok(),
+      );
+    } finally {
+      disable(0);
+    }
+    assert.ok((await ctx.request.get(base + "/api/v1/finance/account")).ok());
+  }
+  const previousSession = await ctx.cookies();
   await page.locator("summary").click();
   await page.locator("#recovery").fill(enrolled.recoveryCode);
   const replaced = await post("#recover", "/passkey/verify");
@@ -75,8 +110,29 @@ try {
     enrolled.recoveryCode,
   );
   assert.ok(reused >= 400);
+  const previous = await browser.newContext();
+  await previous.addCookies(previousSession);
+  assert.ok(
+    !(await previous.request.get(base + "/api/v1/finance/account")).ok(),
+  );
+  await previous.close();
+  const current = await ctx.cookies();
+  await post("#logout", "/finance/logout");
+  await page.waitForFunction(() => document.getElementById("desk").hidden);
+  assert.ok(!(await ctx.request.get(base + "/api/v1/finance/account")).ok());
+  assert.ok(
+    !(await ctx.cookies()).some((c) =>
+      ["atlas_key", "atlas_fin"].includes(c.name),
+    ),
+  );
+  const retired = await browser.newContext();
+  await retired.addCookies(current);
+  assert.ok(
+    !(await retired.request.get(base + "/api/v1/finance/account")).ok(),
+  );
+  await retired.close();
   console.log(
-    "Self-service account, wallet-free passkey, GBP display, research-key isolation and single-use recovery verified",
+    "Self-service account, wallet-free passkey, GBP display, research-key isolation, single-use recovery, session revocation and sign-out verified",
     base,
   );
 } finally {
