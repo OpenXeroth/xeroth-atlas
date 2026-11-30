@@ -1,0 +1,54 @@
+# Xeroth research payments on Base Sepolia
+
+[Open the testnet research payments desk](https://xeroth-atlas-sepolia.graham-8a8.workers.dev/finance). This Atlas has its own accounts, ledger, research database, and archive. Its contracts run on chain 84532. All balances are test assets.
+
+## Using the desk
+
+1. Enter a research name, select **Create a testnet Atlas account**, save the private research submission key, and select **Create passkey**. Save the one-time recovery code privately. A contributor with an existing testnet research account can enrol through an invitation from the operator after establishing ownership. Research tools can submit work with the research key. Financial actions require the owner's passkey.
+2. Choose a display currency under **Your balances**. A commissioned assignment names the work and the Xeroth offered. The operator approves accepted evidence and backs the award from the treasury. The earned balance becomes available after Base finalizes the transaction. You can earn and sell with no wallet.
+3. A buyer with Base Sepolia test USDC connects a wallet, enters the deposit amount, approves the allowance and makes the deposit. After finality, **Check deposit finality** credits the account. The buyer enters the quantity and maximum price per Xeroth. Atlas locks enough USDC to cover the entire bid. Cancellation or expiry returns the unused amount.
+4. The researcher enters a quantity, selects **Preview sale**, checks proceeds and any unsold quantity, then confirms. An expired quote or changed order requires a fresh preview. The highest funded price wins, followed by the earliest bid at that price. A fill updates both owners' balances atomically. The sale needs no wallet signature or network gas. **Download statement** includes the original test USDC amounts and trade-time currency observation.
+5. To withdraw, sign in again, verify the destination with a Base Sepolia wallet signature, choose USDC or Xeroth, and request a sponsored withdrawal. The operator submits it to Base and the desk records the finalized receipt. The pilot sponsors one request per account per seven days. Changing a previously linked destination or recovering a passkey introduces a 48-hour hold. A GBP estimate is an indicative conversion of USDC. The wallet receives the requested token.
+
+## Deployed contracts
+
+| Item | Public address |
+| --- | --- |
+| Restricted treasury and eight-decimal test Xeroth | [0x738097d232925b190e7dA2B0C1bb6B1717a5bFD8](https://sepolia.basescan.org/address/0x738097d232925b190e7dA2B0C1bb6B1717a5bFD8) |
+| Earned Xeroth vault | [0x9DA328cD1ED2C1C52Db373573eA3b3a6D93F072a](https://sepolia.basescan.org/address/0x9DA328cD1ED2C1C52Db373573eA3b3a6D93F072a) |
+| USDC settlement vault | [0x1a7b61B6fE16951FC0001BA33348dD6B042C74B6](https://sepolia.basescan.org/address/0x1a7b61B6fE16951FC0001BA33348dD6B042C74B6) |
+| Circle six-decimal test USDC | [0x036CbD53842c5426634e7929541eC2318f3dCF7e](https://sepolia.basescan.org/address/0x036CbD53842c5426634e7929541eC2318f3dCF7e) |
+
+The genesis transaction put 100,000,000 tXEROTH in the restricted treasury. Annual release periods start 30 November at 00:00 UTC. Each of five anniversaries permits one 2% increase in then-opening supply, paid to the treasury. Award releases also consume the five-year core and common reserve. Funded bids use test USDC deposited by the buyer, independently of the treasury. [Genesis receipt](https://sepolia.basescan.org/tx/0xb89dbfdde3a2f0d5ed8b1365451d46cc5595eb96f2d448432f9d7ef154f27a68).
+
+## Operator workflow
+
+The testnet Worker validates a receipt's chain, contract, event, canonical block and finality before crediting a deposit, releasing an award or marking a withdrawal paid. The financial ledger lives in a single SQLite-backed Durable Object. Transaction signatures are produced separately from the Worker. Vault liabilities are the sum of available, reserved and pending balances.
+
+The private operator routes accept JSON via POST under `/api/v1/finance/operator/` with the scoped bearer credential. For this pilot, the operator commissions work and runs settlement manually.
+
+| Endpoint | Inputs | Effect |
+| --- | --- | --- |
+| `offer` | unique slot, owner, target, revision, role, units | Reserves release capacity for that contributor's assignment before the work. The amount is a positive string in units of 0.00000001 Xeroth. |
+| `commission` | draft, slot, role | Binds the open assignment to the matching contributor's submitted evidence. |
+| `approve` | draft, role | Checks the accepted version and a recorded assessment by a distinct desk account. |
+| `pending` | empty object | Lists approved awards awaiting backing and pending withdrawals awaiting settlement. |
+
+From `site/`, run `node finance/settle.mjs` with the dedicated test operator credentials in `~/.config/xeroth-atlas/sepolia/`. Repeat after finality if a transaction is pending. Run one signing process at a time. The command journals signed transactions before broadcast and compares vault balances against liabilities when the queue empties. Direct token transfers to vault addresses do not credit a buyer. Investigate any balance discrepancy before further payments.
+
+## Reproduce the exercise
+
+Use a clean checkout, a recent Node version with `node:sqlite`, Python with the repository dependencies, and Chromium or Chrome. Set `CHROME_PATH` if Chrome is outside the default macOS location. All commands below run inside `site/`.
+
+1. Run `npm ci` and `npm test`.
+2. In a second terminal run `./node_modules/.bin/anvil --chain-id 84532 --host 127.0.0.1 --port 18545`.
+3. Run `node finance/local-fixture.mjs` to create disposable contracts, credentials and local Wrangler variables. It refuses to overwrite existing credentials. Only the loopback fixture installs substitute USDC.
+4. From `site/` run `python ../scripts/install_example.py --config "$PWD/wrangler.sepolia.json"` against a fresh local database, then `./node_modules/.bin/wrangler dev --config wrangler.sepolia.json --port 8893`.
+5. In another terminal inside `site/`, run `node finance/check-onboarding.mjs`, `node finance/check-wallet-ui.mjs`, and `node finance/rehearse.mjs --local`. The runner creates the research accounts, submits evidence, exercises the buyer and researcher flows, and checks the recipient's USDC balance and both vaults. The sanitized result is in `.generated/sepolia-rehearsal/verified-journey.json`.
+6. For the configured public staging installation, `node finance/rehearse.mjs` uses the test operator's existing credentials and persists progress in its private configuration directory. It waits for the public finalized block. Keep the private journey state and signed transactions out of source control.
+
+## Limits of this pilot
+
+The exercise uses synthetic evidence, a test buyer and a separate reviewer account controlled by the same runner. It verifies the payment path. Judging researchers' scientific independence and the quality of submissions still belongs to the research process. The test runner uses a virtual passkey and a test signing wallet. A human can enrol a device passkey on the public site.
+
+The operator controls award approval and both test vaults with a single test signing key. The signer runs on demand and holds test ETH for gas. This deployment exercises the initial five-year schedule. Mainnet custody, signer separation, longer schedules, disaster recovery and production-scale settlement remain outside this deployment.

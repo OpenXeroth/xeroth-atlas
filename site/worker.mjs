@@ -894,6 +894,7 @@ async function site(req, env, ctx) {
     return page(
       "Contribute",
       heading("Contribute a finding") +
+      (env.FINANCE_NETWORK === "base-sepolia" ? link("/finance", "Testnet research payments") : "") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +

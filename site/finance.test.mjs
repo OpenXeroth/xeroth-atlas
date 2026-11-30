@@ -1,0 +1,162 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { Ledger } from "./finance/ledger.mjs";
+
+function fixture() {
+  const db = new DatabaseSync(":memory:");
+  const ledger = new Ledger({
+    exec(sql, ...args) {
+      if (sql.startsWith("CREATE TABLE")) {
+        db.exec(sql);
+        return;
+      }
+      const stmt = db.prepare(sql);
+      const rows = stmt.all(...args);
+      return { toArray: () => rows };
+    },
+  });
+  const atomic = (fn) => {
+    db.exec("BEGIN");
+    try {
+      const r = fn();
+      db.exec("COMMIT");
+      return r;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  };
+  const seed = (asset, who, amount) =>
+    atomic(() =>
+      ledger.recordCredit(asset, who, amount, who, {
+        hash: asset,
+        index: "0",
+        block: "b",
+      }),
+    );
+  const cmd = (who, action, body, id) =>
+    atomic(() => ledger.command(who, action, body, id, 1000));
+  return { db, ledger, seed, cmd, atomic };
+}
+test("partially filled funded bid can be cancelled without losing or inventing either asset", () => {
+  const { ledger, seed, cmd } = fixture();
+  seed("XER", "reader", "100000000");
+  seed("USDC", "buyer", "1250000");
+  const b = cmd(
+    "buyer",
+    "bids",
+    { units: "200000000", price: "625000000000", expires: 90000 },
+    "one",
+  );
+  const q = cmd("reader", "sell-quotes", { units: "80000000" }, "quote");
+  assert.equal(q.net, "500000");
+  const fill = cmd("reader", "fills", { quote: q.id }, "sale");
+  assert.deepEqual(cmd("reader", "fills", { quote: q.id }, "sale"), fill);
+  assert.throws(() => cmd("reader", "fills", { quote: q.id }, "again"));
+  cmd("buyer", "cancel", { bid: b.bid }, "cancel");
+  assert.equal(ledger.balance("buyer", "USDC"), 750000n);
+  assert.equal(ledger.balance("reader", "XER"), 20000000n);
+  assert.equal(ledger.balance("reader", "USDC"), 500000n);
+});
+test("stale competing sale and reused deposit roll back; self-bids have no sellable depth", () => {
+  const { ledger, seed, cmd, atomic } = fixture();
+  seed("XER", "a", "100000000");
+  seed("USDC", "b", "1000000");
+  atomic(() =>
+    ledger.move(
+      "XER",
+      50000000n,
+      ["a", "available"],
+      ["c", "available"],
+      "split",
+    ),
+  );
+  cmd(
+    "b",
+    "bids",
+    { units: "50000000", price: "1000000000000", expires: 90000 },
+    "bid",
+  );
+  const a = cmd("a", "sell-quotes", { units: "50000000" }, "quote"),
+    c = cmd("c", "sell-quotes", { units: "50000000" }, "quote");
+  cmd("a", "fills", { quote: a.id }, "sell");
+  assert.throws(() => cmd("c", "fills", { quote: c.id }, "sell"));
+  assert.equal(ledger.balance("c", "XER"), 50000000n);
+  assert.throws(() => seed("USDC", "b", "1000000"));
+  cmd(
+    "b",
+    "bids",
+    { units: "50000000", price: "1000000000000", expires: 90000 },
+    "next",
+  );
+  assert.throws(() => cmd("b", "sell-quotes", { units: "1" }, "self"));
+});
+test("fractional awards, enormous balances and expiry retain exact units", () => {
+  const { ledger, seed, cmd, atomic } = fixture();
+  seed("XER", "a", "10000000000000000");
+  seed("USDC", "b", "1000000");
+  assert.equal(ledger.balance("a", "XER"), 10n ** 16n);
+  cmd(
+    "b",
+    "bids",
+    { units: "100000000", price: "1000000000000", expires: 2000 },
+    "b",
+  );
+  atomic(() => ledger.expire(2000));
+  assert.equal(ledger.balance("b", "USDC"), 1000000n);
+  assert.throws(() =>
+    cmd("a", "withdrawals", { asset: "XER", units: "1" }, "missingwallet"),
+  );
+});
+import { fiatDisplay } from "./finance/valuation.mjs";
+test("chosen-currency reference uses exact decimal arithmetic, currency minor units and a tiny-value display", () => {
+  assert.equal(fiatDisplay("500000", "0.76575", "GBP", "en-GB"), "£0.38");
+  assert.equal(fiatDisplay("50000000", "150", "JPY", "en-US"), "¥7,500");
+  assert.equal(fiatDisplay("1", "0.76", "GBP", "en-GB"), "<£0.01");
+  assert.equal(
+    fiatDisplay("100000000000000010000", "1", "GBP", "en-GB"),
+    "£100,000,000,000,000.01",
+  );
+});
+test("annual offer limits protect the common reserve and the publication sublimit", () => {
+  const { ledger, atomic } = fixture();
+  const offer = (slot, units, role = "reader") => ({
+    slot,
+    units,
+    owner: "a",
+    role,
+    target: "p",
+    revision: "r",
+    status: "offered",
+  });
+  for (const [year, amount] of [
+    [0, 1361000n],
+    [1, 2064000n],
+    [2, 4194000n],
+  ])
+    atomic(() =>
+      ledger.reserveOffer(
+        offer("slot" + year, String(amount * 10n ** 8n)),
+        year,
+      ),
+    );
+  assert.throws(
+    () => atomic(() => ledger.reserveOffer(offer("above", "1"), 2)),
+    /reserve/,
+  );
+  assert.throws(
+    () => atomic(() => ledger.reserveOffer(offer("late", "1"), 5)),
+    /period/,
+  );
+  assert.throws(
+    () =>
+      atomic(() =>
+        ledger.reserveOffer(
+          offer("journal", String(200000n * 10n ** 8n), "publication"),
+          3,
+        ),
+      ),
+    /bonus/,
+  );
+});

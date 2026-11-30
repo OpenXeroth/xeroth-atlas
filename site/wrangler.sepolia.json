@@ -1,0 +1,56 @@
+{
+  "name": "xeroth-atlas-sepolia",
+  "main": "sepolia-worker.mjs",
+  "compatibility_date": "2026-05-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./assets",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "xeroth-atlas-sepolia",
+      "database_id": "5b08bc0c-0ab0-4cab-a450-fb1168e9e9d7"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ARCHIVE",
+      "bucket_name": "xeroth-atlas-sepolia-archive"
+    },
+    {
+      "binding": "STAGING",
+      "bucket_name": "xeroth-atlas-sepolia-staging"
+    }
+  ],
+  "vars": {
+    "SOFTWARE_COMMIT": "local-development",
+    "FINANCE_NETWORK": "base-sepolia",
+    "SEPOLIA_RPC": "https://sepolia.base.org",
+    "XEROTH_TOKEN": "0x738097d232925b190e7dA2B0C1bb6B1717a5bFD8",
+    "USDC_VAULT": "0x1a7b61B6fE16951FC0001BA33348dD6B042C74B6",
+    "XEROTH_VAULT": "0x9DA328cD1ED2C1C52Db373573eA3b3a6D93F072a"
+  },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FINANCE",
+        "class_name": "AtlasFinance"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "sepolia-finance-v1",
+      "new_sqlite_classes": [
+        "AtlasFinance"
+      ]
+    }
+  ]
+}
