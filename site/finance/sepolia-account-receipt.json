@@ -1,0 +1,64 @@
+{
+  "network": "public Base Sepolia",
+  "chainId": 84532,
+  "site": "https://atlas-sepolia.xeroth.ai/finance",
+  "contract": "0x738097d232925b190e7dA2B0C1bb6B1717a5bFD8",
+  "awardsVault": "0x9DA328cD1ED2C1C52Db373573eA3b3a6D93F072a",
+  "usdcVault": "0x1a7b61B6fE16951FC0001BA33348dD6B042C74B6",
+  "genesis": "0xb89dbfdde3a2f0d5ed8b1365451d46cc5595eb96f2d448432f9d7ef154f27a68",
+  "award": "b12f01c9-a5fd-41e8-be5c-59a3788b00bc:reader",
+  "instructions": {
+    "awardBatch": "0xeaf61142ed96311919ada3f368d0da84aaeab0c6456a106d146f165bf848be2c",
+    "depositIntent": "0x76b2660e4c2c2d1d2e0d25d997d7bebec041a1b52b27fcaae8a290696b3ad39a",
+    "withdrawal": "0xbd905ccbe25c50e32a9ae93823585031badbbab9aa7945c14f547c3ded28774d"
+  },
+  "role": "reader",
+  "earnedWithoutWallet": "1 Xeroth",
+  "fundedBid": "1.25 test USDC",
+  "sold": "0.8 Xeroth",
+  "received": "0.50 test USDC",
+  "valuation": {
+    "currency": "GBP",
+    "rate": "0.76765",
+    "observed": "2026-11-30T14:20:06.000Z",
+    "source": "https://api.coinbase.com/v2/prices/USDC-GBP/spot",
+    "display": "£0.38",
+    "testnetEstimate": true
+  },
+  "preview": "Receive 0.5 test USDC · approximately £0.38 (test reference, Coinbase USDC/GBP, 30/11/2026, 14:20:06) · Atlas fee: 0",
+  "withdrawn": "0.50 test USDC",
+  "destination": "0xe0EC432D6B323086E1A1d6008a212aF69111ada7",
+  "backing": "0x40929e5e9cb7f7942fc60fae9861ddcf1f9619a27e830d7d16c3b09b53f1b516",
+  "deposit": "0x8aef75694df9c9c631b22cf2f05f27ee52e5e0d053cf7768f5534a1608e71dc1",
+  "payout": "0x88a3d487bcf950f915cdbb4351611f45f218194d7aad54d5f9bfea32bc41adab",
+  "liabilities": {
+    "XER": "200000000",
+    "USDC": "1500000"
+  },
+  "researcherBalances": {
+    "XER": {
+      "available": "20000000",
+      "reserved": "0",
+      "pending": "0"
+    },
+    "USDC": {
+      "available": "0",
+      "reserved": "0",
+      "pending": "0"
+    }
+  },
+  "buyerBalances": {
+    "XER": {
+      "available": "0",
+      "reserved": "0",
+      "pending": "0"
+    },
+    "USDC": {
+      "available": "0",
+      "reserved": "1250000",
+      "pending": "0"
+    }
+  },
+  "statementCurrency": "GBP",
+  "withdrawalStatus": "paid"
+}
