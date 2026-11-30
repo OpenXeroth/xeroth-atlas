@@ -301,6 +301,57 @@ test("settlement commits on take-on, pays accepted work once to the current wall
   }
 });
 
+test("a second batch is sent once the first is in a block, and statuses change only at finality", async () => {
+  const node = spawn(anvilBin, ["--port", "18746", "--chain-id", "84532", "--silent"]);
+  const url = "http://127.0.0.1:18746";
+  const rpcp = new JsonRpcProvider(url, undefined, { cacheTimeout: -1 });
+  try {
+    for (let i = 0; i < 50; i++) {
+      try {
+        await rpcp.getBlockNumber();
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    const owner = new Wallet(OWNER_KEY, rpcp);
+    const payer = new Wallet(PAYER_KEY);
+    const build = compileToken();
+    const t0 = (await rpcp.getBlock("latest")).timestamp;
+    const c = await (await new ContractFactory(build.abi, build.bytecode, owner).deploy(
+      "Xeroth", "tXEROTH", owner.address, 84532, anniversaries(t0 - 10, 6),
+    )).waitForDeployment();
+    await (await c.setPayer(payer.address)).wait();
+    await (await c.authorise(parseUnits("1000", 8))).wait();
+    const s = fixture({ XEROTH_TOKEN: await c.getAddress(), PAYER_ADDRESS: payer.address, PAYER_KEY, CHAIN_RPC: url, CHAIN_ID: "84532" });
+    const t1 = await postTask(s, { id: "pipeline-task-1", role: "milestone", milestone: "m", target: "urn:record:1", revision: REV, units: "1", terms: terms() });
+    const t2 = await postTask(s, { id: "pipeline-task-2", role: "milestone", milestone: "m", target: "urn:record:1", revision: REV, units: "2", terms: terms() });
+    await ready(s, "a");
+    await ready(s, "b", "Grace Hopper");
+    const a = await take(s, "a", { task: t1.id, termsHash: t1.termsHash });
+    await settle(s);
+    const first = s.db.get("settlement", "current").hash;
+    await rpcp.send("anvil_mine", ["0x1"]);
+    const b = await take(s, "b", { task: t2.id, termsHash: t2.termsHash });
+    await settle(s);
+    const second = s.db.get("settlement", "current")?.hash;
+    assert.ok(second && second !== first, "second batch sent while the first awaits finality");
+    assert.ok(s.db.get("settlement-mined", first));
+    assert.equal(s.db.get("claim", a.id).status, "committing");
+    assert.equal(s.db.get("claim", b.id).status, "committing");
+    await rpcp.send("anvil_mine", ["0x50"]);
+    await settle(s);
+    await settle(s);
+    assert.equal(s.db.get("claim", a.id).status, "committed");
+    assert.equal(s.db.get("claim", b.id).status, "committed");
+    assert.equal(s.db.all("settlement-mined").length, 0);
+    assert.equal(await rpcp.getTransactionCount(payer.address), 2);
+  } finally {
+    rpcp.destroy();
+    node.kill();
+  }
+});
+
 test("transient node errors retry a read and rejected contract calls stop", async (t) => {
   const { rpc } = await import("./finance/chain.mjs");
   let calls = 0;

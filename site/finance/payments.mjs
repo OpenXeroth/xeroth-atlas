@@ -451,7 +451,7 @@ const ACTIONS = {
 function claimsIn(db, status, limit = BATCH) {
   return db.sql
     .exec(
-      "SELECT value FROM objects WHERE kind='claim' AND json_extract(value,'$.status')=? ORDER BY rowid LIMIT ?",
+      "SELECT value FROM objects WHERE kind='claim' AND json_extract(value,'$.status')=? AND json_extract(value,'$.inFlight') IS NULL ORDER BY rowid LIMIT ?",
       status,
       limit,
     )
@@ -475,8 +475,21 @@ export async function settle(service) {
     signer.address === getAddress(env.PAYER_ADDRESS),
     "Payer key does not match PAYER_ADDRESS",
   );
+  for (const mined of db.all("settlement-mined")) {
+    await follow(service, mined, signer);
+    if (db.get("settlement", "halt")) return false;
+  }
   const current = db.get("settlement", "current");
-  if (current) return await follow(service, current, signer);
+  // Claims in a transaction sent before in-flight marking existed are marked now.
+  if (current)
+    service.atomic(() => {
+      for (const id of current.ids) {
+        const c = db.get("claim", id);
+        if (c && !c.inFlight && c.status === ACTIONS[current.kind].from)
+          db.put("claim", id, { ...c, inFlight: current.hash });
+      }
+    });
+  if (current && (await follow(service, current, signer)) !== "mined") return true;
   lapse(service);
   for (const kind of ["cancel", "pay", "commit"]) {
     const batch = await prepare(service, kind);
@@ -485,7 +498,7 @@ export async function settle(service) {
       return true;
     }
   }
-  return false;
+  return db.all("settlement-mined").length > 0;
 }
 
 function lapse(service) {
@@ -597,6 +610,7 @@ async function send(service, kind, batch, signer) {
     for (const c of batch)
       db.put("claim", c.id, {
         ...db.get("claim", c.id),
+        inFlight: hash,
         [kind + "Tx"]: hash,
         ...(kind === "pay" ? { status: "paying", paidTo: c.destination } : {}),
       });
@@ -624,8 +638,17 @@ async function follow(service, tx, signer) {
     }
     return true;
   }
-  if (r.pending) return true;
-  if (!r.ok) return halt(service, "Transaction " + tx.hash + " reverted");
+  if (!(r.pending ? r.receipt.status === "0x1" : r.ok))
+    return halt(service, "Transaction " + tx.hash + " reverted");
+  if (r.pending) {
+    // In a block but not yet final: later batches can be sent; statuses wait for finality.
+    if (db.get("settlement", "current")?.hash === tx.hash)
+      service.atomic(() => {
+        db.put("settlement-mined", tx.hash, tx);
+        db.put("settlement", "current", null);
+      });
+    return "mined";
+  }
   const a = ACTIONS[tx.kind];
   const seen = new Map(
     r.events
@@ -638,7 +661,7 @@ async function follow(service, tx, signer) {
     for (const id of tx.ids) {
       const c = db.get("claim", id),
         args = seen.get(id);
-      const next = { ...c, status: a.to };
+      const next = { ...c, status: a.to, inFlight: null };
       if (tx.kind === "commit") next.period = Number(args[1]);
       if (tx.kind === "pay") {
         requireValue(
@@ -654,7 +677,9 @@ async function follow(service, tx, signer) {
       final: Date.now(),
       block: r.receipt.blockNumber,
     });
-    db.put("settlement", "current", null);
+    if (db.get("settlement", "current")?.hash === tx.hash)
+      db.put("settlement", "current", null);
+    db.put("settlement-mined", tx.hash, null);
   });
   return true;
 }
