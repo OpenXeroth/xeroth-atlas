@@ -94,7 +94,13 @@ const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 });
-const ctx = await browser.newContext({ locale: "en-GB" });
+// The researcher's signed-in browser state is kept privately so a long wait can be resumed.
+const sessionFile = path.join(dir, "rehearsal-browser.json");
+const resumed = state.researcher && fs.existsSync(sessionFile);
+const ctx = await browser.newContext({
+  locale: "en-GB",
+  ...(resumed ? { storageState: sessionFile } : {}),
+});
 const page = await ctx.newPage();
 const cdp = await ctx.newCDPSession(page);
 await cdp.send("WebAuthn.enable");
@@ -120,8 +126,13 @@ const post = async (button, route) => {
   if (!r.ok()) throw Error(route + " " + r.status() + " " + (await r.text()) + " / " + (await page.locator("#message").innerText()));
   return r.json();
 };
+const keep = async () => {
+  await ctx.storageState({ path: sessionFile });
+  fs.chmodSync(sessionFile, 0o600);
+};
 try {
   await page.goto(base + "/account");
+  if (!resumed) {
   await page.locator("#credit").fill("Payment rehearsal researcher " + Date.now());
   const created = await post("#start", "/finance/start");
   state.researcher = { id: created.owner, key: created.researchKey };
@@ -140,22 +151,27 @@ try {
   await page.getByRole("button", { name: "Take on this task" }).click();
   await page.waitForFunction(() => document.getElementById("claims").textContent.includes("Committing"));
   log("task taken; waiting for the on-chain commitment to finalize");
+  }
   const account = () => page.evaluate(() => fetch("/api/v1/finance/account").then((r) => r.json()));
   const waitFor = async (status, minutes) => {
     for (let i = 0; i < minutes * 2; i++) {
       const a = await account();
       const c = a.claims.find((c) => c.task === task.id);
       if (c?.status === status) return c;
-      if (i % 10 === 0) log("claim", c?.status, JSON.stringify(await op("settlement", {})));
+      if (i % 10 === 0) {
+        await keep();
+        log("claim", c?.status, JSON.stringify(await op("settlement", {})));
+      }
       await new Promise((r) => setTimeout(r, 30000));
     }
     throw Error("Timed out waiting for " + status);
   };
-  const committed = await waitFor("committed", 60);
+  const committed = await waitFor("committed", 480);
   state.commitTx = committed.commitTx;
   save();
 
   // The researcher submits work through the contribution desk with their research key.
+  if (!state.draft) {
   const scientific = {
     target: q.id,
     revision: q.revision,
@@ -185,16 +201,20 @@ try {
   }, editor.key);
   state.draft = draft.id;
   save();
+  }
+  const draft = { id: state.draft };
 
-  await page.reload();
-  await page.locator("#claims input").first().fill(draft.id);
-  await page.locator("#claims input").nth(1).fill("GB");
-  await post("text=Submit for this task", "/finance/claims/submit");
-  const claimId = (await account()).claims.find((c) => c.task === task.id).id;
-  const approved = await op("approve", { claim: claimId });
-  assert.equal(approved.status, "approved");
+  const mine = (await account()).claims.find((c) => c.task === task.id);
+  if (mine.status === "committed") {
+    await page.reload();
+    await page.locator("#claims input").first().fill(draft.id);
+    await page.locator("#claims input").nth(1).fill("GB");
+    await post("text=Submit for this task", "/finance/claims/submit");
+  }
+  const approved = await op("approve", { claim: mine.id });
+  assert.ok(["approved", "paying", "paid"].includes(approved.status));
   log("approved; waiting for payment to finalize");
-  const paid = await waitFor("paid", 60);
+  const paid = await waitFor("paid", 480);
   const balance = await token.balanceOf(wallet.address);
   assert.equal(paid.paidTo, wallet.address);
   assert.equal(balance, 250000000n);
