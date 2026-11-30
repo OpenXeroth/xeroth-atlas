@@ -59,5 +59,16 @@
       "pattern": "atlas-sepolia.xeroth.ai",
       "custom_domain": true
     }
+  ],
+  "dev": {
+    "host": "localhost:8893",
+    "upstream_protocol": "http"
+  },
+  "services": [
+    {
+      "binding": "CASE_DESK",
+      "service": "xeroth-atlas-case-sepolia",
+      "entrypoint": "SepoliaCaseDesk"
+    }
   ]
 }

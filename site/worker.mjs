@@ -894,7 +894,12 @@ async function site(req, env, ctx) {
     return page(
       "Contribute",
       heading("Contribute a finding") +
-      (env.FINANCE_NETWORK === "base-sepolia" ? link("/account", "Sign in or manage your Atlas account and testnet payments") : "") +
+        (env.FINANCE_NETWORK === "base-sepolia"
+          ? link(
+              "/account",
+              "Sign in or manage your Atlas account and testnet payments",
+            )
+          : "") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +

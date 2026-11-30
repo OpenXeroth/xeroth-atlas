@@ -1,6 +1,8 @@
 import { sha } from "../record.mjs";
 import { requireValue } from "./ledger.mjs";
 import {
+  accountOrigin,
+  originalOrigin,
   audit,
   fresh,
   ownedRows,
@@ -8,7 +10,7 @@ import {
   validSession,
 } from "./owner.mjs";
 
-export async function settings(service, route, b, session, digest) {
+export async function settings(service, route, b, session, digest, origin) {
   const { db } = service,
     owner = session.owner;
   const credentials = () => ownedRows(db, "credential", owner);
@@ -16,6 +18,7 @@ export async function settings(service, route, b, session, digest) {
     return {
       owner,
       method: session.method || "passkey",
+      caseAccount: db.get("owner-case", owner),
       identities: ownedRows(db, "identity", owner).map(
         ({ id, provider, email }) => ({ id, provider, email }),
       ),
@@ -58,6 +61,7 @@ export async function settings(service, route, b, session, digest) {
       owner,
       expires: Date.now() + 300000,
       additional: !!enrolled,
+      origin,
       grant: digest,
       label: String(b.label || "Passkey").slice(0, 80),
     });
@@ -67,6 +71,52 @@ export async function settings(service, route, b, session, digest) {
     fresh(session),
     "Confirm your passkey within the last five minutes",
   );
+  if (route === "settings/link-case") {
+    requireValue(
+      typeof b.key === "string" && /^[a-f0-9]{64}$/.test(b.key),
+      "Enter the historical case account key",
+    );
+    const record = await service.env.CASE_DESK.proveKey(b.key);
+    requireValue(
+      record,
+      "Historical key was not recognised by the Sepolia case desk",
+    );
+    return service.atomic(() => {
+      const current = db.get("session", digest);
+      requireValue(
+        validSession(db, current) && fresh(current) && current.owner === owner,
+        "Confirm your passkey again",
+      );
+      const previous = db.get("case-owner", record.id),
+        linked = db.get("owner-case", owner);
+      requireValue(
+        (!previous || previous === owner) &&
+          (!linked || linked.id === record.id),
+        "These accounts already have a different link",
+      );
+      db.put("case-owner", record.id, owner);
+      db.put("owner-case", owner, record);
+      audit(db, owner, "Linked historical case account");
+      return { linked: true };
+    });
+  }
+  if (route === "settings/transfer") {
+    requireValue(
+      origin === originalOrigin,
+      "Start the transfer on the original Sepolia desk",
+    );
+    const invite = randomToken();
+    db.put("invite", await sha(invite), {
+      owner,
+      additional: true,
+      origin: accountOrigin,
+      transferSession: digest,
+      expires: Date.now() + 300000,
+      label: "Atlas Sepolia passkey",
+    });
+    audit(db, owner, "Requested passkey transfer to the Atlas Sepolia domain");
+    return { invite, destination: accountOrigin + "/account" };
+  }
   if (route === "settings/logout-all") {
     db.put("session-epoch", owner, (db.get("session-epoch", owner) || 0) + 1);
     audit(db, owner, "Signed out all devices");

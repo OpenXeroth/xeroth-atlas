@@ -365,6 +365,9 @@ function row(parent, text, button, run) {
 }
 async function showSettings() {
   const info = await api("settings");
+  el("case-status").textContent = info.caseAccount
+    ? "Linked to " + info.caseAccount.credit
+    : "No linked Sepolia case account";
   for (const id of ["methods", "agents", "security-events"])
     el(id).replaceChildren();
   for (const c of info.devices)
@@ -410,6 +413,22 @@ async function showSettings() {
         new Date(info.holdUntil).toLocaleString()
       : "";
 }
+el("transfer").hidden =
+  location.origin !== "https://xeroth-atlas-sepolia.graham-8a8.workers.dev";
+action("transfer", async () => {
+  const r = await api("settings/transfer", {});
+  el("transfer-code").textContent =
+    "Open " +
+    r.destination +
+    " in a new tab. Paste this private five-minute code into Owner invitation and choose Create passkey. " +
+    r.invite;
+});
+action("link-case", async () => {
+  const key = el("case-key").value;
+  el("case-key").value = "";
+  await api("settings/link-case", { key });
+  await refresh();
+});
 action("add-device", async () => {
   el("invite").value = (
     await api("settings/enroll", { label: el("device-label").value })

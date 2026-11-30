@@ -3,6 +3,9 @@ import { sha } from "../record.mjs";
 import { requireValue } from "./ledger.mjs";
 
 export const randomToken = () => crypto.randomUUID() + crypto.randomUUID();
+export const originalOrigin =
+  "https://xeroth-atlas-sepolia.graham-8a8.workers.dev";
+export const accountOrigin = "https://atlas-sepolia.xeroth.ai";
 export const ownerCookie = "__Host-atlas_owner";
 export function cookie(req, name) {
   return (req.headers.get("cookie") || "")

@@ -77,7 +77,8 @@ export async function emailIdentity(env, idToken) {
     ),
   );
   requireValue(
-    (p.iss === "https://securetoken.google.com/" + env.FIREBASE_PROJECT_ID && p.aud === env.FIREBASE_PROJECT_ID) &&
+    p.iss === "https://securetoken.google.com/" + env.FIREBASE_PROJECT_ID &&
+      p.aud === env.FIREBASE_PROJECT_ID &&
       p.sub === u.localId &&
       p.exp > Date.now() / 1000 &&
       Number(u.validSince || 0) <= p.auth_time,
@@ -173,9 +174,7 @@ export async function providerRoute(service, route, req, b, session, digest) {
   if (route === "identity/options")
     return json({
       google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-      email: !!(
-        env.FIREBASE_PROJECT_ID && env.FIREBASE_API_KEY
-      ),
+      email: !!(env.FIREBASE_PROJECT_ID && env.FIREBASE_API_KEY),
     });
   if (route === "identity/google/callback") {
     const url = new URL(req.url),

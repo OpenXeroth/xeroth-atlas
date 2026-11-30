@@ -124,9 +124,14 @@ export class AtlasFinance extends DurableObject {
       return providerRoute(this, route, req, b, session, digest);
     if (route === "start" && req.method === "POST") {
       requireValue(!owner, "Sign out before creating another account");
-      const result = await deskAction(new Request(req.url), this.env, "register", {
-        credit: b.credit,
-      });
+      const result = await deskAction(
+        new Request(req.url),
+        this.env,
+        "register",
+        {
+          credit: b.credit,
+        },
+      );
       const identity = await this.env.DB.prepare(
         "SELECT id FROM desk_accounts WHERE key_hash=?",
       )
@@ -134,13 +139,13 @@ export class AtlasFinance extends DurableObject {
         .first();
       const invite = random() + random();
       db.put("invite", await sha(invite), {
+        origin,
         owner: identity.id,
         expires: now + 600000,
       });
       return json(
         { owner: identity.id, invite, researchKey: result.data.personal_key },
         201,
-        { "Set-Cookie": result.cookie },
       );
     }
     if (req.method === "POST" && route.startsWith("passkey/")) {
@@ -151,7 +156,13 @@ export class AtlasFinance extends DurableObject {
         120,
         600000,
       );
-      return await this.passkey(route, b, origin, hostname, digest);
+      return await this.passkey(
+        route,
+        b,
+        origin,
+        hostname,
+        session ? digest : null,
+      );
     }
     if (route === "last-sale") {
       const fill = db.sql
@@ -179,7 +190,7 @@ export class AtlasFinance extends DurableObject {
         route === "settings" || req.method === "POST",
         "POST required",
       );
-      return json(await settings(this, route, b, session, digest));
+      return json(await settings(this, route, b, session, digest, origin));
     }
     if (req.method === "POST" && route !== "preferences") {
       requireValue(
@@ -267,12 +278,20 @@ export class AtlasFinance extends DurableObject {
         expires,
       );
       return json(
-        db.put("wallet-challenge", owner, { message, address, expires }),
+        db.put("wallet-challenge", owner, {
+          message,
+          address,
+          expires,
+          origin,
+        }),
       );
     }
     if (route === "wallet-link") {
       const c = db.get("wallet-challenge", owner);
-      requireValue(c && c.expires > now && c.origin === origin, "Wallet challenge expired");
+      requireValue(
+        c && c.expires > now && c.origin === origin,
+        "Wallet challenge expired",
+      );
       let ok = false;
       try {
         ok = getAddress(verifyMessage(c.message, b.signature)) === c.address;
@@ -459,6 +478,10 @@ export class AtlasFinance extends DurableObject {
           .first()
       : null;
   }
+  async linkedCase(digest) {
+    const owner = await this.researchOwner(digest);
+    return owner && this.db.get("owner-case", owner.id)?.id;
+  }
   async researchAgent(digest) {
     const key = this.db.get("agent", digest);
     if (!key) return null;
@@ -491,7 +514,10 @@ export class AtlasFinance extends DurableObject {
           await sha(recovery ? b.recovery : b.invite),
         );
         requireValue(
-          invited && !invited.used && (recovery || invited.expires > now),
+          invited &&
+            !invited.used &&
+            (!invited.origin || invited.origin === origin) &&
+            (recovery || invited.expires > now),
           "Invalid owner invitation",
         );
       }
@@ -517,7 +543,8 @@ export class AtlasFinance extends DurableObject {
         expires: now + 120000,
         enroll,
         origin,
-        owner: invited?.owner ?? (sessionId && db.get("session", sessionId)?.owner),
+        owner:
+          invited?.owner ?? (sessionId && db.get("session", sessionId)?.owner),
         recovery,
         additional: invited?.additional || false,
         label: invited?.label || "Original passkey",
@@ -527,7 +554,10 @@ export class AtlasFinance extends DurableObject {
     }
     requireValue(route === "passkey/verify", "Unknown passkey operation");
     const c = db.get("challenge", b.id);
-    requireValue(c && c.expires > now && c.origin === origin, "Expired passkey challenge");
+    requireValue(
+      c && c.expires > now && c.origin === origin,
+      "Expired passkey challenge",
+    );
     const expected = {
       expectedChallenge: c.challenge,
       expectedOrigin: origin,
@@ -562,7 +592,10 @@ export class AtlasFinance extends DurableObject {
       });
       requireValue(v.verified, "Passkey verification failed");
       owner = credential.owner;
-      requireValue(!c.owner || c.owner === owner, "Use a passkey for the signed-in account");
+      requireValue(
+        !c.owner || c.owner === owner,
+        "Use a passkey for the signed-in account",
+      );
       counter = v.authenticationInfo.newCounter;
     }
     await this.activeAccount(owner);
@@ -583,6 +616,10 @@ export class AtlasFinance extends DurableObject {
           invite &&
             !invite.used &&
             (c.recovery || invite.expires > now) &&
+            (!invite.origin || invite.origin === origin) &&
+            (!invite.transferSession ||
+              (validSession(db, db.get("session", invite.transferSession)) &&
+                db.get("session", invite.transferSession).owner === owner)) &&
             (!invite.grant ||
               (sessionId === invite.grant &&
                 validSession(db, db.get("session", sessionId)))) &&
@@ -594,7 +631,8 @@ export class AtlasFinance extends DurableObject {
         if (c.recovery) {
           for (const k of ownedRows(db, "credential", owner))
             db.put("credential", k.id, null);
-          for (const invite of ownedRows(db, "invite", owner)) db.put("invite", invite.id, null);
+          for (const invite of ownedRows(db, "invite", owner))
+            db.put("invite", invite.id, null);
           for (const r of ownedRows(db, "recovery", owner))
             if (r.id !== recoveryDigest) db.put("recovery", r.id, null);
           db.put("revoked-before", owner, now);
