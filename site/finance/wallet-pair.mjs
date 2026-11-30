@@ -131,16 +131,21 @@ export async function walletPair(service, route, req, b, session, digest) {
   );
   const id = db.get("owner-pair", owner),
     previous = id && db.get("wallet-pair", id);
+  // After a valid proof the wallet link cannot submit another signature. Give
+  // the signed-in owner time to come back to the original tab and confirm.
+  const confirmUntil = previous?.signed
+    ? previous.expires + 3600000
+    : previous?.expires;
   const active =
     previous &&
     previous.origin === origin &&
-    previous.expires > Date.now() &&
+    confirmUntil > Date.now() &&
     previous.epoch === (db.get("session-epoch", owner) || 0);
   if (route === "status" && req.method === "GET") {
     return active
       ? {
           id,
-          expires: previous.expires,
+          expires: confirmUntil,
           address: previous.signed ? previous.challenge.address : null,
         }
       : null;
