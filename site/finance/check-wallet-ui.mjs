@@ -98,7 +98,9 @@ try {
   await page.locator("#desk").waitFor();
   await click("link-wallet", "wallet-link");
   await page.waitForFunction(
-    (address) => document.getElementById("destination").textContent === address,
+    (address) =>
+      document.getElementById("destination").textContent ===
+      "Saved address: " + address,
     w.address,
   );
   await page.locator("#deposit-units").fill("1");

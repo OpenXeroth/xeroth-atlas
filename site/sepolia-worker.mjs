@@ -1,5 +1,6 @@
 import { connectPage } from "./finance/connect-page.mjs";
 import atlas from "./worker.mjs";
+import integratedReceipt from "./finance/sepolia-account-receipt.json";
 import receipt from "./finance/sepolia-receipt.json";
 import { receiptPage } from "./finance/receipt.mjs";
 import { financePage } from "./finance/page.mjs";
@@ -11,6 +12,10 @@ export default {
       return new Response("Testnet configuration required", { status: 503 });
     if (/^\/connect-wallet\/[a-f0-9]{32}$/.test(path) && req.method === "GET")
       return connectPage();
+    if (path === "/finance/receipt/integrated")
+      return receiptPage(integratedReceipt, "/finance/receipt/integrated.json");
+    if (path === "/finance/receipt/integrated.json")
+      return Response.json(integratedReceipt);
     if (path === "/finance/receipt") return receiptPage(receipt);
     if (path === "/finance/receipt.json") return Response.json(receipt);
     if (path === "/finance" || path === "/account") return financePage();

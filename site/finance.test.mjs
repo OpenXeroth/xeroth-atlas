@@ -383,6 +383,14 @@ test("wallet handoff requires separate address proof and fresh owner confirmatio
     null,
     null,
   );
+  // The signature is already verified. Its link may expire while the owner
+  // switches apps; it cannot sign again, but the owner can still save it.
+  const signedPair = db.get("wallet-pair", id);
+  db.put("wallet-pair", id, { ...signedPair, expires: Date.now() - 1000 });
+  await assert.rejects(
+    call("challenge", { id, address }, null, null),
+    /expired/,
+  );
   assert.equal(db.get("wallet", "reader"), null);
   assert.equal((await call("status", {})).address, address);
   await assert.rejects(
