@@ -7,7 +7,7 @@ export function network(env) {
   return {
     chainId,
     name: chainId === 8453 ? "Base" : "Base Sepolia",
-    rpc: env.CHAIN_RPC || env.SEPOLIA_RPC,
+    rpc: env.CHAIN_RPC,
     token: env.XEROTH_TOKEN ? getAddress(env.XEROTH_TOKEN) : null,
     explorer:
       chainId === 8453
