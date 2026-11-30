@@ -5,7 +5,7 @@ if (new URL(location.href).searchParams.get("google") === "retry") {
     "Google sign-in was cancelled or could not be completed. For a first visit, choose Create an Atlas account and enter a research name. To link an existing account, sign in with its passkey first.";
   history.replaceState(null, "", "/account");
 }
-let sale, account, config;
+let sale, account, config, accountSettings;
 function human(atomic, places) {
   const s = String(atomic).padStart(places + 1, "0");
   return (
@@ -53,6 +53,14 @@ async function refresh() {
   account = await api("account");
   await showSettings();
   el("desk").hidden = false;
+  if (!document.body.classList.contains("signed-in")) {
+    document.body.classList.add("signed-in");
+    const access = el("credit").closest("section");
+    document.body.append(access, el("provider-section"));
+    el("desk").prepend(el("recovery-output"));
+    access.querySelector("h2").textContent = "Sign-in and recovery options";
+  }
+  await checkPair();
   el("signed-in").textContent = "Research payments account · " + account.credit;
   el("deposit-tx").value =
     localStorage.getItem("sepolia-deposit-tx:" + account.owner) ||
@@ -133,8 +141,13 @@ async function refresh() {
     : account.currency
       ? "Fiat estimate unavailable"
       : "";
-  el("destination").textContent =
-    account.wallet?.address || "No wallet connected";
+  el("destination").textContent = account.wallet?.address
+    ? "Saved address: " + account.wallet.address
+    : "You can earn and sell without a wallet. Connect one to withdraw.";
+  el("remove-wallet").hidden = !account.wallet?.address;
+  el("link-wallet").textContent = account.wallet?.address
+    ? "Change wallet"
+    : "Connect wallet";
   const [book, last] = await Promise.all([api("market"), api("last-sale")]);
   el("last-sale").textContent = last
     ? "Last sale: " +
@@ -236,13 +249,16 @@ window.addEventListener("eip6963:announceProvider", ({ detail }) => {
   )
     return;
   wallets.set(detail.info.uuid, detail.provider);
+  el("provider-label").hidden = wallets.size < 2;
   el("wallet-provider").add(
     new Option(String(detail.info.name), detail.info.uuid),
   );
 });
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 const provider = () =>
-  wallets.get(el("wallet-provider").value) || window.ethereum;
+  wallets.get(el("wallet-provider").value) ||
+  window.ethereum ||
+  wallets.values().next().value;
 const wallet = async () => {
   const p = provider();
   if (!p)
@@ -252,8 +268,81 @@ const wallet = async () => {
   await selectBaseSepolia(p);
   return (await p.request({ method: "eth_requestAccounts" }))[0];
 };
-el("mobile-wallet").href =
-  "https://link.metamask.io/dapp/" + location.host + "/account";
+let pair, pollTimer;
+function paintPair(next) {
+  pair = next;
+  clearTimeout(pollTimer);
+  el("pairing").hidden = !pair;
+  el("wallet-actions").hidden = !!pair;
+  if (!pair) return;
+  const signed = !!pair.address;
+  el("pair-address").textContent = pair.address || "";
+  el("pair-save").hidden = !signed;
+  el("pair-save").textContent = accountSettings?.passkeyFresh
+    ? "Save this address"
+    : accountSettings?.enrolled
+      ? "Confirm with passkey and save address"
+      : "Create passkey and save address";
+  el("mobile-wallet").hidden = signed;
+  el("mobile-wallet").href =
+    "https://link.metamask.io/dapp/" +
+    location.host +
+    "/connect-wallet/" +
+    pair.id;
+  el("pair-step").textContent = signed
+    ? "MetaMask signed this address. Check it matches your wallet, then save it for withdrawals."
+    : "Open MetaMask, tap Choose address and sign, then return to this tab. Your Atlas account stays signed in here.";
+  if (!document.hidden && !signed) pollTimer = setTimeout(checkPair, 3500);
+}
+async function checkPair() {
+  const starting = pair?.id;
+  try {
+    const next = await api("wallet-pair/status");
+    if (pair?.id === starting) {
+      paintPair(next);
+      if (starting && !next)
+        el("message").textContent =
+          "This wallet connection ended. Choose Connect wallet to start again.";
+    }
+  } catch (e) {
+    if (pair && !document.hidden) {
+      el("pair-step").textContent =
+        "Could not check the wallet signature. Atlas will retry.";
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(checkPair, 5000);
+    }
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && account) checkPair();
+});
+window.addEventListener("pageshow", () => {
+  if (account) checkPair();
+});
+async function confirmOwner() {
+  const settings = await api("settings");
+  if (settings.passkeyFresh) return;
+  if (settings.enrolled) await auth(false);
+  else {
+    el("invite").value = (
+      await api("settings/enroll", { label: "Account passkey" })
+    ).invite;
+    await auth(true);
+  }
+}
+action("pair-cancel", async () => {
+  await api("wallet-pair/cancel", { id: pair.id });
+  paintPair(null);
+});
+action("pair-save", async () => {
+  const { id, address } = pair;
+  await confirmOwner();
+  await api("wallet-pair/confirm", { id, address });
+  paintPair(null);
+  await refresh();
+  el("message").textContent =
+    "Wallet connected. Your withdrawal address is saved.";
+});
 action("start", async () => {
   const r = await api("start", { credit: el("credit").value });
   el("invite").value = r.invite;
@@ -329,6 +418,11 @@ action("bid", async () => {
   await refresh();
 });
 action("link-wallet", async () => {
+  if (!provider()) {
+    paintPair(await api("wallet-pair/start", {}));
+    return;
+  }
+  await confirmOwner();
   const address = await wallet();
   const c = await api("wallet-challenge", { address });
   const signature = await provider().request({
@@ -403,6 +497,7 @@ function row(parent, text, button, run) {
 }
 async function showSettings() {
   const info = await api("settings");
+  accountSettings = info;
   el("case-status").textContent = info.caseAccount
     ? "Linked to " + info.caseAccount.credit
     : "No linked Sepolia case account";

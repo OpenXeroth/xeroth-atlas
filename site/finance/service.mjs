@@ -5,14 +5,7 @@ import {
   generateAuthenticationOptions,
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
-import {
-  getAddress,
-  hexlify,
-  getBytes,
-  verifyMessage,
-  Interface,
-  hashMessage,
-} from "ethers";
+import { getAddress, hexlify, getBytes, Interface } from "ethers";
 import { Ledger, requireValue, units } from "./ledger.mjs";
 import { CHAIN, USDC, finalizedEvent, rpc, key } from "./chain.mjs";
 import { sha } from "../record.mjs";
@@ -34,6 +27,12 @@ import {
 import { providerRoute, emailIdentity } from "./providers.mjs";
 import { deliverAward, approveAward } from "./approvals.mjs";
 import { accountStatus, available } from "./incidents.mjs";
+import {
+  walletPair,
+  walletMessage,
+  verifyWallet,
+  saveDestination,
+} from "./wallet-pair.mjs";
 import { settings } from "./settings.mjs";
 
 const json = (value, status = 200, headers = {}) =>
@@ -42,21 +41,6 @@ const json = (value, status = 200, headers = {}) =>
     headers: { "Cache-Control": "no-store", ...headers },
   });
 const random = () => crypto.randomUUID();
-const walletMessage = (origin, owner, address, nonce, expires) =>
-  [
-    new URL(origin).host +
-      " wants you to link this Ethereum address to your Atlas testnet account:",
-    address,
-    "",
-    "Verify your withdrawal destination.",
-    "",
-    "URI: " + origin,
-    "Version: 1",
-    "Chain ID: 84532",
-    "Nonce: " + nonce,
-    "Expiration Time: " + new Date(expires).toISOString(),
-    "Request ID: " + owner,
-  ].join("\n");
 export class AtlasFinance extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -122,6 +106,10 @@ export class AtlasFinance extends DurableObject {
     }
     const session = await this.sessionFor(digest);
     const owner = session?.owner;
+    if (route.startsWith("wallet-pair/"))
+      return json(
+        await walletPair(this, route.slice(12), req, b, session, digest),
+      );
     if (route.startsWith("identity/")) {
       if (route !== "identity/google/callback")
         return providerRoute(this, route, req, b, session, digest);
@@ -338,31 +326,7 @@ export class AtlasFinance extends DurableObject {
         c && c.expires > now && c.origin === origin,
         "Wallet challenge expired",
       );
-      let ok = false;
-      try {
-        ok = getAddress(verifyMessage(c.message, b.signature)) === c.address;
-      } catch {}
-      if (!ok) {
-        const abi = new Interface([
-          "function isValidSignature(bytes32,bytes) view returns(bytes4)",
-        ]);
-        requireValue(
-          BigInt(await rpc(this.env.SEPOLIA_RPC, "eth_chainId", [])) === 84532n,
-          "Wrong chain",
-        );
-        const result = await rpc(this.env.SEPOLIA_RPC, "eth_call", [
-          {
-            to: c.address,
-            data: abi.encodeFunctionData("isValidSignature", [
-              hashMessage(c.message),
-              b.signature,
-            ]),
-          },
-          "latest",
-        ]);
-        ok = result.startsWith("0x1626ba7e");
-      }
-      requireValue(ok, "Signature does not prove wallet ownership");
+      await verifyWallet(this.env, c, b.signature);
       return json(
         this.atomic(() => {
           requireValue(
@@ -370,16 +334,8 @@ export class AtlasFinance extends DurableObject {
             "Challenge consumed",
           );
           db.put("wallet-challenge", owner, null);
-          const old = db.get("wallet", owner);
-          return db.put("wallet", owner, {
-            address: c.address,
-            available:
-              old?.address === c.address
-                ? old.available
-                : old
-                  ? now + 48 * 3600000
-                  : now,
-          });
+          db.put("owner-pair", owner, null);
+          return saveDestination(db, owner, c.address);
         }),
       );
     }

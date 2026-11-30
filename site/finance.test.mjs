@@ -345,3 +345,75 @@ test("a new wallet registers Base Sepolia and confirms its selection before usin
     /User cancelled/,
   );
 });
+
+test("wallet handoff requires separate address proof and fresh owner confirmation", async () => {
+  const { walletPair } = await import("./finance/wallet-pair.mjs");
+  const { newSession } = await import("./finance/owner.mjs");
+  const { Wallet } = await import("ethers");
+  const { ledger: db, atomic } = fixture();
+  const service = { db, atomic, env: {}, activeAccount: async () => {} };
+  const owner = newSession(db, "user", "reader", "passkey"),
+    stranger = newSession(db, "other", "other", "passkey");
+  const call = (route, b, session = owner, digest = "user") =>
+    walletPair(
+      service,
+      route,
+      new Request("https://atlas.example/account", {
+        method: route === "status" ? "GET" : "POST",
+      }),
+      b,
+      session,
+      digest,
+    );
+  const first = await call("start", {}),
+    { id } = await call("start", {});
+  const wallet = Wallet.createRandom(),
+    address = wallet.address;
+  await assert.rejects(
+    call("challenge", { id: first.id, address }, null, null),
+    /expired/,
+  );
+  assert.equal(await call("status", {}, stranger, "other"), null);
+  await assert.rejects(call("confirm", { id, address }), /signed address/);
+  const { message } = await call("challenge", { id, address }, null, null);
+  assert.match(message, /Chain ID: 84532/);
+  await call(
+    "prove",
+    { id, signature: await wallet.signMessage(message) },
+    null,
+    null,
+  );
+  assert.equal(db.get("wallet", "reader"), null);
+  assert.equal((await call("status", {})).address, address);
+  await assert.rejects(
+    call("confirm", { id, address }, stranger, "other"),
+    /new wallet connection/,
+  );
+  const google = newSession(db, "google", "reader", "google");
+  await assert.rejects(
+    call("confirm", { id, address }, google, "google"),
+    /passkey/,
+  );
+  await assert.rejects(
+    call("confirm", { id, address: Wallet.createRandom().address }),
+    /signed address/,
+  );
+  db.put("wallet", "reader", {
+    address: Wallet.createRandom().address,
+    available: 0,
+  });
+  const before = Date.now();
+  const saved = await call("confirm", { id, address });
+  assert.equal(saved.address, address);
+  assert.ok(saved.available >= before + 48 * 3600000);
+  await assert.rejects(
+    call("confirm", { id, address }),
+    /new wallet connection/,
+  );
+  const second = await call("start", {});
+  await call("cancel", second);
+  await assert.rejects(
+    call("challenge", { id: second.id, address }, null, null),
+    /expired/,
+  );
+});

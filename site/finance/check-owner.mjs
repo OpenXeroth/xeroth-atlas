@@ -1,5 +1,6 @@
 // Exercise the deployed legacy origin, the new Atlas site and its isolated case desk.
 import assert from "node:assert/strict";
+import { Wallet, getBytes } from "ethers";
 import { chromium } from "playwright-core";
 import { originalOrigin, accountOrigin } from "./owner.mjs";
 
@@ -141,10 +142,68 @@ try {
       await agent.request.post(accountOrigin + "/actions/preview", { form })
     ).ok(),
   );
+  // A mobile wallet signs in its own browser without the Atlas account cookie.
+  const signer = Wallet.createRandom(),
+    walletBrowser = await browser.newContext();
+  const signingPage = await walletBrowser.newPage();
+  await signingPage.exposeBinding(
+    "walletRequest",
+    async (_, { method, params }) => {
+      if (method === "eth_requestAccounts") return [signer.address];
+      if (method === "eth_chainId") return "0x14a34";
+      assert.equal(method, "personal_sign");
+      assert.equal(params[1], signer.address);
+      return signer.signMessage(getBytes(params[0]));
+    },
+  );
+  await signingPage.addInitScript(() => {
+    let rejectFirst = true;
+    window.ethereum = {
+      request: async (args) => {
+        if (args.method === "personal_sign" && rejectFirst) {
+          rejectFirst = false;
+          throw Object.assign(Error("Cancelled"), { code: 4001 });
+        }
+        return window.walletRequest(args);
+      },
+    };
+  });
+  await site.page.locator("#link-wallet").click();
+  const link = site.page.locator("#mobile-wallet");
+  await link.waitFor();
+  const deepLink = new URL(await link.getAttribute("href"));
+  assert.equal(deepLink.origin, "https://link.metamask.io");
+  assert.match(
+    deepLink.pathname,
+    /^\/dapp\/atlas-sepolia\.xeroth\.ai\/connect-wallet\/[a-f0-9]{32}$/,
+  );
+  await signingPage.goto("https://" + deepLink.pathname.slice(6));
+  assert.ok(
+    !(
+      await walletBrowser.request.get(accountOrigin + "/api/v1/finance/account")
+    ).ok(),
+  );
+  await signingPage.locator("#sign").click();
+  await signingPage.getByText(/You cancelled in MetaMask/).waitFor();
+  await signingPage.locator("#sign").click();
+  await signingPage.getByRole("heading", { name: "Wallet signed" }).waitFor();
+  assert.ok(!(await finance(site, "account")).wallet);
+  await site.page.reload(); // Mobile browsers may discard the background tab.
+  await site.page.locator("#pair-save").waitFor();
+  assert.equal(
+    await site.page.locator("#pair-address").textContent(),
+    signer.address,
+  );
+  await site.page.locator("#pair-save").click();
+  await site.page
+    .getByText("Saved address: " + signer.address, { exact: true })
+    .waitFor();
+  assert.equal((await finance(site, "account")).wallet.address, signer.address);
+  await walletBrowser.close();
   await finance(site, "settings/logout-all", {});
   assert.ok(!(await req.get(accountOrigin + "/api/v1/account")).ok());
   console.log(
-    "Verified two-domain passkeys, same research owner, session revocation, historical case linking, scoped submission, agent revocation and global sign-out.",
+    "Verified two-domain passkeys, same research owner, session revocation, historical case linking, scoped submission, agent revocation, isolated wallet signature, return to Atlas, saved destination and global sign-out.",
   );
 } finally {
   await browser.close();
