@@ -101,15 +101,16 @@ try {
   const genesis = { blockTag: Number(BigInt(receipts.genesis.blockNumber)) };
   assert.equal(await token.totalSupply(genesis), 10n ** 16n);
   assert.equal(await token.balanceOf(proof.contract, genesis), 10n ** 16n);
-  assert.equal(
-    decode("backing", proof.contract, events, "AwardBacked").units,
-    100000000n,
-  );
-  assert.equal(
-    decode("deposit", proof.usdcVault, events, "Deposited").units,
-    1250000n,
-  );
+  const backed = decode("backing", proof.contract, events, "AwardBacked");
+  const deposited = decode("deposit", proof.usdcVault, events, "Deposited");
   const paid = decode("payout", proof.usdcVault, events, "Paid");
+  if (proof.instructions) {
+    assert.equal(backed.batch, proof.instructions.awardBatch);
+    assert.equal(deposited.id, proof.instructions.depositIntent);
+    assert.equal(paid.id, proof.instructions.withdrawal);
+  }
+  assert.equal(backed.units, 100000000n);
+  assert.equal(deposited.units, 1250000n);
   assert.equal(paid.destination, proof.destination);
   assert.equal(paid.units, 500000n);
   const erc = new Interface([

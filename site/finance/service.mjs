@@ -330,7 +330,10 @@ export class AtlasFinance extends DurableObject {
       return json(
         this.atomic(() => {
           requireValue(
-            db.get("wallet-challenge", owner)?.message === c.message,
+            db.get("wallet-challenge", owner)?.message === c.message &&
+              c.expires > Date.now() &&
+              validSession(db, db.get("session", digest)) &&
+              fresh(session),
             "Challenge consumed",
           );
           db.put("wallet-challenge", owner, null);

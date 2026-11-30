@@ -577,11 +577,26 @@ try {
   assert.equal(accounts.reader.balances.XER.available, "20000000");
   assert.equal(accounts.reader.balances.USDC.available, "0");
   assert.equal(accounts.reader.balances.USDC.pending, "0");
-  if (!local) {
-    assert.equal(accounts.buyer.balances.XER.available, "80000000");
-    const cash = accounts.buyer.balances.USDC;
-    assert.equal(BigInt(cash.available) + BigInt(cash.reserved), 750000n);
-  }
+  // The shared book gives earlier equally priced bids priority. Attribute the
+  // synthetic buyer's spend using its journal, including partial matches.
+  const buyerStatement = await buyer.api("statement");
+  const buyerFills = buyerStatement.journal.filter(
+    (row) => row.event === state.fill.event,
+  );
+  const matched = buyerFills
+    .filter((row) => row.asset === "XER" && row.bucket === "available")
+    .reduce((sum, row) => sum + BigInt(row.delta), 0n);
+  const spent = buyerFills
+    .filter((row) => row.asset === "USDC" && row.bucket === "reserved")
+    .reduce((sum, row) => sum - BigInt(row.delta), 0n);
+  assert.ok(matched >= 0n && matched <= 80000000n);
+  assert.equal(spent, (matched * 625000n) / 100000000n);
+  const cash = accounts.buyer.balances.USDC;
+  assert.equal(
+    BigInt(cash.available) + BigInt(cash.reserved),
+    1250000n - spent,
+  );
+  assert.equal(BigInt(accounts.buyer.balances.XER.available), matched);
   const report = {
     network: local ? "local Anvil rehearsal" : "public Base Sepolia",
     chainId: CHAIN,
@@ -591,6 +606,11 @@ try {
     usdcVault: m.cash,
     genesis: m.hash,
     award: award.id,
+    instructions: {
+      awardBatch: award.batch,
+      depositIntent: intent.id,
+      withdrawal: w.id,
+    },
     role: award.role,
     earnedWithoutWallet: "1 Xeroth",
     fundedBid: "1.25 test USDC",

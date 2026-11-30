@@ -23,7 +23,7 @@ export function walletMessage(origin, reference, address, nonce, expires) {
 export async function verifyWallet(env, challenge, signature) {
   requireValue(
     typeof signature === "string" &&
-      /^0x(?:[0-9a-f]{2})+$/i.test(signature) &&
+      /^0x(?:[0-9a-f]{2})*$/i.test(signature) &&
       signature.length <= 16386,
     "The wallet did not supply a valid signature",
   );
@@ -176,6 +176,7 @@ export async function walletPair(service, route, req, b, session, digest) {
     "Check the signed address again",
   );
   return service.atomic(() => {
+    db.put("wallet-challenge", owner, null);
     const wallet = saveDestination(db, owner, b.address);
     audit(db, owner, "Withdrawal address confirmed");
     db.put("owner-pair", owner, null);
