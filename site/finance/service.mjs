@@ -32,6 +32,8 @@ import {
   limit,
 } from "./owner.mjs";
 import { providerRoute, emailIdentity } from "./providers.mjs";
+import { deliverAward, approveAward } from "./approvals.mjs";
+import { accountStatus, available } from "./incidents.mjs";
 import { settings } from "./settings.mjs";
 
 const json = (value, status = 200, headers = {}) =>
@@ -191,6 +193,36 @@ export class AtlasFinance extends DurableObject {
         "POST required",
       );
       return json(await settings(this, route, b, session, digest, origin));
+    }
+    if (route === "sample-report" && req.method === "POST") {
+      const award = db.get("award", b.award);
+      requireValue(
+        award?.owner === owner &&
+          award.samplePublication &&
+          award.status === "reserved",
+        "No commissioned published-paper review",
+      );
+      requireValue(
+        b.publication === award.samplePublication &&
+          b.revision === award.revision &&
+          typeof b.report === "string" &&
+          b.report.trim().length >= 20 &&
+          b.report.length <= 8000,
+        "Identify the pinned publication and record the independent review",
+      );
+      const report = {
+        id: award.id,
+        owner,
+        publication: b.publication,
+        revision: b.revision,
+        report: b.report.trim(),
+      };
+      const previous = db.get("sample-report", award.id);
+      requireValue(
+        !previous || previous.report === report.report,
+        "Report already submitted",
+      );
+      return json(db.put("sample-report", award.id, report));
     }
     if (req.method === "POST" && route !== "preferences") {
       requireValue(
@@ -454,7 +486,7 @@ export class AtlasFinance extends DurableObject {
   async sessionFor(digest) {
     if (!digest) return null;
     const s = this.db.get("session", digest);
-    if (!validSession(this.db, s)) return null;
+    if (!validSession(this.db, s) || !available(this.db, s.owner)) return null;
     if (s.method === "password") {
       try {
         const p = await emailIdentity(this.env, s.idToken);
@@ -484,7 +516,7 @@ export class AtlasFinance extends DurableObject {
   }
   async researchAgent(digest) {
     const key = this.db.get("agent", digest);
-    if (!key) return null;
+    if (!key || !available(this.db, key.owner)) return null;
     const owner = await this.env.DB.prepare(
       "SELECT id,credit FROM desk_accounts WHERE id=? AND disabled=0",
     )
@@ -493,6 +525,7 @@ export class AtlasFinance extends DurableObject {
     return owner && { ...owner, role: "contributor", agentTarget: key.target };
   }
   async activeAccount(owner) {
+    requireValue(available(this.db, owner), "Atlas account unavailable");
     const account = await this.env.DB.prepare(
       "SELECT credit FROM desk_accounts WHERE id=? AND disabled=0",
     )
@@ -672,6 +705,40 @@ export class AtlasFinance extends DurableObject {
   }
   async operator(route, b) {
     const db = this.db;
+    if (route === "operator/account-status")
+      return this.ctx.blockConcurrencyWhile(() => accountStatus(this, b));
+    if (route === "operator/recovery-cases")
+      return db.sql
+        .exec(
+          "SELECT id,value FROM objects WHERE kind='recovery-case' AND json_extract(value,'$.state')='open' ORDER BY rowid LIMIT 100",
+        )
+        .toArray()
+        .map((row) => ({ id: row.id, ...JSON.parse(row.value) }));
+    if (route === "operator/resolve-case") {
+      const record = db.get("recovery-case", b.id);
+      requireValue(
+        record &&
+          typeof b.note === "string" &&
+          b.note.trim().length >= 8 &&
+          b.note.length <= 500,
+        "Record the reviewed disposition",
+      );
+      return db.put("recovery-case", b.id, {
+        ...record,
+        state: "closed",
+        note: b.note,
+        closed: Date.now(),
+      });
+    }
+    if (route === "operator/can-settle") {
+      const item = db.get(b.kind === "award" ? "award" : "withdrawal", b.id);
+      requireValue(item, "Unknown instruction");
+      return {
+        allowed:
+          available(db, item.owner) &&
+          item.status === (b.kind === "award" ? "approved" : "pending"),
+      };
+    }
     if (route === "operator/invite") {
       requireValue(
         await this.env.DB.prepare(
@@ -727,7 +794,26 @@ export class AtlasFinance extends DurableObject {
           ["consequential", "disagreement", "sample"].includes(b.reviewReason),
           "Record the reason for a second referee",
         );
+      let publication;
+      if (b.role === "publication") {
+        const study = await this.env.DB.prepare(
+          "SELECT id FROM drafts WHERE id=? AND owner=? AND status='accepted' AND publication IS NOT NULL",
+        )
+          .bind(String(b.study || ""), b.owner)
+          .first();
+        const doi = String(b.doi || "")
+          .trim()
+          .toLowerCase();
+        requireValue(
+          study &&
+            /^10\.\d{4,9}\/[^\s]{1,200}$/.test(doi) &&
+            b.peerReviewed === true,
+          "Confirm the journal peer review, DOI and accepted originating Atlas study",
+        );
+        publication = { study: study.id, doi };
+      }
       const offer = {
+        ...publication,
         ...(b.role === "second-referee"
           ? { reviewReason: b.reviewReason }
           : {}),
@@ -769,7 +855,18 @@ export class AtlasFinance extends DurableObject {
           (v, i) => i < 5 && v <= now && now < boundaries[i + 1],
         );
       }
-      return this.atomic(() => db.reserveOffer(offer, period));
+      return this.atomic(() => {
+        if (publication)
+          for (const value of [publication.study, publication.doi]) {
+            const previous = db.get("publication-slot", value);
+            requireValue(
+              !previous || previous === offer.slot,
+              "This study or publication already has a bonus",
+            );
+            db.put("publication-slot", value, offer.slot);
+          }
+        return db.reserveOffer(offer, period);
+      });
     }
     if (route === "operator/commission" || route === "operator/approve") {
       const draft = await this.env.DB.prepare(
@@ -780,8 +877,24 @@ export class AtlasFinance extends DurableObject {
       requireValue(draft, "Unknown research draft");
       const referee = b.role === "referee" || b.role === "second-referee";
       if (route.endsWith("/commission")) {
+        const sample =
+          draft.status === "accepted" &&
+          draft.publication &&
+          b.role === "second-referee" &&
+          db.get("offer", b.slot)?.reviewReason === "sample";
+        const bonus =
+          draft.status === "accepted" &&
+          b.role === "publication" &&
+          db.get("offer", b.slot)?.study === draft.id;
+        if (b.role === "publication")
+          requireValue(
+            bonus,
+            "Publication bonus must name this accepted originating study",
+          );
         requireValue(
-          !["accepted", "closed", "withdrawn"].includes(draft.status),
+          sample ||
+            bonus ||
+            !["accepted", "closed", "withdrawn"].includes(draft.status),
           "Commission before acceptance",
         );
         const proposal = JSON.parse(draft.proposal),
@@ -840,7 +953,12 @@ export class AtlasFinance extends DurableObject {
             status: "submitted",
             draft: b.draft,
           });
-          return db.put("award", a.id, { ...a, slot: b.slot });
+          return db.put("award", a.id, {
+            ...a,
+            slot: b.slot,
+            ...(sample ? { samplePublication: draft.publication } : {}),
+            ...(bonus ? { doi: offer.doi } : {}),
+          });
         });
       }
       const award = db.get("award", draft.id + ":" + b.role);
@@ -849,7 +967,17 @@ export class AtlasFinance extends DurableObject {
         "Assignment must match the reviewed revision",
       );
       let assessment;
-      if (referee) {
+      if (award.samplePublication) {
+        assessment = db.get("sample-report", award.id);
+        requireValue(
+          assessment &&
+            assessment.owner === award.owner &&
+            award.owner !== draft.owner &&
+            assessment.publication === draft.publication &&
+            assessment.revision === draft.nonce,
+          "The commissioned referee must submit a report on the pinned publication",
+        );
+      } else if (referee) {
         assessment = await this.env.DB.prepare(
           "SELECT id,body FROM assessments WHERE draft=? AND proposal_sha=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
         )
@@ -881,17 +1009,7 @@ export class AtlasFinance extends DurableObject {
         );
       }
       if (award.status !== "reserved") return award;
-      return this.atomic(() => {
-        const current = db.get("award", award.id);
-        return current.status === "reserved"
-          ? db.put("award", award.id, {
-              ...current,
-              status: "approved",
-              assessment: assessment.id,
-              publication: draft.publication,
-            })
-          : current;
-      });
+      return approveAward(this, award, draft, assessment);
     }
     if (route === "operator/back") {
       const award = db.get("award", b.id);
@@ -955,7 +1073,11 @@ export class AtlasFinance extends DurableObject {
         });
       });
     }
-    if (route === "operator/pending")
+    if (route === "operator/pending") {
+      const { results } = await this.env.DB.prepare(
+        "SELECT award FROM research_award_outbox WHERE delivered=0 LIMIT 50",
+      ).all();
+      for (const row of results) await deliverAward(this, row.award);
       return {
         awards: db.sql
           .exec(
@@ -970,6 +1092,7 @@ export class AtlasFinance extends DurableObject {
           .toArray()
           .map((r) => JSON.parse(r.value)),
       };
+    }
     if (route === "operator/liabilities")
       return this.atomic(() => db.liabilities());
     throw Error("Unknown operator command");

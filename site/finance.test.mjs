@@ -229,3 +229,59 @@ test("withdrawal reserves the exact proceeds once and retains the originally ver
   assert.equal(ledger.balance("reader", "USDC"), 0n);
   assert.equal(ledger.balance("reader", "USDC", "pending"), 500000n);
 });
+
+test("suspension refunds open bids and survives a retry between the ledger and research database", async () => {
+  const { accountStatus, available } = await import("./finance/incidents.mjs");
+  const { ledger, seed, cmd, atomic } = fixture();
+  seed("USDC", "buyer", "1000000");
+  cmd(
+    "buyer",
+    "bids",
+    { units: "100000000", price: "1000000000000", expires: 90000 },
+    "bid",
+  );
+  let interrupted = true,
+    disabled;
+  const env = {
+    DB: {
+      prepare: () => ({
+        bind: (value) => ({
+          first: async () => ({ id: "buyer" }),
+          run: async () => {
+            if (interrupted) {
+              interrupted = false;
+              throw Error("Interrupted");
+            }
+            disabled = value;
+          },
+        }),
+      }),
+    },
+  };
+  const service = { env, db: ledger, atomic };
+  const incident = {
+    owner: "buyer",
+    caseId: "case-12345",
+    decision: "suspend",
+  };
+  await assert.rejects(accountStatus(service, incident), /Interrupted/);
+  assert.equal(available(ledger, "buyer"), false);
+  assert.equal(ledger.balance("buyer", "USDC"), 1000000n);
+  assert.equal((await accountStatus(service, incident)).applied, true);
+  assert.equal(disabled, 1);
+  await accountStatus(service, {
+    ...incident,
+    caseId: "case-restore",
+    decision: "restore",
+  });
+  assert.equal(disabled, 0);
+  assert.equal(available(ledger, "buyer"), true);
+  await assert.rejects(
+    accountStatus(service, {
+      ...incident,
+      caseId: "case-close",
+      decision: "close",
+    }),
+    /Resolve funds/,
+  );
+});

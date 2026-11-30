@@ -97,7 +97,7 @@ try {
     assert.ok((await ctx.request.get(base + "/api/v1/finance/account")).ok());
   }
   const previousSession = await ctx.cookies();
-  await page.locator("summary").click();
+  await page.getByText("Recover a lost passkey", { exact: true }).click();
   await page.locator("#recovery").fill(enrolled.recoveryCode);
   const replaced = await post("#recover", "/passkey/verify");
   assert.equal(replaced.owner, created.owner);

@@ -55,22 +55,35 @@ const pool = {
   USDC: new Contract(m.cash, abi, owner),
 };
 async function runOne(id, method, args, route, body) {
+  const permitted = async () =>
+    !fs.existsSync(path.join(state, "PAUSED")) &&
+    (
+      await op("can-settle", {
+        kind: route === "back" ? "award" : "withdrawal",
+        id: body.id,
+      })
+    ).allowed;
   const file = path.join(state, id + ".json");
   let raw;
   if (fs.existsSync(file)) raw = JSON.parse(fs.readFileSync(file)).raw;
   else {
-    raw = await owner.signTransaction(
-      await owner.populateTransaction(
-        await method.populateTransaction(...args),
-      ),
+    if (!(await permitted())) return;
+    const tx = await owner.populateTransaction(
+      await method.populateTransaction(...args),
     );
+    if (tx.gasLimit * (tx.maxFeePerGas ?? tx.gasPrice) > 100000000000000n)
+      throw Error("Test gas budget exceeded for " + id);
+    raw = await owner.signTransaction(tx);
     fs.writeFileSync(file, JSON.stringify({ raw }), {
       mode: 0o600,
       flag: "wx",
     });
   }
   const hash = keccak256(raw);
-  if (!(await rpc.getTransaction(hash))) await rpc.broadcastTransaction(raw);
+  if (!(await rpc.getTransaction(hash))) {
+    if (!(await permitted())) return;
+    await rpc.broadcastTransaction(raw);
+  }
   const receipt = await rpc.getTransactionReceipt(hash);
   if (!receipt) return console.log(id, "broadcast", hash);
   if (receipt.status !== 1) throw Error("Inspect reverted payment " + hash);

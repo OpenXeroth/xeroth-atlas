@@ -65,6 +65,37 @@ async function refresh() {
   el("earned").textContent = account.awards
     .map((a) => a.role + " · " + human(a.units, 8) + " Xeroth · " + a.status)
     .join(" / ");
+  const reviews = el("sample-reviews");
+  reviews.replaceChildren();
+  for (const award of account.awards.filter(
+    (a) => a.samplePublication && a.status === "reserved",
+  )) {
+    const label = document.createElement("label"),
+      report = document.createElement("textarea"),
+      submit = document.createElement("button");
+    label.textContent =
+      "Independent review of publication " +
+      award.samplePublication +
+      " at " +
+      award.revision;
+    label.append(report);
+    submit.textContent = "Submit review";
+    submit.onclick = async () => {
+      try {
+        await api("sample-report", {
+          award: award.id,
+          publication: award.samplePublication,
+          revision: award.revision,
+          report: report.value,
+        });
+        submit.disabled = true;
+        el("message").textContent = "Review submitted for approval";
+      } catch (e) {
+        el("message").textContent = e.message;
+      }
+    };
+    reviews.append(label, submit);
+  }
   el("balances").textContent =
     human(account.balances.XER.available, 8) +
     " Xeroth · " +
@@ -233,6 +264,13 @@ action("start", async () => {
     ". Select Create passkey to enable your financial account.";
 });
 action("enrol", () => auth(true));
+action("request-recovery", async () => {
+  const r = await api("identity/recovery-case", {
+    contact: el("case-contact").value,
+    reference: el("case-reference").value,
+  });
+  el("message").textContent = "Keep your private recovery case number: " + r.id;
+});
 action("recover", () => auth(true, true));
 action("login", () => auth(false));
 action("logout", async () => {
@@ -422,6 +460,16 @@ action("transfer", async () => {
     r.destination +
     " in a new tab. Paste this private five-minute code into Owner invitation and choose Create passkey. " +
     r.invite;
+});
+action("change-email", async () => {
+  const password = el("current-password").value;
+  el("current-password").value = "";
+  const r = await api("identity/email-change", {
+    email: el("old-email").value,
+    newEmail: el("new-email").value,
+    password,
+  });
+  el("message").textContent = r.message;
 });
 action("link-case", async () => {
   const key = el("case-key").value;

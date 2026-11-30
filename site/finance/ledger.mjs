@@ -97,9 +97,16 @@ export class Ledger {
     const existing = this.get("offer", offer.slot);
     if (existing) {
       requireValue(
-        ["owner", "target", "revision", "role", "units", "reviewReason"].every(
-          (k) => existing[k] === offer[k],
-        ),
+        [
+          "owner",
+          "target",
+          "revision",
+          "role",
+          "units",
+          "reviewReason",
+          "study",
+          "doi",
+        ].every((k) => existing[k] === offer[k]),
         "Slot terms differ",
       );
       return existing;

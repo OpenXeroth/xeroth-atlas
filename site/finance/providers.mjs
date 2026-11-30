@@ -176,6 +176,28 @@ export async function providerRoute(service, route, req, b, session, digest) {
       google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
       email: !!(env.FIREBASE_PROJECT_ID && env.FIREBASE_API_KEY),
     });
+  if (route === "identity/recovery-case") {
+    requireValue(req.method === "POST", "POST required");
+    const ip = await sha(req.headers.get("cf-connecting-ip") || "local");
+    limit(db, "recovery-case:" + ip, 3, 3600000);
+    const contact = String(b.contact || "").trim(),
+      reference = String(b.reference || "").trim();
+    requireValue(
+      /^[^\s@]+@[^\s@]+$/.test(contact) &&
+        contact.length <= 254 &&
+        reference.length >= 5 &&
+        reference.length <= 300,
+      "Enter a contact email and a public reference",
+    );
+    const id = crypto.randomUUID();
+    db.put("recovery-case", id, {
+      contact,
+      reference,
+      opened: Date.now(),
+      state: "open",
+    });
+    return json({ id });
+  }
   if (route === "identity/google/callback") {
     const url = new URL(req.url),
       state = url.searchParams.get("state"),
@@ -235,7 +257,7 @@ export async function providerRoute(service, route, req, b, session, digest) {
       fresh(session),
       "Sign in with the financial passkey to link an identity",
     );
-  if (intent === "create")
+  if (intent === "create" && b.action !== "reset")
     requireValue(
       credit && !session,
       "Enter a public research name and sign out before creating an account",
@@ -282,6 +304,37 @@ export async function providerRoute(service, route, req, b, session, digest) {
       setCookie("__Host-atlas_oauth", browser, 300, "Lax"),
     );
     return r;
+  }
+  if (route === "identity/email-change") {
+    requireValue(fresh(session), "Confirm your passkey before changing email");
+    const next = String(b.newEmail || "").trim();
+    requireValue(
+      next.length <= 254 &&
+        /^[^\s@]+@[^\s@]+$/.test(next) &&
+        typeof b.password === "string",
+      "Enter your current password and new email",
+    );
+    const prior = await firebase(env, "signInWithPassword", {
+      email: b.email,
+      password: b.password,
+      returnSecureToken: true,
+    });
+    const profile = await emailIdentity(env, prior.idToken);
+    requireValue(
+      db.get("identity", "password:" + profile.subject)?.owner ===
+        session.owner,
+      "Confirm the linked password account",
+    );
+    await firebase(env, "sendOobCode", {
+      requestType: "VERIFY_AND_CHANGE_EMAIL",
+      idToken: prior.idToken,
+      newEmail: next,
+    });
+    audit(db, session.owner, "Requested verified email change");
+    return json({
+      message:
+        "Check the new address to confirm the change, then sign in again.",
+    });
   }
   requireValue(route === "identity/email", "Unknown identity action");
   const email = String(b.email || "").trim();
