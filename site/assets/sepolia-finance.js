@@ -45,6 +45,7 @@ function action(id, fn) {
 }
 async function refresh() {
   account = await api("account");
+  await showSettings();
   el("desk").hidden = false;
   el("signed-in").textContent = "Research payments account · " + account.credit;
   el("deposit-tx").value =
@@ -189,15 +190,39 @@ async function auth(enrol, recover = false) {
   el("invite").value = "";
   await refresh();
 }
-const wallet = async () => {
-  if (!window.ethereum)
-    throw Error("Connect an Ethereum-compatible wallet for this action");
+const wallets = new Map();
+window.addEventListener("eip6963:announceProvider", ({ detail }) => {
   if (
-    BigInt(await window.ethereum.request({ method: "eth_chainId" })) !== 84532n
+    !detail?.info?.uuid ||
+    !detail.provider?.request ||
+    wallets.has(detail.info.uuid)
   )
-    throw Error("Select Base Sepolia in your wallet");
-  return (await window.ethereum.request({ method: "eth_requestAccounts" }))[0];
+    return;
+  wallets.set(detail.info.uuid, detail.provider);
+  el("wallet-provider").add(
+    new Option(String(detail.info.name), detail.info.uuid),
+  );
+});
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+const provider = () =>
+  wallets.get(el("wallet-provider").value) || window.ethereum;
+const wallet = async () => {
+  const p = provider();
+  if (!p)
+    throw Error(
+      "Choose an installed wallet or open Atlas in your mobile wallet",
+    );
+  if (BigInt(await p.request({ method: "eth_chainId" })) !== 84532n)
+    await p.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: "0x14a34" }],
+    });
+  if (BigInt(await p.request({ method: "eth_chainId" })) !== 84532n)
+    throw Error("Select Base Sepolia");
+  return (await p.request({ method: "eth_requestAccounts" }))[0];
 };
+el("mobile-wallet").href =
+  "https://link.metamask.io/dapp/" + location.host + "/account";
 action("start", async () => {
   const r = await api("start", { credit: el("credit").value });
   el("invite").value = r.invite;
@@ -268,7 +293,7 @@ action("bid", async () => {
 action("link-wallet", async () => {
   const address = await wallet();
   const c = await api("wallet-challenge", { address });
-  const signature = await window.ethereum.request({
+  const signature = await provider().request({
     method: "personal_sign",
     params: [
       "0x" +
@@ -298,12 +323,9 @@ action("deposit", async () => {
   const calls = await api("deposit-calldata", { intent: intent.id });
   localStorage.setItem("sepolia-intent:" + account.owner, intent.id);
   for (const call of calls) {
-    if (
-      BigInt(await window.ethereum.request({ method: "eth_chainId" })) !==
-      84532n
-    )
+    if (BigInt(await provider().request({ method: "eth_chainId" })) !== 84532n)
       throw Error("Switch back to Base Sepolia");
-    const hash = await window.ethereum.request({
+    const hash = await provider().request({
       method: "eth_sendTransaction",
       params: [{ from: payer, chainId: "0x14a34", ...call }],
     });
@@ -320,6 +342,132 @@ action("confirm-deposit", async () => {
   });
   await refresh();
 });
+function row(parent, text, button, run) {
+  const p = document.createElement("p");
+  p.textContent = text + " ";
+  if (button) {
+    const btn = document.createElement("button");
+    btn.textContent = button;
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        await run();
+        await refresh();
+      } catch (e) {
+        el("message").textContent = e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    p.append(btn);
+  }
+  el(parent).append(p);
+}
+async function showSettings() {
+  const info = await api("settings");
+  for (const id of ["methods", "agents", "security-events"])
+    el(id).replaceChildren();
+  for (const c of info.devices)
+    row(
+      "methods",
+      c.label,
+      info.devices.length > 1 ? "Remove" : null,
+      async () => {
+        await api("settings/remove-passkey", { id: c.id });
+        location.reload();
+      },
+    );
+  for (const i of info.identities)
+    row(
+      "methods",
+      i.provider + " · " + (i.email || "verified"),
+      "Unlink",
+      async () => {
+        await api("settings/unlink", { id: i.id });
+        location.reload();
+      },
+    );
+  for (const s of info.sessions)
+    row(
+      "methods",
+      (s.current ? "This device" : "Other session") +
+        " · " +
+        s.method +
+        " · " +
+        new Date(s.created).toLocaleString(),
+      s.current ? null : "Sign out",
+      () => api("settings/revoke-session", { id: s.id }),
+    );
+  for (const a of info.agents)
+    row("agents", a.label + " · " + a.target, "Revoke", () =>
+      api("settings/revoke-agent", { id: a.id }),
+    );
+  for (const e of info.events)
+    row("security-events", new Date(e.time).toLocaleString() + " · " + e.event);
+  el("hold").textContent =
+    info.holdUntil > Date.now()
+      ? "Withdrawals available after " +
+        new Date(info.holdUntil).toLocaleString()
+      : "";
+}
+action("add-device", async () => {
+  el("invite").value = (
+    await api("settings/enroll", { label: el("device-label").value })
+  ).invite;
+  await auth(true);
+});
+action("logout-all", async () => {
+  await api("settings/logout-all", {});
+  await api("logout", {});
+  location.replace("/account");
+});
+action("rotate-recovery", async () => {
+  const r = await api("settings/recovery", {});
+  el("recovery-output").hidden = false;
+  el("recovery-output").textContent =
+    "Save your new recovery code privately: " + r.recoveryCode;
+});
+action("add-agent", async () => {
+  const r = await api("settings/agent", {
+    target: el("agent-target").value,
+    label: el("agent-label").value,
+  });
+  el("agent-output").textContent =
+    "Save this research key privately: " + r.researchKey;
+  await refresh();
+});
+action("remove-wallet", async () => {
+  await api("settings/remove-wallet", {});
+  await refresh();
+});
+const intent = () => ({
+  intent: el("identity-intent").value,
+  credit: el("credit").value,
+});
+action("google", async () => {
+  location.assign((await api("identity/google/start", intent())).url);
+});
+for (const [button, operation] of [
+  ["email-login", "authenticate"],
+  ["email-register", "register"],
+  ["email-reset", "reset"],
+])
+  action(button, async () => {
+    const password = el("password").value;
+    el("password").value = "";
+    const r = await api("identity/email", {
+      ...intent(),
+      email: el("email").value,
+      password,
+      action: operation,
+    });
+    if (r.message) el("message").textContent = r.message;
+    else await refresh();
+  });
+const options = await api("identity/options");
+el("provider-section").hidden = !options.google && !options.email;
+el("google").hidden = !options.google;
+el("email-options").hidden = !options.email;
 config = await api("status");
 try {
   await refresh();
