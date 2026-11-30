@@ -305,3 +305,43 @@ test("transient Sepolia node errors retry a read and rejected contract calls sto
   );
   assert.equal(calls, 3);
 });
+
+test("a new wallet registers Base Sepolia and confirms its selection before using the account", async () => {
+  const { selectBaseSepolia } = await import("./assets/sepolia-wallet.mjs");
+  let chain = "0x1",
+    known = false;
+  const requests = [];
+  await selectBaseSepolia({
+    request: async ({ method, params }) => {
+      requests.push(method);
+      if (method === "eth_chainId") return chain;
+      assert.equal(params[0].chainId, "0x14a34");
+      if (method === "wallet_addEthereumChain") {
+        assert.deepEqual(params[0].rpcUrls, ["https://sepolia.base.org"]);
+        known = true;
+        return;
+      }
+      assert.equal(method, "wallet_switchEthereumChain");
+      if (!known) throw Object.assign(Error("Unknown network"), { code: 4902 });
+      chain = params[0].chainId;
+    },
+  });
+  assert.deepEqual(requests, [
+    "eth_chainId",
+    "wallet_switchEthereumChain",
+    "wallet_addEthereumChain",
+    "eth_chainId",
+    "wallet_switchEthereumChain",
+    "eth_chainId",
+  ]);
+  await assert.rejects(
+    selectBaseSepolia({
+      request: async ({ method }) => {
+        if (method === "eth_chainId") return "0x1";
+        assert.equal(method, "wallet_switchEthereumChain");
+        throw Object.assign(Error("User cancelled"), { code: 4001 });
+      },
+    }),
+    /User cancelled/,
+  );
+});

@@ -1,3 +1,4 @@
+import { selectBaseSepolia } from "./sepolia-wallet.mjs";
 const el = (id) => document.getElementById(id);
 if (new URL(location.href).searchParams.get("google") === "retry") {
   el("message").textContent =
@@ -248,13 +249,7 @@ const wallet = async () => {
     throw Error(
       "Choose an installed wallet or open Atlas in your mobile wallet",
     );
-  if (BigInt(await p.request({ method: "eth_chainId" })) !== 84532n)
-    await p.request({
-      method: "wallet_switchEthereumChain",
-      params: [{ chainId: "0x14a34" }],
-    });
-  if (BigInt(await p.request({ method: "eth_chainId" })) !== 84532n)
-    throw Error("Select Base Sepolia");
+  await selectBaseSepolia(p);
   return (await p.request({ method: "eth_requestAccounts" }))[0];
 };
 el("mobile-wallet").href =
