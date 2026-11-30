@@ -285,3 +285,23 @@ test("suspension refunds open bids and survives a retry between the ledger and r
     /Resolve funds/,
   );
 });
+
+test("transient Sepolia node errors retry a read and rejected contract calls stop", async (t) => {
+  const { rpc } = await import("./finance/chain.mjs");
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    if (calls === 1) return new Response(null, { status: 503 });
+    return Response.json(
+      calls === 2
+        ? { result: "0x14a34" }
+        : { error: { code: 3, message: "reverted" } },
+    );
+  });
+  assert.equal(await rpc("https://rpc.invalid", "eth_chainId", []), "0x14a34");
+  await assert.rejects(
+    rpc("https://rpc.invalid", "eth_call", []),
+    /rejected eth_call/,
+  );
+  assert.equal(calls, 3);
+});
