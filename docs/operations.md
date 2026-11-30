@@ -113,3 +113,7 @@ The restricted preview reads the published research corpus through its `PUBLISHE
 The restricted preview binds `CASE_PREVIEW_DESK` and `CASE_PREVIEW_OPERATIONS` to the private research service deployed with `site/wrangler.preview.json`. Its case writer belongs to the preview Worker and contains synthetic records only. Production case bindings are absent. Restore tests can authenticate an exercise account, revoke it and remove it through the isolated operator entrypoint.
 
 The private backup supports `--independent-directory`. The operator’s scheduled job keeps one verified recovery archive on the FileVault-protected Mac. It contains both database restores and each attachment referenced by a current or revised contribution. A failed backup leaves the previous local recovery file in place.
+
+## Testnet research payments
+
+The Sepolia Worker has its own research store, ledger and vaults. Its runbook covers account access, contract addresses, signed payments, verification and redeployment. [Sepolia payments](sepolia-payments.md).
