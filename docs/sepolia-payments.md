@@ -2,6 +2,12 @@
 
 [Open the testnet research payments desk](https://xeroth-atlas-sepolia.graham-8a8.workers.dev/finance). This Atlas has its own accounts, ledger, research database, and archive. Its contracts run on chain 84532. All balances are test assets.
 
+## Verified public exercise
+
+A wallet-free reader earned 1 Xeroth, sold 0.8 for 0.50 test USDC and saw approximately £0.38 at the recorded rate of 0.76575 GBP per USDC. The buyer had deposited 1.25 test USDC. After the sponsored withdrawal, the researcher retained 0.2 Xeroth in Atlas. The buyer held 0.8 Xeroth and 0.75 test USDC reserved for the remaining bid. Atlas marked the withdrawal paid and both vault balances reconciled to every user's available, reserved and pending balances. The buyer's deposit and operator transactions in this exercise used the faucet-funded test signer. The recipient was a separate wallet. [Public payment receipt](https://xeroth-atlas-sepolia.graham-8a8.workers.dev/finance/receipt).
+
+To verify this record without a wallet or credentials, run `node finance/verify-journey.mjs finance/sepolia-receipt.json` from `site/`. It checks the checked-in contract source against the genesis transaction, the finalized events against the actual token transfers, and the recipient and vault balances at the withdrawal block. The record includes the trade-time GBP observation recorded by Atlas. The blockchain records the vault transactions. The sale between Atlas accounts appears in the private Atlas statement.
+
 ## Using the desk
 
 1. Enter a research name, select **Create a testnet Atlas account**, save the private research submission key, and select **Create passkey**. Save the one-time recovery code privately. A contributor with an existing testnet research account can enrol through an invitation from the operator after establishing ownership. Research tools can submit work with the research key. Financial actions require the owner's passkey.

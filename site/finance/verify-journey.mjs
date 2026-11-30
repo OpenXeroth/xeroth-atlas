@@ -19,13 +19,13 @@ assert.equal(proof.network, "public Base Sepolia");
 const rpc = new JsonRpcProvider("https://base-sepolia-rpc.publicnode.com");
 try {
   assert.equal((await rpc.getNetwork()).chainId, BigInt(CHAIN));
-  const head = await rpc.getBlock("finalized");
   const receipts = {};
   let fee = 0n;
   for (const label of ["genesis", "backing", "deposit", "payout"]) {
     const r = await rpc.send("eth_getTransactionReceipt", [proof[label]]);
     assert.ok(
-      r && r.status === "0x1" && Number(BigInt(r.blockNumber)) <= head.number,
+      r && r.status === "0x1",
+      "Missing or failed " + label + " receipt",
     );
     assert.equal(
       (await rpc.getBlock(Number(BigInt(r.blockNumber)))).hash,
@@ -35,6 +35,24 @@ try {
       BigInt(r.gasUsed) * BigInt(r.effectiveGasPrice) + BigInt(r.l1Fee || 0);
     receipts[label] = r;
   }
+  const lastBlock = Math.max(
+    ...Object.values(receipts).map((r) => Number(BigInt(r.blockNumber))),
+  );
+  let finalHead = await rpc.getBlock("finalized");
+  if (finalHead.number < lastBlock)
+    console.log(
+      "The independent node is still finalizing the withdrawal block",
+      lastBlock,
+    );
+  const deadline = Date.now() + 10 * 60000;
+  while (finalHead.number < lastBlock && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10000));
+    finalHead = await rpc.getBlock("finalized");
+  }
+  assert.ok(
+    finalHead.number >= lastBlock,
+    "Independent provider has not finalized the withdrawal block",
+  );
   assert.equal(getAddress(receipts.genesis.contractAddress), proof.contract);
   const decode = (label, address, abi, type) => {
     const entry = receipts[label].logs
