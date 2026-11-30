@@ -53,6 +53,7 @@ test("partially filled funded bid can be cancelled without losing or inventing e
   assert.equal(q.net, "500000");
   const fill = cmd("reader", "fills", { quote: q.id }, "sale");
   assert.deepEqual(cmd("reader", "fills", { quote: q.id }, "sale"), fill);
+  assert.deepEqual(ledger.liabilities(), { XER: "100000000", USDC: "1250000" });
   assert.throws(() => cmd("reader", "fills", { quote: q.id }, "again"));
   cmd("buyer", "cancel", { bid: b.bid }, "cancel");
   assert.equal(ledger.balance("buyer", "USDC"), 750000n);
@@ -159,4 +160,72 @@ test("annual offer limits protect the common reserve and the publication sublimi
       ),
     /bonus/,
   );
+});
+
+test("sale receipt retains the quoted currency when the owner later changes their preference", () => {
+  const { ledger, seed, cmd } = fixture();
+  seed("XER", "reader", "100000000");
+  seed("USDC", "buyer", "1000000");
+  cmd(
+    "buyer",
+    "bids",
+    { units: "100000000", price: "1000000000000", expires: 90000 },
+    "bid",
+  );
+  cmd("reader", "preferences", { currency: "GBP", locale: "en-GB" }, "gbp");
+  const quote = cmd("reader", "sell-quotes", { units: "100000000" }, "quote");
+  const valuation = {
+    currency: "GBP",
+    rate: "0.75",
+    display: "£0.75",
+    observed: "2026-11-30T11:00:00Z",
+  };
+  ledger.put("quote-fx", quote.id, valuation);
+  const sale = cmd("reader", "fills", { quote: quote.id }, "sale");
+  cmd("reader", "preferences", { currency: "JPY", locale: "ja-JP" }, "jpy");
+  assert.equal(ledger.account("reader").currency, "JPY");
+  assert.deepEqual(cmd("reader", "fills", { quote: quote.id }, "sale"), sale);
+  assert.deepEqual(sale.valuation, valuation);
+  assert.equal(ledger.balance("reader", "USDC"), 1000000n);
+});
+
+test("withdrawal reserves the exact proceeds once and retains the originally verified destination", () => {
+  const { ledger, seed, cmd } = fixture();
+  seed("USDC", "reader", "500000");
+  const address = "0x0000000000000000000000000000000000000001";
+  ledger.put("wallet", "reader", { address, available: 1500 });
+  assert.throws(
+    () =>
+      cmd(
+        "reader",
+        "withdrawals",
+        { asset: "USDC", units: "500000" },
+        "pending",
+      ),
+    /destination/,
+  );
+  ledger.put("wallet", "reader", { address, available: 1000 });
+  const w = cmd(
+    "reader",
+    "withdrawals",
+    { asset: "USDC", units: "500000" },
+    "pay",
+  );
+  ledger.put("wallet", "reader", {
+    address: "0x0000000000000000000000000000000000000002",
+    available: 1000,
+  });
+  assert.equal(w.status, "pending");
+  assert.equal(w.destination, address);
+  assert.deepEqual(
+    cmd("reader", "withdrawals", { asset: "USDC", units: "500000" }, "pay"),
+    w,
+  );
+  assert.throws(
+    () =>
+      cmd("reader", "withdrawals", { asset: "USDC", units: "500000" }, "again"),
+    /Weekly/,
+  );
+  assert.equal(ledger.balance("reader", "USDC"), 0n);
+  assert.equal(ledger.balance("reader", "USDC", "pending"), 500000n);
 });

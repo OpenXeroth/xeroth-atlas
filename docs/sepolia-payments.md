@@ -31,8 +31,10 @@ The private operator routes accept JSON via POST under `/api/v1/finance/operator
 | --- | --- | --- |
 | `offer` | unique slot, owner, target, revision, role, units | Reserves release capacity for that contributor's assignment before the work. The amount is a positive string in units of 0.00000001 Xeroth. |
 | `commission` | draft, slot, role | Binds the open assignment to the matching contributor's submitted evidence. |
-| `approve` | draft, role | Checks the accepted version and a recorded assessment by a distinct desk account. |
+| `approve` | draft, role | A reader or mission contributor needs an accepted version assessed by a distinct desk account. A commissioned referee earns for their approved assessment of the specified version, including an adverse assessment. |
 | `pending` | empty object | Lists approved awards awaiting backing and pending withdrawals awaiting settlement. |
+
+A referee commission names the referee's account. The reader and two referee slots for a draft must use distinct accounts. A second referee offer records `reviewReason` as `consequential`, `disagreement`, or `sample`. The research operator decides whether a report meets the agreed standard. An external design commission requires a mission proposal, and a milestone submission must identify its milestone.
 
 From `site/`, run `node finance/settle.mjs` with the dedicated test operator credentials in `~/.config/xeroth-atlas/sepolia/`. Repeat after finality if a transaction is pending. Run one signing process at a time. The command journals signed transactions before broadcast and compares vault balances against liabilities when the queue empties. Direct token transfers to vault addresses do not credit a buyer. Investigate any balance discrepancy before further payments.
 

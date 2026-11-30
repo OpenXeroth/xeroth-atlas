@@ -160,6 +160,26 @@ const draft = await step("draft", () =>
 await step("commission", () =>
   op("commission", { draft: draft.id, slot: state.run, role: "reader" }),
 );
+if (local && !state.decision) {
+  // Exercise independent referee commissioning without releasing an extra on-chain award.
+  await step("refereeOffer", () =>
+    op("offer", {
+      slot: state.run + "-review",
+      owner: state.reviewer.id,
+      target: q.id,
+      revision: q.revision,
+      role: "referee",
+      units: "30000000",
+    }),
+  );
+  await step("refereeCommission", () =>
+    op("commission", {
+      draft: draft.id,
+      slot: state.run + "-review",
+      role: "referee",
+    }),
+  );
+}
 const assessment = await step("assessment", () =>
   act(
     "assess",
@@ -171,6 +191,13 @@ const assessment = await step("assessment", () =>
     state.reviewer.key,
   ),
 );
+if (local && state.refereeCommission) {
+  const reviewed = await step("approvedReferee", () =>
+    op("approve", { draft: draft.id, role: "referee" }),
+  );
+  assert.equal(reviewed.owner, state.reviewer.id);
+  assert.equal(reviewed.assessment, assessment.assessment);
+}
 await step("decision", () =>
   act(
     "decide",
@@ -460,6 +487,38 @@ try {
   const liabilities = await op("liabilities", {});
   assert.equal(String(await token.balanceOf(m.awards)), liabilities.XER);
   assert.equal(String(await usdc.balanceOf(m.cash)), liabilities.USDC);
+  const accounts = {};
+  for (const [name, client] of Object.entries({ buyer, reader })) {
+    const verified = client.page.waitForResponse((r) =>
+      r.url().endsWith("/passkey/verify"),
+    );
+    await client.page.locator("#login").click();
+    requireOk(await verified);
+    await client.remember();
+    accounts[name] = await client.api("account");
+  }
+  const statement = await reader.api("statement");
+  assert.ok(
+    statement.sales.some(
+      (s) =>
+        s.event === state.fill.event &&
+        s.net === "500000" &&
+        s.valuation.currency === "GBP",
+    ),
+  );
+  assert.ok(
+    accounts.reader.withdrawals.some(
+      (p) => p.id === w.id && p.status === "paid" && p.hash === payout,
+    ),
+  );
+  assert.equal(accounts.reader.balances.XER.available, "20000000");
+  assert.equal(accounts.reader.balances.USDC.available, "0");
+  assert.equal(accounts.reader.balances.USDC.pending, "0");
+  if (!local) {
+    assert.equal(accounts.buyer.balances.XER.available, "80000000");
+    const cash = accounts.buyer.balances.USDC;
+    assert.equal(BigInt(cash.available) + BigInt(cash.reserved), 750000n);
+  }
   const report = {
     network: local ? "local Anvil rehearsal" : "public Base Sepolia",
     chainId: CHAIN,
@@ -482,6 +541,10 @@ try {
     deposit,
     payout,
     liabilities,
+    researcherBalances: accounts.reader.balances,
+    buyerBalances: accounts.buyer.balances,
+    statementCurrency: state.fill.valuation.currency,
+    withdrawalStatus: "paid",
   };
   fs.writeFileSync(
     path.join(dir, "verified-journey.json"),

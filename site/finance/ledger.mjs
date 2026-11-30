@@ -97,7 +97,7 @@ export class Ledger {
     const existing = this.get("offer", offer.slot);
     if (existing) {
       requireValue(
-        ["owner", "target", "revision", "role", "units"].every(
+        ["owner", "target", "revision", "role", "units", "reviewReason"].every(
           (k) => existing[k] === offer[k],
         ),
         "Slot terms differ",
@@ -395,6 +395,22 @@ export class Ledger {
       default:
         throw Error("Unknown financial operation");
     }
+  }
+  liabilities() {
+    const totals = { XER: 0n, USDC: 0n };
+    for (const row of this.sql
+      .exec("SELECT asset,amount FROM accounts WHERE owner != '@vault'")
+      .toArray()) {
+      const amount = BigInt(row.amount);
+      requireValue(amount >= 0n && row.asset in totals, "Invalid user balance");
+      totals[row.asset] += amount;
+    }
+    for (const asset of Object.keys(totals))
+      requireValue(
+        totals[asset] === -this.balance("@vault", asset, "backing"),
+        "Ledger liability mismatch for " + asset,
+      );
+    return { XER: String(totals.XER), USDC: String(totals.USDC) };
   }
   account(owner) {
     return {

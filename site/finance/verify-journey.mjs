@@ -5,9 +5,12 @@ import {
   JsonRpcProvider,
   Contract,
   Interface,
+  ContractFactory,
+  keccak256,
   getAddress,
   formatEther,
 } from "ethers";
+import { compile } from "./deploy.mjs";
 import { CHAIN, USDC, events } from "./chain.mjs";
 
 const proof = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -50,12 +53,33 @@ try {
       "function cash() view returns(address)",
       "function operator() view returns(address)",
       "function decimals() view returns(uint8)",
+      "function boundaries(uint256) view returns(uint256)",
     ],
     rpc,
   );
   assert.equal(await token.awards(), proof.awardsVault);
   assert.equal(await token.cash(), proof.usdcVault);
   assert.equal(await token.decimals(), 8n);
+  const schedule = await Promise.all(
+    Array.from({ length: 6 }, (_, year) => token.boundaries(year)),
+  );
+  const compiled = compile(
+    "XerothSepolia.sol",
+    fs.readFileSync(
+      new URL("../../contracts/XerothSepolia.sol", import.meta.url),
+      "utf8",
+    ),
+  ).XerothSepolia;
+  const expected = await new ContractFactory(
+    compiled.abi,
+    compiled.evm.bytecode.object,
+  ).getDeployTransaction(schedule);
+  const creation = await rpc.getTransaction(proof.genesis);
+  assert.equal(
+    keccak256(creation.data),
+    keccak256(expected.data),
+    "Contract source and constructor must reproduce deployed bytecode",
+  );
   const genesis = { blockTag: Number(BigInt(receipts.genesis.blockNumber)) };
   assert.equal(await token.totalSupply(genesis), 10n ** 16n);
   assert.equal(await token.balanceOf(proof.contract, genesis), 10n ** 16n);

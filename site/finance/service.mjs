@@ -564,7 +564,15 @@ export class AtlasFinance extends DurableObject {
           .first(),
         "Unknown payee",
       );
+      if (b.role === "second-referee")
+        requireValue(
+          ["consequential", "disagreement", "sample"].includes(b.reviewReason),
+          "Record the reason for a second referee",
+        );
       const offer = {
+        ...(b.role === "second-referee"
+          ? { reviewReason: b.reviewReason }
+          : {}),
         slot: b.slot,
         owner: b.owner,
         target: b.target,
@@ -612,6 +620,7 @@ export class AtlasFinance extends DurableObject {
         .bind(b.draft)
         .first();
       requireValue(draft, "Unknown research draft");
+      const referee = b.role === "referee" || b.role === "second-referee";
       if (route.endsWith("/commission")) {
         requireValue(
           !["accepted", "closed", "withdrawn"].includes(draft.status),
@@ -621,7 +630,9 @@ export class AtlasFinance extends DurableObject {
           offer = db.get("offer", b.slot);
         requireValue(
           offer &&
-            offer.owner === draft.owner &&
+            (referee
+              ? offer.owner !== draft.owner
+              : offer.owner === draft.owner) &&
             offer.role === b.role &&
             offer.target === proposal.target.id &&
             offer.revision === proposal.target.revision,
@@ -637,9 +648,31 @@ export class AtlasFinance extends DurableObject {
             db.get("offer", b.slot).status === "offered",
             "Assignment already used",
           );
+          if (referee) {
+            const other = db.get(
+              "award",
+              draft.id +
+                ":" +
+                (b.role === "referee" ? "second-referee" : "referee"),
+            );
+            requireValue(
+              !other || other.owner !== offer.owner,
+              "Referees must be different people",
+            );
+          }
+          if (b.role === "design")
+            requireValue(
+              proposal.mode === "mission" && proposal.origin !== "scout",
+              "External mission design required",
+            );
+          if (b.role === "milestone")
+            requireValue(
+              proposal.milestone,
+              "Submission must name its mission milestone",
+            );
           const a = db.commission(
             draft.id,
-            draft.owner,
+            offer.owner,
             draft.nonce,
             b.role,
             offer.units,
@@ -654,22 +687,41 @@ export class AtlasFinance extends DurableObject {
       }
       const award = db.get("award", draft.id + ":" + b.role);
       requireValue(
-        award &&
+        award && award.revision === draft.nonce,
+        "Assignment must match the reviewed revision",
+      );
+      let assessment;
+      if (referee) {
+        assessment = await this.env.DB.prepare(
+          "SELECT id,body FROM assessments WHERE draft=? AND proposal_sha=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
+        )
+          .bind(draft.id, draft.nonce, award.owner)
+          .first();
+        requireValue(
+          award.owner !== draft.owner &&
+            assessment &&
+            JSON.parse(assessment.body).basis !== "self",
+          "This referee must have assessed the commissioned revision",
+        );
+      } else {
+        requireValue(
           award.owner === draft.owner &&
-          award.revision === draft.nonce &&
-          draft.status === "accepted" &&
-          draft.publication,
-        "Accepted revision required",
-      );
-      const review = await this.env.DB.prepare(
-        "SELECT reviewer FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1",
-      )
-        .bind(draft.id, draft.nonce)
-        .first();
-      requireValue(
-        review && review.reviewer !== draft.owner,
-        "Independent assessment required",
-      );
+            draft.status === "accepted" &&
+            draft.publication,
+          "Accepted revision required",
+        );
+        assessment = await this.env.DB.prepare(
+          "SELECT id,reviewer,body FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1",
+        )
+          .bind(draft.id, draft.nonce)
+          .first();
+        requireValue(
+          assessment &&
+            assessment.reviewer !== draft.owner &&
+            JSON.parse(assessment.body).basis !== "self",
+          "Independent assessment required",
+        );
+      }
       if (award.status !== "reserved") return award;
       return this.atomic(() => {
         const current = db.get("award", award.id);
@@ -677,6 +729,7 @@ export class AtlasFinance extends DurableObject {
           ? db.put("award", award.id, {
               ...current,
               status: "approved",
+              assessment: assessment.id,
               publication: draft.publication,
             })
           : current;
@@ -760,12 +813,7 @@ export class AtlasFinance extends DurableObject {
           .map((r) => JSON.parse(r.value)),
       };
     if (route === "operator/liabilities")
-      return Object.fromEntries(
-        ["XER", "USDC"].map((asset) => [
-          asset,
-          String(-db.balance("@vault", asset, "backing")),
-        ]),
-      );
+      return this.atomic(() => db.liabilities());
     throw Error("Unknown operator command");
   }
 }
