@@ -1,292 +1,307 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { Ledger } from "./finance/ledger.mjs";
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import path from "node:path";
+import {
+  ContractFactory,
+  JsonRpcProvider,
+  Wallet,
+  parseUnits,
+} from "ethers";
+import { Store } from "./finance/store.mjs";
+import { compileToken, anniversaries } from "./finance/contract.mjs";
+import {
+  declare,
+  eligibility,
+  postTask,
+  openTasks,
+  take,
+  withdraw,
+  submit,
+  approve,
+  reject,
+  settle,
+  statement,
+} from "./finance/payments.mjs";
+import { parseSanctions } from "./finance/screening.mjs";
 
-function fixture() {
-  const db = new DatabaseSync(":memory:");
-  const ledger = new Ledger({
+// The Durable Object's SQL interface over node:sqlite.
+function sqlOver(db) {
+  return {
     exec(sql, ...args) {
-      if (sql.startsWith("CREATE TABLE")) {
+      if (!args.length && /;\s*\S/.test(sql.trim().replace(/;$/, ""))) {
         db.exec(sql);
-        return;
+        return { toArray: () => [] };
       }
-      const stmt = db.prepare(sql);
-      const rows = stmt.all(...args);
+      const rows = db.prepare(sql).all(...args);
       return { toArray: () => rows };
     },
-  });
+  };
+}
+// The research database (D1) over node:sqlite.
+function d1Over(db) {
+  return {
+    prepare(sql) {
+      const bound = (args) => ({
+        first: async () => db.prepare(sql).get(...args) ?? null,
+        run: async () => db.prepare(sql).run(...args),
+        all: async () => ({ results: db.prepare(sql).all(...args) }),
+      });
+      return { bind: (...args) => bound(args), ...bound([]) };
+    },
+  };
+}
+const REV = "a".repeat(64);
+function fixture(extraEnv = {}) {
+  const raw = new DatabaseSync(":memory:");
+  const store = new Store(sqlOver(raw));
+  const research = new DatabaseSync(":memory:");
+  research.exec(`CREATE TABLE heads(id TEXT PRIMARY KEY, revision TEXT);
+    CREATE TABLE drafts(id TEXT PRIMARY KEY, owner TEXT, nonce TEXT, status TEXT, publication TEXT, proposal TEXT);
+    CREATE TABLE assessments(id TEXT PRIMARY KEY, draft TEXT, reviewer TEXT, proposal_sha TEXT, body TEXT);
+    CREATE TABLE research_award_outbox(award TEXT PRIMARY KEY, beneficiary TEXT NOT NULL, units TEXT NOT NULL, role TEXT NOT NULL, revision TEXT NOT NULL, assessment TEXT NOT NULL, publication TEXT, delivered INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO heads VALUES('urn:record:1','${REV}');`);
+  const screening = {
+    source: "test",
+    checked: Date.now(),
+    digest: "list-1",
+    generated: "01/12/2026",
+    names: ["ivan petrov", "acme shipping company"],
+  };
+  const env = {
+    DB: d1Over(research),
+    STAGING: { get: async () => ({ json: async () => screening }) },
+    SUPPORTED_COUNTRIES: "GB",
+    ...extraEnv,
+  };
   const atomic = (fn) => {
-    db.exec("BEGIN");
+    raw.exec("BEGIN");
     try {
       const r = fn();
-      db.exec("COMMIT");
+      raw.exec("COMMIT");
       return r;
     } catch (e) {
-      db.exec("ROLLBACK");
+      raw.exec("ROLLBACK");
       throw e;
     }
   };
-  const seed = (asset, who, amount) =>
-    atomic(() =>
-      ledger.recordCredit(asset, who, amount, who, {
-        hash: asset,
-        index: "0",
-        block: "b",
-      }),
-    );
-  const cmd = (who, action, body, id) =>
-    atomic(() => ledger.command(who, action, body, id, 1000));
-  return { db, ledger, seed, cmd, atomic };
+  const service = { db: store, env, atomic, kick() {}, research };
+  return service;
 }
-test("partially filled funded bid can be cancelled without losing or inventing either asset", () => {
-  const { ledger, seed, cmd } = fixture();
-  seed("XER", "reader", "100000000");
-  seed("USDC", "buyer", "1250000");
-  const b = cmd(
-    "buyer",
-    "bids",
-    { units: "200000000", price: "625000000000", expires: 90000 },
-    "one",
-  );
-  const q = cmd("reader", "sell-quotes", { units: "80000000" }, "quote");
-  assert.equal(q.net, "500000");
-  const fill = cmd("reader", "fills", { quote: q.id }, "sale");
-  assert.deepEqual(cmd("reader", "fills", { quote: q.id }, "sale"), fill);
-  assert.deepEqual(ledger.liabilities(), { XER: "100000000", USDC: "1250000" });
-  assert.throws(() => cmd("reader", "fills", { quote: q.id }, "again"));
-  cmd("buyer", "cancel", { bid: b.bid }, "cancel");
-  assert.equal(ledger.balance("buyer", "USDC"), 750000n);
-  assert.equal(ledger.balance("reader", "XER"), 20000000n);
-  assert.equal(ledger.balance("reader", "USDC"), 500000n);
+const day = 86400000;
+const terms = (over = {}) => ({
+  deliverable: "An independent referee report on the pinned revision",
+  standard: "Covers every claim with source locations",
+  dispute: "Email research@xeroth.ai within 14 days",
+  submitBy: Date.now() + 7 * day,
+  reviewBy: Date.now() + 14 * day,
+  payBy: Date.now() + 15 * day,
+  ...over,
 });
-test("stale competing sale and reused deposit roll back; self-bids have no sellable depth", () => {
-  const { ledger, seed, cmd, atomic } = fixture();
-  seed("XER", "a", "100000000");
-  seed("USDC", "b", "1000000");
-  atomic(() =>
-    ledger.move(
-      "XER",
-      50000000n,
-      ["a", "available"],
-      ["c", "available"],
-      "split",
-    ),
-  );
-  cmd(
-    "b",
-    "bids",
-    { units: "50000000", price: "1000000000000", expires: 90000 },
-    "bid",
-  );
-  const a = cmd("a", "sell-quotes", { units: "50000000" }, "quote"),
-    c = cmd("c", "sell-quotes", { units: "50000000" }, "quote");
-  cmd("a", "fills", { quote: a.id }, "sell");
-  assert.throws(() => cmd("c", "fills", { quote: c.id }, "sell"));
-  assert.equal(ledger.balance("c", "XER"), 50000000n);
-  assert.throws(() => seed("USDC", "b", "1000000"));
-  cmd(
-    "b",
-    "bids",
-    { units: "50000000", price: "1000000000000", expires: 90000 },
-    "next",
-  );
-  assert.throws(() => cmd("b", "sell-quotes", { units: "1" }, "self"));
-});
-test("fractional awards, enormous balances and expiry retain exact units", () => {
-  const { ledger, seed, cmd, atomic } = fixture();
-  seed("XER", "a", "10000000000000000");
-  seed("USDC", "b", "1000000");
-  assert.equal(ledger.balance("a", "XER"), 10n ** 16n);
-  cmd(
-    "b",
-    "bids",
-    { units: "100000000", price: "1000000000000", expires: 2000 },
-    "b",
-  );
-  atomic(() => ledger.expire(2000));
-  assert.equal(ledger.balance("b", "USDC"), 1000000n);
-  assert.throws(() =>
-    cmd("a", "withdrawals", { asset: "XER", units: "1" }, "missingwallet"),
-  );
-});
-import { fiatDisplay } from "./finance/valuation.mjs";
-test("chosen-currency reference uses exact decimal arithmetic, currency minor units and a tiny-value display", () => {
-  assert.equal(fiatDisplay("500000", "0.76575", "GBP", "en-GB"), "£0.38");
-  assert.equal(fiatDisplay("50000000", "150", "JPY", "en-US"), "¥7,500");
-  assert.equal(fiatDisplay("1", "0.76", "GBP", "en-GB"), "<£0.01");
-  assert.equal(
-    fiatDisplay("100000000000000010000", "1", "GBP", "en-GB"),
-    "£100,000,000,000,000.01",
-  );
-});
-test("annual offer limits protect the common reserve and the publication sublimit", () => {
-  const { ledger, atomic } = fixture();
-  const offer = (slot, units, role = "reader") => ({
-    slot,
-    units,
-    owner: "a",
-    role,
-    target: "p",
-    revision: "r",
-    status: "offered",
-  });
-  for (const [year, amount] of [
-    [0, 1361000n],
-    [1, 2064000n],
-    [2, 4194000n],
-  ])
-    atomic(() =>
-      ledger.reserveOffer(
-        offer("slot" + year, String(amount * 10n ** 8n)),
-        year,
-      ),
-    );
-  assert.throws(
-    () => atomic(() => ledger.reserveOffer(offer("above", "1"), 2)),
-    /reserve/,
-  );
-  assert.throws(
-    () => atomic(() => ledger.reserveOffer(offer("late", "1"), 5)),
-    /period/,
-  );
-  assert.throws(
-    () =>
-      atomic(() =>
-        ledger.reserveOffer(
-          offer("journal", String(200000n * 10n ** 8n), "publication"),
-          3,
-        ),
-      ),
-    /bonus/,
-  );
+async function ready(s, owner, name = "Ada Lovelace") {
+  await declare(s, owner, { legalName: name, residence: "GB", workCountries: ["GB"] });
+  s.db.put("wallet", owner, { address: Wallet.createRandom().address });
+}
+function draft(s, id, owner, extra = {}) {
+  const proposal = { target: { id: "urn:record:1", revision: REV }, ...extra.proposal };
+  s.research
+    .prepare("INSERT INTO drafts VALUES(?,?,?,?,?,?)")
+    .run(id, owner, extra.nonce || "n-" + id, extra.status || "review", extra.publication || null, JSON.stringify(proposal));
+}
+
+test("the sanctions parser reads every name part and the non-Latin names", () => {
+  const people = Array.from({ length: 1100 }, (_, i) => `<Name><Name1>Person</Name1><Name6>N${i}</Name6></Name>`).join("");
+  const xml = `<Designations><DateGenerated>26/11/2026</DateGenerated><Designation><Names><Name><Name1>Ivan</Name1><Name2>S.</Name2><Name6>PETROV</Name6><NameType>Primary Name</NameType></Name></Names><NonLatinNames><NonLatinName><NameNonLatinScript>Иван Петров</NameNonLatinScript></NonLatinName></NonLatinNames></Designation>${people}</Designations>`;
+  const list = parseSanctions(xml);
+  assert.ok(list.names.includes("ivan s petrov"));
+  assert.ok(list.names.includes("иван петров"));
+  assert.equal(list.generated, "26/11/2026");
 });
 
-test("sale receipt retains the quoted currency when the owner later changes their preference", () => {
-  const { ledger, seed, cmd } = fixture();
-  seed("XER", "reader", "100000000");
-  seed("USDC", "buyer", "1000000");
-  cmd(
-    "buyer",
-    "bids",
-    { units: "100000000", price: "1000000000000", expires: 90000 },
-    "bid",
-  );
-  cmd("reader", "preferences", { currency: "GBP", locale: "en-GB" }, "gbp");
-  const quote = cmd("reader", "sell-quotes", { units: "100000000" }, "quote");
-  const valuation = {
-    currency: "GBP",
-    rate: "0.75",
-    display: "£0.75",
-    observed: "2026-11-30T11:00:00Z",
-  };
-  ledger.put("quote-fx", quote.id, valuation);
-  const sale = cmd("reader", "fills", { quote: quote.id }, "sale");
-  cmd("reader", "preferences", { currency: "JPY", locale: "ja-JP" }, "jpy");
-  assert.equal(ledger.account("reader").currency, "JPY");
-  assert.deepEqual(cmd("reader", "fills", { quote: quote.id }, "sale"), sale);
-  assert.deepEqual(sale.valuation, valuation);
-  assert.equal(ledger.balance("reader", "USDC"), 1000000n);
+test("a declaration is screened and limited to supported countries", async () => {
+  const s = fixture();
+  await declare(s, "a", { legalName: "Ada Lovelace", residence: "GB", workCountries: ["GB"] });
+  assert.equal(eligibility(s, "a"), null);
+  await declare(s, "b", { legalName: "Ivan Alexeyevich Petrov", residence: "GB", workCountries: ["GB"] });
+  assert.match(eligibility(s, "b"), /reviewed/);
+  await declare(s, "c", { legalName: "Marie Curie", residence: "FR", workCountries: ["GB"] });
+  assert.match(eligibility(s, "c"), /not yet available/);
+  await declare(s, "d", { legalName: "Grace Hopper", residence: "GB", workCountries: ["GB", "US"] });
+  assert.match(eligibility(s, "d"), /not yet available/);
+  assert.match(eligibility(s, "e"), /declaration/);
 });
 
-test("withdrawal reserves the exact proceeds once and retains the originally verified destination", () => {
-  const { ledger, seed, cmd } = fixture();
-  seed("USDC", "reader", "500000");
-  const address = "0x0000000000000000000000000000000000000001";
-  ledger.put("wallet", "reader", { address, available: 1500 });
-  assert.throws(
-    () =>
-      cmd(
-        "reader",
-        "withdrawals",
-        { asset: "USDC", units: "500000" },
-        "pending",
-      ),
-    /destination/,
-  );
-  ledger.put("wallet", "reader", { address, available: 1000 });
-  const w = cmd(
-    "reader",
-    "withdrawals",
-    { asset: "USDC", units: "500000" },
-    "pay",
-  );
-  ledger.put("wallet", "reader", {
-    address: "0x0000000000000000000000000000000000000002",
-    available: 1000,
-  });
-  assert.equal(w.status, "pending");
-  assert.equal(w.destination, address);
-  assert.deepEqual(
-    cmd("reader", "withdrawals", { asset: "USDC", units: "500000" }, "pay"),
-    w,
-  );
-  assert.throws(
-    () =>
-      cmd("reader", "withdrawals", { asset: "USDC", units: "500000" }, "again"),
-    /Weekly/,
-  );
-  assert.equal(ledger.balance("reader", "USDC"), 0n);
-  assert.equal(ledger.balance("reader", "USDC", "pending"), 500000n);
+test("a researcher takes a task once, within its places and on its current terms", async () => {
+  const s = fixture({ XEROTH_TOKEN: Wallet.createRandom().address, PAYER_ADDRESS: Wallet.createRandom().address });
+  const task = await postTask(s, { id: "review-paper-one", role: "referee", target: "urn:record:1", revision: REV, units: "500000000", places: 2, terms: terms() });
+  await assert.rejects(take(s, "a", { task: task.id, termsHash: task.termsHash }), /declaration/);
+  await declare(s, "a", { legalName: "Ada Lovelace", residence: "GB", workCountries: ["GB"] });
+  await assert.rejects(take(s, "a", { task: task.id, termsHash: task.termsHash }), /wallet/);
+  s.db.put("wallet", "a", { address: Wallet.createRandom().address });
+  await assert.rejects(take(s, "a", { task: task.id, termsHash: "old" }), /terms changed/);
+  const first = await take(s, "a", { task: task.id, termsHash: task.termsHash });
+  assert.equal(first.status, "committing");
+  assert.equal((await take(s, "a", { task: task.id, termsHash: task.termsHash })).id, first.id);
+  await ready(s, "b", "Grace Hopper");
+  await ready(s, "c", "Rosalind Franklin");
+  await take(s, "b", { task: task.id, termsHash: task.termsHash });
+  await assert.rejects(take(s, "c", { task: task.id, termsHash: task.termsHash }), /taken/);
+  assert.equal(openTasks(s.db).length, 0);
+  await assert.rejects(take(s, "b", { task: "missing", termsHash: "x" }), /not open/);
 });
 
-test("suspension refunds open bids and survives a retry between the ledger and research database", async () => {
-  const { accountStatus, available } = await import("./finance/incidents.mjs");
-  const { ledger, seed, cmd, atomic } = fixture();
-  seed("USDC", "buyer", "1000000");
-  cmd(
-    "buyer",
-    "bids",
-    { units: "100000000", price: "1000000000000", expires: 90000 },
-    "bid",
-  );
-  let interrupted = true,
-    disabled;
-  const env = {
-    DB: {
-      prepare: () => ({
-        bind: (value) => ({
-          first: async () => ({ id: "buyer" }),
-          run: async () => {
-            if (interrupted) {
-              interrupted = false;
-              throw Error("Interrupted");
-            }
-            disabled = value;
-          },
-        }),
-      }),
-    },
-  };
-  const service = { env, db: ledger, atomic };
-  const incident = {
-    owner: "buyer",
-    caseId: "case-12345",
-    decision: "suspend",
-  };
-  await assert.rejects(accountStatus(service, incident), /Interrupted/);
-  assert.equal(available(ledger, "buyer"), false);
-  assert.equal(ledger.balance("buyer", "USDC"), 1000000n);
-  assert.equal((await accountStatus(service, incident)).applied, true);
-  assert.equal(disabled, 1);
-  await accountStatus(service, {
-    ...incident,
-    caseId: "case-restore",
-    decision: "restore",
-  });
-  assert.equal(disabled, 0);
-  assert.equal(available(ledger, "buyer"), true);
-  await assert.rejects(
-    accountStatus(service, {
-      ...incident,
-      caseId: "case-close",
-      decision: "close",
-    }),
-    /Resolve funds/,
-  );
+test("submission rules: own work for a milestone, someone else's for a referee, a supported work country", async () => {
+  const s = fixture({ XEROTH_TOKEN: Wallet.createRandom().address, PAYER_ADDRESS: Wallet.createRandom().address });
+  const ref = await postTask(s, { id: "referee-task-1", role: "referee", target: "urn:record:1", revision: REV, units: "100", terms: terms() });
+  const ms = await postTask(s, { id: "milestone-task-1", role: "milestone", milestone: "m1", target: "urn:record:1", revision: REV, units: "100", terms: terms() });
+  await ready(s, "a");
+  const r = await take(s, "a", { task: ref.id, termsHash: ref.termsHash });
+  const m = await take(s, "a", { task: ms.id, termsHash: ms.termsHash });
+  for (const c of [r, m]) s.db.put("claim", c.id, { ...s.db.get("claim", c.id), status: "committed" });
+  draft(s, "mine", "a");
+  draft(s, "theirs", "b");
+  await assert.rejects(submit(s, "a", { claim: r.id, draft: "mine", workCountry: "GB" }), /someone else's/);
+  await assert.rejects(submit(s, "a", { claim: m.id, draft: "theirs", workCountry: "GB" }), /your own work/);
+  await assert.rejects(submit(s, "a", { claim: m.id, draft: "mine", workCountry: "US" }), /not yet available/);
+  assert.equal((await submit(s, "a", { claim: m.id, draft: "mine", workCountry: "GB" })).status, "submitted");
+  assert.equal((await submit(s, "a", { claim: r.id, draft: "theirs", workCountry: "GB" })).status, "submitted");
+  await assert.rejects(submit(s, "a", { claim: m.id, draft: "mine", workCountry: "GB" }), /committed/);
 });
 
-test("transient Sepolia node errors retry a read and rejected contract calls stop", async (t) => {
+test("approval needs an independent assessment of the submitted revision and is delivered once", async () => {
+  const s = fixture({ XEROTH_TOKEN: Wallet.createRandom().address, PAYER_ADDRESS: Wallet.createRandom().address });
+  const t = await postTask(s, { id: "milestone-task-2", role: "milestone", milestone: "m2", target: "urn:record:1", revision: REV, units: "700", terms: terms() });
+  await ready(s, "a");
+  const c = await take(s, "a", { task: t.id, termsHash: t.termsHash });
+  s.db.put("claim", c.id, { ...s.db.get("claim", c.id), status: "committed" });
+  draft(s, "work", "a", { status: "accepted", publication: "pub-1", proposal: { milestone: "m2" } });
+  await submit(s, "a", { claim: c.id, draft: "work", workCountry: "GB" });
+  s.research.prepare("INSERT INTO assessments VALUES(?,?,?,?,?)").run("self", "work", "a", "n-work", JSON.stringify({ basis: "self" }));
+  await assert.rejects(approve(s, { claim: c.id }), /Independent assessment/);
+  s.research.prepare("INSERT INTO assessments VALUES(?,?,?,?,?)").run("ind", "work", "z", "n-work", JSON.stringify({ basis: "independent" }));
+  const approved = await approve(s, { claim: c.id });
+  assert.equal(approved.status, "approved");
+  assert.equal((await approve(s, { claim: c.id })).status, "approved");
+  const row = s.research.prepare("SELECT * FROM research_award_outbox").all();
+  assert.equal(row.length, 1);
+  assert.equal(row[0].delivered, 1);
+  assert.equal(row[0].units, "700");
+});
+
+test("a rejected or given-up task releases its commitment and reopens its place", async () => {
+  const s = fixture({ XEROTH_TOKEN: Wallet.createRandom().address, PAYER_ADDRESS: Wallet.createRandom().address });
+  const t = await postTask(s, { id: "milestone-task-3", role: "milestone", milestone: "m3", target: "urn:record:1", revision: REV, units: "1", terms: terms() });
+  await ready(s, "a");
+  const c = await take(s, "a", { task: t.id, termsHash: t.termsHash });
+  assert.throws(() => withdraw(s, "a", { claim: c.id }), /no longer/);
+  s.db.put("claim", c.id, { ...s.db.get("claim", c.id), status: "committed" });
+  assert.equal(withdraw(s, "a", { claim: c.id }).status, "cancelling");
+  assert.equal(openTasks(s.db).length, 1);
+  assert.throws(() => reject(s, { claim: c.id, reason: "Did not meet the standard" }), /Nothing submitted/);
+});
+
+// ----- settlement against a local chain -----
+
+const require = createRequire(import.meta.url);
+const anvilBin = path.join(
+  path.dirname(require.resolve("@foundry-rs/anvil-linux-amd64/package.json")),
+  "bin/anvil",
+);
+const OWNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const PAYER_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+
+test("settlement commits on take-on, pays accepted work once to the current wallet, and survives a lost broadcast", async () => {
+  const node = spawn(anvilBin, ["--port", "18745", "--chain-id", "84532", "--silent"]);
+  const url = "http://127.0.0.1:18745";
+  const rpcp = new JsonRpcProvider(url, undefined, { cacheTimeout: -1 });
+  try {
+    for (let i = 0; i < 50; i++) {
+      try {
+        await rpcp.getBlockNumber();
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    const owner = new Wallet(OWNER_KEY, rpcp);
+    const payer = new Wallet(PAYER_KEY);
+    const build = compileToken();
+    const t0 = (await rpcp.getBlock("latest")).timestamp;
+    const c = await (await new ContractFactory(build.abi, build.bytecode, owner).deploy(
+      "Xeroth", "tXEROTH", owner.address, 84532, anniversaries(t0 - 10, 6),
+    )).waitForDeployment();
+    await (await c.setPayer(payer.address)).wait();
+    await (await c.authorise(parseUnits("1000", 8))).wait();
+    const s = fixture({
+      XEROTH_TOKEN: await c.getAddress(),
+      PAYER_ADDRESS: payer.address,
+      PAYER_KEY,
+      CHAIN_RPC: url,
+      CHAIN_ID: "84532",
+    });
+    const finalize = () => rpcp.send("anvil_mine", ["0x50"]);
+    async function run() {
+      for (let i = 0; i < 6; i++) {
+        const again = await settle(s);
+        await finalize();
+        if (!again) break;
+      }
+    }
+    const t = await postTask(s, { id: "milestone-chain-1", role: "milestone", milestone: "m", target: "urn:record:1", revision: REV, units: "250000000", terms: terms() });
+    await ready(s, "a");
+    const claim = await take(s, "a", { task: t.id, termsHash: t.termsHash });
+    await run();
+    let now = s.db.get("claim", claim.id);
+    assert.equal(now.status, "committed");
+    const [units, period, state] = await c.commitments(claim.id);
+    assert.deepEqual([units, period, state], [250000000n, 0n, 1n]);
+    assert.equal(await c.authorised(), parseUnits("1000", 8) - 250000000n);
+
+    draft(s, "chain-work", "a", { status: "accepted", publication: "p", proposal: { milestone: "m" } });
+    await submit(s, "a", { claim: claim.id, draft: "chain-work", workCountry: "GB" });
+    s.research.prepare("INSERT INTO assessments VALUES(?,?,?,?,?)").run("ind2", "chain-work", "z", "n-chain-work", JSON.stringify({ basis: "independent" }));
+    await approve(s, { claim: claim.id });
+    // The researcher changes wallet before payment is sent: the new one is paid.
+    const fresh = Wallet.createRandom().address;
+    s.db.put("wallet", "a", { address: fresh });
+    // The first broadcast response is lost.
+    const realFetch = globalThis.fetch;
+    let dropped = false;
+    globalThis.fetch = async (u, init) => {
+      if (!dropped && init?.body?.includes?.("eth_sendRawTransaction")) {
+        dropped = true;
+        throw Error("connection reset");
+      }
+      return realFetch(u, init);
+    };
+    try {
+      await run();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.ok(dropped);
+    now = s.db.get("claim", claim.id);
+    assert.equal(now.status, "paid");
+    assert.equal(now.paidTo, fresh);
+    assert.equal(await c.balanceOf(fresh), 250000000n);
+    const [, , paidState] = await c.commitments(claim.id);
+    assert.equal(paidState, 2n);
+    assert.equal(statement(s.db, "a")[0].status, "paid");
+    assert.equal(s.db.get("settlement", "current"), null);
+    assert.equal(s.db.get("settlement", "halt"), null);
+    // Nothing left to do: a further run signs nothing.
+    const nonce = await rpcp.getTransactionCount(payer.address);
+    await run();
+    assert.equal(await rpcp.getTransactionCount(payer.address), nonce);
+  } finally {
+    rpcp.destroy();
+    node.kill();
+  }
+});
+
+test("transient node errors retry a read and rejected contract calls stop", async (t) => {
   const { rpc } = await import("./finance/chain.mjs");
   let calls = 0;
   t.mock.method(globalThis, "fetch", async () => {
@@ -306,52 +321,12 @@ test("transient Sepolia node errors retry a read and rejected contract calls sto
   assert.equal(calls, 3);
 });
 
-test("a new wallet registers Base Sepolia and confirms its selection before using the account", async () => {
-  const { selectBaseSepolia } = await import("./assets/sepolia-wallet.mjs");
-  let chain = "0x1",
-    known = false;
-  const requests = [];
-  await selectBaseSepolia({
-    request: async ({ method, params }) => {
-      requests.push(method);
-      if (method === "eth_chainId") return chain;
-      assert.equal(params[0].chainId, "0x14a34");
-      if (method === "wallet_addEthereumChain") {
-        assert.deepEqual(params[0].rpcUrls, ["https://sepolia.base.org"]);
-        known = true;
-        return;
-      }
-      assert.equal(method, "wallet_switchEthereumChain");
-      if (!known) throw Object.assign(Error("Unknown network"), { code: 4902 });
-      chain = params[0].chainId;
-    },
-  });
-  assert.deepEqual(requests, [
-    "eth_chainId",
-    "wallet_switchEthereumChain",
-    "wallet_addEthereumChain",
-    "eth_chainId",
-    "wallet_switchEthereumChain",
-    "eth_chainId",
-  ]);
-  await assert.rejects(
-    selectBaseSepolia({
-      request: async ({ method }) => {
-        if (method === "eth_chainId") return "0x1";
-        assert.equal(method, "wallet_switchEthereumChain");
-        throw Object.assign(Error("User cancelled"), { code: 4001 });
-      },
-    }),
-    /User cancelled/,
-  );
-});
-
 test("wallet handoff requires separate address proof and fresh owner confirmation", async () => {
   const { walletPair } = await import("./finance/wallet-pair.mjs");
   const { newSession } = await import("./finance/owner.mjs");
-  const { Wallet } = await import("ethers");
-  const { ledger: db, atomic } = fixture();
-  const service = { db, atomic, env: {}, activeAccount: async () => {} };
+  const s = fixture();
+  const db = s.db;
+  const service = { db, atomic: s.atomic, env: {}, activeAccount: async () => {} };
   const owner = newSession(db, "user", "reader", "passkey"),
     stranger = newSession(db, "other", "other", "passkey");
   const call = (route, b, session = owner, digest = "user") =>
@@ -383,8 +358,6 @@ test("wallet handoff requires separate address proof and fresh owner confirmatio
     null,
     null,
   );
-  // The signature is already verified. Its link may expire while the owner
-  // switches apps; it cannot sign again, but the owner can still save it.
   const signedPair = db.get("wallet-pair", id);
   db.put("wallet-pair", id, { ...signedPair, expires: Date.now() - 1000 });
   await assert.rejects(
@@ -406,14 +379,8 @@ test("wallet handoff requires separate address proof and fresh owner confirmatio
     call("confirm", { id, address: Wallet.createRandom().address }),
     /signed address/,
   );
-  db.put("wallet", "reader", {
-    address: Wallet.createRandom().address,
-    available: 0,
-  });
-  const before = Date.now();
   const saved = await call("confirm", { id, address });
   assert.equal(saved.address, address);
-  assert.ok(saved.available >= before + 48 * 3600000);
   await assert.rejects(
     call("confirm", { id, address }),
     /new wallet connection/,

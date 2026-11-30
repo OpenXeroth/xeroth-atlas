@@ -1,6 +1,6 @@
 // Shared, private owner credentials are served by the Sepolia ledger object.
 import { sha } from "../record.mjs";
-import { requireValue } from "./ledger.mjs";
+import { requireValue } from "./store.mjs";
 
 export const randomToken = () => crypto.randomUUID() + crypto.randomUUID();
 export const originalOrigin =

@@ -1,22 +1,16 @@
-import { selectBaseSepolia, proveDestination } from "./sepolia-wallet.mjs";
+import { proveDestination } from "./sepolia-wallet.mjs";
 const el = (id) => document.getElementById(id);
 if (new URL(location.href).searchParams.get("google") === "retry") {
   el("message").textContent =
     "Google sign-in was cancelled or could not be completed. For a first visit, choose Create an Atlas account and enter a research name. To link an existing account, sign in with its passkey first.";
   history.replaceState(null, "", "/account");
 }
-let sale, account, config, accountSettings;
+let account, accountSettings;
 function human(atomic, places) {
   const s = String(atomic).padStart(places + 1, "0");
   return (
     (s.slice(0, -places) + "." + s.slice(-places)).replace(/\.?0+$/, "") || "0"
   );
-}
-function atomic(s, places) {
-  if (!/^\d+(\.\d+)?$/.test(s)) throw Error("Enter a positive decimal amount");
-  const [whole, part = ""] = s.split(".");
-  if (part.length > places) throw Error("Too many decimal places");
-  return String(BigInt(whole + part.padEnd(places, "0")));
 }
 async function api(route, body, id = crypto.randomUUID()) {
   const r = await fetch(
@@ -45,7 +39,7 @@ function action(id, fn) {
     } catch (e) {
       el("message").textContent = e.message;
     } finally {
-      el(id).disabled = id === "fill" && !sale;
+      el(id).disabled = false;
     }
   };
 }
@@ -61,155 +55,142 @@ async function refresh() {
     access.querySelector("h2").textContent = "Sign-in and recovery options";
   }
   await checkPair();
-  el("signed-in").textContent = "Research payments account · " + account.credit;
-  el("deposit-tx").value =
-    localStorage.getItem("sepolia-deposit-tx:" + account.owner) ||
-    el("deposit-tx").value;
-  el("offers").textContent = (account.offers || [])
-    .map(
-      (o) =>
-        "Commission offered: " +
-        o.role +
-        " · " +
-        human(o.units, 8) +
-        " Xeroth for " +
-        o.target,
-    )
-    .join(" / ");
-  el("earned").textContent = account.awards
-    .map((a) => a.role + " · " + human(a.units, 8) + " Xeroth · " + a.status)
-    .join(" / ");
-  const reviews = el("sample-reviews");
-  reviews.replaceChildren();
-  for (const award of account.awards.filter(
-    (a) => a.samplePublication && a.status === "reserved",
-  )) {
-    const label = document.createElement("label"),
-      report = document.createElement("textarea"),
-      submit = document.createElement("button");
-    label.textContent =
-      "Independent review of publication " +
-      award.samplePublication +
-      " at " +
-      award.revision;
-    label.append(report);
-    submit.textContent = "Submit review";
-    submit.onclick = async () => {
-      try {
-        await api("sample-report", {
-          award: award.id,
-          publication: award.samplePublication,
-          revision: award.revision,
-          report: report.value,
-        });
-        submit.disabled = true;
-        el("message").textContent = "Review submitted for approval";
-      } catch (e) {
-        el("message").textContent = e.message;
-      }
-    };
-    reviews.append(label, submit);
-  }
-  el("balances").textContent =
-    human(account.balances.XER.available, 8) +
-    " Xeroth · " +
-    human(account.balances.USDC.available, 6) +
-    " test USDC available" +
-    (account.balances.USDC.reserved !== "0"
-      ? " · " +
-        human(account.balances.USDC.reserved, 6) +
-        " test USDC reserved for bids"
-      : "");
-  el("xer-estimate").textContent =
-    account.depth.net === "0"
-      ? "No executable sale for the current Xeroth balance"
-      : "Funded sale proceeds: " +
-        human(account.depth.net, 6) +
-        " test USDC" +
-        (account.depth.valuation.display
-          ? " · approximately " + account.depth.valuation.display
-          : "") +
-        " · " +
-        human(account.depth.unfilled, 8) +
-        " Xeroth without a matching bid";
-  el("currency").value = account.currency || "";
-  el("cash-estimate").textContent = account.valuation?.display
-    ? "Test reference estimate " +
-      account.valuation.display +
-      " · " +
-      account.valuation.observed
-    : account.currency
-      ? "Fiat estimate unavailable"
-      : "";
+  el("signed-in").textContent =
+    "Atlas research account · " + account.credit + " · " + account.network;
   el("destination").textContent = account.wallet?.address
-    ? "Saved address: " + account.wallet.address
-    : "You can earn and sell without a wallet. Connect one to withdraw.";
+    ? "Payments go to " + account.wallet.address
+    : "Connect the wallet you want to be paid in. You need one only to take on a paid task.";
   el("remove-wallet").hidden = !account.wallet?.address;
   el("link-wallet").textContent = account.wallet?.address
     ? "Change wallet"
     : "Connect wallet";
-  const [book, last] = await Promise.all([api("market"), api("last-sale")]);
-  el("last-sale").textContent = last
-    ? "Last sale: " +
-      human(last.units, 8) +
-      " Xeroth at " +
-      human(last.price, 12) +
-      " test USDC each · " +
-      new Date(last.time).toLocaleString()
-    : "Price not established";
-  el("depth").textContent = book.length
-    ? "Best funded bid: " +
-      human(book[0].price, 12) +
-      " USDC for each of up to " +
-      human(book[0].available, 8) +
-      " Xeroth"
-    : "No funded buy offers";
-  el("history").textContent = account.journal
-    .map(
-      (j) =>
-        j.asset +
-        " " +
-        j.delta +
-        " atomic units · " +
-        j.bucket +
-        " · " +
-        j.event,
-    )
-    .join("\n");
-  el("payments").textContent = "";
-  for (const p of account.withdrawals) {
-    const row = document.createElement("p");
-    row.textContent =
-      human(p.units, p.asset === "USDC" ? 6 : 8) +
-      " " +
-      p.asset +
-      " · " +
-      p.status +
-      " · " +
-      p.id +
-      " ";
-    if (p.hash) {
-      const a = document.createElement("a");
-      a.href = "https://sepolia.basescan.org/tx/" + p.hash;
-      a.textContent = "Testnet receipt";
-      row.append(a);
-    }
-    el("payments").append(row);
+  const d = account.declaration;
+  if (d && !el("legal-name").value) {
+    el("legal-name").value = d.legalName;
+    el("residence").value = d.residence;
+    el("work-countries").value = d.workCountries.join(",");
   }
-  el("my-bids").textContent = "";
-  for (const b of account.orders) {
-    const btn = document.createElement("button");
-    btn.textContent = "Cancel bid " + b.id;
-    btn.onclick = async () => {
+  el("eligibility").textContent = account.eligibility || "You can take on paid tasks.";
+  paintTasks();
+  paintClaims();
+}
+function link(hash) {
+  const a = document.createElement("a");
+  a.href = account.explorer + "/tx/" + hash;
+  a.textContent = "transaction";
+  return a;
+}
+function paintTasks() {
+  const list = el("tasks");
+  list.replaceChildren();
+  if (!account.tasks.length) list.textContent = "No paid tasks are open.";
+  for (const t of account.tasks) {
+    const box = document.createElement("article");
+    const h = document.createElement("h3");
+    h.textContent =
+      t.role + " · " + human(t.units, 8) + " Xeroth · " + t.remaining + " of " + t.places + " places left";
+    const terms = document.createElement("p");
+    terms.textContent =
+      "Record " + t.target + " at revision " + t.revision.slice(0, 12) +
+      (t.milestone ? " · milestone " + t.milestone : "") +
+      ". Deliverable: " + t.terms.deliverable +
+      " Standard: " + t.terms.standard +
+      " Disputes: " + t.terms.dispute +
+      " Submit by " + new Date(t.terms.submitBy).toLocaleString() +
+      ", decision by " + new Date(t.terms.reviewBy).toLocaleString() +
+      ", payment by " + new Date(t.terms.payBy).toLocaleString() + "." +
+      (t.terms.cash ? " Cash component: " + t.terms.cash : "") +
+      " The fee is a fixed number of Xeroth paid by Xeroth AI Limited to your wallet. Xeroth pays the network fee. There may be no buyer for the tokens.";
+    const take = document.createElement("button");
+    take.textContent = "Take on this task";
+    take.disabled = !!account.eligibility || !account.wallet?.address ||
+      account.claims.some((c) => c.task === t.id && !["cancelled"].includes(c.status));
+    take.onclick = async () => {
       try {
-        await api("cancel", { bid: b.id });
+        await api("claims/take", { task: t.id, termsHash: t.termsHash });
+        el("message").textContent = "Taken on. Xeroth is committing your fee on-chain.";
         await refresh();
       } catch (e) {
         el("message").textContent = e.message;
       }
     };
-    el("my-bids").append(btn);
+    box.append(h, terms, take);
+    list.append(box);
   }
+}
+const statusText = {
+  committing: "Committing your fee on-chain",
+  committed: "Fee committed · do the work and submit it",
+  submitted: "Submitted · awaiting Xeroth's decision",
+  approved: "Accepted · payment being prepared",
+  paying: "Accepted · payment sent, awaiting confirmation",
+  paid: "Paid",
+  held: "Accepted · payment on hold",
+  cancelling: "Ending",
+  cancelled: "Ended",
+};
+function paintClaims() {
+  const list = el("claims");
+  list.replaceChildren();
+  for (const c of account.claims) {
+    const box = document.createElement("article");
+    const p = document.createElement("p");
+    p.textContent =
+      c.task + " · " + c.role + " · " + human(c.units, 8) + " Xeroth · " +
+      (statusText[c.status] || c.status) +
+      (c.hold ? " (" + c.hold + ")" : "") +
+      (c.reason ? " (" + c.reason + ")" : "") +
+      (c.paidTo ? " · to " + c.paidTo : "") + " ";
+    if (c.commitTx) p.append("commitment ", link(c.commitTx), " ");
+    if (c.payTx) p.append("payment ", link(c.payTx));
+    box.append(p);
+    if (c.status === "committed") {
+      const draft = document.createElement("input"),
+        where = document.createElement("input"),
+        send = document.createElement("button"),
+        quit = document.createElement("button");
+      draft.placeholder = "Submission ID from the contribution desk";
+      where.placeholder = "Country where you did the work (e.g. GB)";
+      where.value = account.declaration?.workCountries?.[0] || "";
+      send.textContent = "Submit for this task";
+      quit.textContent = "Give up this task";
+      quit.className = "secondary";
+      send.onclick = async () => {
+        try {
+          await api("claims/submit", { claim: c.id, draft: draft.value.trim(), workCountry: where.value.trim().toUpperCase() });
+          await refresh();
+        } catch (e) {
+          el("message").textContent = e.message;
+        }
+      };
+      quit.onclick = async () => {
+        try {
+          await api("claims/withdraw", { claim: c.id });
+          await refresh();
+        } catch (e) {
+          el("message").textContent = e.message;
+        }
+      };
+      box.append(draft, where, send, quit);
+    }
+    if (c.status === "submitted" && c.role === "second-referee") {
+      const report = document.createElement("textarea"),
+        send = document.createElement("button");
+      report.placeholder = "Independent review of the pinned publication (for sampled reviews)";
+      send.textContent = "Submit review report";
+      send.onclick = async () => {
+        try {
+          await api("sample-report", { claim: c.id, report: report.value });
+          el("message").textContent = "Review report saved";
+        } catch (e) {
+          el("message").textContent = e.message;
+        }
+      };
+      box.append(report, send);
+    }
+    list.append(box);
+  }
+  if (!account.claims.length) list.textContent = "You have not taken on any paid tasks.";
 }
 async function auth(enrol, recover = false) {
   const r = await api(
@@ -259,15 +240,6 @@ const provider = () =>
   wallets.get(el("wallet-provider").value) ||
   window.ethereum ||
   wallets.values().next().value;
-const wallet = async () => {
-  const p = provider();
-  if (!p)
-    throw Error(
-      "Choose an installed wallet or open Atlas in your mobile wallet",
-    );
-  await selectBaseSepolia(p);
-  return (await p.request({ method: "eth_requestAccounts" }))[0];
-};
 let pair, pollTimer;
 function paintPair(next) {
   pair = next;
@@ -341,7 +313,7 @@ action("pair-save", async () => {
   paintPair(null);
   await refresh();
   el("message").textContent =
-    "Wallet connected. Your withdrawal address is saved.";
+    "Wallet connected. Accepted work will be paid to this address.";
 });
 action("start", async () => {
   const r = await api("start", { credit: el("credit").value });
@@ -350,7 +322,7 @@ action("start", async () => {
   el("research-key").textContent =
     "Save your private research submission key: " +
     r.researchKey +
-    ". Select Create passkey to enable your financial account.";
+    ". Select Create passkey to finish setting up your account.";
 });
 action("enrol", () => auth(true));
 action("request-recovery", async () => {
@@ -366,55 +338,13 @@ action("logout", async () => {
   await api("logout", {});
   location.replace("/finance");
 });
-for (const code of Intl.supportedValuesOf("currency"))
-  el("currency").add(new Option(code, code));
-action("save-currency", async () => {
-  await api("preferences", {
-    currency: el("currency").value,
-    locale: navigator.language,
+action("declare", async () => {
+  await api("declaration", {
+    legalName: el("legal-name").value,
+    residence: el("residence").value.trim().toUpperCase(),
+    workCountries: el("work-countries").value.split(",").map((c) => c.trim().toUpperCase()).filter(Boolean),
   });
-  await refresh();
-});
-action("quote", async () => {
-  sale = null;
-  el("fill").disabled = true;
-  sale = await api("sell-quotes", { units: atomic(el("sell-units").value, 8) });
-  el("sale-preview").textContent =
-    "Receive " +
-    human(sale.net, 6) +
-    " test USDC · " +
-    (sale.valuation?.display
-      ? "approximately " +
-        sale.valuation.display +
-        " (test reference, Coinbase USDC/" +
-        sale.valuation.currency +
-        ", " +
-        new Date(sale.valuation.observed).toLocaleString() +
-        ")"
-      : "fiat estimate unavailable") +
-    (sale.unfilled !== "0"
-      ? " · " + human(sale.unfilled, 8) + " Xeroth stays unsold"
-      : "") +
-    " · Atlas fee: 0";
-  el("fill").disabled = false;
-});
-action("fill", async () => {
-  const q = sale;
-  sale = null;
-  const r = await api("fills", { quote: q.id, partial: q.unfilled !== "0" });
-  el("sale-preview").textContent =
-    "Sold · " +
-    human(r.net, 6) +
-    " USDC · " +
-    (r.valuation?.display || "fiat estimate unavailable");
-  await refresh();
-});
-action("bid", async () => {
-  await api("bids", {
-    units: atomic(el("buy-units").value, 8),
-    price: atomic(el("buy-price").value, 12),
-    expires: Date.now() + 86400000,
-  });
+  el("message").textContent = "Declaration saved.";
   await refresh();
 });
 action("link-wallet", async () => {
@@ -432,43 +362,7 @@ action("link-wallet", async () => {
   );
   await api("wallet-link", { signature });
   el("message").textContent =
-    "Wallet connected. Your withdrawal address is saved.";
-  await refresh();
-});
-action("withdraw", async () => {
-  const asset = el("withdraw-asset").value;
-  await api("withdrawals", {
-    asset,
-    units: atomic(el("withdraw-units").value, asset === "USDC" ? 6 : 8),
-  });
-  await refresh();
-});
-action("deposit", async () => {
-  const payer = await wallet();
-  const intent = await api("deposit-intents", {
-    payer,
-    units: atomic(el("deposit-units").value, 6),
-  });
-  const calls = await api("deposit-calldata", { intent: intent.id });
-  localStorage.setItem("sepolia-intent:" + account.owner, intent.id);
-  for (const call of calls) {
-    if (BigInt(await provider().request({ method: "eth_chainId" })) !== 84532n)
-      throw Error("Switch back to Base Sepolia");
-    const hash = await provider().request({
-      method: "eth_sendTransaction",
-      params: [{ from: payer, chainId: "0x14a34", ...call }],
-    });
-    if (call.to.toLowerCase() === config.cash.toLowerCase()) {
-      el("deposit-tx").value = hash;
-      localStorage.setItem("sepolia-deposit-tx:" + account.owner, hash);
-    }
-  }
-});
-action("confirm-deposit", async () => {
-  await api("confirm-deposit", {
-    intent: localStorage.getItem("sepolia-intent:" + account.owner),
-    hash: el("deposit-tx").value,
-  });
+    "Wallet connected. Accepted work will be paid to this address.";
   await refresh();
 });
 function row(parent, text, button, run) {
@@ -628,7 +522,6 @@ try {
   el("provider-section").hidden = !options.google && !options.email;
   el("google").hidden = !options.google;
   el("email-options").hidden = !options.email;
-  config = await api("status");
   try {
     await refresh();
   } catch (e) {

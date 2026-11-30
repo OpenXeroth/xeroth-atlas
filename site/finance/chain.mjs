@@ -1,38 +1,48 @@
-import { Interface, getAddress, id, AbiCoder, keccak256 } from "ethers";
+import { Interface, getAddress } from "ethers";
 
-export const CHAIN = 84532;
-export const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
-export const events = new Interface([
-  "event AwardBacked(bytes32 indexed batch,uint256 indexed year,uint256 units)",
-  "event Deposited(bytes32 indexed id,address indexed payer,uint256 units)",
+// One network per deployment: Base Sepolia (84532) or Base mainnet (8453).
+export function network(env) {
+  const chainId = Number(env.CHAIN_ID || 84532);
+  if (![84532, 8453].includes(chainId)) throw Error("Unsupported network");
+  return {
+    chainId,
+    name: chainId === 8453 ? "Base" : "Base Sepolia",
+    rpc: env.CHAIN_RPC || env.SEPOLIA_RPC,
+    token: env.XEROTH_TOKEN ? getAddress(env.XEROTH_TOKEN) : null,
+    explorer:
+      chainId === 8453
+        ? "https://basescan.org"
+        : "https://sepolia.basescan.org",
+  };
+}
+
+export const token = new Interface([
+  "function commitMany(bytes32[] ids,uint256[] units,uint256 period)",
+  "function cancelMany(bytes32[] ids)",
+  "function payMany(bytes32[] ids,address[] destinations)",
+  "function currentPeriod() view returns (uint256)",
+  "function authorised() view returns (uint256)",
+  "function payer() view returns (address)",
+  "function commitments(bytes32) view returns (uint128 units,uint64 period,uint8 state)",
+  "event Committed(bytes32 indexed id,uint256 indexed period,uint256 units)",
+  "event Cancelled(bytes32 indexed id,uint256 units)",
   "event Paid(bytes32 indexed id,address indexed destination,uint256 units)",
 ]);
-export const key = (text) => id(text);
-export function awardHash(award) {
-  return keccak256(
-    AbiCoder.defaultAbiCoder().encode(
-      ["string", "string", "string", "string", "string", "uint256", "uint256"],
-      [
-        "Xeroth Atlas award",
-        award.id,
-        award.owner,
-        award.role,
-        award.revision,
-        award.units,
-        CHAIN,
-      ],
-    ),
-  );
-}
+
+const readOnly = new Set([
+  "eth_chainId",
+  "eth_call",
+  "eth_getTransactionReceipt",
+  "eth_getTransactionByHash",
+  "eth_getTransactionCount",
+  "eth_getBlockByHash",
+  "eth_getBlockByNumber",
+  "eth_estimateGas",
+  "eth_maxPriorityFeePerGas",
+]);
+
 export async function rpc(url, method, params) {
-  const readOnly = [
-    "eth_chainId",
-    "eth_call",
-    "eth_getTransactionReceipt",
-    "eth_getBlockByHash",
-    "eth_getBlockByNumber",
-  ].includes(method);
-  const attempts = readOnly ? 2 : 1;
+  const attempts = readOnly.has(method) ? 2 : 1;
   const payload = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
   for (let attempt = 1; attempt <= attempts; attempt++) {
     let response;
@@ -41,14 +51,20 @@ export async function rpc(url, method, params) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8000),
       });
     } catch {
-      if (attempt === attempts) throw Error("Testnet RPC unavailable");
+      if (attempt === attempts) throw Error("Network node unavailable");
     }
     if (response?.ok) {
       const result = await response.json();
-      if (result.error) throw Error("Testnet RPC rejected " + method);
+      if (result.error)
+        throw Error(
+          "Network node rejected " +
+            method +
+            ": " +
+            (result.error.message || "error"),
+        );
       return result.result;
     }
     if (
@@ -56,39 +72,41 @@ export async function rpc(url, method, params) {
       (attempt === attempts ||
         ![408, 429, 500, 502, 503, 504].includes(response.status))
     )
-      throw Error("Testnet RPC unavailable (HTTP " + response.status + ")");
+      throw Error("Network node unavailable (HTTP " + response.status + ")");
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
-export async function finalizedEvent(env, hash, contract, name, eventId) {
-  if (!/^0x[0-9a-f]{64}$/i.test(hash))
-    throw new Error("Invalid transaction hash");
-  const url = env.SEPOLIA_RPC;
-  const [chain, receipt, head] = await Promise.all([
-    rpc(url, "eth_chainId", []),
-    rpc(url, "eth_getTransactionReceipt", [hash]),
-    rpc(url, "eth_getBlockByNumber", ["finalized", false]),
+
+export async function call(env, fn, args = []) {
+  const n = network(env);
+  const data = await rpc(n.rpc, "eth_call", [
+    { to: n.token, data: token.encodeFunctionData(fn, args) },
+    "latest",
   ]);
-  if (Number(BigInt(chain)) !== CHAIN) throw new Error("Expected Base Sepolia");
+  return token.decodeFunctionResult(fn, data);
+}
+
+/// A transaction's receipt once it is in a finalized, canonical block; null until then.
+export async function finalReceipt(env, hash) {
+  const n = network(env);
+  const [chain, receipt, head] = await Promise.all([
+    rpc(n.rpc, "eth_chainId", []),
+    rpc(n.rpc, "eth_getTransactionReceipt", [hash]),
+    rpc(n.rpc, "eth_getBlockByNumber", ["finalized", false]),
+  ]);
+  if (Number(BigInt(chain)) !== n.chainId) throw Error("Wrong network");
   if (!receipt || !head || BigInt(receipt.blockNumber) > BigInt(head.number))
-    throw new Error("Awaiting finality");
-  const canonical = await rpc(url, "eth_getBlockByNumber", [
+    return receipt ? { pending: true, receipt } : null;
+  const canonical = await rpc(n.rpc, "eth_getBlockByNumber", [
     receipt.blockNumber,
     false,
   ]);
-  if (canonical.hash !== receipt.blockHash || receipt.status !== "0x1")
-    throw new Error("Invalid receipt");
-  for (const log of receipt.logs) {
-    if (getAddress(log.address) !== getAddress(contract) || log.removed)
-      continue;
-    const decoded = events.parseLog(log);
-    if (decoded?.name === name && decoded.args[0] === eventId)
-      return {
-        data: decoded.args,
-        hash: receipt.transactionHash,
-        block: receipt.blockHash,
-        index: log.logIndex,
-      };
-  }
-  throw new Error("Expected vault event missing");
+  if (canonical.hash !== receipt.blockHash) return null;
+  const events = [];
+  for (const log of receipt.logs)
+    if (!log.removed && getAddress(log.address) === n.token) {
+      const decoded = token.parseLog(log);
+      if (decoded) events.push(decoded);
+    }
+  return { receipt, ok: receipt.status === "0x1", events };
 }

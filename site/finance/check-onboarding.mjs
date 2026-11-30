@@ -60,11 +60,6 @@ try {
     return r.status;
   }, created.researchKey);
   assert.ok(checked >= 400);
-  await page.selectOption("#currency", "GBP");
-  await post("#save-currency", "/finance/preferences");
-  await page.waitForFunction(() =>
-    document.getElementById("cash-estimate").textContent.includes("£"),
-  );
   if (base === "http://localhost:8893") {
     assert.match(created.owner, /^[0-9a-f-]{36}$/);
     const directory = fileURLToPath(new URL("../", import.meta.url));
@@ -137,7 +132,7 @@ try {
   );
   await retired.close();
   console.log(
-    "Self-service account, wallet-free passkey, GBP display, research-key isolation, single-use recovery, session revocation and sign-out verified",
+    "Self-service account, passkey, research-key isolation, single-use recovery, session revocation and sign-out verified",
     base,
   );
 } finally {

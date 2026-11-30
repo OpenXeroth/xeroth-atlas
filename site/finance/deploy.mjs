@@ -1,128 +1,112 @@
+// Deploy the Xeroth token and set its paying key.
+//   node finance/deploy.mjs --network base-sepolia [--owner 0x…]
+// Reads ~/.config/xeroth-atlas/<network>/deployer.json ({ chainId, privateKey }) and creates
+// payer.json there on first run. Writes token.json, the manifest Wrangler is configured from.
+// The deployer is the first owner unless --owner names the company wallet. Hand ownership to
+// the company wallet with transferOwnership; that wallet completes it with acceptOwnership.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import solc from "solc";
 import {
-  Wallet,
-  JsonRpcProvider,
   ContractFactory,
   Contract,
+  JsonRpcProvider,
+  Wallet,
   getAddress,
+  parseEther,
+  parseUnits,
 } from "ethers";
-import { CHAIN, USDC } from "./chain.mjs";
+import { compileToken, anniversaries } from "./contract.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-export function compile(name, source) {
-  const input = {
-    language: "Solidity",
-    sources: { [name]: { content: source } },
-    settings: {
-      optimizer: { enabled: true, runs: 200 },
-      evmVersion: "cancun",
-      outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
-    },
-  };
-  const output = JSON.parse(
-    solc.compile(JSON.stringify(input), {
-      import: (p) => ({
-        contents: fs.readFileSync(path.join(root, "node_modules", p), "utf8"),
-      }),
-    }),
+const arg = (name) => {
+  const i = process.argv.indexOf("--" + name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+const networks = {
+  "base-sepolia": {
+    chainId: 84532,
+    rpc: "https://sepolia.base.org",
+    name: "Xeroth (Base Sepolia)",
+    symbol: "tXEROTH",
+    authorise: "10000",
+    payerGas: "0.003",
+  },
+  base: {
+    chainId: 8453,
+    rpc: "https://mainnet.base.org",
+    name: "Xeroth",
+    symbol: process.env.XEROTH_TICKER,
+    authorise: process.env.XEROTH_AUTHORISE,
+    payerGas: process.env.XEROTH_PAYER_GAS,
+  },
+};
+const n = networks[arg("network")];
+if (!n) throw Error("Choose --network base-sepolia or --network base");
+if (!n.symbol || !n.authorise || !n.payerGas)
+  throw Error("Mainnet needs XEROTH_TICKER, XEROTH_AUTHORISE and XEROTH_PAYER_GAS");
+const dir = path.join(os.homedir(), ".config/xeroth-atlas", arg("network"));
+const file = (f) => path.join(dir, f);
+const rpc = new JsonRpcProvider(n.rpc, n.chainId, { staticNetwork: true });
+const deployerConfig = JSON.parse(fs.readFileSync(file("deployer.json")));
+if (deployerConfig.chainId !== n.chainId) throw Error("Deployer key is for another network");
+const deployer = new Wallet(deployerConfig.privateKey, rpc);
+if (!fs.existsSync(file("payer.json"))) {
+  const w = Wallet.createRandom();
+  fs.writeFileSync(
+    file("payer.json"),
+    JSON.stringify({ chainId: n.chainId, address: w.address, privateKey: w.privateKey }),
+    { mode: 0o600, flag: "wx" },
   );
-  const errors = (output.errors || []).filter((e) => e.severity === "error");
-  if (errors.length)
-    throw Error(errors.map((e) => e.formattedMessage).join("\n"));
-  return output.contracts[name];
 }
-export async function deploy(url, keyfile, manifest) {
-  const rpc = new JsonRpcProvider(url, undefined, {
-    cacheTimeout: -1,
-    pollingInterval: 1000,
-  });
-  if ((await rpc.getNetwork()).chainId !== BigInt(CHAIN))
-    throw Error("Only Base Sepolia is supported");
-  const cfg = JSON.parse(fs.readFileSync(keyfile));
-  if (cfg.chainId !== CHAIN) throw Error("Expected Sepolia-only signer");
-  const signer = new Wallet(cfg.privateKey, rpc);
-  if ((await rpc.getCode(USDC)) === "0x")
-    throw Error("No test USDC at canonical address");
-  const pending = manifest + ".pending";
-  const build = compile(
-    "XerothSepolia.sol",
-    fs.readFileSync(path.join(root, "../contracts/XerothSepolia.sol"), "utf8"),
-  ).XerothSepolia;
-  if (fs.existsSync(manifest)) {
-    const prior = JSON.parse(fs.readFileSync(manifest));
-    if (prior.chainId !== CHAIN || (await rpc.getCode(prior.token)) === "0x")
-      throw Error("Manifest mismatch");
-    return prior;
-  }
-  if (!fs.existsSync(pending)) {
-    const day = new Date((await rpc.getBlock("latest")).timestamp * 1000);
-    day.setUTCHours(0, 0, 0, 0);
-    const boundaries = Array.from(
-      { length: 6 },
-      (_, i) =>
-        Date.UTC(
-          day.getUTCFullYear() + i,
-          day.getUTCMonth(),
-          Math.min(
-            day.getUTCDate(),
-            new Date(
-              Date.UTC(day.getUTCFullYear() + i, day.getUTCMonth() + 1, 0),
-            ).getUTCDate(),
-          ),
-        ) / 1000,
-    );
-    const factory = new ContractFactory(
-      build.abi,
-      build.evm.bytecode.object,
-      signer,
-    );
-    const tx = await signer.populateTransaction(
-      await factory.getDeployTransaction(boundaries),
-    );
-    const raw = await signer.signTransaction(tx);
-    fs.writeFileSync(pending, JSON.stringify({ raw, boundaries }), {
-      flag: "wx",
-      mode: 0o600,
-    });
-  }
-  const { raw, boundaries } = JSON.parse(fs.readFileSync(pending));
-  const { keccak256 } = await import("ethers");
-  const hash = keccak256(raw);
-  if (!(await rpc.getTransaction(hash))) await rpc.broadcastTransaction(raw);
-  const receipt = await rpc.waitForTransaction(hash, 1, 120000);
-  if (!receipt || receipt.status !== 1) throw Error("Deployment not confirmed");
-  const token = new Contract(receipt.contractAddress, build.abi, rpc);
-  if (
-    (await token.totalSupply()) !== 10n ** 16n ||
-    (await token.balanceOf(receipt.contractAddress)) !== 10n ** 16n ||
-    (await token.decimals()) !== 8n
-  )
-    throw Error("Genesis mismatch");
-  const m = {
-    chainId: CHAIN,
-    token: getAddress(receipt.contractAddress),
-    cash: await token.cash(),
-    awards: await token.awards(),
-    usdc: USDC,
-    operator: signer.address,
-    hash,
-    block: receipt.blockNumber,
+const payer = JSON.parse(fs.readFileSync(file("payer.json")));
+const manifestFile = file("token.json");
+let m = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile)) : null;
+const build = compileToken();
+if (!m) {
+  const now = (await rpc.getBlock("latest")).timestamp;
+  const boundaries = anniversaries(now - 60, 6);
+  const owner = arg("owner") ? getAddress(arg("owner")) : deployer.address;
+  const c = await new ContractFactory(build.abi, build.bytecode, deployer).deploy(
+    n.name,
+    n.symbol,
+    owner,
+    n.chainId,
     boundaries,
-  };
-  fs.writeFileSync(manifest, JSON.stringify(m, null, 2) + "\n", { flag: "wx" });
-  return m;
-}
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dir = path.join(os.homedir(), ".config/xeroth-atlas/sepolia");
-  console.log(
-    await deploy(
-      process.env.SEPOLIA_RPC || "https://sepolia.base.org",
-      path.join(dir, "operator.json"),
-      path.join(dir, "deployment.json"),
-    ),
   );
+  const receipt = await c.deploymentTransaction().wait(2);
+  m = {
+    chainId: n.chainId,
+    token: getAddress(receipt.contractAddress),
+    owner,
+    deployer: deployer.address,
+    payer: payer.address,
+    genesis: boundaries[0],
+    boundaries,
+    hash: receipt.hash,
+    block: receipt.blockNumber,
+  };
+  fs.writeFileSync(manifestFile, JSON.stringify(m, null, 2));
 }
+const token = new Contract(m.token, build.abi, deployer);
+if ((await token.owner()) === deployer.address) {
+  if ((await token.payer()) !== payer.address)
+    await (await token.setPayer(payer.address)).wait(2);
+  if ((await token.authorised()) === 0n)
+    await (await token.authorise(parseUnits(n.authorise, 8))).wait(2);
+}
+const gas = parseEther(n.payerGas);
+if ((await rpc.getBalance(payer.address)) < gas / 2n)
+  await (await deployer.sendTransaction({ to: payer.address, value: gas })).wait(2);
+const check = {
+  ...m,
+  supply: String(await token.totalSupply()),
+  treasury: String(await token.balanceOf(m.token)),
+  currentOwner: await token.owner(),
+  pendingOwner: await token.pendingOwner(),
+  payer: await token.payer(),
+  authorised: String(await token.authorised()),
+  payerBalanceWei: String(await rpc.getBalance(payer.address)),
+};
+if (check.supply !== check.treasury) throw Error("Supply is not all in the treasury");
+console.log(JSON.stringify(check, null, 2));
+rpc.destroy();

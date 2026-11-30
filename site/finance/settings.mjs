@@ -1,5 +1,5 @@
 import { sha } from "../record.mjs";
-import { requireValue } from "./ledger.mjs";
+import { requireValue } from "./store.mjs";
 import {
   accountOrigin,
   originalOrigin,
@@ -43,7 +43,6 @@ export async function settings(service, route, b, session, digest, origin) {
         label,
       })),
       enrolled: !!db.get("enrolled", owner),
-      holdUntil: db.get("recovery-hold", owner) || 0,
       events: ownedRows(db, "owner-event", owner)
         .sort((a, b) => b.time - a.time)
         .slice(0, 20),
@@ -191,8 +190,7 @@ export async function settings(service, route, b, session, digest, origin) {
     db.put("owner-pair", owner, null);
     db.put("wallet", owner, null);
     db.put("wallet-challenge", owner, null);
-    db.put("recovery-hold", owner, Date.now() + 48 * 3600000);
-    audit(db, owner, "Removed withdrawal destination");
+    audit(db, owner, "Removed payout wallet");
     return { ok: true };
   }
   throw Error("Unknown account setting");

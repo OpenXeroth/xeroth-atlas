@@ -1,4 +1,4 @@
--- Sepolia research approvals bound to the reviewed draft and authorised payee.
+-- Approvals of paid tasks, bound to the reviewed submission revision and the researcher paid.
 CREATE TABLE IF NOT EXISTS research_award_outbox (
   award TEXT PRIMARY KEY,
   beneficiary TEXT NOT NULL,
