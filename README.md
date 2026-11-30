@@ -2,7 +2,7 @@
 
 Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Live theorem results](https://atlas.xeroth.ai/proof-returns)
 
-The [Sepolia account and payments runbook](docs/sepolia-accounts.md) covers research sign-in, wallet-free awards, funded bids, withdrawals and account recovery.
+[Paying researchers in Xeroth](docs/payments.md) covers paid tasks, the token contract, settlement and accounts on Base Sepolia.
 
 ## Run the record locally
 
@@ -44,7 +44,3 @@ The acoustic example preserves Aether’s correspondence note on Larose, Lobkis 
 Atlas references the pinned Formalpedia export for ordinary records and proofs. Its hosted indexes support search and dependency navigation. Atlas preserves the exact evidence used by its own publications.
 
 The [Aether inventory](examples/aether-inventory.json) counts the historical paper record files at the migration commit. The [optics migration](examples/migration-result.json) and [acoustics migration](examples/gaussian-migration-result.json) identify individual conversions and exclusions.
-
-[Base Sepolia research payments, setup and verified receipt](docs/sepolia-payments.md)
-
-[Atlas account integration plan](docs/account-integration.md)

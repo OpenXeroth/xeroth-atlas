@@ -1,5 +1,5 @@
 import { jwtVerify, createRemoteJWKSet } from "jose";
-import { requireValue } from "./ledger.mjs";
+import { requireValue } from "./store.mjs";
 import { sha } from "../record.mjs";
 import {
   randomToken,

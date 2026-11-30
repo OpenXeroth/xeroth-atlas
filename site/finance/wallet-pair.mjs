@@ -1,19 +1,19 @@
 import { getAddress, verifyMessage, Interface, hashMessage } from "ethers";
-import { rpc } from "./chain.mjs";
-import { requireValue } from "./ledger.mjs";
+import { rpc, network } from "./chain.mjs";
+import { requireValue } from "./store.mjs";
 import { fresh, validSession, limit, audit } from "./owner.mjs";
 
-export function walletMessage(origin, reference, address, nonce, expires) {
+export function walletMessage(origin, reference, address, nonce, expires, net) {
   return [
     new URL(origin).host +
-      " wants you to link this Ethereum address to your Atlas testnet account:",
+      " wants you to link this Ethereum address to your Atlas account:",
     address,
     "",
-    "Verify your withdrawal destination.",
+    "Xeroth pays accepted research to this address on " + net.name + ".",
     "",
     "URI: " + origin,
     "Version: 1",
-    "Chain ID: 84532",
+    "Chain ID: " + net.chainId,
     "Nonce: " + nonce,
     "Expiration Time: " + new Date(expires).toISOString(),
     "Request ID: " + reference,
@@ -37,11 +37,12 @@ export async function verifyWallet(env, challenge, signature) {
   const api = new Interface([
     "function isValidSignature(bytes32,bytes) view returns(bytes4)",
   ]);
+  const net = network(env);
   requireValue(
-    BigInt(await rpc(env.SEPOLIA_RPC, "eth_chainId", [])) === 84532n,
-    "Select Base Sepolia",
+    BigInt(await rpc(net.rpc, "eth_chainId", [])) === BigInt(net.chainId),
+    "Wrong network",
   );
-  const result = await rpc(env.SEPOLIA_RPC, "eth_call", [
+  const result = await rpc(net.rpc, "eth_call", [
     {
       to: challenge.address,
       data: api.encodeFunctionData("isValidSignature", [
@@ -57,15 +58,12 @@ export async function verifyWallet(env, challenge, signature) {
   );
 }
 
+/// A new payout address applies to every payment not yet sent; sent payments keep theirs.
 export function saveDestination(db, owner, address) {
   const old = db.get("wallet", owner);
-  return db.put("wallet", owner, {
-    address,
-    available:
-      old?.address === address
-        ? old.available
-        : Date.now() + (old ? 48 * 3600000 : 0),
-  });
+  if (old?.address !== address)
+    audit(db, owner, old ? "Payout wallet changed from " + old.address : "Payout wallet added");
+  return db.put("wallet", owner, { address, verified: Date.now() });
 }
 
 function activePair(db, id, origin) {
@@ -106,6 +104,7 @@ export async function walletPair(service, route, req, b, session, digest) {
         address,
         crypto.randomUUID().replaceAll("-", ""),
         pair.expires,
+        network(env),
       );
       db.put("wallet-pair", b.id, { ...pair, challenge: { message, address } });
       return { message };
@@ -183,7 +182,7 @@ export async function walletPair(service, route, req, b, session, digest) {
   return service.atomic(() => {
     db.put("wallet-challenge", owner, null);
     const wallet = saveDestination(db, owner, b.address);
-    audit(db, owner, "Withdrawal address confirmed");
+    
     db.put("owner-pair", owner, null);
     db.put("wallet-pair", id, null);
     return wallet;

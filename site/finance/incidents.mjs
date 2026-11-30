@@ -1,5 +1,5 @@
 import { audit, ownedRows } from "./owner.mjs";
-import { requireValue } from "./ledger.mjs";
+import { requireValue } from "./store.mjs";
 
 // The case closes only after both stores have applied the same decision.
 // Repeating the same request completes an interrupted D1 update.
@@ -34,19 +34,13 @@ export async function accountStatus(service, { owner, caseId, decision }) {
       "Complete the pending case decision first",
     );
     requireValue(current?.decision !== "close", "Account is closed");
-    if (decision === "close") {
-      const a = db.account(owner);
+    if (decision === "close")
       requireValue(
-        Object.values(a.balances).every((asset) =>
-          Object.values(asset).every((x) => x === "0"),
-        ) &&
-          ownedRows(db, "award", owner).every((a) => a.status === "earned") &&
-          !ownedRows(db, "offer", owner).some((o) => o.status === "offered"),
-        "Resolve funds and commissions before closing the account",
+        ownedRows(db, "claim", owner).every((c) =>
+          ["paid", "cancelled"].includes(c.status),
+        ),
+        "Resolve the account's paid tasks before closing it",
       );
-    }
-    for (const order of db.orders().filter((o) => o.owner === owner))
-      db.close(order, "case:" + caseId);
     for (const agent of ownedRows(db, "agent", owner))
       db.put("agent", agent.id, null);
     db.put("session-epoch", owner, (db.get("session-epoch", owner) || 0) + 1);
