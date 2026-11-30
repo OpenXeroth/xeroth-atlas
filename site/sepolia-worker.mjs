@@ -12,8 +12,27 @@ export default {
     if (path === "/finance/receipt.json") return Response.json(receipt);
     if (path === "/finance" || path === "/account") return financePage();
     if (path.startsWith("/api/v1/finance/")) {
+      if (
+        req.method === "POST" &&
+        (path.endsWith("/start") ||
+          path.includes("/identity/") ||
+          path.includes("/passkey/")) &&
+        env.ACCOUNT_INTAKE
+      ) {
+        const result = await env.ACCOUNT_INTAKE.limit({
+          key: req.headers.get("cf-connecting-ip") || "local",
+        });
+        if (!result.success)
+          return Response.json(
+            { error: "Too many account requests. Try again in a minute." },
+            { status: 429, headers: { "Retry-After": "60" } },
+          );
+      }
       try {
-        return await env.FINANCE.getByName("sepolia-ledger").fetch(req);
+        const response =
+          await env.FINANCE.getByName("sepolia-ledger").fetch(req);
+        if (response.status >= 500) throw Error("Ledger unavailable");
+        return response;
       } catch {
         return Response.json(
           {

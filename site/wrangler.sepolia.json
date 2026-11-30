@@ -70,5 +70,15 @@
       "service": "xeroth-atlas-case-sepolia",
       "entrypoint": "SepoliaCaseDesk"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "ACCOUNT_INTAKE",
+      "namespace_id": "137420",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
   ]
 }
