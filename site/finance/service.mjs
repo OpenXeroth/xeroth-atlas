@@ -637,6 +637,9 @@ export class AtlasFinance extends DurableObject {
           hash ? { kind, ids, hash, nonce, sent } : null)(
           db.get("settlement", "current") || undefined,
         ),
+        awaitingFinality: db
+          .all("settlement-mined")
+          .map(({ kind, ids, hash, nonce }) => ({ kind, ids, hash, nonce })),
         blocked: db.get("settlement", "blocked"),
         error: db.get("settlement", "error"),
         pendingApprovals: (
