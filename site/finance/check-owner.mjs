@@ -157,12 +157,22 @@ try {
     },
   );
   await signingPage.addInitScript(() => {
-    let rejectFirst = true;
+    let rejectFirst = true,
+      needsPermission = true;
     window.ethereum = {
       request: async (args) => {
         if (args.method === "personal_sign" && rejectFirst) {
           rejectFirst = false;
           throw Object.assign(Error("Cancelled"), { code: 4001 });
+        }
+        if (args.method === "personal_sign" && needsPermission)
+          throw Object.assign(
+            Error("Invalid parameters: must provide an Ethereum address."),
+            { code: -32602 },
+          );
+        if (args.method === "wallet_requestPermissions") {
+          needsPermission = false;
+          return [];
         }
         return window.walletRequest(args);
       },

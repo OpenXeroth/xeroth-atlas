@@ -1,4 +1,4 @@
-import { selectBaseSepolia } from "./sepolia-wallet.mjs";
+import { proveDestination } from "./sepolia-wallet.mjs";
 const el = (id) => document.getElementById(id);
 const id = location.pathname.split("/").pop();
 let provider = window.ethereum,
@@ -40,22 +40,13 @@ const post = async (route, body) => {
 el("sign").onclick = async () => {
   el("sign").disabled = true;
   try {
-    el("status").textContent = "Approve the connection in MetaMask.";
-    const [address] = await provider.request({ method: "eth_requestAccounts" });
-    if (!address) throw Error("No wallet address was selected.");
-    el("status").textContent =
-      "Select Base Sepolia if MetaMask asks to switch networks.";
-    await selectBaseSepolia(provider);
-    const { message } = await post("challenge", { address });
-    el("status").textContent =
-      "Sign the address verification message in MetaMask.";
-    const hex = Array.from(new TextEncoder().encode(message), (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("");
-    const signature = await provider.request({
-      method: "personal_sign",
-      params: ["0x" + hex, address],
-    });
+    const { address, signature } = await proveDestination(
+      provider,
+      (address) => post("challenge", { address }),
+      (text) => {
+        el("status").textContent = text;
+      },
+    );
     await post("prove", { signature });
     signed = true;
     el("title").textContent = "Wallet signed";

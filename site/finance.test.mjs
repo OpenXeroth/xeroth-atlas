@@ -417,3 +417,35 @@ test("wallet handoff requires separate address proof and fresh owner confirmatio
     /expired/,
   );
 });
+
+test("address proof renews missing mobile permission and signs for the newly shared address without switching networks", async () => {
+  const { proveDestination } = await import("./assets/sepolia-wallet.mjs");
+  const addresses = ["0x" + "1".repeat(40), "0x" + "2".repeat(40)];
+  let i = 0;
+  const selected = [];
+  const wallet = {
+    request: async ({ method, params }) => {
+      if (method === "eth_requestAccounts") return [addresses[i]];
+      if (method === "wallet_requestPermissions") {
+        assert.deepEqual(params, [{ eth_accounts: {} }]);
+        i++;
+        return [];
+      }
+      assert.equal(method, "personal_sign");
+      assert.equal(params[1], addresses[i]);
+      if (!i)
+        throw Error("Invalid parameters: must provide an Ethereum address.");
+      assert.equal(
+        Buffer.from(params[0].slice(2), "hex").toString(),
+        addresses[1],
+      );
+      return "signed";
+    },
+  };
+  const result = await proveDestination(wallet, async (address) => {
+    selected.push(address);
+    return { message: address };
+  });
+  assert.deepEqual(selected, addresses);
+  assert.deepEqual(result, { address: addresses[1], signature: "signed" });
+});

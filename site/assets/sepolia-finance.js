@@ -1,4 +1,4 @@
-import { selectBaseSepolia } from "./sepolia-wallet.mjs";
+import { selectBaseSepolia, proveDestination } from "./sepolia-wallet.mjs";
 const el = (id) => document.getElementById(id);
 if (new URL(location.href).searchParams.get("google") === "retry") {
   el("message").textContent =
@@ -423,19 +423,16 @@ action("link-wallet", async () => {
     return;
   }
   await confirmOwner();
-  const address = await wallet();
-  const c = await api("wallet-challenge", { address });
-  const signature = await provider().request({
-    method: "personal_sign",
-    params: [
-      "0x" +
-        Array.from(new TextEncoder().encode(c.message), (byte) =>
-          byte.toString(16).padStart(2, "0"),
-        ).join(""),
-      address,
-    ],
-  });
+  const { signature } = await proveDestination(
+    provider(),
+    (address) => api("wallet-challenge", { address }),
+    (text) => {
+      el("message").textContent = text;
+    },
+  );
   await api("wallet-link", { signature });
+  el("message").textContent =
+    "Wallet connected. Your withdrawal address is saved.";
   await refresh();
 });
 action("withdraw", async () => {
