@@ -1,9 +1,0 @@
-[Unit]
-Description=Refresh the Atlas inventory of cloud research and evidence
-After=network-online.target
-
-[Service]
-Type=oneshot
-UMask=0077
-Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /mnt/data/work/xeroth-atlas-preservation/code/scripts/sync_cloud_sources.py --source-host karula --key /mnt/data/work/xeroth-atlas-preservation/proof-feed.key

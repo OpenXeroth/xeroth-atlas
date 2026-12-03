@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 from urllib.parse import urlencode
@@ -156,45 +155,49 @@ def projection():
     return {"groups": [r for rows in buckets for r in rows]}
 
 
+ORIGIN = "https://atlas.xeroth.ai"
+PUBLISH = ORIGIN + "/internal/cloud-collections"
+
+
+def public_head():
+    req = Request(
+        ORIGIN + "/api/v1/cloud-collections",
+        headers={"User-Agent": "Xeroth-Atlas-Source-Inventory", "Cache-Control": "no-cache"},
+    )
+    with urlopen(req, timeout=60) as response:
+        return json.load(response)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--source-host")
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--key", type=Path)
-    mode.add_argument("--check", action="store_true", help="Compare the inventory with the public snapshot without publishing")
+    mode.add_argument("--publish", action="store_true", help="Publish with the assigned Cloud Run identity")
+    mode.add_argument("--check", action="store_true", help="Compare with the public inventory")
     args = p.parse_args()
-    if args.source_host:
-        if not args.key:
-            p.error("--source-host requires --key")
-        data = subprocess.check_output(
-            ["ssh", "-o", "BatchMode=yes", args.source_host, "python3", "-"],
-            input=Path(__file__).read_bytes(),
-            timeout=900,
-        )
-    else:
-        data = json.dumps(projection(), separators=(",", ":")).encode()
+    prior = public_head() if args.publish or args.check else None
+    data = json.dumps(projection(), separators=(",", ":")).encode()
+    local = hashlib.sha256(data).hexdigest()
     if args.check:
-        request = Request(
-            "https://atlas.xeroth.ai/api/v1/cloud-collections",
-            headers={"User-Agent": "Xeroth-Atlas-Source-Inventory"},
-        )
-        with urlopen(request, timeout=60) as response:
-            published = json.load(response)["snapshot"]
-        local = hashlib.sha256(data).hexdigest()
+        published = prior["snapshot"]
         print(json.dumps({"computed": local, "published": published, "match": local == published}))
         if local != published:
             raise SystemExit(1)
-    elif args.key:
-        req = Request(
-            "https://atlas.xeroth.ai/internal/cloud-collections",
-            data=data,
-            headers={
-                "User-Agent": "Xeroth-Atlas-Source-Inventory",
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + args.key.read_text().strip(),
-            },
+    elif args.publish:
+        identity = Request(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?"
+            + urlencode({"audience": PUBLISH}),
+            headers={"Metadata-Flavor": "Google"},
         )
-        with urlopen(req, timeout=60) as r:
-            print(r.read().decode())
+        with urlopen(identity, timeout=10) as response:
+            token = response.read().decode().strip()
+        req = Request(PUBLISH, data=data, headers={
+            "User-Agent": "Xeroth-Atlas-Source-Inventory", "Content-Type": "application/json",
+            "Authorization": "Bearer " + token, "X-Atlas-Previous-Check": prior.get("checked_at") or "",
+        })
+        with urlopen(req, timeout=60) as response:
+            saved = json.load(response)
+        if saved["snapshot"] != local:
+            raise ValueError("Published snapshot differs from the computed inventory")
+        print(json.dumps({k: saved[k] for k in ("snapshot", "checked_at", "groups", "objects", "noncurrent")}))
     else:
         print(data.decode())
