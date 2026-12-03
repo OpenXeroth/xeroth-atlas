@@ -206,14 +206,14 @@ test("a rejected or given-up task releases its commitment and reopens its place"
 
 const require = createRequire(import.meta.url);
 const anvilBin = path.join(
-  path.dirname(require.resolve("@foundry-rs/anvil-linux-amd64/package.json")),
-  "bin/anvil",
+  path.dirname(require.resolve("@foundry-rs/anvil/package.json")),
+  "bin.mjs",
 );
 const OWNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const PAYER_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 
 test("settlement commits on take-on, pays accepted work once to the current wallet, and survives a lost broadcast", async () => {
-  const node = spawn(anvilBin, ["--port", "18745", "--chain-id", "84532", "--silent"]);
+  const node = spawn(anvilBin, ["--port", "18745", "--chain-id", "84532", "--silent"], {stdio: "ignore"});
   const url = "http://127.0.0.1:18745";
   const rpcp = new JsonRpcProvider(url, undefined, { cacheTimeout: -1 });
   try {
@@ -302,7 +302,7 @@ test("settlement commits on take-on, pays accepted work once to the current wall
 });
 
 test("a second batch is sent once the first is in a block, and statuses change only at finality", async () => {
-  const node = spawn(anvilBin, ["--port", "18746", "--chain-id", "84532", "--silent"]);
+  const node = spawn(anvilBin, ["--port", "18746", "--chain-id", "84532", "--silent"], {stdio: "ignore"});
   const url = "http://127.0.0.1:18746";
   const rpcp = new JsonRpcProvider(url, undefined, { cacheTimeout: -1 });
   try {

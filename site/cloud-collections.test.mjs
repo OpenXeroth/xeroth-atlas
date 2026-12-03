@@ -1,10 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPair, SignJWT } from "jose";
 import { cloud, storeCloud } from "./cloud-collections.mjs";
 test("a versioned source inventory preserves current and historical generations", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const sign = (subject) => new SignJWT({}).setProtectedHeader({ alg: "RS256" })
+    .setSubject(subject).setIssuer("https://accounts.google.com")
+    .setAudience("https://atlas.xeroth.ai/internal/cloud-collections").setExpirationTime("5m").sign(privateKey);
+  const token = await sign("inventory");
   const objects = new Map(),
     env = {
-      PROOF_FEED_KEY: "fixture",
+      INVENTORY_GOOGLE_SUB: "inventory",
       ARCHIVE: {
         get: async (k) =>
           objects.has(k)
@@ -12,6 +18,7 @@ test("a versioned source inventory preserves current and historical generations"
             : null,
         put: async (k, v) => {
           objects.set(k, v);
+          return { etag: "stored" };
         },
       },
     };
@@ -34,14 +41,17 @@ test("a versioned source inventory preserves current and historical generations"
       },
     ],
   };
-  const req = () =>
+  const req = (previous = "", credential = token) =>
     new Request("https://atlas.invalid/internal/cloud-collections", {
       method: "POST",
-      headers: { authorization: "Bearer fixture" },
+      headers: { authorization: "Bearer " + credential, "x-atlas-previous-check": previous },
       body: JSON.stringify({ groups: [group] }),
     });
-  const saved = await (await storeCloud(req(), env)).json();
-  await storeCloud(req(), env);
+  const publish = (request) => storeCloud(request, env, publicKey);
+  await assert.rejects(publish(req("", await sign("other-job"))), { status: 403 });
+  const saved = await (await publish(req())).json();
+  await assert.rejects(publish(req()), { status: 409 });
+  await publish(req(saved.checked_at));
   assert.equal(objects.size, 2);
   const result = await cloud(
     env,

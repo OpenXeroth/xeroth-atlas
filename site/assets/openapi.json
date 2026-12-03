@@ -963,7 +963,10 @@
                     "type": "string"
                   },
                   "captain": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "existing"
+                    ]
                   }
                 }
               }

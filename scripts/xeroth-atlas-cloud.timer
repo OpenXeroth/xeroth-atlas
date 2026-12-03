@@ -1,7 +1,0 @@
-[Unit]
-Description=Check the research project's cloud holdings each day
-[Timer]
-OnCalendar=*-*-* 04:50:00 UTC
-Persistent=true
-[Install]
-WantedBy=timers.target

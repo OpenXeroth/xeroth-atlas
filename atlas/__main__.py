@@ -78,16 +78,7 @@ def main():
     replay.add_argument(
         "--profile", help="Allocated isolated Linux checker configuration"
     )
-    from . import prove2me
-
-    prove2me.options(subs)
     args = p.parse_args()
-    if args.action == "prepare-items":
-        print(json.dumps(prove2me.populate(args), indent=2))
-        return
-    if args.action == "prepare-proposal":
-        print(json.dumps(prove2me.prepare(args), indent=2))
-        return
     if args.action == "publish" and args.target:
         from .remote import publish as hosted_publish
 

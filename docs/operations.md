@@ -46,8 +46,6 @@ Apply the two examples before publishing examples/optics-replay/manifest.json. T
 
 The download page links to Formalpedia’s upstream commit. The optional local import command builds an offline catalogue from that commit in the caller’s own storage.
 
-The mission page offers a digest-bound package for the owner. To preview the upstream request, run `python -m atlas prepare-proposal --package PACKAGE.json --proposal PROPOSAL.json`. Supply the name, description, mission_type, field_ids, full env, target_name and steward fields. Add `--write` only in the captain's environment with their own PROVE2ME_API_KEY. If create times out, use the same package and proposal with `--reconcile DRAFT_UUID`. A human audits and launches the upstream proposal.
-
 ## Catalogue operations and legacy routes
 
 The production writer owns private accounts, reviewed revisions and observations. Atlas keeps search, identity and forward/reverse dependency indexes required for catalogue navigation. A lookup identifies a byte range in a pinned upstream shard and verifies its SHA-256. Formalpedia serves the underlying catalogue record and formal files. Atlas archives the specific proof inputs, receipts and revisions used by its own publications.
@@ -58,17 +56,13 @@ The legacy route map records the original bytes, their hashes and the destinatio
 
 An account holder can obtain their Atlas ID from `/api/v1/account` while signed in. The storage operator can appoint or remove an editor or reviewer using `python scripts/desk_role.py --account UUID --role ROLE --reason REASON --config CONFIG --remote`. The production writer records the reason and role in the same transaction. Private credentials stay with their owner.
 
-For an authorized owner draft, `python -m atlas prepare-items --draft UUID --items items.json` previews an ordered list of definitions, theorem drafts or existing public theorem references. Supply a goal by theorem name or reference UUID, and milestone entries by item name with their title and description. A read-back includes its original auditor model. Use `--write` in the owner's account to apply the reviewed items. The human handles upstream confirmation, compilation and launch. [Prove2Me captain interface](https://github.com/prove2me/prove2me_workspace/blob/main/references/mission_captain.md)
-
 The prefix index searches formal names and display titles. Public archive restoration reconstructs Atlas publications independently of Formalpedia.
 
 Run `python scripts/backup_desk.py --config CONFIG` to back up the private writer. The tool reconstructs the selected tables in a fresh database, checks their foreign keys, writes a compressed backup to the separate private staging bucket and reads it back. Staged attachments remain under their owner-scoped keys in that bucket. Restore private backups only into a new private writer. Confirm account roles, pending submissions, attachment hashes and the accepted archive checkpoint before assigning the replacement writer.
 
-
 A public mission can be linked by its Prove2Me permalink. Atlas checks the title and canonical URL on the public page and retains when it read them. A separate theorem association requires both a public theorem UUID and the full environment revision. A mission link alone supplies research context.
 
 The launch measurement covered 24 public API and HTML reads at concurrency two from London, using the deployed cache in its existing state. The initial measured 95th percentile was 0.402 seconds across record reads, searches and catalogue listings. After isolating the contribution writer, a repeat measured 1.019 seconds. The catalogue held 609,203 theorems, 169,337 definitions, 561,061 submissions and 5,184,612 directed dependency edges. The measurement covers this pilot workload and region.
-
 
 ## Transfer the contribution writer
 
@@ -106,7 +100,9 @@ Bind `AtlasCases` as `CASE_WRITER` using a SQLite class migration. The case serv
 
 To restore cases into an empty replacement namespace, restrict the deployment, set `CASE_IMPORT=enabled`, and run `python scripts/case_snapshot.py --config CONFIG --recovery desk-recovery.zip`. Import reconstructs the search index, constraints, views and triggers and compares every table with the recovery copy. Remove the import flag before routing writes to the restored namespace. The backup job restores and verifies the active writer SQL before retaining its independent copy. Run `site/review.py` and `site/desk-account.py` from the private research repository with `ATLAS_OPERATOR_CONFIG` pointing to the approved configuration.
 
-The nightly cloud source inventory reads object metadata for `aether-xeroth-memory` and `aether-xeroth-evidence` through Karula’s existing project access. The publisher on Xen1 keeps the inventory and generation references in the public archive. Dataset bodies, source PDFs, operational logs and private queue entries stay in the source project. The archives remain separately recoverable using their original project permissions. Each group fingerprint covers its object names, generations and CRC32C checksums. An unchanged inventory reuses its archived snapshot.
+The Cloud Run job `atlas-source-inventory` in `aether-xeroth/europe-west1` lists object versions in the memory and evidence buckets. Its service account needs only `storage.objects.list` on each bucket. The archive contains names, generations, CRC32C fingerprints and aggregate sizes. Original object bodies stay in the source project.
+
+Build from `scripts/Dockerfile.source-inventory` with the scripts directory as context. Run with `--check` to compare the live digest without writing. In publication mode (`--publish`), the job reads the current checkpoint before scanning and sends a Google identity token for the exact Atlas inventory endpoint. Configure the Worker's `INVENTORY_GOOGLE_SUB` with the service account's numeric unique ID. The Worker checks the signed token and advances the R2 pointer conditionally. Scheduler invokes the job daily at 04:50 UTC. A conflict requires a new scan.
 
 The restricted preview reads the published research corpus through its `PUBLISHED_ARCHIVE` binding. Native preview publications and private workflow exercises use separate storage. Proof synchronisation retains changed observations in a hash-linked history. The latest observation reports its check time even when nothing changed. Independent recovery follows the retained change history.
 
@@ -114,6 +110,12 @@ The restricted preview binds `CASE_PREVIEW_DESK` and `CASE_PREVIEW_OPERATIONS` t
 
 The private backup supports `--independent-directory`. The operator’s scheduled job keeps one verified recovery archive on the FileVault-protected Mac. It contains both database restores and each attachment referenced by a current or revised contribution. A failed backup leaves the previous local recovery file in place.
 
+## Hosted inference
+
+For the migration target and the pre-launch cost rehearsal, use [operating costs and hosted inference](specification.md#213-operating-costs-and-hosted-inference). The current xen1 services described above predate that policy. Check the billed SKU alongside the returned service tier when qualifying a new model route. On 3 December 2026 the global Vertex endpoint completed a Hydrogen Deferred interaction and rejected Hydrogen on synchronous Flex. Google's Deferred guide and the footnote on its pricing table differed on Hydrogen availability at the time.
+
 ## Testnet research payments
 
 The Sepolia Worker has its own research store and pays researchers in the test Xeroth token. [Paying researchers in Xeroth](payments.md) covers the contract, settlement, operator routes and deployment. The [specification](specification.md) replaces this token with research certificates; section 23 lists the change.
+
+The read-only proof collector ships with `scripts/legacy_missions.json` alongside `scripts/sync_proof_returns.py`. The register pairs the 140 public proposal IDs with their published mission IDs from the original owner's Prove2Me register on 3 December 2026. A proposal still in review without a public mission ID is outside this register. Local Captain files add source links and retained receipts. They are optional for discovering these missions. Read current theorem visibility and status upstream before including a result. Keep the register with the reader through the transfer to GCP.

@@ -833,7 +833,7 @@ export function missionPage(m, a) {
       " · " +
       link(
         "/missions/new?record=" + url(m.id),
-        "Captain a Prove2Me mission for its formal milestones",
+        "Link existing formal work",
       ) +
       " · " +
       entry(m.id, "Full record") +

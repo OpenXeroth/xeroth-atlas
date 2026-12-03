@@ -1,3 +1,4 @@
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { sha, insist } from "./record.mjs";
 import { page, heading, link, esc, url } from "./views.mjs";
 const prefix = "collections/cloud/",
@@ -5,14 +6,19 @@ const prefix = "collections/cloud/",
 const fields = (r, allowed) => Object.keys(r).every((k) => allowed.includes(k));
 const allowedName = /^[A-Za-z0-9_.=-]{1,160}$/;
 const hash = /^[a-f0-9]{64}$/;
-export async function storeCloud(req, env) {
-  insist(
-    req.method === "POST" &&
-      env.PROOF_FEED_KEY &&
-      req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
-    "Feed credential required",
-    403,
-  );
+const inventoryAudience = "https://atlas.xeroth.ai/internal/cloud-collections";
+const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
+export async function storeCloud(req, env, keys = googleKeys) {
+  const bearer = req.headers.get("authorization") || "";
+  insist(req.method === "POST" && env.INVENTORY_GOOGLE_SUB && bearer.startsWith("Bearer "), "Inventory identity required", 403);
+  try {
+    await jwtVerify(bearer.slice(7), keys, {
+      algorithms: ["RS256"], issuer: "https://accounts.google.com",
+      audience: inventoryAudience, subject: env.INVENTORY_GOOGLE_SUB, requiredClaims: ["exp"],
+    });
+  } catch {
+    insist(false, "Inventory identity required", 403);
+  }
   const { groups } = await req.json();
   insist(
     Array.isArray(groups) && groups.length && groups.length <= 20000,
@@ -73,6 +79,7 @@ export async function storeCloud(req, env) {
     snapshot = await sha(data),
     prior = await env.ARCHIVE.get(head);
   const previous = prior ? await prior.json() : null;
+  insist(req.headers.get("x-atlas-previous-check") === (previous?.checked_at || ""), "Inventory changed during collection", 409);
   if (previous?.snapshot !== snapshot) {
     await env.ARCHIVE.put(prefix + snapshot + ".json", data, {
       httpMetadata: {
@@ -91,9 +98,11 @@ export async function storeCloud(req, env) {
     objects: groups.reduce((n, r) => n + r.objects, 0),
     bytes: groups.reduce((n, r) => n + r.bytes, 0),
   };
-  await env.ARCHIVE.put(head, JSON.stringify(pointer), {
+  const saved = await env.ARCHIVE.put(head, JSON.stringify(pointer), {
+    onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
     httpMetadata: { contentType: "application/json", cacheControl: "no-cache" },
   });
+  insist(saved, "Inventory changed during publication", 409);
   return Response.json(pointer);
 }
 export async function cloud(env, sp) {

@@ -318,16 +318,9 @@ def run(args):
     package = request(question + "/package?captain=steward")
     claimed = package.pop("package_sha256")
     assert digest(canonical(package)) == claimed
-    steward = act(
-        "mission",
-        dict(record=q["id"], revision=q["revision"], captain="steward"),
-        key=user,
-    )
-    act("accept-stewardship", dict(request=steward["id"]), key=user, expected=403)
-    assert (
-        act("accept-stewardship", dict(request=steward["id"]), key=reviewer)["state"]
-        == "steward accepted"
-    )
+    assert package["state"] == "prepared"
+    for captain in ("steward", "contributor"):
+        act("mission", dict(record=q["id"], revision=q["revision"], captain=captain), key=user, expected=410)
     public = package["related_public_targets"][0]
     linked = act(
         "mission",

@@ -250,7 +250,7 @@ export function showRecord(v) {
     (c.opportunity
       ? "<h2>Question brief</h2>" +
         dl(c.opportunity) +
-        link("/missions/new?record=" + url(r.id), "Prepare a mission")
+        link("/missions/propose?record=" + url(r.id), "Propose an Atlas mission")
       : "") +
     dl(
       Object.fromEntries(
