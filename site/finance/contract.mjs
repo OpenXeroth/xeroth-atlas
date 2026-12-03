@@ -8,9 +8,18 @@ const site = fileURLToPath(new URL("../", import.meta.url));
 export const SOURCE = path.join(site, "../contracts/XerothToken.sol");
 
 export function compileToken() {
+  return compile(SOURCE, "XerothToken");
+}
+
+export function compileCertificates() {
+  return compile(path.join(site, "../contracts/AtlasCertificates.sol"), "AtlasCertificates");
+}
+
+function compile(source, name) {
+  const filename = path.basename(source);
   const input = {
     language: "Solidity",
-    sources: { "XerothToken.sol": { content: fs.readFileSync(SOURCE, "utf8") } },
+    sources: { [filename]: { content: fs.readFileSync(source, "utf8") } },
     settings: {
       optimizer: { enabled: true, runs: 200 },
       evmVersion: "cancun",
@@ -27,7 +36,7 @@ export function compileToken() {
   const errors = (output.errors || []).filter((e) => e.severity === "error");
   if (errors.length)
     throw Error(errors.map((e) => e.formattedMessage).join("\n"));
-  const c = output.contracts["XerothToken.sol"].XerothToken;
+  const c = output.contracts[filename][name];
   return { abi: c.abi, bytecode: "0x" + c.evm.bytecode.object };
 }
 

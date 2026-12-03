@@ -353,7 +353,7 @@ export async function query(env, path, params) {
       const body = {
         question: r.record,
         captain,
-        state: captain === "steward" ? "steward requested" : "prepared",
+        state: "prepared",
         context,
         related_public_targets: context
           .filter((v) => v.kind === "statement" && v.content.formal)
@@ -369,9 +369,9 @@ export async function query(env, path, params) {
         backlink: "https://atlas.xeroth.ai/questions/" + id,
         handoff: [
           "Review the exact pinned question, sources and related targets.",
-          "Search Prove2Me in the selected environment for the same proposition and definitions. Link any matching public target.",
-          "For new work prepare the formal statement and its read-back with the chosen captain in their own workspace. Atlas stewardship requires an accepting named human.",
-          "The human audits, confirms and submits on Prove2Me. Bring the public theorem UUID and environment back to Atlas.",
+          "Search Atlas and Formalpedia for the same proposition and definitions. Link any matching public target.",
+          "Submit new mission proposals to https://atlas.xeroth.ai/missions/propose with the pinned source and milestone tests.",
+          "Submit milestone evidence through the Atlas contribution desk.",
         ],
       };
       return { ...body, package_sha256: await sha(canonical(body)) };

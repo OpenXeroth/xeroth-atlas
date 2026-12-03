@@ -16,8 +16,8 @@ import { compileToken, anniversaries } from "./finance/contract.mjs";
 
 const require = createRequire(import.meta.url);
 const anvilBin = path.join(
-  path.dirname(require.resolve("@foundry-rs/anvil-linux-amd64/package.json")),
-  "bin/anvil",
+  path.dirname(require.resolve("@foundry-rs/anvil/package.json")),
+  "bin.mjs",
 );
 const X = (n) => parseUnits(String(n), 8);
 const YEAR = 365 * 86400;
@@ -30,7 +30,7 @@ const id = () => hexlify(randomBytes(32));
 
 let node, rpc, owner, payer, stranger, build;
 test.before(async () => {
-  node = spawn(anvilBin, ["--port", "18645", "--chain-id", "84532", "--silent"]);
+  node = spawn(anvilBin, ["--port", "18645", "--chain-id", "84532", "--silent"], {stdio: "ignore"});
   rpc = new JsonRpcProvider("http://127.0.0.1:18645", undefined, {
     cacheTimeout: -1,
   });

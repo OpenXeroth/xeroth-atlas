@@ -368,7 +368,7 @@ export async function action(req, env, path, d, ctx) {
     ).run();
     return { data: { following: d.record } };
   }
-  if (path === "report-draft" || path === "close-request") {
+  if (path === "close-request") {
     const m = await first(
       env,
       "SELECT m.*,s.steward FROM mission_requests m LEFT JOIN stewardship s ON s.request=m.id WHERE m.id=?",
@@ -379,98 +379,24 @@ export async function action(req, env, path, d, ctx) {
       "Unknown private request",
       404,
     );
-    if (path === "close-request") {
-      const closed = await sql(
-        env,
-        "UPDATE mission_requests SET state='closed' WHERE id=? AND state IN ('prepared','steward requested','steward accepted') AND NOT EXISTS(SELECT 1 FROM draft_handoffs WHERE request=?)",
-        m.id,
-        m.id,
-      ).run();
-      insist(
-        closed.meta.changes,
-        "An upstream draft or public link already exists",
-        409,
-      );
-      return { data: { state: "closed" } };
-    }
-    insist(
-      (m.captain === "contributor" && a.id === m.owner) ||
-        (m.captain === "steward" && a.id === m.steward),
-      "The captain must report the draft",
-      403,
-    );
-    const states = [
-      "draft created",
-      "awaiting human action",
-      "upstream review",
-      "changes requested",
-      "unconfirmed outcome",
-    ];
-    insist(
-      states.includes(d.state) &&
-        !["closed", "public target linked", "public mission linked"].includes(
-          m.state,
-        ),
-      "Invalid draft handoff",
-    );
-    insist(
-      d.state === "unconfirmed outcome" ||
-        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(d.proposal),
-      "Supply the private proposal UUID",
-    );
-    const old = await first(
+    const closed = await sql(
       env,
-      "SELECT proposal FROM draft_handoffs WHERE request=?",
+      "UPDATE mission_requests SET state='closed' WHERE id=? AND state IN ('prepared','steward requested','steward accepted') AND NOT EXISTS(SELECT 1 FROM draft_handoffs WHERE request=?)",
       m.id,
-    );
+      m.id,
+    ).run();
     insist(
-      !old?.proposal || old.proposal === d.proposal,
-      "Reconcile the existing proposal before changing its identity",
+      closed.meta.changes,
+      "An upstream draft or public link already exists",
       409,
     );
-    await env.DB.batch([
-      sql(
-        env,
-        "INSERT INTO draft_handoffs VALUES(?,?,?,?,?) ON CONFLICT(request) DO UPDATE SET proposal=coalesce(excluded.proposal,draft_handoffs.proposal),state=excluded.state,reported_at=excluded.reported_at,reporter=excluded.reporter",
-        m.id,
-        d.proposal || null,
-        d.state,
-        now(),
-        a.id,
-      ),
-      sql(env, "UPDATE mission_requests SET state=? WHERE id=?", d.state, m.id),
-    ]);
-    return { data: { state: d.state, basis: "reported by the captain" } };
-  }
-  if (path === "accept-stewardship") {
-    insist(
-      a.role === "editor",
-      "An appointed editor must accept stewardship",
-      403,
-    );
-    const changed = await env.DB.batch([
-      sql(
-        env,
-        "INSERT INTO stewardship SELECT id,?,? FROM mission_requests WHERE id=? AND state='steward requested'",
-        a.id,
-        now(),
-        d.request,
-      ),
-      sql(
-        env,
-        "UPDATE mission_requests SET state='steward accepted' WHERE id=? AND state='steward requested' AND EXISTS(SELECT 1 FROM stewardship WHERE request=? AND steward=?)",
-        d.request,
-        d.request,
-        a.id,
-      ),
-    ]);
-    insist(changed[1].meta.changes, "Stewardship unavailable", 409);
-    return { data: { state: "steward accepted", responsible: a.credit } };
+    return { data: { state: "closed" } };
   }
   if (path === "mission") {
     insist(
-      ["contributor", "steward", "existing"].includes(d.captain),
-      "Invalid captain",
+      d.captain === "existing",
+      "Propose new missions at /missions/propose",
+      410,
     );
     insist(
       await first(
@@ -486,10 +412,10 @@ export async function action(req, env, path, d, ctx) {
     let target = null,
       envPin = null;
     const mission =
-      d.captain === "existing" && d.mission
+      d.mission
         ? await publicMission(d.mission)
         : null;
-    if (d.captain === "existing" && (!mission || d.target || d.environment)) {
+    if (!mission || d.target || d.environment) {
       insist(
         /^[a-f0-9-]{36}$/.test(d.target) &&
           /^[a-f0-9]{40}$/.test(d.environment),
@@ -530,14 +456,7 @@ export async function action(req, env, path, d, ctx) {
         ...(mission ? [mission.url] : []),
       ]),
     );
-    const state =
-      d.captain === "steward"
-        ? "steward requested"
-        : mission
-          ? "public mission linked"
-          : target
-            ? "public target linked"
-            : "prepared";
+    const state = mission ? "public mission linked" : "public target linked";
     const insertRequest = sql(
       env,
       "INSERT OR IGNORE INTO mission_requests VALUES(?,?,?,?,?,?,?,?,?,?)",

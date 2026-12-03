@@ -774,41 +774,15 @@ async function site(req, env, ctx) {
     const r = (await query(env, "questions/" + url(chosen), sp)).record;
     const base = hidden("record", r.id) + hidden("revision", r.revision);
     return page(
-      "Captain a Prove2Me mission",
-      heading("Captain a Prove2Me mission") +
-        "<p>" +
-        esc(r.content.title) +
-        "</p>" +
-        link("/explore", "Search existing work") +
-        ["contributor", "steward", "existing"]
-          .map(
-            (c, i) =>
-              "<h2>" +
-              [
-                "Captain with your account",
-                "Request Atlas stewardship",
-                "Link existing public work",
-              ][i] +
-              "</h2>" +
-              link(
-                "/api/v1/questions/" + url(chosen) + "/package?captain=" + c,
-                "Download the pinned package",
-              ) +
-              form(
-                "mission",
-                base +
-                  hidden("captain", c) +
-                  (c === "existing"
-                    ? "<label>Public mission permalink<input type=url name=mission></label><p>To link a theorem, supply its UUID and environment.</p><label>Public theorem UUID<input name=target></label><label>Full Mathlib revision<input name=environment></label>"
-                    : ""),
-                [
-                  "Record captain choice",
-                  "Request stewardship",
-                  "Verify and link public work",
-                ][i],
-              ),
-          )
-          .join(""),
+      "Mission sources",
+      heading("Mission sources") +
+        "<p>" + esc(r.content.title) + "</p>" +
+        link("/missions/propose?record=" + url(r.id), "Propose an Atlas mission") +
+        "<h2>Link existing public work</h2>" +
+        link("/api/v1/questions/" + url(r.id) + "/package?captain=existing", "Download the pinned package") +
+        form("mission", base + hidden("captain", "existing") +
+          "<label>Public mission permalink<input type=url name=mission></label><label>Public theorem UUID<input name=target></label><label>Full Mathlib revision<input name=environment></label>",
+          "Verify and link public work"),
     );
   }
   if (p.startsWith("/missions/"))
@@ -1022,22 +996,6 @@ async function site(req, env, ctx) {
                 "closed",
               ].includes(m.state)
                 ? form(
-                    "report-draft",
-                    hidden("request", m.id) +
-                      "<label>Private proposal UUID<input name=proposal></label><label>Captain-reported state<select name=state>" +
-                      [
-                        "draft created",
-                        "awaiting human action",
-                        "upstream review",
-                        "changes requested",
-                        "unconfirmed outcome",
-                      ]
-                        .map((s) => "<option>" + s + "</option>")
-                        .join("") +
-                      "</select></label>",
-                    "Record private handoff",
-                  ) +
-                  form(
                     "close-request",
                     hidden("request", m.id),
                     "Close unsubmitted request",
@@ -1139,27 +1097,9 @@ async function site(req, env, ctx) {
         });
       }
     }
-    const requests = await all(
-      env,
-      "SELECT m.id,m.record,a.credit FROM mission_requests m JOIN desk_accounts a ON a.id=m.owner WHERE m.state='steward requested' ORDER BY m.rowid LIMIT 24",
-    );
     return page(
       "Review desk",
       heading("Review desk") +
-        (a.role === "editor" && requests.length
-          ? "<h2>Stewardship requests</h2>" +
-            requests
-              .map(
-                (r) =>
-                  entry(r.record, r.credit + "’s question") +
-                  form(
-                    "accept-stewardship",
-                    hidden("request", r.id),
-                    "Accept as " + a.credit,
-                  ),
-              )
-              .join("")
-          : "") +
         drafts
           .map(
             (d) =>

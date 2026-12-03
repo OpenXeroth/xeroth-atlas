@@ -5,6 +5,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -138,9 +139,16 @@ def collect(bucket, token):
 
 
 def projection():
-    token = subprocess.check_output(
-        ["gcloud", "auth", "print-access-token"], text=True
-    ).strip()
+    if os.environ.get("CLOUD_RUN_JOB"):
+        # The job uses its assigned service account. No SSH or credential file is needed.
+        req = Request(
+            "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+            headers={"Metadata-Flavor": "Google"},
+        )
+        with urlopen(req, timeout=10) as response:
+            token = json.load(response)["access_token"]
+    else:
+        token = subprocess.check_output(["gcloud", "auth", "print-access-token"], text=True).strip()
     with ThreadPoolExecutor(max_workers=2) as pool:
         buckets = list(pool.map(lambda b: collect(b, token), BUCKETS))
     if not all(buckets):
@@ -151,17 +159,32 @@ def projection():
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--source-host")
-    p.add_argument("--key", type=Path)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--key", type=Path)
+    mode.add_argument("--check", action="store_true", help="Compare the inventory with the public snapshot without publishing")
     args = p.parse_args()
-    if not args.source_host:
-        print(json.dumps(projection(), separators=(",", ":")))
-    else:
-        # The source reader keeps its GCP credentials. Only the public projection crosses to the publisher.
+    if args.source_host:
+        if not args.key:
+            p.error("--source-host requires --key")
         data = subprocess.check_output(
             ["ssh", "-o", "BatchMode=yes", args.source_host, "python3", "-"],
             input=Path(__file__).read_bytes(),
             timeout=900,
         )
+    else:
+        data = json.dumps(projection(), separators=(",", ":")).encode()
+    if args.check:
+        request = Request(
+            "https://atlas.xeroth.ai/api/v1/cloud-collections",
+            headers={"User-Agent": "Xeroth-Atlas-Source-Inventory"},
+        )
+        with urlopen(request, timeout=60) as response:
+            published = json.load(response)["snapshot"]
+        local = hashlib.sha256(data).hexdigest()
+        print(json.dumps({"computed": local, "published": published, "match": local == published}))
+        if local != published:
+            raise SystemExit(1)
+    elif args.key:
         req = Request(
             "https://atlas.xeroth.ai/internal/cloud-collections",
             data=data,
@@ -173,3 +196,5 @@ if __name__ == "__main__":
         )
         with urlopen(req, timeout=60) as r:
             print(r.read().decode())
+    else:
+        print(data.decode())
