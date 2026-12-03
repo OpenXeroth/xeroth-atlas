@@ -110,6 +110,10 @@ The restricted preview binds `CASE_PREVIEW_DESK` and `CASE_PREVIEW_OPERATIONS` t
 
 The private backup supports `--independent-directory`. The operator’s scheduled job keeps one verified recovery archive on the FileVault-protected Mac. It contains both database restores and each attachment referenced by a current or revised contribution. A failed backup leaves the previous local recovery file in place.
 
+## Hosted inference
+
+For the migration target and the pre-launch cost rehearsal, use [operating costs and hosted inference](specification.md#213-operating-costs-and-hosted-inference). The current xen1 services described above predate that policy. Check the billed SKU alongside the returned service tier when qualifying a new model route. On 3 December 2026 the global Vertex endpoint completed a Hydrogen Deferred interaction and rejected Hydrogen on synchronous Flex. Google's Deferred guide and the footnote on its pricing table differed on Hydrogen availability at the time.
+
 ## Testnet research payments
 
 The Sepolia Worker has its own research store and pays researchers in the test Xeroth token. [Paying researchers in Xeroth](payments.md) covers the contract, settlement, operator routes and deployment. The [specification](specification.md) replaces this token with research certificates; section 23 lists the change.

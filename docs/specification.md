@@ -995,11 +995,17 @@ Initial operational objectives are: daily export checking, an overdue indication
 
 Do not add a public “science confidence” metric or interpret import throughput as researcher productivity. Useful outcome observations concern corrections, reused explanations, investigations that changed direction and independent downstream uses.
 
-### 21.3 Budget model
+### 21.3 Operating costs and hosted inference
 
 Estimate monthly operating cost from retained mathematical bytes, write and read operations, database/search service, hosted requests, deterministic batch jobs, allocated replay and independent preservation. Report any paid model work separately. Neither no-egress R2 nor volunteer compute makes moderation and review costless.
 
-Declare a service budget before provisioning paid capacity. Establish alerts and a documented response: pause optional artifact mirroring or replay first, preserve accepted records and core reads, and display delayed freshness honestly. Do not respond to a budget limit by deleting unique public evidence or quietly presenting stale material as current.
+Design for the entry-level Workers Paid plan. Measure the whole account against its included requests, CPU, Durable Object and R2 allowances. Cache immutable public assets. Run finite GCP jobs on changes, batch small items, persist the provider job handle and release the worker while inference is queued. Count builds, retained versions, reads, restores and Base transaction fees separately. Report GCP list cost, credits applied and cash due separately. Refresh the forecast with a production-shaped rehearsal before public launch.
+
+Atlas-funded processing defaults to Gemini 4 on the credit-bearing Vertex project. Use Hydrogen for bounded screening and evidence extraction. Send independent requests by Batch and latency-tolerant interactions through the discounted global Deferred tier. Use Argon only on work for which a held-out comparison establishes a worthwhile improvement. A provider error leaves the work pending. Never silently switch to standard pricing or a researcher's personal assistant. Researchers choose their own development and research tools.
+
+For each task, bind the source revision, task and prompt versions, model and generation settings to the request. Send only the evidence needed, set an output limit, allow abstention and validate returned fields and quoted spans against the source. Keep failed and incomplete responses. Retry transient failures with a limit, and reconcile ambiguous submissions before paying again. Record the returned model and tier where available, input, cache, output and thinking tokens, elapsed time and validation result. Defer optional work when the queue grows and publish the age of pending material. An unchanged source or an empty queue requires no inference.
+
+Qualify each role separately on recall, incorrect claims, abstentions, cost and latency. If a review requires an independent person or a different model family, leave it open for an eligible researcher. A second Gemini call may help diagnose an issue and earns no independent review credit. See [Vertex pricing](https://cloud.google.com/model-garden/pricing), [Deferred availability and billing](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/deferred-tier) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
 
 ### 21.4 Portability and recovery
 
