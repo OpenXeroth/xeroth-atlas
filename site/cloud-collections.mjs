@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { requireGoogleJob } from "./google-job.mjs";
 import { sha, insist } from "./record.mjs";
 import { page, heading, link, esc, url } from "./views.mjs";
 const prefix = "collections/cloud/",
@@ -6,19 +6,9 @@ const prefix = "collections/cloud/",
 const fields = (r, allowed) => Object.keys(r).every((k) => allowed.includes(k));
 const allowedName = /^[A-Za-z0-9_.=-]{1,160}$/;
 const hash = /^[a-f0-9]{64}$/;
-const inventoryAudience = "https://atlas.xeroth.ai/internal/cloud-collections";
-const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
-export async function storeCloud(req, env, keys = googleKeys) {
-  const bearer = req.headers.get("authorization") || "";
-  insist(req.method === "POST" && env.INVENTORY_GOOGLE_SUB && bearer.startsWith("Bearer "), "Inventory identity required", 403);
-  try {
-    await jwtVerify(bearer.slice(7), keys, {
-      algorithms: ["RS256"], issuer: "https://accounts.google.com",
-      audience: inventoryAudience, subject: env.INVENTORY_GOOGLE_SUB, requiredClaims: ["exp"],
-    });
-  } catch {
-    insist(false, "Inventory identity required", 403);
-  }
+export async function storeCloud(req, env, keys) {
+  insist(req.method === "POST", "Use POST", 405);
+  await requireGoogleJob(req, env.INVENTORY_GOOGLE_SUB, "https://atlas.xeroth.ai/internal/cloud-collections", keys);
   const { groups } = await req.json();
   insist(
     Array.isArray(groups) && groups.length && groups.length <= 20000,

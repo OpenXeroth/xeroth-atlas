@@ -134,17 +134,17 @@ def legacy_missions():
     return json.loads(path.read_text())
 
 
-def collect(root, revision, previous, captain=None, cited_sources=None):
-    sys.path[:0] = [str(root / "aether"), str(root / "lean-agent")]
-    import dependencies
-    import p2m
-
-    # Refresh the existing upstream session before concurrent read requests.
-    p2m.tok()
+def collect(root, revision, previous, captain=None, cited_sources=None, *, read=None, index=None):
+    if read is None or index is None:
+        sys.path[:0] = [str(root / "aether"), str(root / "lean-agent")]
+        import dependencies
+        import p2m
+        p2m.tok()
+        read, index = p2m.call, dependencies.index
 
     def get(path):
         for attempt in range(4):
-            status, body = p2m.call(path)
+            status, body = read(path)
             if status == 200 and isinstance(body, dict):
                 return body
             if status == 400 and path.startswith("/theorems?"):
@@ -161,7 +161,7 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
         raise RuntimeError(f"Prove2Me HTTP {status} reading {path.split('?')[0]}")
 
     candidates = []
-    for paper in dependencies.index(root / "aether2/records").values():
+    for paper in index(root / "aether2/records").values():
         for row in paper["results"]:
             if (
                 row.get("type") != "proof"

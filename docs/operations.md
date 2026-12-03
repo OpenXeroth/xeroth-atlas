@@ -86,7 +86,9 @@ Read `/api/v1/aether`, then `/api/v1/aether/{slug}` and `?record={key}`. Both le
 
 The public corpus reports when Xen1 last checked the source head. An unchanged check updates one observation. A research account and its links can be read at a pinned snapshot. The live proof panel on that page reports its own Prove2Me observation time. Changes to a cited Aether source appear on investigations that consumed the older revision.
 
-The proof return service reconciles exact public theorem and environment identities from the paper register, retained solution receipts, and the published proposals for Aether's Captain missions. The operating Captain directory supplies proposal IDs for missions whose proposal locator is absent from Git. Private proposals, draft solution text and platform credentials stay outside Atlas.
+The historical theorem reader combines the pinned 140 public mission identities with exact paper and environment references. Cloud Run reads the private research main branch with a read-only deploy key and uses the retained Captain proposal locators from Secret Manager. The Prove2Me API still requires an authenticated read for public mission details. The runtime uses that credential only to obtain an access token and read the existing records. The Atlas endpoint verifies the Google-signed ID token for the reader service account against its numeric `RETURNS_GOOGLE_SUB`. A timestamp precondition and R2 ETag guard publication.
+
+Build `scripts/Dockerfile.legacy-returns` with the named public scripts and the private parser modules listed in `scripts/research-reader.sha256`. The build checks their exact bytes. The job's default mode reads the published research revision, reconstructs the feed and compares theorem identities, sources, missions, status and submissions. In `--publish` mode it reads research main, preserves observation history and conditionally advances the feed. Keep the GitHub read key, legacy API key and compressed Captain locator file in separate Secret Manager mounts.
 
 ## Recover the research collections
 

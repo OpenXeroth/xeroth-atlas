@@ -69,17 +69,22 @@ test("refuse private source fields and concurrent replacements", async () => {
     () => validateFeed({ ...feed, rows: [{ ...row, contact: "private" }] }),
     /Invalid public theorem/,
   );
+  const { generateKeyPair, SignJWT } = await import("jose");
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256" }).setSubject("returns")
+    .setIssuer("https://accounts.google.com").setAudience("https://atlas.xeroth.ai/internal/proof-returns")
+    .setExpirationTime("5m").sign(privateKey);
   const req = new Request("https://atlas.xeroth.ai/internal/proof-returns", {
     method: "PUT",
-    headers: { authorization: "Bearer test" },
+    headers: { authorization: "Bearer " + token },
   });
   await assert.rejects(
     syncReturns(req, {
-      PROOF_FEED_KEY: "test",
+      RETURNS_GOOGLE_SUB: "returns",
       ARCHIVE: {
         get: async () => ({ customMetadata: { checked_at: feed.checked_at } }),
       },
-    }),
+    }, publicKey),
     /changed during refresh/,
   );
 });
