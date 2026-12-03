@@ -619,6 +619,7 @@ async function site(req, env, ctx) {
                 "Review",
                 [
                   "unreviewed",
+                  "editorially_reviewed",
                   "scientifically_reviewed",
                   "self_reviewed",
                   "mechanically_checked",

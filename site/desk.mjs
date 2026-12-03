@@ -67,7 +67,7 @@ const status = {
   publication: "published_contribution",
   atlas_proof_check: "not_requested",
   source_correspondence: "not_reviewed",
-  review: "scientifically_reviewed",
+  review: "editorially_reviewed",
   novelty: "not_assessed",
 };
 async function resolveTarget(env, id, revision) {

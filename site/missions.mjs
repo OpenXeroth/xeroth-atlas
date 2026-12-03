@@ -184,7 +184,7 @@ export async function earlierResults(env, pins, resolveTarget) {
 
 // The review label a decision may claim, from the basis of its assessment.
 export const reviewLabel = (basis) =>
-  basis === "self" ? "self_reviewed" : "scientifically_reviewed";
+  basis === "self" ? "self_reviewed" : "editorially_reviewed";
 
 // The fields of a proposal, exactly as they will be reviewed. The anchor is
 // the Atlas record the mission starts from, or a newly cited public source.

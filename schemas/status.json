@@ -55,6 +55,7 @@
       "enum": [
         "unreviewed",
         "mechanically_checked",
+        "editorially_reviewed",
         "scientifically_reviewed",
         "self_reviewed",
         "challenged",

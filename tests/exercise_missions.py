@@ -149,7 +149,7 @@ def main():
     m = request("/api/v1/missions/" + quote(mission_id, safe=""))
     assert m["milestones"][0]["state"] == "evidence accepted" and m["milestones"][1]["state"] == "open", m["milestones"]
     record = request("/api/v1/records/" + quote(m["milestones"][0]["accepted_evidence"][0]["id"], safe=""))
-    assert record["status"]["review"] == "scientifically_reviewed", record["status"]
+    assert record["status"]["review"] == "editorially_reviewed", record["status"]
     assert any(r["id"] == anchor["id"] and r["type"] == "requires" for r in record["record"]["content"]["relations"])
 
     # The editor's own milestone evidence cannot be accepted on its own assessment.
