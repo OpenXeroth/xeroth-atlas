@@ -32,6 +32,7 @@ export { AtlasCases } from "./case-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
+import { reviewQueue } from "./review-queue.mjs";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
@@ -347,23 +348,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/api/v1/desk/queue") {
     const a = await account(req, env);
-    insist(a && a.role !== "contributor", "Reviewer account required", 403);
-    const rows = await all(
-      env,
-      `SELECT d.id,d.nonce,d.status,d.feedback,d.proposal,o.credit AS owner_credit,o.role AS owner_role,
-      (SELECT json_object('id',s.id,'reviewer',s.reviewer,'body',json(s.body)) FROM assessments s WHERE s.draft=d.id AND s.proposal_sha=d.nonce ORDER BY s.rowid DESC LIMIT 1) AS assessment
-      FROM drafts d JOIN desk_accounts o ON o.id=d.owner WHERE d.status IN ('received','screening','review') ORDER BY d.rowid LIMIT 50`,
-    );
-    return json({
-      results: rows.map((r) => ({
-        ...r,
-        proposal: JSON.parse(r.proposal),
-        assessment: r.assessment ? JSON.parse(r.assessment) : null,
-        files: JSON.parse(r.proposal).artifacts?.map(
-          (x) => "/draft-files/" + r.id + "/" + x.sha256,
-        ),
-      })),
-    });
+    return json({ results: await reviewQueue(env, a) });
   }
   if (p === "/api/v1/desk/mine") {
     // An account's own submissions with their current state and the reviewer's feedback, so an
@@ -1059,15 +1044,7 @@ async function site(req, env, ctx) {
           "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
-    insist(a.role !== "contributor", "Reviewer account required", 403);
-    const drafts = await all(
-      env,
-      `SELECT d.id,d.proposal,d.status,d.nonce,
-      (SELECT json_object('id',s.id,'body',json(s.body)) FROM assessments s WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (?='editor' OR s.reviewer=?) ORDER BY s.rowid DESC LIMIT 1) AS assessment
-      FROM drafts d WHERE d.status IN ('received','screening','review','revision requested') ORDER BY d.rowid LIMIT 24`,
-      a.role,
-      a.id,
-    );
+    const drafts = await reviewQueue(env, a, true);
     const questionPage =
       a.role === "editor"
         ? await query(
@@ -1078,8 +1055,6 @@ async function site(req, env, ctx) {
         : { results: [] };
     const questions = new Map(questionPage.results.map((q) => [q.id, q]));
     for (const d of drafts) {
-      d.proposal = JSON.parse(d.proposal);
-      if (d.assessment) d.assessment = JSON.parse(d.assessment);
       const { target } = d.proposal;
       if (
         a.role === "editor" &&
