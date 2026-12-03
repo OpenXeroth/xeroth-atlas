@@ -44,7 +44,7 @@ The first upload interface accepts only bounded text records and approved proof 
 1. **Atlas proves in Lean itself.** New formal targets are set, proved and kernel-checked in Atlas. No new Prove2Me missions are created. Results from the 140 missions already on Prove2Me keep flowing in, unpaid. Formalpedia stays a source Atlas reads from.
 2. **Every accepted result earns a certificate, wherever the contributor lives.** Atlas records it as owed until the contributor claims it into a wallet they have proved they control and that passes sanctions screening. No wallet is needed to work.
 3. **Xeroth never holds a minted certificate for anyone, never sells certificates and never runs an exchange.** A certificate is minted straight into the contributor's own wallet when they claim it. The test deployment's balances, bids and sale desk are deleted.
-4. **One certificate per accepted task per person.** A mission can have many milestones, each earning one certificate for whoever completes it.
+4. **One certificate per distinct, individually accepted contribution.** A shared result credits all contributors. Each award identifies the work accepted from its recipient. A mission can have many milestones, each earning one certificate for its first accepted completion.
 5. **Certificates are issued only for accepted results on tasks opened before the work starts. Nothing is issued** for effort, volume or time.
 6. **Recipients' tax affairs are their own.** Xeroth's own obligations are set out in section 9.
 
@@ -172,7 +172,7 @@ A contributor combines existing results into a new theorem and proves it (task 2
 
 #### 11. Publication and reuse
 
-When a journal on Atlas's approved list accepts a paper built on Atlas results, its Atlas contributors each receive a certificate for the acceptance (task 31). An independent group replicating an Atlas result earns a certificate (task 32).
+When a journal on Atlas's approved list accepts a paper built on Atlas results, Atlas records the acceptance and credits the authors. Each distinct Atlas contribution accepted for task 31 earns its contributor one certificate. An independent group replicating an Atlas result earns a certificate (task 32).
 
 #### 12. Keeping Atlas honest
 
@@ -312,7 +312,7 @@ Each accepted task below earns its contributor one certificate, issued under the
 | 29 | Novelty and usefulness review | Submitted, whichever way it goes |  |
 | 30 | Plain-English explanation of a record | Accepted by review |  |
 | **Publication and replication** |  |  |  |
-| 31 | A journal on Atlas's approved list accepts a paper built on Atlas results | The DOI resolves to the accepted paper; one certificate to each Atlas contributor named as an author |  |
+| 31 | A journal on Atlas's approved list accepts a paper built on Atlas results | The DOI resolves to the accepted paper. Each award identifies a separately accepted contribution from a named Atlas author |  |
 | 32 | Independent replication of an Atlas result | Published or lodged with its data, independence confirmed |  |
 | **Keeping Atlas honest** |  |  |  |
 | 33 | Challenge an accepted result successfully | The challenge is upheld | Repeated failed challenges end the right to challenge |
@@ -343,7 +343,7 @@ If Atlas issues certificates for work that passes its checks while saying nothin
 | Choosing a friendly reviewer | Atlas assigns reviewers at random. Nobody chooses their reviewer or what they review. Reviewers do not see the author's name |
 | Review rings (pairs that keep approving each other) | Atlas counts how often each pair of accounts meets as author and reviewer, and how often they agree. Pairs far above chance are barred from reviewing each other, and their recent certificates are audited |
 | Many accounts for one person | Identity verification for every reviewer, senior reviewer and maintainer. Accounts that claim into the same wallet, or pass certificates between them, count as one person for every rule |
-| Repeating someone else's work under your name | Submissions are compared with Formalpedia and Atlas proofs, quotations and code. One certificate per task per person |
+| Repeating someone else's work under your name | Submissions are compared with Formalpedia and Atlas proofs, quotations and code. One certificate per distinct accepted contribution |
 | Choosing experiment results after seeing them | The prediction is lodged with Atlas before the run |
 | Fake independent data | The data's origin must be recorded. The same dataset never counts as independent agreement with itself |
 | Predatory or fake journals | An approved journal list. Certificates only when the DOI resolves to the accepted paper |
@@ -406,13 +406,15 @@ When a result is accepted, Atlas writes to the chain, in Xeroth's name, the fing
 
 ### 8.5 Where it runs
 
+Cloudflare and Google Cloud host all Atlas-operated services. Compute scales to zero between requests or job executions. Persistent records and keys remain available.
+
 | Part | Runs on |
 | --- | --- |
 | Site, accounts, contribution desk, review flows, certificate ledger | Cloudflare Worker with its database and storage (as today) |
 | Proof-check service (both kernel checkers) and calculation reruns | Google Cloud Run jobs in locked containers |
 | Minting job and proof-record writer | Google Cloud Run jobs |
 | Signing key | Google Cloud KMS, in a hardware security module (a tamper-proof key store) that supports the secp256k1 signature Ethereum-style chains use. The key never leaves it; the minting job and proof-record writer ask it to sign |
-| Certificate contract | The chain the certificates are issued on. The test deployment uses Base Sepolia |
+| Certificate contract | Base is the external public ledger. Certificate rehearsals use Base Sepolia |
 
 ### 8.6 What is public
 
@@ -470,7 +472,7 @@ Developers earn certificates like any other contributor: the issue is labelled b
 4. **Security reports (task 39).** A certificate once the problem is confirmed and fixed. Reports must be made privately first.
 5. **Documentation (task 41).** A certificate per merged guide or document, 4 a month per person.
 
-A developer links a GitHub account to their Atlas account, and certificates are owed to that Atlas account. Each author of a merged pull request receives one certificate for it.
+A developer links a GitHub account to their Atlas account, and certificates are owed to that Atlas account. A shared pull request identifies each author’s work. Each separately accepted contribution can earn one certificate once the task’s release conditions hold.
 
 ## 12 Scientific record model
 
