@@ -1,3 +1,4 @@
+import { requireGoogleJob } from "./google-job.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
 import { esc, heading, link, dl, page, url } from "./views.mjs";
 import { insist, sha, hex, make } from "./record.mjs";
@@ -29,15 +30,11 @@ async function object(env, hash, cache = false) {
   }
   return data;
 }
-export async function syncCorpus(req, env, path) {
+export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
   env = { ...env, PUBLISHED_ARCHIVE: null };
-  insist(
-    env.PROOF_FEED_KEY &&
-      req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
-    "Feed credential required",
-    403,
-  );
   if (path === "storage" && req.method === "GET") {
+    insist(env.PROOF_FEED_KEY && req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
+      "Storage credential required", 403);
     const qs = new URL(req.url).searchParams;
     const bucket = qs.get("bucket") === "staging" ? env.STAGING : env.ARCHIVE;
     const batch = await bucket.list({
@@ -55,6 +52,7 @@ export async function syncCorpus(req, env, path) {
       next: batch.truncated ? batch.cursor : null,
     });
   }
+  await authorize(req, env.CORPUS_GOOGLE_SUB, "https://atlas.xeroth.ai/internal/aether/");
   if (path === "observed" && req.method === "PUT") {
     const snapshot = req.headers.get("x-atlas-base");
     const head = await env.ARCHIVE.head(headKey);

@@ -813,7 +813,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
     )
 
 
-def sync(root, commit, origin, headers):
+def sync(root, commit, origin, headers, *, index=None):
     base = origin + "/internal/aether/"
 
     def request(path, data=None, extra=None):
@@ -845,8 +845,9 @@ def sync(root, commit, origin, headers):
     version = digest(Path(__file__).read_bytes())
     if prior.get("commit") == commit and prior.get("exporter") == version:
         return
-    sys.path.insert(0, str(root / "aether"))
-    import dependencies
+    if index is None:
+        sys.path.insert(0, str(root / "aether"))
+        from dependencies import index
     from tempfile import TemporaryDirectory
 
     with TemporaryDirectory(dir=root.parent) as tmp:
@@ -861,7 +862,7 @@ def sync(root, commit, origin, headers):
         manifest = project(
             root,
             commit,
-            dependencies.index(root / "aether2/records"),
+            index(root / "aether2/records"),
             store,
             json.loads(request("titles")),
         )
