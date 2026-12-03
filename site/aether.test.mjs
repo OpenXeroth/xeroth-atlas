@@ -271,6 +271,8 @@ test("review publishes work on a migrated record and on a new source with portab
         )
       ).json();
       assert.ok(manifest);
+      const stored = db.prepare("SELECT r.status FROM revisions r JOIN heads USING(id,revision) WHERE r.id=?").get(decision.record.id);
+      assert.equal(JSON.parse(stored.status).review, "editorially_reviewed");
       const pinned = preview.public_fields.target;
       assert.equal(
         db

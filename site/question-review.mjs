@@ -126,7 +126,7 @@ export async function questionReview(
       publication: "published_contribution",
       atlas_proof_check: "not_requested",
       source_correspondence: "not_reviewed",
-      review: "scientifically_reviewed",
+      review: "editorially_reviewed",
       novelty:
         fields.disposition === "already_known"
           ? "known_result"
