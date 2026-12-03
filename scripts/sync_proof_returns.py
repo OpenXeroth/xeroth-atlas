@@ -35,6 +35,17 @@ def historical_targets(root, captain):
     proposals = []
     readbacks = defaultdict(lambda: defaultdict(list))
 
+    def mission_source(directory):
+        paper = directory / "paper.txt"
+        if paper.is_file():
+            group = re.sub(r"v[0-9]+$", "", paper.read_text().strip().removeprefix("arXiv:").replace("/", "_"))
+            return {"group": group, "record": paper.relative_to(root).as_posix()}
+        # The first Captain missions have a description and their own published collection.
+        description = directory / "description.md"
+        if description.is_file():
+            return {"group": "captain-" + directory.name, "record": description.relative_to(root).as_posix()}
+        return None
+
     def register(proposal, source, folder):
         metadata = json.loads(proposal.read_bytes())
         pid = str(UUID(metadata["proposal"]))
@@ -72,14 +83,10 @@ def historical_targets(root, captain):
         if name.startswith("lean-agent/proofs/"):
             group = "work-lean-agent--proofs"
         else:
-            folder = path.parents[2]
-            if not (folder / "paper.txt").is_file():
+            source = mission_source(path.parents[2])
+            if source is None:
                 continue
-            group = re.sub(
-                r"v[0-9]+$",
-                "",
-                (folder / "paper.txt").read_text().strip().replace("/", "_"),
-            )
+            group = source["group"]
         receipts.append(
             (
                 d["theorem"],
@@ -89,19 +96,14 @@ def historical_targets(root, captain):
             )
         )
     for directory in sorted((base / "missions").iterdir()):
-        paper = directory / "paper.txt"
-        if not paper.is_file():
+        source = mission_source(directory)
+        if source is None:
             continue
-        group = re.sub(r"v[0-9]+$", "", paper.read_text().strip().replace("/", "_"))
         proposal = directory / "proposal.json"
         if not proposal.is_file() and captain:
             proposal = captain / "batch" / directory.name / "proposal.json"
         if proposal.is_file():
-            register(
-                proposal,
-                {"group": group, "record": paper.relative_to(root).as_posix()},
-                directory,
-            )
+            register(proposal, source, directory)
     for description in sorted((base / "reviews").glob("m[0-9]*/description.txt")):
         proposal = (
             captain / description.parent.name / "proposal.json" if captain else None
