@@ -6,7 +6,7 @@ const tables =
     " ",
   );
 // Tables created on first use; included in snapshots once they exist.
-const optionalTables = ["native_role_decisions", "mission_crew"];
+const optionalTables = ["native_role_decisions", "mission_crew", "referee_identity"];
 const names = [...tables, "qualified_heads", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");
@@ -156,7 +156,7 @@ export async function manage(req, env, operation) {
     );
     const present = (
       await env.DB.prepare(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('native_role_decisions','mission_crew')",
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('native_role_decisions','mission_crew','referee_identity')",
       ).all()
     ).results.map((x) => x.name);
     const included = [
