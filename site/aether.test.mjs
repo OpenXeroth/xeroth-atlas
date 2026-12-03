@@ -48,6 +48,7 @@ async function fixture(sourceProject) {
       }),
       env,
       path,
+      async () => {},
     );
   }
   const keys = [];

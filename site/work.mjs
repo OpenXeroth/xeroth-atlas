@@ -1,3 +1,4 @@
+import { requireGoogleJob } from "./google-job.mjs";
 import registry from "./research-briefs.json" with { type: "json" };
 import schema from "../schemas/work-return.json" with { type: "json" };
 import { esc, heading, link, page, field, form, hidden } from "./views.mjs";
@@ -275,13 +276,8 @@ const fieldsMatch = (row, names) =>
       (typeof row[key] === "string" || row[key] === null),
   );
 export async function saveWorkHistory(req, env) {
-  insist(
-    req.method === "POST" &&
-      env.PROOF_FEED_KEY &&
-      req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
-    "Feed credential required",
-    403,
-  );
+  insist(req.method === "POST", "Use POST", 405);
+  await requireGoogleJob(req, env.CORPUS_GOOGLE_SUB, "https://atlas.xeroth.ai/internal/work-history");
   const value = await req.json();
   insist(
     Array.isArray(value.catalogue) &&

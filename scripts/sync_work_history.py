@@ -44,16 +44,20 @@ def pages(url, origin):
     return rows
 
 
-def sync(origin, key):
+def collect(origin):
     old = "https://aether.xeroth.ai"
     catalogue = pages(old + "/api/catalogue", origin)
     tasks = pages(old + "/api/work", origin)
     reviews = {t["id"]: pages(t["reviews_url"], origin) for t in tasks}
     if not tasks or not catalogue:
         raise ValueError("Empty legacy catalogue or work directory")
+    return dict(catalogue=catalogue, reviews=reviews)
+
+
+def sync(origin, key):
     return fetch(
         origin.rstrip("/") + "/internal/work-history",
-        data=json.dumps(dict(catalogue=catalogue, reviews=reviews)).encode(),
+        data=json.dumps(collect(origin)).encode(),
         headers={
             "Authorization": "Bearer " + Path(key).read_text().strip(),
             "Content-Type": "application/json",
