@@ -56,7 +56,9 @@ export async function latestTheorems(env, params) {
 export async function checkpoint(env) {
   const row = await first(
     env,
-    "SELECT max(seq) AS publication,max(CASE WHEN archived THEN seq END) AS archived FROM publications",
+    `SELECT
+       (SELECT seq FROM publications ORDER BY seq DESC LIMIT 1) AS publication,
+       (SELECT seq FROM publications WHERE archived ORDER BY seq DESC LIMIT 1) AS archived`,
   );
   return { publication: row.publication ?? 0, archived: row.archived ?? 0 };
 }
@@ -84,7 +86,14 @@ export async function query(env, path, params) {
     if (!r) return null;
     const outdated = await first(
       env,
-      "SELECT 1 AS affected FROM qualified_heads WHERE id=? AND revision=?",
+      `WITH RECURSIVE dependency(id,revision,stale) AS (
+        SELECT ?,?,0
+        UNION
+        SELECT e.target,e.consumed,CASE WHEN h.revision<>e.consumed THEN 1 ELSE 0 END
+        FROM dependency d CROSS JOIN relations e LEFT JOIN heads h ON h.id=e.target
+        WHERE d.stale=0 AND e.id=d.id AND e.revision=d.revision AND e.type NOT IN ('cites','related_to','supersedes','motivates','corrects','upstream_import')
+       )
+       SELECT 1 AS affected FROM dependency WHERE stale=1 LIMIT 1`,
       r.id,
       r.revision,
     );
