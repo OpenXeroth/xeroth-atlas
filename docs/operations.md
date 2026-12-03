@@ -126,6 +126,14 @@ The read-only proof collector ships with `scripts/legacy_missions.json` alongsid
 
 The private mission checker reads only open mission proposals, milestone evidence and their draft files. Set `MISSION_READER_ACCOUNT` to its desk account ID and give the underlying account the contributor role. The Worker restricts that identity to read requests. The API and HTML review queues omit account attribution and other reviewers’ assessments for reviewers. Free text and evidence files may still identify their authors.
 
+## Replay a native mathematical target
+
+On a Linux host with Docker, run `scripts/lean-replay/check.sh IMAGE@sha256:DIGEST THEOREM Challenge.lean Solution.lean` from a directory shared with the Docker daemon. An Atlas maintainer supplies and pins the challenge independently of the contributor. The two source files must each be self-contained with Lean's standard library. A project that needs Mathlib or additional imports requires a separately qualified environment.
+
+Each source is elaborated in its own non-root, offline container with a read-only filesystem, resource limits and a temporary working directory. A third container receives only the two exported environments and a fixed list of allowed axioms. It runs Lake's statement comparison, the Lean kernel and Nanoda. Lake's inner bubblewrap sandbox is disabled inside this judge. The outer Docker sandbox enforces isolation for all three processes. On a standard Cloud Build worker the nested bubblewrap invocation failed because it could not create a user namespace. A successful run writes the input hashes, export hashes, image digest, theorem and checkers to standard output. A compiler or judge failure returns a nonzero status.
+
+The [Benford replay receipt](../examples/benford-replay/receipt.json) records a port of the retained `Aether.Benford.incompatible_pooled_three` proof from Lean 4.33.1 to 4.35.0. Both kernels accepted its fixed statement about the five component counts and the pooled count in Table I of arXiv:1311.4787v1. A weaker theorem and an unresolved proof were each rejected. Source correspondence, field review and any certificate are separate. [Lean's comparator reference](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/)
+
 ## Referee identity
 
 The private account route `/review-desk/identity` starts Stripe Checkout for the referee's verification fee, then opens Stripe Identity's hosted document and matching-selfie check. Set `STRIPE_IDENTITY_KEY` as a Worker secret and configure `STRIPE_IDENTITY_MODE` and `STRIPE_REFEREE_PRICE` for the same Stripe environment. Configure the sandbox on the restricted preview and the live credentials on production after the sandbox exercise. The restricted key needs access to create and retrieve Checkout and Identity verification sessions. The current signed-in account can resume the same attempt after returning from Stripe.
