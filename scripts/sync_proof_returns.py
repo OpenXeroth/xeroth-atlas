@@ -129,6 +129,11 @@ def historical_targets(root, captain):
     return receipts, proposals, readbacks
 
 
+def legacy_missions():
+    path = Path(__file__).with_name("legacy_missions.json")
+    return json.loads(path.read_text())
+
+
 def collect(root, revision, previous, captain=None, cited_sources=None):
     sys.path[:0] = [str(root / "aether"), str(root / "lean-agent")]
     import dependencies
@@ -181,19 +186,22 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                 candidates.append((row, rec))
 
     receipts, captain_proposals, readbacks = historical_targets(root, captain)
+    registry = legacy_missions()
+    # Local files supply provenance. The frozen public register determines which missions to read.
+    sources_by_proposal = defaultdict(list)
+    for pid, source in captain_proposals:
+        if source and source not in sources_by_proposal[pid]:
+            sources_by_proposal[pid].append(source)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        proposals = sorted(
-            {str(UUID(r["proposal"])) for r, rec in candidates if not rec}
-            | {pid for pid, _ in captain_proposals}
-        )
+        proposals = sorted(registry)
 
         def mission(pid):
             d = get("/mission-proposals/" + pid)
             d = d.get("proposal", d)
             if d.get("visibility") != "public" or not d.get("mission_id"):
                 return None, {}, {}
-            if d.get("id") != pid:
-                raise ValueError("Proposal identity mismatch")
+            if d.get("id") != pid or d["mission_id"] != registry[pid]:
+                raise ValueError("Public proposal or mission identity changed")
             targets = {
                 i["theorem_name"]: (i["theorem_id"], d["env"])
                 for i in d["items"]
@@ -235,11 +243,14 @@ def collect(root, revision, previous, captain=None, cited_sources=None):
                 )
             )
         target_missions = defaultdict(set)
-        for pid, source in captain_proposals:
-            for name, (uid, env) in missions[pid].items():
-                target_missions[str(UUID(uid))].add(public[pid][0])
-                receipts.append((name, uid, env, source))
+        for pid, (mission_id, entries, _) in public.items():
+            for name, (uid, env) in entries.items():
+                target_missions[str(UUID(uid))].add(mission_id)
+                for source in sources_by_proposal.get(pid) or [None]:
+                    receipts.append((name, uid, env, source))
         for pid, by_item in readbacks.items():
+            if pid not in public:
+                continue
             _, mission_targets, item_names = public[pid]
             for item, paths in by_item.items():
                 name = item_names.get(item)

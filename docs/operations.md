@@ -113,3 +113,5 @@ The private backup supports `--independent-directory`. The operator’s schedule
 ## Testnet research payments
 
 The Sepolia Worker has its own research store and pays researchers in the test Xeroth token. [Paying researchers in Xeroth](payments.md) covers the contract, settlement, operator routes and deployment. The [specification](specification.md) replaces this token with research certificates; section 23 lists the change.
+
+The read-only proof collector ships with `scripts/legacy_missions.json` alongside `scripts/sync_proof_returns.py`. The register pairs the 140 public proposal IDs with their published mission IDs from the original owner's Prove2Me register on 3 December 2026. A proposal still in review without a public mission ID is outside this register. Local Captain files add source links and retained receipts. They are optional for discovering these missions. Read current theorem visibility and status upstream before including a result. Keep the register with the reader through the transfer to GCP.
