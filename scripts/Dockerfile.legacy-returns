@@ -1,0 +1,9 @@
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY dependencies.py records.py platform_proof.py replay.py gap_result.py research-reader.sha256 ./
+RUN sha256sum -c research-reader.sha256
+COPY sync_proof_returns.py cloud_proof_returns.py legacy_missions.json github_known_hosts ./
+USER nobody:nogroup
+ENV PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["python", "/app/cloud_proof_returns.py"]

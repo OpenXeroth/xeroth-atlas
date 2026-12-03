@@ -1,3 +1,4 @@
+import { requireGoogleJob } from "./google-job.mjs";
 import { insist, sha } from "./record.mjs";
 import { esc, heading, link, page, url } from "./views.mjs";
 const cache = new WeakMap();
@@ -123,13 +124,8 @@ export function compareReturns(prior, feed) {
   for (const id of old.keys()) entries.push({ id, kind: "tracking_ended" });
   return { from: prior.checked_at, to: feed.checked_at, entries };
 }
-export async function syncReturns(req, env) {
-  insist(
-    env.PROOF_FEED_KEY &&
-      req.headers.get("authorization") === "Bearer " + env.PROOF_FEED_KEY,
-    "Feed credential required",
-    403,
-  );
+export async function syncReturns(req, env, keys) {
+  await requireGoogleJob(req, env.RETURNS_GOOGLE_SUB, "https://atlas.xeroth.ai/internal/proof-returns", keys);
   if (req.method === "GET") {
     const prior = await env.ARCHIVE.get(key);
     return prior
