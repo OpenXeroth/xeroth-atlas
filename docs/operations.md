@@ -116,4 +116,4 @@ The private backup supports `--independent-directory`. The operator’s schedule
 
 ## Testnet research payments
 
-The Sepolia Worker has its own research store, ledger and vaults. Its runbook covers account access, contract addresses, signed payments, verification and redeployment. [Sepolia payments](sepolia-payments.md).
+The Sepolia Worker has its own research store and pays researchers in the test Xeroth token. [Paying researchers in Xeroth](payments.md) covers the contract, settlement, operator routes and deployment. The [specification](specification.md) replaces this token with research certificates; section 23 lists the change.
