@@ -2,7 +2,7 @@
 
 Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Live theorem results](https://atlas.xeroth.ai/proof-returns)
 
-[Paying researchers in Xeroth](docs/payments.md) covers paid tasks, the token contract, settlement and accounts on Base Sepolia.
+The [specification](docs/specification.md) rewards accepted work with research certificates: one unique token per accepted result, pointing to its public proof record. Xeroth will not pay contributors in a fungible token; [the regulatory position](docs/regulatory-position.md) explains why. [Paying researchers in Xeroth](docs/payments.md) documents the fungible token test deployment on Base Sepolia that runs today, which the certificates replace.
 
 ## Run the record locally
 
@@ -33,7 +33,7 @@ For each output pixel, the observed mean transmission amplitude equals the true 
 
 The independent algebra example credits @wamlart for its statement and solution. Its exported statement contains a proof placeholder. The solution has its own identity and checksum. [Original theorem](https://prove2.me/theorems/8684af4e-46ad-44de-929e-2e7646efff8f)
 
-[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Migration audit](docs/migration-status.md) · [Specification](docs/specification.md) · [Origin and rights](NOTICE)
+[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Migration audit](docs/migration-status.md) · [Specification](docs/specification.md) · [Regulatory position](docs/regulatory-position.md) · [Origin and rights](NOTICE)
 
 ## Public service
 

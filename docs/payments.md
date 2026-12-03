@@ -1,5 +1,7 @@
 # Paying researchers in Xeroth
 
+This documents the test deployment on Base Sepolia as it runs on `main`. The [specification](specification.md) replaces paying researchers in this fungible token with research certificates, for the reasons in [the regulatory position](regulatory-position.md).
+
 Xeroth AI Limited posts paid research tasks in Atlas. A researcher takes one on, does the work and submits it. When Xeroth accepts it, the agreed number of Xeroth tokens is sent from Xeroth's treasury straight to the researcher's own wallet. Atlas holds no tokens or money for anyone and matches no trades. The token contract is the record of every commitment and payment.
 
 The public test runs on Base Sepolia at [atlas-sepolia.xeroth.ai/account](https://atlas-sepolia.xeroth.ai/account). Test tokens have no value.
