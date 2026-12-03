@@ -1,0 +1,26 @@
+{
+  "state": "checked",
+  "theorem": "Aether.Benford.incompatible_pooled_three",
+  "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+  "challenge_sha256": "8b8b363a35514b2cecb0ee62f0c263bd117351d5086cac2ca67544ec3b88ba76",
+  "solution_sha256": "f68688fb3c9409890c8ddd74bab758090e8cc0746fb2041d4cc9e0fc943ca49a",
+  "challenge_export_sha256": "854d696902caed1c8a9a6f959a0ca2c7add028d96c8ebe66856ed8419fb53e62",
+  "solution_export_sha256": "0df59bca1c62d109bf9c3a6f34bc003a4a62ca2dbb48f10dbc86f78956c73fdf",
+  "config_sha256": "08209fbc7543e5544078a3dd49da7aaab652033d67e1e5f24f758a7c83991cb0",
+  "kernels": [
+    "Lean",
+    "Nanoda"
+  ],
+  "build": "projects/aether-xeroth/locations/europe-west1/builds/b2125f08-7d81-4ce6-87d0-5c93ebc95723",
+  "original_toolchain": "leanprover/lean4:v4.33.1",
+  "replay_toolchain": "leanprover/lean4:v4.35.0",
+  "paper": "1311.4787v1",
+  "claim": "c037",
+  "result": "p001",
+  "source_claim_sha256": "ac809cdda69354b46467214de1ad4e815c20624109364f9bb5c5ef6f7c065277",
+  "controls": {
+    "weakened_statement": "Challenge and solution theorem statement do not match",
+    "unproved": "Illegal axiom detected: sorryAx"
+  },
+  "isolation": "Separate unprivileged, network-disabled read-only Docker containers for challenge export, solution export, and comparison. Lake inner sandbox disabled in the judge; only two exports and the fixed configuration are mounted."
+}
