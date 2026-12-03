@@ -1,3 +1,4 @@
+import { missionReader } from "./review-queue.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { questionReview } from "./question-review.mjs";
@@ -52,13 +53,14 @@ export async function account(req, env) {
     if (!bearer && session) return finance.researchOwner(await sha(session));
   }
   const auth = bearer || /\batlas_key=([a-f0-9]{64})\b/.exec(cookies)?.[1];
-  return auth && hex(auth)
-    ? first(
+  const user = auth && hex(auth)
+    ? await first(
         env,
         "SELECT id,credit,role FROM desk_accounts WHERE key_hash=? AND disabled=0",
         await sha(auth),
       )
     : null;
+  return missionReader(req, user, env.MISSION_READER_ACCOUNT);
 }
 const status = {
   origin: "native_atlas",
@@ -628,6 +630,7 @@ export async function action(req, env, path, d, ctx) {
     409,
   );
   if (path === "assess") {
+    insist(a.role !== "reviewer" || draft.owner !== a.id, "Cannot referee your own submission", 403);
     insist(
       !["accepted", "closed", "withdrawn"].includes(draft.status),
       "Already closed",
