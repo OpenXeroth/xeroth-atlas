@@ -221,6 +221,11 @@ async function site(req, env, ctx) {
     await flush(env);
     return json(await cp());
   }
+  if (p === "/review-desk/identity") {
+    const a = await account(req,env);
+    if (!a && req.method === "GET") return page("Referee identity",login());
+    return refereeIdentity(req,env,a);
+  }
   if (req.method === "POST") {
     if (req.headers.has("origin"))
       insist(
@@ -1035,11 +1040,6 @@ async function site(req, env, ctx) {
           )
           .join(""),
     );
-  }
-  if (p === "/review-desk/identity") {
-    const a = await account(req,env);
-    if (!a && req.method === "GET") return page("Referee identity",login());
-    return refereeIdentity(req,env,a);
   }
   if (p === "/review-desk") {
     const a = await account(req, env);
