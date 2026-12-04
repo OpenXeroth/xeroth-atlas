@@ -25,9 +25,11 @@ def call(config, operation, payload=None):
         preview = json.loads(secrets_file.read_bytes()).get("PREVIEW_KEY")
         if preview:
             headers["x-atlas-preview"] = preview
+    if isinstance(payload, bytes):
+        headers["Content-Type"] = "application/octet-stream"
     req = Request(
         origin + "/internal/native/" + operation,
-        data=json.dumps(payload or {}).encode(),
+        data=payload if isinstance(payload, bytes) else json.dumps(payload or {}).encode(),
         headers=headers,
     )
     with urlopen(req, timeout=60) as result:
