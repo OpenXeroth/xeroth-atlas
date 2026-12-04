@@ -1,0 +1,60 @@
+{
+  "state": "checked",
+  "theorem": "g2_heavy_mediator_limit",
+  "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc",
+  "challenge_sha256": "a3fd27ab7b377ad4d932a4fc3a4746f94dc5c6701bd203ba33d0563a9e483883",
+  "solution_sha256": "6d8c4f4dfd1484b279768648478bf1fbfafb379527e95886048fc5503c5fbdb0",
+  "challenge_export_sha256": "f0dce82dd85b3b01c6684504210ca329bde1351fd6d2698f25192c2947e824ef",
+  "solution_export_sha256": "8d55ec5d36e689c2696ef5719180dcbf9f3cc85b0e3514e09448e456e7268dbc",
+  "config_sha256": "50c9c9431088794e64b6df06f00e64bedd4485963bd3f6cc6de072ed0e836335",
+  "trusted_module_sha256": "e59a1b9553c5ea75f0d6ec993c2e19f2702aa187df074540cadd7be8886ea9ca",
+  "kernels": [
+    "Lean",
+    "Nanoda"
+  ],
+  "build": "projects/aether-xeroth/locations/europe-west1/builds/2dd902ac-74f9-46fc-8b7d-d4f063610644",
+  "toolchain": "leanprover/lean4:v4.35.0",
+  "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+  "profile": "mathlib",
+  "export_bytes": {
+    "challenge": 173262252,
+    "solution": 253124059
+  },
+  "research_inputs": {
+    "protocol": {
+      "bytes": 1660,
+      "generation": "1795365141795760",
+      "path": "inputs/protocol.json",
+      "sha256": "89b3aa76145f711649d9fd26bece42b89051d116207f2642a036d9678bb0910e",
+      "uri": "gs://aether-xeroth-evidence/research/experiments/formalpedia-g2/runs/heavy-limit-pair-20261122-89b3aa76/inputs/protocol.json"
+    },
+    "proof": {
+      "bytes": 3463,
+      "generation": "1795365141488385",
+      "path": "outputs/manual-repair-r2.lean",
+      "sha256": "46fa918e856fcb155fa4f21a4c794c0807741adae67d662edf1248dbb4741715",
+      "uri": "gs://aether-xeroth-evidence/research/experiments/formalpedia-g2/runs/heavy-limit-pair-20261122-89b3aa76/outputs/manual-repair-r2.lean"
+    },
+    "support": {
+      "repository": "OpenXeroth/xeroth-atlas-research",
+      "commit": "dbed032d7a54ffe0f9b7293529f2065bedfd9555",
+      "path": "formal/AetherFormal/ObservableProperties.lean"
+    },
+    "manifest_sha256": "390db56e9b8b421ff31c410edb7927689a05f2b5776ad47718ef6a1f4e72f5f8"
+  },
+  "model_scope": "The heavy-mediator limit of the supplied one-loop integral as defined in the pinned support module.",
+  "controls": {
+    "changed_denominator_12_to_13": "Challenge and solution theorem statement do not match: 'g2_heavy_mediator_limit'",
+    "unproved": "Illegal axiom detected: 'sorryAx'"
+  },
+  "isolation": "Challenge and solution elaborated separately without credentials or network access. The judge mounts the two exports and the fixed comparator configuration. The outer Docker isolation replaces the unavailable nested bubblewrap sandbox.",
+  "input_image_builds": [
+    "fc50f4c8-4145-47e3-a6b7-0cc9c2cf6571",
+    "52a6878d-fab1-4c88-8c36-26eaa0182f3e",
+    "3cf76cce-aa03-47c8-945c-3b5e6a1266c2"
+  ],
+  "previous_run": {
+    "build": "04b986f1-2298-4afd-8aed-4e3b17e27cbb",
+    "outcome": "Both kernels accepted, both controls rejected. The test wrapper expected an unquoted axiom name and exited nonzero."
+  }
+}

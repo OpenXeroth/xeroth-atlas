@@ -1674,6 +1674,29 @@
           }
         }
       }
+    },
+    "/api/v1/checks/lean": {
+      "get": {
+        "summary": "Inspect native kernel replay receipts",
+        "parameters": [
+          {
+            "name": "theorem",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Supported statements or the requested receipt"
+          },
+          "404": {
+            "description": "Unknown theorem"
+          }
+        }
+      }
     }
   },
   "components": {

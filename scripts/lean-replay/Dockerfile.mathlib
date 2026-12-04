@@ -1,0 +1,13 @@
+FROM europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/mathlib
+RUN git init -q && git remote add origin https://github.com/leanprover-community/mathlib4 && \
+    git fetch --depth 1 origin 56a005855ea17e0b0958f73ec801ae140b0a1679 && git checkout --detach FETCH_HEAD && \
+    test "$(git rev-parse HEAD)" = 56a005855ea17e0b0958f73ec801ae140b0a1679 && \
+    lake exe cache get Mathlib.MeasureTheory.Integral.DominatedConvergence Mathlib.Analysis.SpecialFunctions.Integrals.Basic \
+      Mathlib.Data.Real.Basic Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic Mathlib.Tactic.Ring Mathlib.Tactic.NormNum Mathlib.Tactic.Linarith Mathlib.Tactic.GCongr Mathlib.Tactic.Positivity && \
+    lake env printenv LEAN_PATH > /opt/mathlib/lean-path && chmod -R a+rX /opt/mathlib/.lake && rm -rf /tmp/.cache
+WORKDIR /tmp
+USER nobody:nogroup
+RUN test -r /opt/mathlib/.lake/build/lib/lean/Mathlib/Data/Real/Basic.olean

@@ -37,7 +37,7 @@ The independent algebra example credits @wamlart for its statement and solution.
 
 ## Public service
 
-[Browse Atlas](https://atlas.xeroth.ai/explore) · [Missions](https://atlas.xeroth.ai/missions) · [Public archives](https://atlas.xeroth.ai/downloads) · [Formalpedia coverage](https://atlas.xeroth.ai/api/v1/imports/formalpedia)
+[Browse Atlas](https://atlas.xeroth.ai/explore) · [Missions](https://atlas.xeroth.ai/missions) · [Integer-count checker](https://atlas.xeroth.ai/checks/pooled-counts) · [Kernel replay receipts](https://atlas.xeroth.ai/checks/lean) · [Public archives](https://atlas.xeroth.ai/downloads) · [Formalpedia coverage](https://atlas.xeroth.ai/api/v1/imports/formalpedia)
 
 The acoustic example preserves Aether’s correspondence note on Larose, Lobkis and Weaver’s Gaussian expansion next to the public formal statement by @Xeroth and the accepted submission by @fl-39. Its proof status and its correspondence to the printed equation are recorded separately. [Original theorem](https://prove2.me/theorems/1f8cd0be-fd9d-4305-a0b5-6600edac5944)
 

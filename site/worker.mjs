@@ -1,3 +1,4 @@
+import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
 import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
 import { historicalDesk, caseService } from "./historical-desk.mjs";
@@ -163,6 +164,7 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
+  if (p === "/checks/lean" || p === "/api/v1/checks/lean") return leanReceipts(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
   if (
