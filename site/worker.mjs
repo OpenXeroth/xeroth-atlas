@@ -62,6 +62,7 @@ import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
+import {passkeys} from "./passkeys.mjs";
 import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
 import { account, action } from "./desk.mjs";
 import { flush } from "./publication.mjs";
@@ -131,7 +132,7 @@ const choices = (values, selected = "") =>
     )
     .join("");
 const login = (record = "") =>
-  heading("Contributor account") +
+  heading("Contributor account") + link("/account/passkeys","Sign in with a passkey") +
   form(
     "register",
     field("credit", "Public credit") + hidden("record", record),
@@ -270,6 +271,7 @@ async function site(req, env, ctx) {
     await flush(env);
     return json(await cp());
   }
+  if (p==="/account/passkeys" || p.startsWith("/account/passkeys/")) return passkeys(req,env,await account(req,env));
   if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
   if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
@@ -1023,7 +1025,7 @@ async function site(req, env, ctx) {
     );
     return page(
       "Contribute",
-      heading("Contribute a finding") + link("/account/agents","Manage research agent keys") +
+      heading("Contribute a finding") + link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +

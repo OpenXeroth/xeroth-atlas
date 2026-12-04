@@ -10,7 +10,7 @@ const tables =
     " ",
   );
 // Tables created on first use; included in snapshots once they exist.
-const optionalTables = ["contributor_agent_keys", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds","review_recusals","certificate_claims","certificate_screenings","certificate_chain_jobs","milestone_proof_receipts","reviewed_proof_awards","mission_proof_openings","proved_statements","technical_returns","reviewed_proving_gaps","original_gap_parties","gap_refutations","recorded_source_claims","recorded_reading_gaps"];
+const optionalTables = ["account_passkeys","contributor_agent_keys", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds","review_recusals","certificate_claims","certificate_screenings","certificate_chain_jobs","milestone_proof_receipts","reviewed_proof_awards","mission_proof_openings","proved_statements","technical_returns","reviewed_proving_gaps","original_gap_parties","gap_refutations","recorded_source_claims","recorded_reading_gaps"];
 const names = [...tables, "qualified_heads", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");

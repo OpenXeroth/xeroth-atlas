@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@simplewebauthn/server": "14.1.0",
     "ethers": "6.17.0",
     "jose": "6.2.18",
     "katex": "0.19.1",
