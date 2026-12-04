@@ -60,3 +60,13 @@ test("Private draws distinguish forced meetings from unlikely reciprocal approva
   assert.equal((await pendingPairAudits(env,editor)).results[0].checked,1);
   db.close();
 });
+
+
+test("Reciprocal selection evidence combines entire histories and ignores forced seats",async()=>{
+  const {selectionEvidence}=await import("./referee-draws.mjs");
+  const rows=[{pool:3,seats:2,selected:1},{pool:8,seats:2,selected:0},{pool:2,seats:2,selected:1}];
+  const expected=Math.log(((1+0.25/2)*0.75+(1+0.5/2)*0.5)/3);
+  assert(Math.abs(selectionEvidence(rows)-expected)<1e-12);
+  assert.equal(selectionEvidence([{pool:2,seats:2,selected:1}]),0);
+  assert(Number.isFinite(selectionEvidence(Array(10000).fill({pool:24,seats:2,selected:1}))));
+});
