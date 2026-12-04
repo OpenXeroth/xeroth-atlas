@@ -18,11 +18,15 @@ export function missionReader(req, account, id) {
   return null;
 }
 
-export async function reviewQueue(env, account, desk = false) {
+export async function reviewPage(env, account, desk = false, after = "", limit = desk ? 24 : 50) {
   const role = account?.role;
   const editor = role === "editor";
   const machine = role === "mission_reader";
   insist(editor || role === "reviewer" || (machine && !desk), "Reviewer account required", 403);
+  insist(Number.isInteger(limit) && limit >= 1 && limit <= 50, "Choose a queue page size from 1 to 50", 400);
+  insist(!after || /^[a-f0-9-]{36}$/.test(after), "Invalid queue cursor", 400);
+  const cursor = after && await first(env,"SELECT rowid AS position FROM drafts WHERE id=?",after);
+  insist(!after || cursor, "The review queue cursor has expired", 409);
   const status = desk ? [...open, "revision requested"] : open;
   if (role === "reviewer") await drawRounds(env);
   else await prepareRounds(env);
@@ -49,14 +53,15 @@ export async function reviewQueue(env, account, desk = false) {
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
-      WHERE d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?) OR EXISTS (SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
       AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object' OR json_type(d.proposal,'$.printed_number')='object')
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
-      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, ...status,
-      +editor, account.id, +(role !== "reviewer"), account.id, account.id, +machine, desk ? 24 : 50);
-  return rows.map(row => {
+      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
+      +editor, account.id, +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
+  const next = rows.length > limit ? rows[limit-1].id : null;
+  const results = rows.slice(0,limit).map(row => {
     const proposal = JSON.parse(row.proposal);
     if(row.proof_opening){const opening=JSON.parse(row.proof_opening);row.proof_opening_sha=opening.digest;row.proof_opening=opening.body;}
     else delete row.proof_opening;
@@ -87,4 +92,5 @@ export async function reviewQueue(env, account, desk = false) {
       files: proposal.artifacts?.map(x => "/draft-files/" + row.id + "/" + x.sha256),
     };
   });
+  return {results,next};
 }
