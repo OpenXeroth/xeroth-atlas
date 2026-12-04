@@ -10,10 +10,15 @@ PACK=json.loads((Path(__file__).resolve().parents[1]/"schemas/prior-work-pack-v1
 def verify_search(db, result, round_, manifest):
     study=result["prior_work"]
     queries=study["queries"]
+    modern_order = study.get("term_order") == "sqlite_ascii_codepoint"
+    translation = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    def term(text):
+        return text.translate(translation) if modern_order else text.lower()
+
     body={k:v for k,v in study.items() if k!="sha256"}
     if (study["pack_sha256"]!=digest(canonical(PACK)) or study["sha256"]!=digest(canonical(body))
             or manifest.get("prior_work_sha256")!=study["sha256"] or not 2<=len(queries)<=6
-            or len({q["query"].lower() for q in queries})!=len(queries)
+            or len({term(q["query"]) for q in queries})!=len(queries)
             or len({q["checkpoint"] for q in queries})!=1
             or not any(e["type"]=="explores" and all(e[k]==study["target"][k] for k in ("id","revision")) for e in result["relations"])):
         raise ValueError("Search pack, attribution or scientific subject differs")
@@ -37,7 +42,8 @@ def verify_search(db, result, round_, manifest):
     selected=study["considered"]
     if (len({r["revision"] for r in selected})!=len(selected) or any(results.get(r["revision"])!=r["id"] for r in selected)):
         raise ValueError("Considered revision is absent from this search")
-    subjects=sorted([[q["query"].lower(),[r["revision"] for r in q["results"]],q["truncated"]] for q in queries])
+    subjects=[[term(q["query"]),[r["revision"] for r in q["results"]],q["truncated"]] for q in queries]
+    subjects.sort(key=lambda row: row[0] if modern_order else row[0].encode("utf-16-be"))
     if study["identity"]!=digest(canonical([study["target"],subjects])):
         raise ValueError("Search identity differs")
     reviews=round_.get("prior_work_reviews",[])

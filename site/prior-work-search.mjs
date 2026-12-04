@@ -1,7 +1,9 @@
 import pack from "../schemas/prior-work-pack-v1.json" with {type:"json"};
-import {canonical,first,hex,insist,sha,sql,words} from "./record.mjs";
+import {canonical,first,hex,insist,keyOrder,sha,sql,words} from "./record.mjs";
 import {query} from "./api.mjs";
 
+// Match the SQLite catalogue’s built-in lower() on every runtime.
+const catalogueTerm = text => text.replace(/[A-Z]/g, c => c.toLowerCase());
 const kinds=new Set(["source","question","statement","investigation","proof"]);
 export async function priorWorkSearch(env, params) {
   const q=words(params.get("q"),"search term",120).trim();
@@ -50,7 +52,7 @@ export async function preparePriorWork(env,d,target,owner) {
   const fixed=await priorWorkPack();
   insist(d.search_pack===fixed.sha256 && hex(d.search_checkpoint),"Select the fixed search pack and an archived checkpoint",409);
   const terms=words(d.search_queries,"two to six distinct queries",1000).split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
-  insist(terms.length>=2 && terms.length<=6 && new Set(terms.map(t=>t.toLowerCase())).size===terms.length,"Supply two to six distinct queries");
+  insist(terms.length>=2 && terms.length<=6 && new Set(terms.map(catalogueTerm)).size===terms.length,"Supply two to six distinct queries");
   const receipts=[];
   for(const q of terms)receipts.push(await priorWorkSearch(env,new URLSearchParams({q,checkpoint:d.search_checkpoint})));
   const considered=words(d.search_considered,"considered records or none",2600).split(/\s+/).filter(Boolean);
@@ -58,8 +60,8 @@ export async function preparePriorWork(env,d,target,owner) {
   const selected=considered.length===1 && considered[0]==="none" ? [] : considered;
   insist(new Set(selected).size===selected.length && selected.every(r=>available.has(r)),"A considered revision must appear in a frozen query result");
   const reviewed=selected.sort().map(r=>available.get(r));
-  const subject={review_method:"assigned_replay",target:{id:target.id,revision:target.revision},scope:words(d.search_scope,"search scope and limitations",1800),queries:receipts,considered:reviewed,pack_sha256:fixed.sha256};
-  subject.identity=await sha(canonical([subject.target,receipts.map(r=>[r.query.toLowerCase(),r.results.map(x=>x.revision),r.truncated]).sort((a,b)=>a[0]<b[0]?-1:1)]));
+  const subject={term_order:"sqlite_ascii_codepoint",review_method:"assigned_replay",target:{id:target.id,revision:target.revision},scope:words(d.search_scope,"search scope and limitations",1800),queries:receipts,considered:reviewed,pack_sha256:fixed.sha256};
+  subject.identity=await sha(canonical([subject.target,receipts.map(r=>[catalogueTerm(r.query),r.results.map(x=>x.revision),r.truncated]).sort((a,b)=>keyOrder(a[0],b[0]))]));
   await searchAward(env,subject,owner);
   return {...subject,sha256:await sha(canonical(subject))};
 }

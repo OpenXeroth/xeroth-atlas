@@ -353,7 +353,7 @@ async function site(req, env, ctx) {
       '<label>Archived publication (optional)<input name="checkpoint" value="'+esc(sp.get("checkpoint"))+'"></label><button>Search</button></form>'+
       (r ? "<p>Archived release "+esc(r.checkpoint)+". "+r.results.length+" matching records shown"+(r.truncated?" (additional matches exist).":".")+"</p>"+
         r.results.map(x=>"<p>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+" · "+esc(x.revision)+"</p>").join("")+
-        link("/api/v1/prior-work/search?"+new URLSearchParams({q:r.query,checkpoint:r.checkpoint}),"Open this exact search receipt") : ""));
+        link("/api/v1/prior-work/search?"+new URLSearchParams({q:r.query,checkpoint:r.checkpoint,...(r.kind?{kind:r.kind}:{})}),"Open this exact search receipt") : ""));
   }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
