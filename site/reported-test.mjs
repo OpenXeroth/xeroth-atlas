@@ -4,7 +4,7 @@ import erfc from "@stdlib/math-base-special-erfc";
 import { esc, heading, page } from "./views.mjs";
 
 export const probabilityScope = "Internal consistency of a printed test statistic and probability";
-const description = "Enter the test, degrees of freedom and statistic exactly as printed, for example t 28 2.0 or F 2 70 4.48. Use z 1.54 for a normal test. Atlas uses two-sided t, z and Pearson r tests and upper-tail F, chi2, Q and Qb tests. Degrees of freedom must be integers from 1 to 1000. The calculation allows half a unit in the last printed digit of the statistic and of an equality. Inequality thresholds are exact.";
+const description = "Enter the test, degrees of freedom and statistic exactly as printed, for example t 28 2.0 or F 2 70 4.48. Use z 1.54 for a normal test. Atlas uses two-sided t, z and Pearson r tests and upper-tail F, chi2, Q and Qb tests. Use degrees of freedom from 1 to 1000. For a t test, decimal degrees of freedom are rounded at the last printed place. Integer degrees are treated as exact. Other tests require integer degrees. The calculation allows half a unit in the last printed digit of the statistic and of an equality. Inequality thresholds are exact.";
 
 function decimal(raw) {
   if (!/^-?(?:\d{1,4}(?:\.\d{1,8})?|\.\d{1,8})$/.test(raw))
@@ -21,8 +21,9 @@ export function reportedTest(counts, reported) {
   if (!Object.hasOwn(degrees, kind) || args.length !== degrees[kind] + 1)
     throw Error("The test and number of degrees of freedom must agree.");
   const stat = decimal(args.pop());
-  if (!args.every(x => /^[1-9]\d{0,3}$/.test(x) && Number(x) <= 1000))
-    throw Error("Degrees of freedom must be integers from 1 to 1000.");
+  const roundedDf = kind==="t" && /^[1-9]\d{0,3}\.\d{1,8}$/.test(args[0]) ? decimal(args[0]) : null;
+  if (roundedDf ? roundedDf.value>1000 : !args.every(x => /^[1-9]\d{0,3}$/.test(x) && Number(x) <= 1000))
+    throw Error("Use 1 to 1000 degrees of freedom. Only a t test accepts decimal degrees.");
   const [df, df2] = args.map(Number);
   const absolute = ["z", "t", "r"].includes(kind);
   if ((!absolute && stat.value < 0) || Math.abs(stat.value) > (kind === "r" ? 1 : 1000))
@@ -30,14 +31,18 @@ export function reportedTest(counts, reported) {
   const center = Math.abs(stat.value);
   const low = Math.max(0, center - stat.half);
   const high = Math.min(kind === "r" ? 1 : Infinity, center + stat.half);
-  const tail = x => {
+  const tail = (x, tDegrees=df) => {
     if (kind === "z") return erfc(x / Math.SQRT2);
-    if (kind === "t") return beta(df / (df + x*x), df/2, 0.5);
+    if (kind === "t") {
+      if(roundedDf && x<1)return 1-beta(x*x/(tDegrees+x*x),0.5,tDegrees/2);
+      return beta(tDegrees/(tDegrees+x*x),tDegrees/2,0.5);
+    }
     if (kind === "r") return beta(1 - x*x, df/2, 0.5);
     if (kind === "f") return beta(df2 / (df2 + df*x), df2/2, df/2);
     return gamma(x/2, df/2, true, true);
   };
-  const min = tail(high), max = tail(low);
+  // At positive x the Student tail decreases with both x and df (Pinelis, arXiv:1101.3289).
+  const min = tail(high,df+(roundedDf?.half||0)), max = tail(low,df-(roundedDf?.half||0));
   const match = /^(<=|>=|=|<|>)?\s*(\S+)$/.exec(reported.trim());
   if (!match) throw Error("Supply a probability or inequality such as <.05.");
   const p = decimal(match[2]);
