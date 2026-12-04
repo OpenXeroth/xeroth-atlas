@@ -1,11 +1,13 @@
+import { comparatorFor } from "./mission-theorem.mjs";
 import benford from "../examples/benford-replay/receipt.json" with {type:"json"};
 import heavyLimit from "../examples/g2-mathlib-replay/receipt.json" with {type:"json"};
 import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
 const challenges=new Map([benford,heavyLimit].map(r=>[r.challenge_sha256,r]));
 const distinct=xs=>[...new Set(xs)];
-export function challengeOf(mission,proposal){
+export async function challengeOf(mission,proposal){
   const milestone=mission.content.mission?.milestones?.find(m=>m.id===proposal.milestone?.id);
   if(!milestone)return null;
+  if(milestone.formal_challenge)return comparatorFor(milestone.formal_challenge);
   const pins=distinct([...String(milestone.task+"\n"+milestone.done_when).matchAll(/https:\/\/atlas\.xeroth\.ai\/checks\/lean\/challenges\/([a-f0-9]{64})(?![\w/])/g)].map(m=>m[1]));
   return pins.length===1?challenges.get(pins[0])||null:null;
 }
@@ -20,7 +22,7 @@ export async function receiveProof(env,data){
   const f=JSON.parse(row.proposal);
   insist(f.target && f.milestone,"Missing published mission milestone",409);
   const prior=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",f.target.id,f.target.revision);
-  const template=prior && challengeOf(JSON.parse(prior.body),f);
+  const template=prior && await challengeOf(JSON.parse(prior.body),f);
 
   const files=filesOf(f);
   insist(files.length>0 && Array.isArray(data.results) && data.results.length===files.length &&
@@ -33,7 +35,7 @@ export async function receiveProof(env,data){
   const checks=data.results.filter(r=>!failures.includes(r)).map(r=>{
     insist(template,"The fixed milestone has no supported challenge",409);
     insist(r.state==="checked" && r.challenge_sha256===template.challenge_sha256 && r.theorem===template.theorem &&
-      r.toolchain_image===template.toolchain_image && r.challenge_export_sha256===template.challenge_export_sha256 &&
+      r.toolchain_image===template.toolchain_image && hex(r.challenge_export_sha256) && (!template.challenge_export_sha256 || r.challenge_export_sha256===template.challenge_export_sha256) &&
       r.config_sha256===template.config_sha256 && (r.trusted_module_sha256??null)===(template.trusted_module_sha256??null) &&
       hex(r.solution_export_sha256) && canonical(r.kernels)===canonical(["Lean","Nanoda"]),"Kernel receipt differs from the fixed target",409);
     return {theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
