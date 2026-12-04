@@ -1,11 +1,14 @@
 // Name screening against the UK Sanctions List, refreshed by the Worker's scheduled run.
-import { requireValue } from "./store.mjs";
 import { sha } from "../record.mjs";
 
 export const SANCTIONS_SOURCE =
   "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml";
 const KEY = "screening/uk-sanctions.json";
 const MAX_AGE = 8 * 86400000;
+
+function requireValue(test, message) {
+  if (!test) throw Error(message);
+}
 
 const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decode = (s) =>

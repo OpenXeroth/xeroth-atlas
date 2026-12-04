@@ -227,7 +227,7 @@ The EU position is assessed case by case. Atlas certificates are a collection, w
 
 Before the first certificate is issued:
 
-- **The certificate contract.** One unique token per accepted result, with no editions, no shares and no rights attached, minted only on claim and only to the claimant's wallet. The contract now on the test network, XerothToken.sol, is a fungible token and is not this contract.
+- **The certificate contract.** One unique token per accepted result, with no editions, no shares and no rights attached, minted only on claim and only to the claimant's wallet. The earlier [fungible test contract](https://github.com/OpenXeroth/xeroth-atlas/blob/6ed77ee62333eb14a16aeb6fad86ba281c533bdb/contracts/XerothToken.sol) is retired. The certificate contract has been exercised on Base Sepolia.
 - **The proof record.** At acceptance, Atlas writes the fingerprints of the result to the chain in Xeroth's name.
 - **The entitlement and claim step.** Atlas records each certificate owed and mints it when the researcher claims it.
 - **Sanctions screening at claim.** The claimant and the wallet are screened before minting, as set out in the sanctions section below.
