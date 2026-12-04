@@ -11,7 +11,7 @@ const awards = `CREATE TABLE IF NOT EXISTS contribution_certificates(
   record TEXT NOT NULL, revision TEXT NOT NULL, publication TEXT NOT NULL REFERENCES publications(id),
   field TEXT NOT NULL, mode TEXT NOT NULL, UNIQUE(draft,draft_revision), UNIQUE(record,revision))`;
 
-function identityMode(env) {
+export function identityMode(env) {
   return env.STRIPE_IDENTITY_MODE === "live" ? "live" :
     env.STRIPE_IDENTITY_MODE === "test" && env.PREVIEW_KEY ? "test" : null;
 }
