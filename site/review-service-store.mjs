@@ -13,6 +13,8 @@ export const readingStore={assignment:"referee_assignments",seat:"r.seat",table:
   already:"paper_already_credited"};
 export const errorStore={assignment:"referee_assignments",seat:"r.seat",table:"error_review_credits",unit:"report",unique:"error_review_per_report",pending:"pending_error_reviews",
   match:"json_extract(r.body,'$.error_test.sha256')",already:"report_already_credited"};
+export const missionStore={assignment:"referee_assignments",seat:"r.seat",table:"mission_review_credits",unit:"subject",unique:"mission_review_per_subject",pending:"pending_mission_reviews",
+  match:"json_extract(r.body,'$.mission_review_test.subject')",already:"mission_assessment_already_credited"};
 export const seniorStore={table:"senior_review_credits",assignment:"senior_reviews",seat:"NULL",unit:"disagreement",
   unique:"senior_service_per_split",pending:"pending_senior_services",match:"r.revision",already:"split_already_credited"};
 export async function prepareServiceCredits(env,{table,unit,unique,pending}){

@@ -1,3 +1,4 @@
+import {missionTask,missionReviewPack,publishMissionReviews} from "./mission-review.mjs";
 import { submissionHistory } from "./submission-history.mjs";
 import {publishSeniorCredits,seniorReviewPack} from "./senior-service.mjs";
 import {errorReviewPack,publishErrorReviewCredits} from "./error-review-service.mjs";
@@ -118,6 +119,20 @@ import {
   form,
   showRecord,
 } from "./views.mjs";
+function missionAssessmentFields(p) {
+  const proposal=missionTask(p)===24;
+  const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
+    values.map(([value,text])=>'<option value="'+esc(value)+'">'+esc(text)+'</option>').join("")+'</select></label>';
+  const search=p.opportunity?.prior_work_search;
+  return link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
+    hidden("review_input_pack",proposal?p.proposal_pack_sha256:p.milestone.pack.sha256)+
+    (proposal ? select("review_milestone","Milestone checked",p.milestones.map(m=>[m.id,m.title+" — "+m.done_when]))+
+      select("review_prior_source","Prior-work source checked",search.sources.map(s=>[s,s]))+
+      select("review_prior_query","Search query checked",search.queries.map(q=>[q,q])) :
+      hidden("review_milestone",p.milestone.id)+"<p>"+esc(p.milestone.pack.body.completion_test)+"</p>")+
+    field("review_independent_check","Describe your independent test of the milestone criterion",true)+
+    field("review_observation","What did you observe, and how does it affect your verdict?",true);
+}
 const json = (v, status = 200, extra = {}) =>
   Response.json(v, {
     status,
@@ -287,6 +302,7 @@ async function site(req, env, ctx) {
     if (p === "/internal/observe") return json(await observe(env));
     await processScienceDecisions(env,ctx);
     await publishReadingCredits(env);
+    await publishMissionReviews(env);
     await publishErrorReviewCredits(env);
     await publishSeniorCredits(env);
     await flush(env);
@@ -314,6 +330,8 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/senior-review" && ["GET","HEAD"].includes(req.method))return Response.json(await seniorReviewPack());
+  if (["/api/v1/task-packs/proposal-review","/api/v1/task-packs/milestone-review"].includes(p) && ["GET","HEAD"].includes(req.method))
+    return json(await missionReviewPack(p.endsWith("proposal-review") ? 24 : 26));
   if(p==="/api/v1/task-packs/error-review" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReviewPack());
   if(p==="/api/v1/task-packs/reading-review" && ["GET","HEAD"].includes(req.method))return Response.json(await readingReviewPack(Number(sp.get("task_type"))));
   if(p==="/api/v1/task-packs/measurement" && ["GET","HEAD"].includes(req.method))return Response.json(await measurementPack());
@@ -1405,6 +1423,7 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
                       (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
                       (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
                         field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
@@ -1702,6 +1721,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishMissionReviews(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };

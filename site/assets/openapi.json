@@ -2070,6 +2070,28 @@
         }
       }
     },
+    "/api/v1/task-packs/proposal-review": {
+      "get": {
+        "operationId": "getProposalReviewPack",
+        "summary": "Read the proposal referee task",
+        "responses": {
+          "200": {
+            "description": "Fixed task 24 and its fingerprint."
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/milestone-review": {
+      "get": {
+        "operationId": "getMilestoneReviewPack",
+        "summary": "Read the milestone referee task",
+        "responses": {
+          "200": {
+            "description": "Fixed task 26 and its fingerprint."
+          }
+        }
+      }
+    },
     "/api/v1/task-packs/senior-review": {
       "get": {
         "operationId": "getSeniorReviewPack",

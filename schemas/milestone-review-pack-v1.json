@@ -1,0 +1,10 @@
+{
+  "version": "atlas.milestone-review/1",
+  "task_type": 26,
+  "title": "Milestone evidence review",
+  "receipt": "The referee examined the submitted evidence against the mission’s fixed milestone.",
+  "requirements": [
+    "Inspect the evidence against the fixed completion test. Describe an independent check, what you observed and how that bears on the verdict.",
+    "Both assigned reviewers seal their own reports before either is revealed. A completed review can earn one certificate for that referee regardless of the verdict. A missed planted fault earns none."
+  ]
+}

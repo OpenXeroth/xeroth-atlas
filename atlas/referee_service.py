@@ -9,9 +9,18 @@ ERROR = json.loads((SCHEMAS / "error-review-pack-v1.json").read_bytes())
 SENIOR = json.loads((SCHEMAS / "senior-review-pack-v1.json").read_bytes())
 
 
+MISSION = {task:json.loads((SCHEMAS / (kind+"-review-pack-v1.json")).read_bytes())
+           for task,kind in [(24,"proposal"),(26,"milestone")]}
+
 def verify_referee_service(db, record, manifest, release):
     c = record["content"]
-    if "senior_review" in c:
+    if "mission_review" in c:
+        service = c["mission_review"]
+        pack, role = MISSION[service["task_type"]], "mission referee"
+        if ("target" in service) != (service["task_type"] == 26):
+            raise ValueError("Wrong mission review scope")
+        edges = [{**service["target"],"type":"cites","role":"mission containing the reviewed milestone"}] if "target" in service else []
+    elif "senior_review" in c:
         service, pack, role, edges = c["senior_review"], SENIOR, "senior referee", []
         if len(set([service["assessment"], *service["ordinary_assessments"]])) != 3 or len(service["ordinary_assessments"]) != 2:
             raise ValueError("Senior adjudication must distinguish the two ordinary seals and the senior seal")

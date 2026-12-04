@@ -1,4 +1,5 @@
 import {seniorReviewPack} from "./senior-service.mjs";
+import {missionReviewPack} from "./mission-review.mjs";
 import {errorReviewPack} from "./error-review-service.mjs";
 import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
@@ -219,6 +220,10 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_scientific_correction_pack",{description:"Get the fixed requirements for submitting and reviewing a corrected scientific statement beside its original revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await scientificCorrectionPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_senior_review_pack",{description:"Get task 27 for independently resolving a split scientific review.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await seniorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  for(const [task,name] of [[24,"proposal"],[26,"milestone"]])
+    server.registerTool("get_"+name+"_review_pack",{description:"Read the fixed "+name+" referee instructions (task "+task+").",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+      const value=await missionReviewPack(task);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+    });
   server.registerTool("get_error_review_pack",{description:"Get task 19 for independently confirming or refuting a scientific error report.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_error_report_pack",{description:"Get the fixed requirements for submitting and reviewing an evidence-backed error in a fixed Atlas revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReportPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_reading_review_pack",{description:"Get the fixed independent reading referee pack for the first or second assigned seat.",inputSchema:{task_type:z.union([z.literal(3),z.literal(4)])},annotations:{readOnlyHint:true,idempotentHint:true}},async({task_type})=>{const value=await readingReviewPack(task_type);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
