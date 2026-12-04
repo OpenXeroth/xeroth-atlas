@@ -1,3 +1,4 @@
+import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
 import { recuse } from "./review-recusal.mjs";
@@ -265,6 +266,8 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if (["certificate-prepare","certificate-sign","certificate-cancel","certificate-screen"].includes(path))
+    return {data:await claimAction(req,env,a,path.slice("certificate-".length),d)};
   if (path === "join-mission" || path === "leave-mission")
     return crewAction(env, a, path, d);
   const proposing = path === "mission-preview" || path === "mission-submit";
