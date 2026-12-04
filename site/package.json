@@ -24,11 +24,14 @@
     "ajv-formats": "3.0.1",
     "playwright-core": "1.65.1",
     "solc": "0.8.30",
-    "wrangler": "4.92.0"
+    "wrangler": "4.171.0"
   },
   "overrides": {
     "ethers": {
       "ws": "8.23.1"
+    },
+    "solc": {
+      "tmp": "0.2.7"
     }
   }
 }
