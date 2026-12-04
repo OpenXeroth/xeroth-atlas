@@ -1,4 +1,4 @@
-import {privateDrawPage,editorPairHistory} from "./referee-draws.mjs";
+import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
 import {explanationPack} from "./record-explanation.mjs";
@@ -446,11 +446,16 @@ async function site(req, env, ctx) {
     insist(a?.role==="editor","Editor account required",403);
     await prepareRefereeDrawHistory(env);
     const history=await privateDrawPage(env,a,sp);
+    const holds=await pendingPairAudits(env,a,Number(sp.get("audit_after")||0));
     const month=new Date().toISOString().slice(0,7);
     const pair=sp.has("first") ? await editorPairHistory(env,a,sp) : null;
     return page("Referee assignment history",heading("Referee assignment history")+
       (history.reciprocal_check ? "" : "<p>The automatic reciprocal-pair check is awaiting operator configuration.</p>")+
       "<p>Each draw records who could take the open seats at that instant. Monthly comparisons exclude planted controls. A verdict enters the comparison after both referees seal their reports.</p>"+
+      (holds.results.length ? "<h2>Restricted pairs and certificate audits</h2><ul>"+holds.results.map(h=>
+          "<li>"+link("/review-desk/draws?"+new URLSearchParams({first:h.first,second:h.second,month:h.month}),h.first+" · "+h.second)+
+          " · "+esc(String(h.certificates-h.checked))+" of "+esc(String(h.certificates))+" awaiting audit</li>").join("")+"</ul>"+
+          (holds.next ? link("/review-desk/draws?audit_after="+holds.next,"More restricted pairs") : "") : "<p>No pairs restricted.</p>")+
       (pair ? pre(pair)+pair.certificate_audits.filter(x=>!x.disposition).map(x=>
         "<p>"+link("/records/"+url(x.record)+"/revisions/"+x.revision,"Inspect the scientific record")+
         " · "+link("/api/v1/certificates/"+x.contribution+"/manifest.json","Acceptance manifest")+"</p>"+
@@ -462,10 +467,11 @@ async function site(req, env, ctx) {
       (history.next ? link("/review-desk/draws?after="+history.next,"Next draws") : "")+
       '<form method="get"><label>First account<input name="first" required></label><label>Second account<input name="second" required></label><label>Calendar month<input type="month" name="month" required value="'+month+'"></label><button>Compare both directions</button></form>',200,{"cache-control":"private,no-store"});
   }
-  if (p === "/api/v1/desk/referee-draws" || p === "/api/v1/desk/referee-pair") {
+  if (p === "/api/v1/desk/referee-draws" || p === "/api/v1/desk/referee-pair" || p === "/api/v1/desk/referee-pair-audits") {
     const a=await account(req,env);
     insist(a?.role==="editor","Editor account required",403);
     await prepareRefereeDrawHistory(env);
+    if(p.endsWith("referee-pair-audits"))return json(await pendingPairAudits(env,a,Number(sp.get("after")||0)),200,{"cache-control":"private,no-store"});
     return json(p.endsWith("referee-pair") ? await editorPairHistory(env,a,sp) : await privateDrawPage(env,a,sp),200,{"cache-control":"private,no-store"});
   }
   if (p === "/api/v1/desk/queue") {
