@@ -1,3 +1,4 @@
+import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { all, insist } from "./record.mjs";
 
 const open = ["received", "screening", "review"];
@@ -23,17 +24,28 @@ export async function reviewQueue(env, account, desk = false) {
   const machine = role === "mission_reader";
   insist(editor || role === "reviewer" || (machine && !desk), "Reviewer account required", 403);
   const status = desk ? [...open, "revision requested"] : open;
+  if (role === "reviewer") await drawRounds(env);
+  else await prepareRounds(env);
   const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,
       CASE WHEN ? THEN d.feedback END AS feedback,
       CASE WHEN ? THEN o.credit END AS owner_credit, CASE WHEN ? THEN o.role END AS owner_role,
+      (SELECT json_group_array(json_object('verdict',json_extract(body,'$.verdict'),'commitment',commitment,
+          'body',CASE WHEN ? THEN json(body) END,'salt',CASE WHEN ? THEN salt END))
+        FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
+        HAVING COUNT(commitment)=2) AS revealed,
+      (SELECT count(*) FROM referee_assignments WHERE draft=d.id AND revision=d.nonce) AS assigned,
+      COALESCE((SELECT json_object('id',commitment,'body',json(body))
+         FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=? AND commitment IS NOT NULL),
       (SELECT json_object('id',s.id,'reviewer',s.reviewer,'body',json(s.body)) FROM assessments s
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
-        ORDER BY s.rowid DESC LIMIT 1) AS assessment
+        ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
       AND (?=0 OR json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object')
       ORDER BY d.rowid LIMIT ?`,
-      +editor, +editor, +editor, +editor, account.id, ...status, +editor, account.id, +machine, desk ? 24 : 50);
+      +editor, +editor, +editor, +editor, +editor, account.id, +editor, account.id, ...status,
+      +editor, account.id, +(role !== "reviewer"), account.id, +machine, desk ? 24 : 50);
   return rows.map(row => {
     const proposal = JSON.parse(row.proposal);
     if (!editor) {
@@ -43,8 +55,16 @@ export async function reviewQueue(env, account, desk = false) {
       delete row.owner_role;
       delete row.feedback;
     }
+    const revealed = row.revealed ? JSON.parse(row.revealed) : [];
+    const round = !machine && row.assigned ? {
+      outcome: revealed.length === 0 ? "awaiting verdicts" :
+        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict : "senior review required",
+      reports: revealed.map(r => editor ? r : {verdict:r.verdict,commitment:r.commitment}),
+    } : null;
+    delete row.revealed;
+    delete row.assigned;
     return {
-      ...row, proposal, assessment: !machine && row.assessment ? JSON.parse(row.assessment) : null,
+      ...row, proposal, round, assessment: !machine && row.assessment ? JSON.parse(row.assessment) : null,
       files: proposal.artifacts?.map(x => "/draft-files/" + row.id + "/" + x.sha256),
     };
   });

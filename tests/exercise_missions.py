@@ -117,26 +117,32 @@ def main():
     item = next(x for x in queue if x["id"] == draft["id"])
     assert item["proposal"]["mode"] == "mission"
     act("decide", {"draft": draft["id"], "decision": "accepted", "reason": "no assessment"}, key=editor, expected=422)
-    referees = [act("register", {"credit": f"Disposable test referee {i}"})["personal_key"] for i in (1, 2)]
+    referees = [act("register", {"credit": f"Disposable test referee {i}"})["personal_key"] for i in (1, 2, 3)]
     try:
         for key in referees:
             set_role(key, "reviewer")
-        report = {"draft": draft["id"], "basis": "operator", "inspected": "Proposal and anchor record.",
+        assigned = [key for key in referees if any(x["id"] == draft["id"] for x in request("/api/v1/desk/queue", key=key)["results"])]
+        assert len(assigned) == 2
+        outsider = next(key for key in referees if key not in assigned)
+        report = {"draft": draft["id"], "verdict": "accept", "basis": "operator", "inspected": "Proposal and anchor record.",
                   "reason": "First disposable referee report."}
-        act("assess", report, key=referees[0], expected=409)
-        act("assess", {**report, "proposal_sha": "0" * 64}, key=referees[0], expected=409)
+        act("assess", report, key=assigned[0], expected=409)
+        act("assess", {**report, "proposal_sha": "0" * 64}, key=assigned[0], expected=409)
         report["proposal_sha"] = item["nonce"]
+        act("assess", report, key=outsider, expected=403)
         with ThreadPoolExecutor(max_workers=4) as pool:
-            receipts = list(pool.map(lambda _: act("assess", report, key=referees[0]), range(4)))
+            receipts = list(pool.map(lambda _: act("assess", report, key=assigned[0]), range(4)))
         assert len({r["assessment"] for r in receipts}) == 1
         assert len(receipts[0]["assessment"]) == 64
-        act("assess", {**report, "reason": "Replacement opinion."}, key=referees[0], expected=409)
-        other = next(x for x in request("/api/v1/desk/queue", key=referees[1])["results"] if x["id"] == draft["id"])
-        assert other["assessment"] is None
+        act("assess", {**report, "reason": "Replacement opinion."}, key=assigned[0], expected=409)
+        other = next(x for x in request("/api/v1/desk/queue", key=assigned[1])["results"] if x["id"] == draft["id"])
+        assert other["assessment"] is None and other["round"]["reports"] == []
+        early = next(x for x in request("/api/v1/desk/queue", key=editor)["results"] if x["id"] == draft["id"])
+        assert early["assessment"] is None and early["round"]["reports"] == []
         second_report = {**report, "reason": "Second disposable referee report."}
-        second = act("assess", second_report, key=referees[1])
+        second = act("assess", second_report, key=assigned[1])
         assert second["assessment"] != receipts[0]["assessment"]
-        for key, own, hidden in [(referees[0], report, second_report), (referees[1], second_report, report)]:
+        for key, own, hidden in [(assigned[0], report, second_report), (assigned[1], second_report, report)]:
             page = request("/review-desk", key=key, raw=True).decode()
             assert own["reason"] in page and hidden["reason"] not in page
             assert "Your assessment is final for this revision." in page

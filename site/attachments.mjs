@@ -1,3 +1,4 @@
+import { assigned } from "./referee-round.mjs";
 import { missionEvidence } from "./review-queue.mjs";
 import { allowedText } from "./import-publication.mjs";
 import { sha, bytes, insist, first } from "./record.mjs";
@@ -68,13 +69,14 @@ export async function admit(env, owner, files) {
 export async function privateFile(env, a, id, h) {
   const d = await first(
     env,
-    "SELECT owner,status,proposal FROM drafts WHERE id=?",
+    "SELECT owner,status,proposal,nonce FROM drafts WHERE id=?",
     id,
   );
   const proposal = d && JSON.parse(d.proposal);
   insist(
     a && d &&
-      (a.id === d.owner || ["reviewer", "editor"].includes(a.role) ||
+      (a.id === d.owner || a.role === "editor" ||
+        (a.role === "reviewer" && ["received","screening","review"].includes(d.status) && await assigned(env,id,d.nonce,a.id)) ||
         (a.role === "mission_reader" && missionEvidence({ status: d.status, proposal }))) &&
       proposal.artifacts?.some((x) => x.sha256 === h),
     "Unknown draft file",

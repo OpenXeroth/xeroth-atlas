@@ -1,0 +1,82 @@
+import { canonical, first, insist, sha, sql } from "./record.mjs";
+
+const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
+  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
+  seat INTEGER NOT NULL CHECK(seat IN (0,1)), reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
+  assigned_at TEXT NOT NULL, body TEXT, salt TEXT, commitment TEXT UNIQUE,
+  PRIMARY KEY(draft,revision,seat), UNIQUE(draft,revision,reviewer),
+  CHECK ((body IS NULL AND salt IS NULL AND commitment IS NULL) OR
+         (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
+
+// Protect the final transaction even if the roster changes during publication.
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate
+  BEFORE UPDATE OF status ON drafts
+  WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
+  AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce)
+  AND NOT EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce
+    GROUP BY draft,revision HAVING COUNT(commitment)=2 AND
+    (NEW.status='accepted' AND MIN(json_extract(body,'$.verdict'))='accept' AND MAX(json_extract(body,'$.verdict'))='accept'
+     OR NEW.status IN ('closed','revision requested') AND MIN(json_extract(body,'$.verdict'))='reject' AND MAX(json_extract(body,'$.verdict'))='reject'))
+  BEGIN SELECT RAISE(ABORT,'Assigned referee verdicts conflict with this decision'); END`;
+
+export function prepareRounds(env) {
+  return env.DB.batch([sql(env, table), sql(env, decisionGate)]);
+}
+
+// The same draw serves the whole desk. A request never supplies the desired reviewer.
+export async function drawRounds(env, draft = null) {
+  await prepareRounds(env);
+  await sql(env, `WITH draws AS MATERIALIZED (
+    SELECT d.id,d.nonce,(SELECT json_group_array(id) FROM (
+      SELECT a.id FROM desk_accounts a WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner
+        AND a.id<>? AND NOT EXISTS (SELECT 1 FROM assessments s
+          WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND s.reviewer=a.id)
+      ORDER BY random() LIMIT 2)) AS picks
+    FROM drafts d WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
+      AND NOT EXISTS (SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce))
+    INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at)
+    SELECT chosen.id,chosen.nonce,j.key,j.value,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    FROM (SELECT * FROM draws WHERE json_array_length(picks)=2 LIMIT 32) chosen JOIN json_each(chosen.picks) j`,
+    env.MISSION_READER_ACCOUNT || "", draft, draft).run();
+}
+
+export async function assigned(env, id, nonce, account) {
+  await prepareRounds(env);
+  return first(env, "SELECT 1 AS ok FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=?", id, nonce, account);
+}
+
+export async function sealReview(env, draft, account, fields, verdict) {
+  await prepareRounds(env);
+  const key = [draft.id, draft.nonce, account.id];
+  const legacy = await first(env, `SELECT id,body FROM assessments WHERE draft=? AND proposal_sha=? AND reviewer=?
+    AND NOT EXISTS (SELECT 1 FROM referee_assignments WHERE commitment=assessments.id) ORDER BY rowid DESC LIMIT 1`, ...key);
+  if (legacy) {
+    insist(legacy.body === canonical(fields) && !verdict, "Your assessment is already retained for this revision", 409);
+    return {data: {assessment: legacy.id, status: draft.status}};
+  }
+  insist(await first(env, "SELECT 1 FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=?", ...key), "This revision is not assigned to you", 403);
+  insist(["accept","reject"].includes(verdict), "Choose a verdict for this revision");
+  const body = canonical({...fields, verdict});
+  const salt = crypto.randomUUID();
+  const commitment = await sha(canonical([draft.id, draft.nonce, salt, JSON.parse(body)]));
+  const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=referee_assignments.reviewer
+    WHERE d.id=referee_assignments.draft AND d.nonce=referee_assignments.revision AND d.owner<>a.id
+    AND d.status IN ('received','screening','review') AND a.role='reviewer' AND a.disabled=0)`;
+  const [,,, readback] = await env.DB.batch([
+    sql(env, `UPDATE referee_assignments SET body=?,salt=?,commitment=?
+      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live}`, body, salt, commitment, ...key),
+    sql(env, `UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')
+      AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=drafts.id AND revision=drafts.nonce AND commitment=?)`, draft.id,draft.nonce,commitment),
+    // No assessment enters the editorial or finance views until both reports are committed.
+    sql(env, `INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
+      SELECT commitment,draft,reviewer,revision,body FROM referee_assignments WHERE draft=? AND revision=?
+      AND (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=? AND revision=?)=2
+      ORDER BY seat ON CONFLICT(id) DO NOTHING`, draft.id,draft.nonce,draft.id,draft.nonce),
+    sql(env, `SELECT body,commitment,(SELECT status FROM drafts WHERE id=draft) AS status FROM referee_assignments
+      WHERE draft=? AND revision=? AND reviewer=? AND ${live}`, ...key),
+  ]);
+  const stored = readback.results[0];
+  insist(stored?.commitment, "The revision or referee appointment changed", 409);
+  insist(stored.body === body, "Your verdict is already sealed for this revision", 409);
+  return {data: {assessment: stored.commitment, status: stored.status}};
+}

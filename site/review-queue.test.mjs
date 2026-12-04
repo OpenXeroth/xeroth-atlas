@@ -2,19 +2,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { reviewQueue, missionReader } from "./review-queue.mjs";
+import { sealReview } from "./referee-round.mjs";
+import { canonical, sha } from "./record.mjs";
 import { privateFile } from "./attachments.mjs";
 
 test("HTML and API expose only the reader's assessment and omit author metadata", async () => {
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE drafts(id,owner,nonce,status,proposal,feedback);
-    CREATE TABLE desk_accounts(id,credit,role);
-    CREATE TABLE assessments(id,draft,proposal_sha,reviewer,body);
-    INSERT INTO desk_accounts VALUES('author','Author Name','contributor'),('reviewer','Reviewer','reviewer');
+  db.exec(`CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,feedback);
+    CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,disabled DEFAULT 0);
+    CREATE TABLE assessments(id PRIMARY KEY,draft,proposal_sha,reviewer,body);
+    INSERT INTO desk_accounts(id,credit,role) VALUES('author','Author Name','contributor'),('reviewer','Reviewer','reviewer'),('second','Other','reviewer');
     INSERT INTO assessments VALUES('own','m','n','reviewer','{}'),('other','m','n','second','{"reason":"second opinion"}');
   `);
-  const env = { DB: { prepare(q) { const stmt = db.prepare(q); return {
-    bind(...args) { return { all: () => ({results: stmt.all(...args)}), first: () => stmt.get(...args) }; }
-  }; } }, STAGING: {get: () => ({body: "evidence"})} };
+  const env = { DB: {
+    prepare(query) { return {bind(...args) {
+      const stmt=db.prepare(query);
+      return {all: () => ({results:stmt.all(...args)}), first: () => stmt.get(...args), run: () => stmt.run(...args)};
+    }}; },
+    batch(statements) {
+      db.exec("BEGIN");
+      try { const result=statements.map(s => s.all()); db.exec("COMMIT"); return result; }
+      catch (error) { db.exec("ROLLBACK"); throw error; }
+    }
+  }, STAGING: {get: () => ({body: "evidence"})} };
   const reviewer = {id:"reviewer", role:"reviewer"};
   const reader = {id:"machine", role:"mission_reader"};
   const proposal = {mode:"mission",credit:"Author Name",proposed_by:{name:"Author Name"},artifacts:[{sha256:"h"}]};
@@ -25,9 +35,25 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   add("milestone","author","review",{mode:"investigation",milestone:{id:"m1"}});
   for (const desk of [true,false]) {
     const rows = await reviewQueue(env,reviewer,desk);
-    assert.deepEqual(rows.map(x => x.id),["m","milestone"]);
-    assert.equal(rows[0].assessment.id,"own");
+    assert.deepEqual(rows.map(x => x.id),["milestone"]);
+    assert.equal(rows[0].assessment,null);
     assert.doesNotMatch(JSON.stringify(rows),/Author Name|second opinion|operator notes/);
+  }
+  // Historical reviews remain in custody. Previous exposure bars a new draw on this version.
+  await assert.rejects(privateFile(env,reviewer,"m","h"),{status:404});
+  const report = {credit:"Reviewer",basis:"operator",inspected:"Record",reason:"Independent calculation",disclosure:null};
+  const draft = {id:"milestone",nonce:"n",status:"review"};
+  const first = await sealReview(env,draft,reviewer,report,"accept");
+  assert.equal((await sealReview(env,draft,reviewer,report,"accept")).data.assessment,first.data.assessment);
+  await assert.rejects(sealReview(env,draft,reviewer,report,"reject"),{status:409});
+  assert.throws(() => db.exec("UPDATE drafts SET status='accepted' WHERE id='milestone'"), /verdicts conflict/);
+  const split = await sealReview(env,draft,{id:"second"}, {...report,credit:"Other",reason:"Conflicting calculation"},"reject");
+  assert.notEqual(split.data.assessment,first.data.assessment);
+  const splitDesk=(await reviewQueue(env,{id:"editor",role:"editor"})).find(x => x.id===draft.id);
+  assert.equal(splitDesk.round.outcome,"senior review required");
+  for (const r of splitDesk.round.reports) assert.equal(await sha(canonical([draft.id,draft.nonce,r.salt,r.body])),r.commitment);
+  for (const status of ["accepted","closed","revision requested"]) {
+    assert.throws(() => db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,draft.id), /verdicts conflict/);
   }
   const advisory = await reviewQueue(env, reader);
   assert.deepEqual(advisory.map(x => x.id), ["m","milestone"]);
