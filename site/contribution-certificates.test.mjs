@@ -61,3 +61,17 @@ test("only independently qualified work creates an entitlement for the submittin
   await assert.rejects(myCertificates(env,{id:"machine",role:"mission_reader"}),{status:401});
   db.close();
 });
+
+test("a certificate hold lifts only for the decision on the same scientific revision and publication",async()=>{
+  const {proofOnHoldSQL}=await import("./contribution-certificates.mjs");
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE revisions(id,revision,seq,kind,body)");
+  const put=db.prepare("INSERT INTO revisions VALUES (?,?,?,?,?)");
+  put.run("result","v1",4,"investigation",JSON.stringify({content:{milestone:{evidence_kind:"lean_proof"}}}));
+  const check=()=>db.prepare(`SELECT ${proofOnHoldSQL} AS held FROM revisions r WHERE r.kind='investigation'`).get().held;
+  const decision=(seq,revision)=>put.run("decision","d",seq,"review_decision",JSON.stringify({content:{target:{id:"result",revision},referee_round:{proof_award_status:"qualified_before_opening"}}}));
+  assert.equal(check(),1);
+  decision(5,"v1");decision(4,"v2");assert.equal(check(),1);
+  decision(4,"v1");assert.equal(check(),0);
+  db.close();
+});

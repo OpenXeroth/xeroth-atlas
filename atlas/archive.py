@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .worked import verify_worked, verify_prior
 from .records import (
     ROOT,
     HEX,
@@ -313,6 +314,8 @@ def verify_proof_opening(opening, milestones):
                     "https://atlas.xeroth.ai/checks/lean/challenges/"+check["challenge_sha256"]
                     not in milestone["task"]+"\n"+milestone["done_when"])):
             raise ValueError("Mission opening differs from its proposed target")
+        if "worked_instance" in check:
+            verify_worked(check,milestone)
         observed.add(milestone["id"])
     if any(milestone.get("formal_challenge") and milestone["id"] not in observed for milestone in fixed.values()):
         raise ValueError("Missing fixed target preflight")
@@ -377,9 +380,12 @@ def restore(store, path, release=None):
                         continue
                     result = next((r for r in records if r["id"] == content["target"]["id"]
                                    and r["revision"] == content["target"]["revision"]), None)
-                    if result is None or any(a.get("result") == content["target"] for a in
-                                            (parse(store.get(item["path"])) for item in acceptances)):
-                        raise ValueError("Unrewarded proof has no matching result or has a certificate")
+                    awards = [item for item in acceptances if parse(store.get(item["path"])).get("result") == content["target"]]
+                    qualified = status == "qualified_before_opening"
+                    if result is None or len(awards) != int(qualified):
+                        raise ValueError("Proof decision has the wrong number of certificate records")
+                    if qualified:
+                        verify_prior(db,review["prior_proof_qualification"],result["content"],review["kernel_replay"])
                     checks = review["kernel_replay"]["checks"]
                     files = sorted(a["sha256"] for a in result["content"]["artifacts"] if a["purpose"] == "proof")
                     if not files or files != sorted(check["solution_sha256"] for check in checks):
@@ -393,6 +399,8 @@ def restore(store, path, release=None):
                                 raise ValueError("Automatic proof source differs from its replay")
                             closed = True
                     expected = "closed_by_standard_automation" if closed else "awaiting_statement_qualification"
+                    if qualified and not closed:
+                        expected = "qualified_before_opening"
                     if status != expected:
                         raise ValueError("Proof award status differs from the automation evidence")
                 for item in acceptances:
@@ -428,6 +436,7 @@ def restore(store, path, release=None):
                             or acceptance.get("numerical_receipt") != round_.get("numerical_receipt")
                             or ("numerical_receipt" in acceptance and not any(a["purpose"]=="checker_receipt" and
                                 a["sha256"]==acceptance["numerical_receipt"] for a in result["artifacts"]))
+                            or acceptance.get("prior_proof_qualification") != round_.get("prior_proof_qualification")
                             or acceptance.get("proof_opening") != opening
                             or acceptance.get("kernel_replay") != round_.get("kernel_replay")
                             or acceptance["formal_environment"] != result.get("formal", {}).get("environment")

@@ -114,6 +114,7 @@ async function readMilestones(d) {
     if(source || theorem || d[prefix+"_values"] || d[prefix+"_fidelity"]) {
       insist(evidence.includes("lean_proof"),"A fixed Lean statement requires lean_proof as an evidence kind");
       fixed=await fixedTheorem(theorem,source,d[prefix+"_profile"] || "standard");
+      if (d[prefix+"_values"] || d[prefix+"_fidelity"]) insist(fixed.profile==="standard","Worked arithmetic and passage binding currently require the standard Lean profile");
       if (d[prefix+"_values"]) {
         const raw=String(d[prefix+"_values"]).trim();
         insist(/^-?\d{1,7}(?:\s*,\s*-?\d{1,7}){0,11}$/.test(raw),"Supply at most twelve comma-separated whole numbers for the worked example");
@@ -222,7 +223,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   );
   const milestones=await readMilestones(d);
   for (const m of milestones.filter(m=>m.source_fidelity)) {
-    insist(anchor.content.sources.some(s=>["abs","pdf","src"].some(kind=>
+    insist(anchor.content.sources.slice(0,6).some(s=>["abs","pdf","src"].some(kind=>
       s.url==="https://arxiv.org/"+kind+"/"+m.source_fidelity.paper)),"The verified passage must belong to the cited paper version");
   }
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
@@ -774,6 +775,7 @@ export function missionPage(m, a) {
               : "") +
             "</p>" +
             "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Task pack for "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
+            (x.source_fidelity ? "<blockquote>"+esc(x.source_fidelity.quote)+"</blockquote><p>"+link("https://arxiv.org/abs/"+x.source_fidelity.paper,x.source_fidelity.paper)+" · "+esc(x.source_fidelity.file)+" · byte "+esc(String(x.source_fidelity.offset))+"</p>" : "") +
             (x.formal_challenge
               ? "<details><summary>Exact Lean theorem for this milestone</summary><pre>" +
                 esc(x.formal_challenge.source) + "</pre><p>Theorem <code>" +
