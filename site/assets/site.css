@@ -123,6 +123,9 @@ td {
   font-size: 0.9rem;
   color: #4b625d;
 }
+[data-gap-field][hidden] {
+  display: none;
+}
 label {
   display: block;
   margin: 1.1rem 0 0.3rem;

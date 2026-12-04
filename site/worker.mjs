@@ -1,4 +1,4 @@
-import {gapFields} from "./gap-return.mjs";
+import {gapFields,gapScriptIntegrity} from "./gap-return.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
@@ -1177,6 +1177,7 @@ async function site(req, env, ctx) {
                 : ""),
           )
           .join(""),
+      200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src '"+gapScriptIntegrity+"'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"},
     );
   }
   if (p === "/review-desk") {

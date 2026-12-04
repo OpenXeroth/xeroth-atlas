@@ -3,6 +3,7 @@ import {esc} from "./views.mjs";
 
 import gapReasons from "../schemas/gap-reasons-v1.json" with {type:"json"};
 export {gapReasons};
+export const gapScriptIntegrity="sha256-N8uANkD9xOtibJtPm642mt83RAPPS5246wGQVpnGaic=";
 export async function gapReturn(d,milestone,fixed){
   if (!d.gap_reason) return null;
   const type=Object.hasOwn(gapReasons,d.gap_reason) ? gapReasons[d.gap_reason] : null;insist(type && milestone,"Choose one listed reason and an existing mission milestone");
@@ -27,7 +28,7 @@ export function gapFields(previous){
   }).join("");
   return '<details'+(previous?" open":"")+'><summary>Report why the milestone cannot be completed</summary>'+
     '<label>Reason<select id="gap-reason" name="gap_reason"><option value="">Choose a reason</option>'+options+'</select></label>'+
-    '<div id="gap-inputs" data-fields="'+esc(JSON.stringify(Object.fromEntries(Object.entries(gapReasons).map(([k,t])=>[k,Object.keys(t.fields)]))))+'">'+inputs+'</div></details><script src="/gap-fields.js" defer></script>';
+    '<div id="gap-inputs" data-fields="'+esc(JSON.stringify(Object.fromEntries(Object.entries(gapReasons).map(([k,t])=>[k,Object.keys(t.fields)]))))+'">'+inputs+'</div></details><script src="/gap-fields.js" integrity="'+gapScriptIntegrity+'" defer></script>';
 }
 export async function reviewedGap(env,draft,gap,senior){
   const rows=await env.DB.prepare(`SELECT commitment,json_extract(body,'$.gap_check.digest') AS digest
