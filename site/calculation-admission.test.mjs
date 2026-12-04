@@ -30,3 +30,28 @@ test("Milestone calculations require one immutable successful execution of every
   assert.equal(await requiredCalculation(env,draft,{...f,gap:{}}),null);
   db.close();
 });
+
+test("An experiment records contrary predictions and rejects missing, early and inconsistent runs",async()=>{
+  const {experimentPlan,registerExperiment}=await import("./preregistered-experiment.mjs");
+  const db=new DatabaseSync(":memory:");
+  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)})})}};
+  db.exec("CREATE TABLE drafts(id PRIMARY KEY,nonce,status,proposal)");
+  const file="a".repeat(64), draft={id:"e",nonce:"c".repeat(64)};
+  const f={target:{id:"mission",revision:"f".repeat(64)},milestone:{id:"m1",evidence_kind:"experiment"},artifacts:[{purpose:"calculation",sha256:file}],method:"Iterate the fixed map twice",limits:"Deterministic decimal arithmetic."};
+  f.experiment=await experimentPlan({milestone:"m1",experiment_prediction:"0.90",experiment_quantity:"step",experiment_unit:"1"},f,{sha256:"b".repeat(64)});
+  db.prepare("INSERT INTO drafts VALUES(?,?,'received',?)").run(draft.id,draft.nonce,JSON.stringify(f));
+  const [registration]=await registerExperiment(env,draft.id,draft.nonce,f.experiment);
+  async function row(n){const stdout="step\t"+n+"\t1\n";return {input_sha256:file,ran:true,exit:0,stdout,stdout_bytes:stdout.length,stdout_sha256:await sha(stdout)};}
+  const result=await row("0.40"),msg={draft:draft.id,revision:draft.nonce,build:"00000000-0000-0000-0000-000000000001",image:calculationImage,result_sha256:"e".repeat(64),initial_results:[result],results:[result],started_at:"2020-01-01T00:00:00.000Z"};
+  await assert.rejects(receiveCalculation(env,msg),{status:409});
+  await registration.run();
+  db.prepare("UPDATE experiment_registrations SET lodged_at=?").run("2019-01-01T00:00:00.000Z");
+  await assert.rejects(receiveCalculation(env,{...msg,started_at:"2000-01-01T00:00:00Z"}),{status:409});
+  await receiveCalculation(env,msg);
+  assert.equal((await requiredCalculation(env,draft,f)).receipt.experiment.outcome,"prediction_contradicted");
+  db.prepare("DELETE FROM milestone_calculation_receipts").run();
+  await receiveCalculation(env,{...msg,results:[await row("0.90")]});
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  assert.match((await technicalReturn(env,draft)).reason,/failed/);
+  db.close();
+});

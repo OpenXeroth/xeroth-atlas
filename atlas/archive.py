@@ -12,6 +12,7 @@ from urllib.parse import quote
 from contextlib import contextmanager
 from .explanation import verify_explanation
 from .printed_number import verify_reproduction
+from .experiment import verify_experiment
 from .source_claims import verify_reading
 from .gaps import verify_gap, verify_resolution
 from .worked import verify_worked, verify_prior
@@ -470,6 +471,8 @@ def restore(store, path, release=None):
                             raise ValueError("Mission proposal pack differs from its original source or entitlement")
                     if "explanation" in result:
                         verify_explanation(db, result, round_, acceptance, records)
+                    if "experiment" in result or (calculation and "experiment" in calculation) or result.get("milestone",{}).get("pack",{}).get("body",{}).get("task_type") == 17 and not result.get("gap"):
+                        verify_experiment(result, round_, calculation)
                     if "printed_number" in result:
                         if calculation is None:
                             raise ValueError("Missing printed-number run")

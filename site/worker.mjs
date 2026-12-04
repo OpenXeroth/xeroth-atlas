@@ -1098,7 +1098,9 @@ async function site(req, env, ctx) {
                       "</option>",
                   )
                   .join("") +
-                "</select></label>"+gapFields(old.gap)+(earlierGaps.length
+                "</select></label>"+(milestonesOf(r).some(m=>m.evidence.includes("experiment")) ?
+                  '<details'+(sp.get("evidence_kind")==="experiment" || old.experiment ? " open":"")+'><summary>Register a computational experiment</summary><p>Describe your prediction under finding, your protocol under method, and uncertainty under limitations. Attach one Python program. Print the quantity, value and unit on one tab-separated line. Atlas records the registration time and runs it twice. A contrary result can be accepted.</p>'+
+                  field("experiment_quantity","Quantity as printed",false,old.experiment?.quantity||"",false)+field("experiment_prediction","Predicted decimal, at the planned precision",false,old.experiment?.printed||"",false)+field("experiment_unit","Unit as printed",false,old.experiment?.unit||"",false)+"</details>":"")+gapFields(old.gap)+(earlierGaps.length
                   ? "<details open><summary>Resolve an earlier obstacle</summary><ul>"+earlierGaps.map(g=>"<li>"+esc(g.milestone)+" · "+link("/records/"+url(g.id),g.title)+"</li>").join("")+"</ul>"+
                     '<label>What happened?<select name="gap_outcome"><option value="">Choose if completing the affected milestone</option><option value="supplied">The missing input or clarification was supplied</option><option value="refuted">The original task was already possible</option></select></label>'+
                     '<label>Evidence of what changed since the original decision<textarea name="gap_explanation">'+esc(old.gap_resolution?.explanation||"")+'</textarea></label><label>Versioned evidence URL<input name="gap_evidence" type="url" value="'+esc(old.gap_resolution?.source||"")+'"></label></details>' : "")
@@ -1341,6 +1343,7 @@ async function site(req, env, ctx) {
                       (a.role==="reviewer" && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
                         field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+
                         field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
+                      (a.role==="reviewer" && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
                       (a.role==="reviewer" && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
                       (a.role==="reviewer" && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
