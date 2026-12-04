@@ -1,3 +1,6 @@
+import { certificateRegister } from "./certificate-register.mjs";
+import { certificateTransactions, ledgerOperation } from "./certificate-ledger.mjs";
+import { requireGoogleJob } from "./google-job.mjs";
 import { refreshSanctionsIfDue } from "./finance/screening.mjs";
 import { claimStatuses, claimTerms } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
@@ -171,9 +174,18 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
-  if (p === "/checks/lean" || p === "/api/v1/checks/lean") return leanReceipts(req);
+  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p === "/api/v1/checks/lean") return leanReceipts(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
+  const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
+  if (ledgerRoute) {
+    insist(req.method === "POST" && env.NATIVE_STATE === "active", "Certificate ledger unavailable", 403);
+    const [,role,action] = ledgerRoute;
+    const origin=env.NATIVE_ORIGIN;
+    insist(origin === u.origin,"Unknown ledger host",403);
+    await requireGoogleJob(req,env["CERTIFICATE_"+role.toUpperCase()+"_SUBJECT"],origin+"/internal/certificate-ledger/"+role);
+    return json(await ledgerOperation(bindings(env),role,action,await req.json()));
+  }
   if (
     env.PREVIEW_KEY &&
     req.headers.get("authorization") !== "Bearer " + env.PREVIEW_KEY &&
@@ -378,6 +390,7 @@ async function site(req, env, ctx) {
     const a = await account(req, env);
     return json({ results: await reviewQueue(env, a) });
   }
+  if (p === "/certificates" || p === "/api/v1/certificates") return certificateRegister(req,env);
   const certificate = /^\/api\/v1\/certificates\/([a-f0-9]{64})\/manifest[.]json$/.exec(p);
   if (certificate) {
     const receipt = await publicAcceptance(env,certificate[1]);
@@ -388,6 +401,7 @@ async function site(req, env, ctx) {
     const a=await account(req,env);
     if (!a) return page("Your certificates",heading("Your certificates")+login());
     const rows=await myCertificates(env,a);
+    const transactions = rows.length ? await certificateTransactions(env,a) : new Map();
     const claims = rows.length ? await claimStatuses(env,a) : new Map();
     return page("Your certificates",heading("Your certificates")+
       (rows.length ? rows.map(r => {
@@ -399,6 +413,9 @@ async function site(req, env, ctx) {
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
           link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+
           link("/releases/"+r.publication+"/manifest.json","Publication receipt")+
+          (transactions.get(r.contribution)||[]).map(tx=>"<p>"+link((tx.chain===84532?"https://base-sepolia.blockscout.com/tx/":"https://basescan.org/tx/")+tx.tx_hash,
+            (tx.role==="recorder"?"Acceptance record":"Certificate claim")+" · "+tx.status)+"</p>").join("")+
+          (env.ownerRehearsalScreening===true?"<p>Owner test screening uses synthetic names. Atlas Test Contributor clears the test. Atlas Test Hold places the claim on hold.</p>":"")+
           (claim ? dl({claim:claim.status.replaceAll("_"," "),wallet:claim.wallet,expires:new Date(claim.deadline*1000).toISOString()}) : "")+
           (open && (!claim || claim.status==="prepared" || (["awaiting_screening","ready_to_mint"].includes(claim.status) && claim.deadline*1000<=Date.now()))
             ? '<form data-certificate-claim="prepare" method="post" action="/actions/certificate-prepare">'+fields+

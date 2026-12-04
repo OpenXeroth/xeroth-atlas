@@ -17,3 +17,13 @@ test("certificate screening requires a current territory policy, a checked name 
   assert.equal((await screenCertificate(env,row,{...fixed,now:Date.UTC(2031,0,1)})).clear,false);
   assert.equal((await screenCertificate(env,row,{...fixed,name:async()=>({result:"possible-match",list:"digest",listGenerated:"2026-12-04"})})).clear,false);
 });
+
+test("controlled screening only runs on the dedicated test Worker and test chain",async()=>{
+  const row={legal_name:"Atlas Test Contributor"};
+  const env={ownerRehearsalScreening:true,CERTIFICATE_CHAIN_ID:"84532",STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture"};
+  const options={name:async()=>{throw Error("provider unavailable");}};
+  assert.equal((await screenCertificate(env,row,options)).result.mode,"owner_simulation");
+  assert.equal((await screenCertificate(env,{legal_name:"Atlas Test Hold"},options)).clear,false);
+  for(const override of [{ownerRehearsalScreening:"true"},{CERTIFICATE_CHAIN_ID:"8453"},{PREVIEW_KEY:""},{STRIPE_IDENTITY_MODE:"live"}])
+    assert.equal((await screenCertificate({...env,...override},row,options)).clear,false);
+});
