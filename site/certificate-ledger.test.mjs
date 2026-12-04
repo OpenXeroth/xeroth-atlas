@@ -5,7 +5,7 @@ import { Interface, ZeroHash } from "ethers";
 import { ledgerOperation } from "./certificate-ledger.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
 import { prepareCertificates } from "./contribution-certificates.mjs";
-import { publicAcceptance } from "./acceptance-manifest.mjs";
+import { publicAcceptance, releaseAcceptances } from "./acceptance-manifest.mjs";
 import { sha, canonical } from "./record.mjs";
 
 test("one reservation binds the archived approval, signer, calldata, event and final block", async () => {
@@ -103,12 +103,22 @@ test("one reservation binds the archived approval, signer, calldata, event and f
     "Optics",
     "test",
   );
-  const receipt = await publicAcceptance(env, contribution);
+  const [receipt] = await releaseAcceptances(env, pub);
   const key = "certificates/sha256/" + receipt.digest + ".json";
   await assert.rejects(ledgerOperation(env, "recorder", "next", {}), {
     status: 503,
   });
+  const manifestKey = "releases/"+pub+"/manifest.json";
+  const event = {certificate_contributions:[contribution]};
+  archive.set(manifestKey, JSON.stringify({release_id:pub, through_publication:1,event,
+    acceptances:[{contribution,sha256:receipt.digest,path:key}]}));
+  archive.set(key, "changed bytes");
+  await assert.rejects(publicAcceptance(env, contribution), {status:503});
   archive.set(key, receipt.bytes);
+  db.exec("UPDATE publications SET archived=0");
+  await assert.rejects(publicAcceptance(env, contribution), {status:404});
+  db.exec("UPDATE publications SET archived=1");
+  assert.equal((await publicAcceptance(env, contribution)).bytes, receipt.bytes);
   const jobs = await Promise.all(
     Array.from({ length: 3 }, () =>
       ledgerOperation(env, "recorder", "next", {}),

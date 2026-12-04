@@ -81,14 +81,6 @@ async function reserve(env, role, chain, contract, mode) {
       !manifest.manifest.kernel_replay?.checks.length
     )
       continue;
-    const archived = await env.ARCHIVE.get(
-      "certificates/sha256/" + manifest.digest + ".json",
-    );
-    insist(
-      archived && (await archived.text()) === manifest.bytes,
-      "Cannot recover the archived acceptance",
-      503,
-    );
     const job = await sha(
       [
         role,
