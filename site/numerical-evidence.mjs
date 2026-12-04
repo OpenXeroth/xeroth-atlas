@@ -1,3 +1,4 @@
+import { reportedTest, probabilityScope } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { bytes, canonical, insist, sha } from "./record.mjs";
@@ -5,10 +6,17 @@ export const checker="atlas-numerical-evidence/1";
 
 export function calculate(input){
   const {method,counts,reported,rule,expected}=input;
-  insist(["compatible","incompatible"].includes(expected),"State whether the reported number agrees with the counts");
+  insist(["compatible","incompatible"].includes(expected),"State whether the reported number agrees with the supplied inputs");
   insist(typeof counts==="string" && counts.length<=5000 && typeof reported==="string" && reported.length<=32,"Invalid numerical inputs");
-  let output,compatible;
-  if(method==="fisher-exact/v1"){
+  let output,compatible,scope="Arithmetic on the supplied counts";
+  if(method==="reported-significance/v1"){
+    insist(rule==="conventional-tails","Use the stated conventional tails for this method");
+    const result=reportedTest(counts,reported);
+    insist(result.conclusion!=="indeterminate","Numerical boundary unresolved at the supported precision");
+    compatible=result.conclusion==="compatible";
+    output={conclusion:result.conclusion,tail:result.tail};
+    scope=probabilityScope;
+  }else if(method==="fisher-exact/v1"){
     const table=counts.trim().split(/\r?\n/).map(row=>row.trim().split(/\s+/).map(k=>{
       insist(/^\d{1,4}$/.test(k),"Enter four nonnegative integer counts");return Number(k);
     }));
@@ -23,15 +31,15 @@ export function calculate(input){
     compatible=output.common!==null;
   }
   const conclusion=compatible?"compatible":"incompatible";
-  insist(conclusion===expected,"The calculation finds the reported number "+conclusion+" with the supplied counts");
-  return {checker,input:{method,counts,reported,rule,expected},output,scope:"Arithmetic on the supplied counts"};
+  insist(conclusion===expected,"The calculation finds the reported number "+conclusion+" with the supplied inputs");
+  return {checker,input:{method,counts,reported,rule,expected},output,scope};
 }
 
 export async function numericalEvidence(form,source,locator){
   if(!form.numeric_method)return null;
   const method=form.numeric_method;
   const input={method,counts:String(form.numeric_counts||"").replaceAll("\r\n","\n").trim(),reported:String(form.numeric_reported||"").trim(),
-    rule:form.numeric_rule||(method==="fisher-exact/v1"?"two-sided":"either"),expected:form.numeric_expected};
+    rule:form.numeric_rule||(method==="fisher-exact/v1"?"two-sided":method==="reported-significance/v1"?"conventional-tails":"either"),expected:form.numeric_expected};
   let result;
   try{result=calculate(input);}catch(e){insist(false,e.message);}
   const body=canonical({...result,source,locator});

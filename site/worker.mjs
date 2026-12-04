@@ -7,6 +7,7 @@ import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveOpening } from "./proof-opening.mjs";
 import { receiveProof } from "./proof-admission.mjs";
+import { reportedTestPage } from "./reported-test.mjs";
 import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
 import { certificateTransactions, ledgerOperation } from "./certificate-ledger.mjs";
@@ -188,6 +189,7 @@ async function site(req, env, ctx) {
     return Response.redirect(target.href, 308);
   }
   if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p === "/api/v1/checks/lean") return leanReceipts(req);
+  if (p === "/checks/reported-test" || p === "/api/v1/checks/reported-test") return reportedTestPage(req);
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
@@ -378,7 +380,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -1127,11 +1129,11 @@ async function site(req, env, ctx) {
             '<p>Attach a verified passage from the figure caption or symbol’s use below.</p></details>'+
             '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !["1","2"].includes(sp.get("task_type"))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
-            '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review.</p>'+
-            '<label>Method<select name="numeric_method">'+[["","No numerical check"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
-            field("numeric_counts","Counts. Fisher uses two rows of two integers. Pooled proportions use one size and printed proportion per line.",true,old.numerical_input?.counts||"",false)+
+            '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
+            '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+            field("numeric_counts","Test or counts. Reported tests use the test name, degrees of freedom and statistic, e.g. t 28 2.0. Fisher uses two rows of two integers. Pooled proportions use one size and printed proportion per line.",true,old.numerical_input?.counts||"",false)+
             field("numeric_reported","Reported probability or pooled proportion",false,old.numerical_input?.reported||"",false)+
-            '<label>Test or rounding rule<select name="numeric_rule">'+[["","Method default"],["two-sided","Fisher two-sided"],["less","Fisher lower tail"],["greater","Fisher upper tail"],["either","Rounded, allow either result at ties"],["up","Round ties up"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.rule===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+            '<label>Test or rounding rule<select name="numeric_rule">'+[["","Method default"],["conventional-tails","Reported test conventional tails"],["two-sided","Fisher two-sided"],["less","Fisher lower tail"],["greater","Fisher upper tail"],["either","Rounded, allow either result at ties"],["up","Round ties up"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.rule===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
             '<label>Your conclusion<select name="numeric_expected">'+[["","Choose"],["compatible","The reported number is compatible"],["incompatible","The reported number is incompatible"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.expected===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label></details>'+
             field("limits", "Limits", true, old.limits || "") +
             field("next", "Next inference", true, old.next_inference || "") +
