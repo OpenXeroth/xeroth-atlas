@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .measurement import verify_measurement
 from .scientific_correction import verify_correction
 from .error_report import verify_error_report
 from .explanation import verify_explanation
@@ -379,7 +380,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report","scientific_correction"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report","scientific_correction","measurement"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -471,6 +472,10 @@ def restore(store, path, release=None):
                         target = {k:anchors[0][k] for k in ("id","revision")}
                         if proposal_pack != digest(canonical({**template,"target":target})) or acceptance.get("proposal_pack_sha256") != proposal_pack:
                             raise ValueError("Mission proposal pack differs from its original source or entitlement")
+                    if ("measurement" in result) != ("measurement_sha256" in acceptance) or ("measurement" in result) != ("measurement_reviews" in round_):
+                        raise ValueError("Measurement lacks acceptance and sealed comparisons")
+                    if "measurement" in result:
+                        verify_measurement(db, result, round_, acceptance, records)
                     if ("scientific_correction" in result) != ("correction_sha256" in acceptance) or ("scientific_correction" in result) != ("correction_reviews" in round_):
                         raise ValueError("Correction is missing its acceptance or fidelity reports")
                     if "scientific_correction" in result:

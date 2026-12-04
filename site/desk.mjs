@@ -4,6 +4,7 @@ import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {prepareCorrection,correctionAward,correctionAssessment} from "./scientific-correction.mjs";
 import {prepareErrorReport,errorAssessment,errorAward,refutationStatement} from "./error-report.mjs";
+import {prepareMeasurement,measurementReview,measurementReviews,measurementAward} from "./measurement.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
@@ -186,7 +187,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -212,7 +213,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["18","20","30"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["16","18","20","30"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -240,7 +241,11 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","14","18","20","30"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","14","16","18","20","30"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="16"){
+    fields.field ||= words(d.measure_research_field,"field for review",120);
+    fields.measurement=await prepareMeasurement(env,d,target,fields);
+  }
   if(d.task_type==="20")fields.scientific_correction=await prepareCorrection(env,d,target,fields);
   if(d.task_type==="18"){
     fields.field ||= words(d.error_research_field,"research field",120);
@@ -804,6 +809,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
@@ -935,6 +941,13 @@ export async function action(req, env, path, d, ctx) {
       round.prior_search_confirmed=true;
     }
     round.proof_opening=opening;
+  }
+  const writeMeasurement=await measurementAward(env,f.measurement);
+  if(f.measurement){
+    insist(!d.disposition,"Publish the comparison beside its original prediction");
+    const commitments=reports.map(r=>r.commitment);
+    if(adjudicated)commitments.push(senior.id);
+    round.measurement_reviews=measurementReviews(f.measurement,evidenceReports,commitments);
   }
   const writeCorrection=await correctionAward(env,f.scientific_correction);
   if(f.scientific_correction){
@@ -1105,6 +1118,7 @@ export async function action(req, env, path, d, ctx) {
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
+      ...(f.measurement ? {measurement:f.measurement} : {}),
       ...(f.scientific_correction ? {scientific_correction:f.scientific_correction} : {}),
       ...(f.error_report ? {error_report:f.error_report} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
@@ -1221,6 +1235,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
       ...(writeError ? [writeError(p)] : []),
       ...(writeExplanation ? [writeExplanation(p)] : []),
