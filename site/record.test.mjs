@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { canonical, fields } from "./record.mjs";
+import { attachments } from "./attachments.mjs";
 import { mathText, page } from "./views.mjs";
 
 test("canonical bytes preserve Python Unicode key order", () => {
@@ -26,4 +27,17 @@ test("intake rejects duplicate fields before preview", async () => {
     ]),
   });
   await assert.rejects(fields(req), /Invalid field/);
+});
+
+test("calculation intake accepts Python and its text output with their original hashes", async () => {
+  for (const source of ["from fractions import Fraction\nprint(Fraction(1, 3))\n", "1/3 2/3\n"]) {
+    const [{ meta, data }] = await attachments({attachment1_text:source, attachment1_purpose:"calculation"});
+    assert.equal(meta.purpose, "calculation");
+    assert.equal(new TextDecoder().decode(data), source);
+    assert.equal(meta.sha256, Buffer.from(await crypto.subtle.digest("SHA-256", data)).toString("hex"));
+    await assert.rejects(attachments({attachment1_text:source, attachment1_purpose:"proof"}), /Expected Lean source/);
+  }
+  for (const data of ["1,2,3\n4,5,6", "[[1,2,3]]", "PK\0", '{"observations":[1,2,3]}']) {
+    await assert.rejects(attachments({attachment1_text:data, attachment1_purpose:"calculation"}));
+  }
 });

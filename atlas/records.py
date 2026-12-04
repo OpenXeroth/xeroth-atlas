@@ -162,6 +162,9 @@ def verify_artifact(meta, data):
             "solution_sha256",
         }:
             raise ValueError("Unexpected receipt fields")
+    elif meta["purpose"] == "calculation":
+        if txt.lstrip().startswith("{"):
+            raise ValueError("Structured collections require external references")
     elif meta["purpose"] == "explanation":
         if (
             txt.lstrip().startswith("{")
