@@ -62,6 +62,7 @@ import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
+import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
 import { account, action } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { mcp } from "./mcp.mjs";
@@ -165,6 +166,7 @@ async function archive(req, env, key) {
   });
 }
 async function site(req, env, ctx) {
+  checkAgentRoute(req);
   const u = new URL(req.url),
     p = u.pathname,
     sp = u.searchParams,
@@ -317,7 +319,7 @@ async function site(req, env, ctx) {
       ),
       name = p.slice(9);
     const { data, cookie } = await action(req, env, name, d, ctx);
-    const headers = cookie ? { "set-cookie": cookie } : {};
+    const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
     if (name === "preview" || name === "mission-preview") {
@@ -347,7 +349,9 @@ async function site(req, env, ctx) {
     return page(
       "Contribution desk",
       heading(name === "register" ? "Your account key" : "Contribution desk") +
-        (data.personal_key
+        (data.agent_key
+          ? "<p>Copy this key now and store it privately. Send it as a Bearer token to the Atlas research submission API.</p>"+pre(data.agent_key)+link("/account/agents","Manage keys")
+          : data.personal_key
           ? "<p>Keep this key privately to sign in again.</p>" +
             pre(data.personal_key)
           : dl(data)) +
@@ -971,6 +975,7 @@ async function site(req, env, ctx) {
     const [, , id, h] = p.split("/");
     return privateFile(env, await account(req, env), id, h);
   }
+  if (p === "/account/agents") return agentPage(env,await account(req,env));
   if (p === "/contribute") {
     const a = await account(req, env);
     if (!a)
@@ -1018,7 +1023,7 @@ async function site(req, env, ctx) {
     );
     return page(
       "Contribute",
-      heading("Contribute a finding") +
+      heading("Contribute a finding") + link("/account/agents","Manage research agent keys") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +
