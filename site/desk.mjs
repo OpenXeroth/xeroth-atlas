@@ -50,6 +50,7 @@ import {
   earlierResults,
   reviewLabel,
 } from "./missions.mjs";
+import {passkeySession} from "./passkeys.mjs";
 import {agentAccount,agentAction,agentGrant,isAgentRequest} from "./agent-keys.mjs";
 export async function account(req, env) {
   if(isAgentRequest(req)) return agentAccount(req,env);
@@ -63,7 +64,8 @@ export async function account(req, env) {
         await sha(auth),
       )
     : null;
-  return missionReader(req, user, env.MISSION_READER_ACCOUNT);
+  const signed=user || (!bearer ? await passkeySession(req,env) : null);
+  return missionReader(req, signed, env.MISSION_READER_ACCOUNT);
 }
 const status = {
   origin: "native_atlas",
@@ -270,6 +272,7 @@ export async function action(req, env, path, d, ctx) {
   if (path === "register" || path === "login") {
     let token = d.key;
     if (path === "register") {
+      insist(env.NATIVE_STATE!=="active","Use verified email and a passkey for a new Atlas account",403);
       const credit = words(d.credit, "public credit", 100);
       token =
         crypto.randomUUID().replaceAll("-", "") +

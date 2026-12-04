@@ -33,7 +33,7 @@ function sessionValue(req) {
 async function roleOf(req, env) {
   const [role, until, sig] = sessionValue(req).split(".");
   if (
-    !Object.hasOwn(names, role) ||
+    (!Object.hasOwn(names, role) && role!=="participant") ||
     !/^\d{10}$/.test(until) ||
     Number(until) <= Date.now() / 1000 ||
     !/^[a-f0-9]{64}$/.test(sig)
@@ -97,7 +97,7 @@ export default {
       if (!role || req.headers.get("origin") !== u.origin)
         return new Response(null, { status: 403 });
       const next = (await req.formData()).get("role");
-      return Object.hasOwn(names, next)
+      return (Object.hasOwn(names, next) || next==="participant")
         ? choose(env, next)
         : new Response(null, { status: 400 });
     }
@@ -120,12 +120,12 @@ export default {
         "Atlas owner test",
         heading("Atlas owner test") +
           "<p>Current test account: <strong>" +
-          esc(names[role]) +
+          esc(names[role] || "Participant sign-in") +
           "</strong>. All five roles belong to this private rehearsal.</p>" +
           '<form method="post" action="/owner-test/role">' +
-          buttons +
+          buttons + ' <button name="role" value="participant">Test participant sign-in</button>' +
           "</form><p>" +
-          link("/contribute", "Contribution desk") +
+          link("/contribute", "Contribution desk") + " · " + link("/account/passkeys","Passkeys") +
           " · " +
           link("/review-desk", "Review desk") +
           " · " +
@@ -146,7 +146,7 @@ export default {
     const accounts = JSON.parse(env.OWNER_TEST_ACCOUNTS);
     const headers = new Headers(req.headers);
     headers.set("x-atlas-preview", env.PREVIEW_KEY);
-    headers.set("authorization", "Bearer " + accounts[role]);
+    if(role!=="participant") headers.set("authorization", "Bearer " + accounts[role]);
     if (
       req.method !== "GET" &&
       req.method !== "HEAD" &&
