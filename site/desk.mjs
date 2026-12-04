@@ -2,6 +2,7 @@ import {recordPairAudit} from "./referee-draws.mjs";
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
+import {prepareErrorReport,errorAssessment,errorAward,refutationStatement} from "./error-report.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
@@ -184,7 +185,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation || f.error_report));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -210,7 +211,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, d.task_type==="30")).record;
+    : (await resolveTarget(env, d.target, d.revision, ["18","30"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -238,7 +239,11 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","14","30"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","14","18","30"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="18"){
+    fields.field ||= words(d.error_research_field,"research field",120);
+    fields.error_report=await prepareErrorReport(env,d,target,fields,a.id);
+  }
   if(d.task_type==="30"){
     fields.field ||= words(d.explanation_field,"field for review",120);
     fields.explanation=await prepareExplanation(env,d,target,fields);
@@ -391,8 +396,9 @@ export async function action(req, env, path, d, ctx) {
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
-    const guard=a.agentKey ? " AND "+agentGrant : "";
-    const grantArgs=a.agentKey ? [a.agentKey,a.id,d.target] : [];
+    const errorGuard=fields.error_report ? " AND (SELECT COUNT(*) FROM refuted_error_reports WHERE owner=?)<2" : "";
+    const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard;
+    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if (prior) {
       const updated = await env.DB.batch([
@@ -796,6 +802,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
       ...(a.role==="reviewer" && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
       ...(calculation ? {calculation_sha256:calculation.digest} : {}),
@@ -862,10 +869,13 @@ export async function action(req, env, path, d, ctx) {
       draft.nonce,
     );
     const failure=d.decision==="screening" ? null : await technicalReturn(env,draft,d.decision);
-    const updated=failure ? (await env.DB.batch([
-      sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
-        SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status),
-      update]))[1] : await update.run();
+    const report=JSON.parse(draft.proposal).error_report;
+    const actions=failure ? [sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
+        SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
+    const updateIndex=actions.length;
+    actions.push(update);
+    if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report));
+    const updated=(await env.DB.batch(actions))[updateIndex];
     insist(updated.meta.changes, "The submission changed", 409);
     return { data: { status: d.decision } };
   }
@@ -922,6 +932,16 @@ export async function action(req, env, path, d, ctx) {
       round.prior_search_confirmed=true;
     }
     round.proof_opening=opening;
+  }
+  const writeError=await errorAward(env,f.error_report);
+  if(f.error_report){
+    insist(!d.disposition,"A report publishes a separate finding and preserves the original question");
+    round.error_reviews=evidenceReports.map((report,i)=>{
+      const test=report.error_test;
+      insist(test?.sha256===f.error_report.sha256,"Each referee must examine the exact error report",409);
+      return {commitment:i<2?reports[i].commitment:senior.id,...test};
+    });
+    insist(round.error_reviews.filter(r=>r.outcome==="confirmed").length>=2,"Two confirmations of the exact error are required",409);
   }
   const writeExplanation=await explanationAward(env,f.explanation);
   if(f.explanation){
@@ -1072,6 +1092,7 @@ export async function action(req, env, path, d, ctx) {
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
+      ...(f.error_report ? {error_report:f.error_report} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
@@ -1186,6 +1207,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeError ? [writeError(p)] : []),
       ...(writeExplanation ? [writeExplanation(p)] : []),
       ...(writeReproduction ? [writeReproduction(p)] : []),
       ...(writeReading ? [writeReading(p)] : []),

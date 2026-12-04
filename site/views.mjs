@@ -247,6 +247,7 @@ export function showRecord(v) {
           "Read the editorial decision",
         )
       : "") +
+    (c.error_report ? "<h2>Confirmed error report</h2>"+link("/records/"+url(c.error_report.target.id)+"/revisions/"+c.error_report.target.revision,"Read the original revision")+"<blockquote>"+esc(c.error_report.quote)+"</blockquote><p>"+esc(c.error_report.statement)+"</p><p>"+esc(c.error_report.argument)+"</p>" : "")+
     (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
       link("/records/"+url(c.explanation.target.id)+"/revisions/"+c.explanation.target.revision,"Read the source revision")+
       "<ol>"+c.explanation.anchors.map(a=>"<li><p>"+esc(a.paragraph)+"</p><blockquote>"+esc(a.quote)+"</blockquote><p>"+esc(a.field)+", byte "+a.offset+"</p></li>").join("")+"</ol>" : "")+
@@ -417,6 +418,7 @@ export function showRecord(v) {
     " · " +
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
+    link("/contribute?task_type=18&record="+url(r.id)+"&revision="+url(r.revision),"Report an error in this revision")+" · "+
     link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
     (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+
     link("/contribute?record=" + url(r.id), "Contribute a finding") +

@@ -1,6 +1,7 @@
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
+import {errorReportPack} from "./error-report.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
 import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
@@ -291,6 +292,7 @@ async function site(req, env, ctx) {
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await listSourceClaims(env,new URL(req.url).searchParams));
   }
+  if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/explanation" && ["GET","HEAD"].includes(req.method))return Response.json(await explanationPack());
   if(p==="/api/v1/task-packs/printed-number" && ["GET","HEAD"].includes(req.method))return Response.json(await printedNumberPack());
   if(p==="/api/v1/task-packs/source-claim"){
@@ -1175,6 +1177,13 @@ async function site(req, env, ctx) {
             field("reading_search","Where you searched and what you found",true,old.reading_gap?.search||"",false)+
             field("reading_limit","What the available material leaves unresolved",true,old.reading_gap?.limit||"",false)+
             '<p>Attach a verified passage from the figure caption or symbol’s use below.</p></details>'+
+            (r ? '<details'+(old.error_report || sp.get("task_type")==="18"?' open':'')+'><summary>Report an error</summary><label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>'+
+              hidden("error_pack",(await errorReportPack()).sha256)+(r.content.field?"":field("error_research_field","Research field",false,old.field||"",false))+
+              '<label>Evidence<select name="error_kind">'+[["reasoned_argument","Reasoned argument"],["numerical_recheck","Reproduced incompatible calculation"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.kind===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+              '<label>Source field<select name="error_field">'+(await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>'<option'+(old.error_report?.field===k?' selected':'')+'>'+k+'</option>').join("")+'</select></label>'+
+              '<details><summary>Read the original text</summary>'+pre(Object.fromEntries((await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>[k,r.content[k]])))+'</details>'+
+              field("error_quote","Exact disputed passage",true,old.error_report?.quote||"",false)+field("error_statement","Specific claim alleged to be wrong",true,old.error_report?.statement||"",false)+
+              field("error_argument","Reproducible reasoning, including assumptions",true,old.error_report?.argument||"",false)+'</details>' : "")+
             (r ? '<details'+(old.explanation || sp.get("task_type")==="30"?' open':'')+'><summary>Explain this record in plain English</summary><label><input type="radio" name="task_type" value="30"'+(old.explanation || sp.get("task_type")==="30"?' checked':'')+'> Submit an explanation of this revision</label>'+
               hidden("explanation_pack",(await explanationPack()).sha256)+
               (r.content.field?"":field("explanation_field","Field for review",false,old.field||"",false))+
@@ -1185,7 +1194,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !(r && sp.get("task_type")==="30") && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !(r && ["18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1376,6 +1385,9 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+
+                        '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
+                        field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
                         field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+
                         field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
