@@ -1,3 +1,4 @@
+import {gapReasons} from "./gap-return.mjs";
 import { query } from "./api.mjs";
 import { milestonesOf } from "./missions.mjs";
 import { canonical, hex, insist, pin, sha } from "./record.mjs";
@@ -46,5 +47,13 @@ export async function readMilestonePack(env, fields) {
   insist(typeof fields.record==="string" && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(fields.record) && hex(fields.revision),"Supply a mission and its full revision");
   const {record}=await query(env,"records/"+encodeURIComponent(fields.record)+"/revisions/"+fields.revision,new URLSearchParams());
   insist(record?.revision===fields.revision,"The fixed mission revision is unavailable",404);
-  return milestonePack(record,fields.milestone,fields.evidence_kind);
+  const base=await milestonePack(record,fields.milestone,fields.evidence_kind);
+  return String(fields.gap)==="1" ? gapPack(base) : base;
+}
+
+export async function gapPack(base){
+  const body={version:"atlas.gap-pack/1",parent:base.sha256,target:base.body.target,milestone:base.body.milestone,evidence_kind:base.body.evidence_kind,
+    reasons:gapReasons,submit:{reason:"gap_reason",evidence:"Prefix the listed evidence fields with gap_.",preview:"/actions/preview",confirm:"/actions/submit"},
+    checks:["Two assigned reviewers must each record the result of testing the exact obstacle.","Only the first confirmed gap on this item is eligible. Proving gaps earn no certificate.","A confirmed obstacle keeps the milestone open for subsequent completion."]};
+  return {sha256:await sha(canonical(body)),body};
 }

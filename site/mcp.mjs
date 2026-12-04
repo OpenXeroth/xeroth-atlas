@@ -207,7 +207,7 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_milestone_task_pack",{
     description:"Read the instructions, fixed inputs, output schema and checks for a specific published mission revision and milestone.",
-    inputSchema:{record:id,revision:z.string().regex(/^[a-f0-9]{64}$/),milestone:z.string().regex(/^m[1-9][0-9]?$/),evidence_kind:id},
+    inputSchema:{record:id,revision:z.string().regex(/^[a-f0-9]{64}$/),milestone:z.string().regex(/^m[1-9][0-9]?$/),evidence_kind:id,gap:z.literal("1").optional()},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
   },async args=>{
     const value=await readMilestonePack(env,args);

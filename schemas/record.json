@@ -350,6 +350,176 @@
             "revision"
           ]
         },
+        "gap": {
+          "type": "object",
+          "properties": {
+            "pack_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+            "protocol": {
+              "const": "atlas.milestone-gap/1"
+            },
+            "reason": {
+              "enum": [
+                "ambiguous_source",
+                "missing_premise",
+                "missing_library",
+                "missing_material",
+                "resource_limit"
+              ]
+            },
+            "certificate": {
+              "enum": [
+                "first_verified_gap",
+                "none_for_proving"
+              ]
+            },
+            "follow_up": {
+              "type": "string",
+              "minLength": 1
+            },
+            "review_test": {
+              "type": "string",
+              "minLength": 1
+            },
+            "evidence": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "passage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "first_reading": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "second_reading": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "passage",
+                    "first_reading",
+                    "second_reading"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "passage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "missing": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "searches": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "passage",
+                    "missing",
+                    "searches"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "statement": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "lean_query": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "atlas_query": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "statement",
+                    "lean_query",
+                    "atlas_query"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "missing": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "locations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1,
+                      "maxItems": 16
+                    },
+                    "observations": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "missing",
+                    "locations",
+                    "observations"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "log": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "run_url": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "limit",
+                    "log",
+                    "run_url"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "protocol",
+            "reason",
+            "certificate",
+            "follow_up",
+            "review_test",
+            "evidence",
+            "sha256"
+          ],
+          "additionalProperties": false
+        },
         "method": {
           "type": "string",
           "minLength": 1
@@ -914,6 +1084,36 @@
             },
             "prior_search_confirmed": {
               "type": "boolean"
+            },
+            "gap_return": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "enum": [
+                    "ambiguous_source",
+                    "missing_premise",
+                    "missing_library",
+                    "missing_material",
+                    "resource_limit"
+                  ]
+                },
+                "certificate": {
+                  "enum": [
+                    "first_verified_gap",
+                    "none_for_proving"
+                  ]
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "reason",
+                "certificate",
+                "sha256"
+              ],
+              "additionalProperties": false
             },
             "fidelity_confirmed": {
               "type": "boolean"
@@ -1891,6 +2091,7 @@
                 "supersedes",
                 "licensing",
                 "field",
+                "gap",
                 "method",
                 "outcome",
                 "limits",

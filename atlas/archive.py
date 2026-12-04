@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .gaps import verify_gap
 from .worked import verify_worked, verify_prior
 from .records import (
     ROOT,
@@ -372,6 +373,13 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
+                for investigation in (r for r in records if "gap" in r["content"]):
+                    pin={"id":investigation["id"],"revision":investigation["revision"]}
+                    matches=[r for r in records if r["kind"]=="review_decision" and r["content"]["target"]==pin]
+                    if len(matches)!=1:
+                        raise ValueError("Gap has no unique sealed decision")
+                    count=sum(parse(store.get(a["path"])).get("result")==pin for a in acceptances)
+                    verify_gap(db,investigation,matches[0],count)
                 for record in records:
                     content = record["content"]
                     review = content.get("referee_round", {})
@@ -436,6 +444,7 @@ def restore(store, path, release=None):
                             or acceptance.get("numerical_receipt") != round_.get("numerical_receipt")
                             or ("numerical_receipt" in acceptance and not any(a["purpose"]=="checker_receipt" and
                                 a["sha256"]==acceptance["numerical_receipt"] for a in result["artifacts"]))
+                            or acceptance.get("gap_return") != round_.get("gap_return")
                             or acceptance.get("prior_proof_qualification") != round_.get("prior_proof_qualification")
                             or acceptance.get("proof_opening") != opening
                             or acceptance.get("kernel_replay") != round_.get("kernel_replay")

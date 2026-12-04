@@ -478,7 +478,7 @@ export async function missionView(env, view) {
   const accepted = await all(
     env,
     `SELECT v.id,v.revision,v.title,json_extract(v.body,'$.content.milestone.id') AS milestone,
-      json_extract(v.body,'$.content.milestone.evidence_kind') AS evidence_kind,
+      json_extract(v.body,'$.content.milestone.evidence_kind') AS evidence_kind, json_extract(v.body,'$.content.gap.reason') AS gap_reason,
       json_extract(v.body,'$.content.authors[0].name') AS credit,e.type AS relation,e.consumed AS mission_revision,
       (SELECT d.id FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' LIMIT 1) AS decision,
       (SELECT json_extract(d.body,'$.content.basis') FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' LIMIT 1) AS basis
@@ -500,7 +500,8 @@ export async function missionView(env, view) {
       )
     : null;
   const milestones = milestonesOf(q).map((m) => {
-    const evidence = accepted.filter((x) => x.milestone === m.id);
+    const evidence = accepted.filter((x) => x.milestone === m.id && !x.gap_reason);
+    const gaps=accepted.filter(x=>x.milestone===m.id && x.gap_reason);
     return {
       ...m,
       // Evidence accepted only on its submitter's own assessment does not complete a milestone.
@@ -510,6 +511,7 @@ export async function missionView(env, view) {
           ? "self-reviewed evidence only"
           : "open",
       accepted_evidence: evidence,
+      gaps,
     };
   });
   return {
@@ -615,7 +617,7 @@ export async function missionList(env, results) {
     const evidence = await all(
       env,
       `SELECT DISTINCT json_extract(v.body,'$.content.milestone.id') AS m FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision
-       WHERE e.target=? AND v.kind='investigation' AND json_extract(v.body,'$.content.milestone.id') IS NOT NULL
+       WHERE e.target=? AND v.kind='investigation' AND json_extract(v.body,'$.content.gap') IS NULL AND json_extract(v.body,'$.content.milestone.id') IS NOT NULL
        AND EXISTS(SELECT 1 FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' AND json_extract(d.body,'$.content.basis')<>'self')`,
       q.id,
     );
@@ -780,6 +782,7 @@ export function missionPage(m, a) {
               : "") +
             "</p>" +
             "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Task pack for "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
+            '<p>'+link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:x.evidence[0],gap:"1"}),"Evidence required to report an obstacle")+"</p>"+
             (x.source_fidelity ? "<blockquote>"+esc(x.source_fidelity.quote)+"</blockquote><p>"+link("https://arxiv.org/abs/"+x.source_fidelity.paper,x.source_fidelity.paper)+" · "+esc(x.source_fidelity.file)+" · byte "+esc(String(x.source_fidelity.offset))+"</p>" : "") +
             (x.formal_challenge
               ? "<details><summary>Exact Lean theorem for this milestone</summary><pre>" +
@@ -788,6 +791,7 @@ export function missionPage(m, a) {
                 esc(x.formal_challenge.sha256) + "</code></p><p>Toolchain <code>" +
                 esc(x.formal_challenge.toolchain_image) + "</code></p></details>"
               : "") +
+            (x.gaps?.length ? "<p>Confirmed obstacles</p><ul>"+x.gaps.map(g=>"<li>"+link("/records/"+url(g.id),g.title)+"</li>").join("")+"</ul>" : "")+
             (x.accepted_evidence.length
               ? "<ul>" +
                 x.accepted_evidence

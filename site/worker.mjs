@@ -1,3 +1,4 @@
+import {gapFields,gapScriptIntegrity} from "./gap-return.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
@@ -975,8 +976,9 @@ async function site(req, env, ctx) {
       sp.get("record") ||
       (await query(env, "questions", sp)).results[0]?.id;
     insist(id, "Choose a record", 404);
-    const r =
-      id === "new" ? null : (await query(env, "records/" + url(id), sp)).record;
+    const revision=old.target?.revision || sp.get("revision");
+    insist(!revision || /^[0-9a-f]{64}$/.test(revision),"Invalid target revision");
+    const r = id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
     const following = await all(
       env,
       "SELECT r.id,r.title,r.kind,r.seq,EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=r.id AND q.revision=r.revision) AS needs_review FROM followers f JOIN heads h ON h.id=f.record JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE f.account=? ORDER BY r.seq DESC LIMIT 50",
@@ -1044,13 +1046,13 @@ async function site(req, env, ctx) {
                       '<option value="' +
                       k +
                       '"' +
-                      (old.milestone?.evidence_kind === k ? " selected" : "") +
+                      ((old.milestone?.evidence_kind || sp.get("evidence_kind")) === k ? " selected" : "") +
                       ">" +
                       esc(label) +
                       "</option>",
                   )
                   .join("") +
-                "</select></label>"
+                "</select></label>"+gapFields(old.gap)
               : "") +
             field("title", "Title", false, old.title || "") +
             field(
@@ -1082,7 +1084,7 @@ async function site(req, env, ctx) {
             field("limits", "Limits", true, old.limits || "") +
             field("next", "Next inference", true, old.next_inference || "") +
             '<label for="builds_on">Earlier Atlas results this builds on <span class=dim>one record ID per line, for example an accepted proof</span></label><textarea id="builds_on" name="builds_on">' +
-            esc((old.builds_on || []).map((x) => x.id).join("\n")) +
+            esc((old.builds_on || []).map((x) => x.id).join("\n") || sp.get("builds_on") || "") +
             "</textarea>" +
             field(
               "assistance",
@@ -1175,6 +1177,7 @@ async function site(req, env, ctx) {
                 : ""),
           )
           .join(""),
+      200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src '"+gapScriptIntegrity+"'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"},
     );
   }
   if (p === "/review-desk") {
@@ -1257,6 +1260,8 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
+                        field("gap_test","Record the result of your test. "+d.proposal.gap.review_test,true) : "")+
                       (a.role==="reviewer" && needsComparison(d.proof_opening)
                         ? hidden("readback_sha256",d.proof_opening_sha)+(d.proof_opening.some(c=>c.prior_search) ?
                           '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+(d.proof_opening.some(c=>c.fidelity_sha256)

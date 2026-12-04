@@ -4,7 +4,7 @@ import { all, first, insist } from "./record.mjs";
 const open = ["received", "screening", "review"];
 
 export function missionEvidence(draft) {
-  return open.includes(draft.status) &&
+  return open.includes(draft.status) && !draft.proposal.gap &&
     (draft.proposal.mode === "mission" || Boolean(draft.proposal.milestone));
 }
 
@@ -49,7 +49,7 @@ export async function reviewQueue(env, account, desk = false) {
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?) OR EXISTS (SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
-      AND (?=0 OR ((json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object')
+      AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object')
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
       +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, ...status,

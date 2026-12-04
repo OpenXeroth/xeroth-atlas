@@ -1,8 +1,9 @@
 import {technicalReturn} from "./technical-return.mjs";
+import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {priorQualification} from "./worked-instance.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
-import { milestonePack } from "./milestone-pack.mjs";
+import { gapPack, milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { openingForAcceptance } from "./proof-opening.mjs";
@@ -219,10 +220,19 @@ async function prepared(env, d, a) {
     );
     const pack = await milestonePack(target,milestone.id,milestone.evidence_kind);
     insist(!d.pack_sha256 || d.pack_sha256===pack.sha256,"The fixed task pack differs from this submission",409);
-    if(milestone.evidence_kind==="lean_proof")
+    const fixed=target.content.mission?.milestones.find(m=>m.id===milestone.id)?.formal_challenge;
+    const gap=await gapReturn(d,milestone,Boolean(fixed));
+    if (gap) {
+      const contract=await gapPack(pack);
+      insist(!d.gap_pack_sha256 || d.gap_pack_sha256===contract.sha256,"The fixed gap pack has changed",409);
+      fields.gap={...gap,pack_sha256:contract.sha256};
+      if (passage && gap.evidence.passage) insist(JSON.parse(d.source_passage).quote===gap.evidence.passage,"The gap quotation differs from the verified source passage");
+    }
+    if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
     fields.milestone = {...milestone,pack};
   } else {
+    insist(!d.gap_reason,"Gap evidence requires a mission milestone");
     insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
   return { target, fields, files };
@@ -693,7 +703,14 @@ export async function action(req, env, path, d, ctx) {
         }
       }
     }
+    const gap=JSON.parse(draft.proposal).gap;
+    let gapCheck;
+    if (gap && a.role==="reviewer") {
+      insist(d.gap_sha256===gap.sha256,"Inspect the current version of the gap evidence",409);
+      gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
+    }
     const body = canonical({
+      ...(gapCheck ? {gap_check:gapCheck} : {}),
       ...(comparison ? {readback_comparison:comparison} : {}),
       disclosure,
       reason: words(d.reason, "assessment"),
@@ -805,7 +822,8 @@ export async function action(req, env, path, d, ctx) {
     }
     round.proof_opening=opening;
   }
-  const proofReceipt = await requiredProof(env,draft,f);
+  if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
+  const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;
     if (f.milestone?.evidence_kind==="lean_proof") {
@@ -925,6 +943,7 @@ export async function action(req, env, path, d, ctx) {
       limits: f.limits,
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
+      ...(f.gap ? {gap:f.gap} : {}),
     },
   );
   let base = null;
@@ -988,6 +1007,7 @@ export async function action(req, env, path, d, ctx) {
       reasons: reason,
     },
   );
+  insist(!f.gap || !d.disposition,"A confirmed obstacle leaves the scientific question open",409);
   const outcome = d.disposition
     ? await questionReview(
         env,
