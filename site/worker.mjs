@@ -33,6 +33,7 @@ export { AtlasWriter } from "./native-store.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
 import { privateRecovery } from "./private-recovery.mjs";
+import { qualification } from "./referee-qualification.mjs";
 import { refereeIdentity, refereeReturn, refereeReturnPath } from "./referee-identity.mjs";
 import { reviewQueue } from "./review-queue.mjs";
 import { privateFile } from "./attachments.mjs";
@@ -223,6 +224,11 @@ async function site(req, env, ctx) {
     if (p === "/internal/observe") return json(await observe(env));
     await flush(env);
     return json(await cp());
+  }
+  if (p === "/review-desk/qualification") {
+    const a = await account(req,env);
+    if (!a && req.method === "GET") return page("Numerical referee qualification",login());
+    return qualification(req,env,a);
   }
   if (p === "/review-desk/identity") {
     const a = await account(req,env);
@@ -1054,7 +1060,7 @@ async function site(req, env, ctx) {
           "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
-    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/review-desk/identity","Referee identity verification"));
+    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
     const drafts = await reviewQueue(env, a, true);
     const questionPage =
       a.role === "editor"
@@ -1086,6 +1092,7 @@ async function site(req, env, ctx) {
     return page(
       "Review desk",
       heading("Review desk") +
+        link("/review-desk/qualification","Qualify to check pooled counts") +
         (a.role === "reviewer" && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
           .map(
