@@ -1,3 +1,4 @@
+import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
@@ -757,6 +758,7 @@ export async function action(req, env, path, d, ctx) {
     ...(adjudicated ? {senior_commitment:senior.id} : {}),
   } : null;
   const f = JSON.parse(draft.proposal);
+  await checkMissionAwardLimits(env,draft,f);
   const proofReceipt = await requiredProof(env,draft,f);
   if (proofReceipt) round.kernel_replay=proofReceipt;
   if (f.numerical_receipt) round.numerical_receipt=f.numerical_receipt;
