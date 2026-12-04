@@ -58,7 +58,7 @@ import legacy from "../examples/legacy-routes.json";
 import { privateRecovery } from "./private-recovery.mjs";
 import { qualification } from "./referee-qualification.mjs";
 import { refereeIdentity, refereeReturn, refereeReturnPath } from "./referee-identity.mjs";
-import { reviewQueue } from "./review-queue.mjs";
+import { reviewPage } from "./review-queue.mjs";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
@@ -433,7 +433,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/api/v1/desk/queue") {
     const a = await account(req, env);
-    return json({ results: await reviewQueue(env, a) });
+    return json(await reviewPage(env, a, false, sp.get("after") || "", Number(sp.get("limit") ?? 50)));
   }
   if (p === "/certificates" || p === "/api/v1/certificates") return certificateRegister(req,env);
   const certificate = /^\/api\/v1\/certificates\/([a-f0-9]{64})\/manifest[.]json$/.exec(p);
@@ -1251,7 +1251,7 @@ async function site(req, env, ctx) {
           link("/history/review-desk", "Open the case review desk"),
       );
     if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
-    const drafts = await reviewQueue(env, a, true);
+    const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
     const questionPage =
       a.role === "editor"
         ? await query(
@@ -1376,6 +1376,7 @@ async function site(req, env, ctx) {
               "</section>",
           )
           .join("") +
+        (nextDraft ? link("/review-desk?draft_after="+url(nextDraft)+(sp.has("after") ? "&after="+url(sp.get("after")) : ""), "More assigned submissions") : "") +
         (a.role === "editor"
           ? "<h2>Review research questions</h2>" +
             questionPage.results
@@ -1408,7 +1409,7 @@ async function site(req, env, ctx) {
               .join("") +
             (questionPage.next
               ? link(
-                  "/review-desk?after=" + url(questionPage.next),
+                  "/review-desk?after=" + url(questionPage.next) + (sp.has("draft_after") ? "&draft_after="+url(sp.get("draft_after")) : ""),
                   "More research questions",
                 )
               : "")

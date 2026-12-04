@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { reviewQueue, missionReader } from "./review-queue.mjs";
+import { reviewPage, missionReader } from "./review-queue.mjs";
 import { appointSenior, adjudicate } from "./senior-review.mjs";
 import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
 import { recuse } from "./review-recusal.mjs";
 import { sealReview } from "./referee-round.mjs";
 import { canonical, sha } from "./record.mjs";
 import { privateFile } from "./attachments.mjs";
+
+const reviewQueue = async (...args) => (await reviewPage(...args)).results;
 
 test("HTML and API expose only the reader's assessment and omit author metadata", async () => {
   const db = new DatabaseSync(":memory:");
@@ -41,6 +43,19 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   const reader = {id:"machine", role:"mission_reader"};
   const proposal = {mode:"mission",credit:"Author Name",proposed_by:{name:"Author Name"},artifacts:[{sha256:"h"}]};
   const add = (id, owner, status, proposal) => db.prepare("INSERT INTO drafts VALUES(?,?,'n',?,?, 'operator notes')").run(id,owner,status,JSON.stringify(proposal));
+  // Keep the old desk busy while walking beyond its original 50-submission ceiling.
+  const backlog = Array.from({length:65},()=>crypto.randomUUID());
+  for(const id of backlog)add(id,"author","received",proposal);
+  add(crypto.randomUUID(),"author","received",{mode:"correction"});
+  const firstPage=await reviewPage(env,reader);
+  assert.deepEqual(firstPage.results.map(r=>r.id),backlog.slice(0,50));
+  assert.equal(firstPage.next,backlog[49]);
+  db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(firstPage.next);
+  const lastPage=await reviewPage(env,reader,false,firstPage.next);
+  assert.deepEqual(lastPage.results.map(r=>r.id),backlog.slice(50));
+  assert.equal(lastPage.next,null);
+  await assert.rejects(reviewPage(env,reader,false,"",51),{status:400});
+  db.exec("DELETE FROM drafts");
   add("m","author","received",proposal);
   add("own","reviewer","received",{mode:"correction"});
   add("closed","author","closed",proposal);
