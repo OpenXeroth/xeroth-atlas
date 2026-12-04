@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { registerControl } from "./review-controls.mjs";
 import { drawRounds, sealReview } from "./referee-round.mjs";
 import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
+import {adjudicate} from "./senior-review.mjs";
 import { sha } from "./record.mjs";
 
 test("a missed private control freezes assignments until a fresh ten-item field check passes",async()=>{
@@ -40,9 +41,22 @@ test("a missed private control freezes assignments until a fresh ten-item field 
     assert.equal(active(),count);
     return sealReview(env,item,{id:"peer"},{basis:"independent_person"},other);
   }
+  // These assignments already existed when the reviewer missed a different control.
+  const pending=await draft("already-assigned"), delivered=await draft("already-sealed");
+  const peerReport=await sealReview(env,pending,{id:"peer"},{basis:"independent_person"},"accept");
+  const readerReport=await sealReview(env,delivered,{id:"reader"},{basis:"independent_person"},"reject");
+  const senior=await draft("pending-senior");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'reader',?,'fixture','2000-01-01')").run(senior.id,senior.nonce,field);
   const sentinel=await draft("contradicted","monitor","reject");
   await pair(sentinel,"accept","reject");
   assert.equal(active(),1);
+  const retained=db.prepare("SELECT reviewer,commitment FROM referee_assignments WHERE draft=? ORDER BY reviewer").all(pending.id);
+  assert.deepEqual(retained.map(r=>[r.reviewer,r.commitment]),[["peer",peerReport.data.assessment]]);
+  assert.equal(db.prepare("SELECT commitment FROM referee_assignments WHERE draft=? AND reviewer='reader'").get(delivered.id).commitment,readerReport.data.assessment);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM senior_reviews WHERE draft=?").get(senior.id).n,0);
+  await assert.rejects(sealReview(env,pending,{id:"reader"},{basis:"independent_person"},"accept"),{status:403});
+  await assert.rejects(adjudicate(env,senior,{id:"reader"},{basis:"independent_person",disclosure:"fixture"},"accept"),{status:409});
+
   assert.throws(()=>db.exec("UPDATE drafts SET status='accepted' WHERE id='contradicted'"),/Training submission|verdicts conflict/);
   assert.throws(()=>db.exec("UPDATE drafts SET nonce='changed' WHERE id='contradicted'"),/frozen/);
   const ordinary=await draft("normal");

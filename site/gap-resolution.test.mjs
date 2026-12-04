@@ -21,7 +21,7 @@ test("an accepted resolution keeps the first award and attributes a refutation o
   await assert.rejects(resolutionFields(env,target,m,{}),{status:409});
   const res=await resolutionFields(env,target,m,{gap_outcome:"refuted",gap_explanation:"The original file already contains the inputs.",gap_evidence:"https://example.org/archive/1"});
   await retainParties(env,res.gap);
-  assert.deepEqual(db.prepare("SELECT account FROM original_gap_parties ORDER BY account").all().map(r=>r.account),["author","one","senior"]);
+  assert.deepEqual(db.prepare("SELECT account FROM original_gap_parties ORDER BY account").all().map(r=>r.account),["author","one","senior","two"]);
   assert.deepEqual((await refutationWrites(env,{...res,outcome:"supplied"}))("new"),[]);
   await env.DB.batch((await refutationWrites(env,res))("new"));
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM gap_refutations WHERE resolution='new'").get().n,3);

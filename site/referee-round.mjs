@@ -1,3 +1,4 @@
+import {installStandingRelease,suspendedSeat} from "./review-standing.mjs";
 import {partiesTable} from "./gap-resolution.mjs";
 import {returnGateTable} from "./technical-return.mjs";
 import { recusals } from "./review-recusal.mjs";
@@ -36,7 +37,8 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v4
 export async function prepareRounds(env) {
   await prepareControls(env);
   await sql(env,recusals).run();
-  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await installStandingRelease(env);
 }
 
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
@@ -103,7 +105,7 @@ export async function sealReview(env, draft, account, fields, verdict) {
     AND d.status IN ('received','screening','review') AND a.role='reviewer' AND a.disabled=0)`;
   const results = await env.DB.batch([
     sql(env, `UPDATE referee_assignments SET body=?,salt=?,commitment=?
-      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live}`, body, salt, commitment, ...key),
+      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live} AND NOT (${suspendedSeat("referee_assignments")})`, body, salt, commitment, ...key),
     sql(env, `UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')
       AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=drafts.id AND revision=drafts.nonce AND commitment=?)`, draft.id,draft.nonce,commitment),
     // No assessment enters the editorial or finance views until both reports are committed.
