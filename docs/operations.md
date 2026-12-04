@@ -157,3 +157,9 @@ The current formal-name index is built from the Git-verified index shards for ea
 When the two sealed verdicts disagree, the operator can appoint an independent reviewer with a documented record in the submission’s field. Using the native operator client, post `draft`, `revision`, `reviewer`, `field` and `standing` to `/internal/native/senior-review`. The reviewer needs a verified Stripe identity in the deployment’s mode, an active reviewer appointment and no prior assessment of that revision. The field must match the submitted mission or its pinned record. A test verification is eligible only on a restricted test deployment.
 
 The senior reviewer opens the normal review desk, reads each original report and the evidence, and records an independent decision with reasons and a disclosure. An accepted public decision retains the two original commitments and the senior commitment. The private backup retains the appointment, reports and salts. Production adjudication requires a genuinely verified and appointed person.
+
+## Rehearse certificate issuance on Base Sepolia
+
+From `site`, run `node finance/rehearse-certificates.mjs` using the existing Base Sepolia deployment and relay identities. It creates separate test wallets for recording, claiming and receiving the transfer. Its private transaction journal under the operator's existing test-network configuration permits exact signed-transaction replay after an interruption. Keep this journal outside the repository.
+
+The [public test receipts](../examples/certificate-sepolia.json) cover one synthetic result. It was recorded, claimed by signature, transferred and corrected. Its original issue revision remains visible after the correction. A repeated run read back the same receipts. The test uses test ether and gives no scientific credit. The native acceptance, eligibility screening and company signer custody still have to be qualified together before mainnet issuance.
