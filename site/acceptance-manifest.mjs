@@ -1,0 +1,58 @@
+import { all, canonical, first, hex, insist, pin, sha } from "./record.mjs";
+
+const selection = `SELECT c.contribution,c.draft_revision,c.publication,p.seq,r.body AS result,
+    v.body AS decision FROM contribution_certificates c JOIN publications p ON p.id=c.publication
+    JOIN revisions r ON r.id=c.record AND r.revision=c.revision AND r.seq=p.seq
+    JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
+    AND json_extract(v.body,'$.content.target.id')=r.id
+    AND json_extract(v.body,'$.content.target.revision')=r.revision`;
+
+async function checkedRecord(body) {
+  const record = JSON.parse(body);
+  const {revision,...payload} = record;
+  insist(await sha(canonical(payload)) === revision, "Accepted record fingerprint differs", 503);
+  return record;
+}
+
+export async function acceptanceManifest(row) {
+  const result = await checkedRecord(row.result);
+  const decision = await checkedRecord(row.decision);
+  const content = result.content;
+  const round = decision.content.referee_round;
+  insist(round?.verdict === "accept" && round.revision === row.draft_revision &&
+    round.commitments?.length === 2 && round.commitments.every(hex) &&
+    new Set(round.commitments).size === 2 && (!round.senior_commitment || hex(round.senior_commitment)) &&
+    decision.content.target.id === result.id && decision.content.target.revision === result.revision,
+    "Accepted revision has no matching sealed decision",503);
+  const artifacts = content.artifacts.filter(a=>a.purpose === "proof").map(a=>({sha256:a.sha256,bytes:a.bytes}));
+  const manifest = {
+    schema:"atlas.acceptance/1", contribution:row.contribution, publication:row.publication,
+    result:pin(result), decision:pin(decision), accepted_at:decision.content.created_at,
+    claim_sha256:await sha(content.body), sources:content.sources,
+    prior_work_sources:content.opportunity?.prior_work_search?.sources || [],
+    proofs:artifacts, formal_environment:content.formal?.environment || null,
+    verdict:round.verdict, referee_commitments:round.commitments,
+    senior_commitment:round.senior_commitment || null,
+    supersedes:content.supersedes,
+  };
+  const bytes = canonical(manifest);
+  return {manifest, bytes, digest:await sha(bytes)};
+}
+
+const installed = env => first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'");
+export async function releaseAcceptances(env, publication) {
+  if (!await installed(env)) return [];
+  const rows = await all(env,selection+" WHERE c.publication=? ORDER BY c.contribution",publication);
+  const count = await first(env,"SELECT count(*) AS n FROM contribution_certificates WHERE publication=?",publication);
+  insist(rows.length===count.n && new Set(rows.map(r=>r.contribution)).size===count.n,
+    "Acceptance is missing its unique public decision",503);
+  return Promise.all(rows.map(acceptanceManifest));
+}
+
+export async function publicAcceptance(env,contribution) {
+  insist(await installed(env),"Unknown certificate contribution",404);
+  const rows=await all(env,selection+" WHERE c.contribution=?",contribution);
+  insist(rows.length,"Unknown certificate contribution",404);
+  insist(rows.length===1,"Ambiguous acceptance decision",503);
+  return acceptanceManifest(rows[0]);
+}

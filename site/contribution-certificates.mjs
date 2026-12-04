@@ -37,13 +37,12 @@ export async function appointField(env, data) {
 // to the owner of this independently accepted submission, even without a connected wallet.
 export async function contributionAward(env,draft,record,round) {
   const mode=identityMode(env);
-  if (!round || !mode || !record.content.field) return () => [];
+  const none = {contribution:null, write:() => []};
+  if (!round || !mode || !record.content.field) return none;
   await prepareCertificates(env);
   const contribution=await sha("atlas:accepted-contribution:"+draft.id);
   const field=record.content.field;
-  return publication=>[sql(env,`INSERT INTO contribution_certificates
-    SELECT ?,d.owner,d.id,d.nonce,?,?,?,?,? FROM drafts d
-    WHERE d.id=? AND d.nonce=? AND d.status='accepted' AND d.publication=?
+  const eligible = `FROM drafts d WHERE d.id=? AND d.nonce=?
     AND (SELECT COUNT(*) FROM referee_assignments r
       JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.field=? AND f.mode=?
       JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
@@ -56,8 +55,16 @@ export async function contributionAward(env,draft,record,round) {
         JOIN desk_accounts a ON a.id=s.reviewer AND a.role='reviewer' AND a.disabled=0
         JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
         WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
-          AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`,
-    contribution,record.id,record.revision,publication,field,mode,draft.id,draft.nonce,publication,field,mode,field,mode)];
+          AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`;
+  const args=[draft.id,draft.nonce,field,mode,field,mode];
+  if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
+  // A change of standing between the preflight and the transaction makes the
+  // required account NULL and rolls back both the publication and entitlement.
+  return {contribution, write:publication=>[sql(env,`INSERT INTO contribution_certificates
+    (contribution,account,draft,draft_revision,record,revision,publication,field,mode)
+    VALUES(?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?,?,?,?,?,?,?)`,
+    contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode)]};
+
 }
 export async function myCertificates(env,account) {
   insist(account && account.role!=="mission_reader","Sign in to your contribution account",401);

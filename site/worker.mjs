@@ -1,3 +1,4 @@
+import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
 import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
@@ -128,7 +129,7 @@ const login = (record = "") =>
     "Sign in",
   );
 const archivePath =
-  /^(channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
+  /^(certificates\/sha256\/[a-f0-9]{64}\.json|channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
 async function archive(req, env, key) {
   insist(archivePath.test(key), "Unknown archive path", 404);
   const o = await env.ARCHIVE.get(key);
@@ -375,14 +376,20 @@ async function site(req, env, ctx) {
     const a = await account(req, env);
     return json({ results: await reviewQueue(env, a) });
   }
-  if (p === "/my-certificates") {
+  const certificate = /^\/api\/v1\/certificates\/([a-f0-9]{64})\/manifest[.]json$/.exec(p);
+  if (certificate) {
+    const receipt = await publicAcceptance(env,certificate[1]);
+    return new Response(receipt.bytes,{headers:{"content-type":"application/json; charset=utf-8",
+      "x-atlas-sha256":receipt.digest,"cache-control":"no-cache"}});
+  }
+  if (p === "/my-certificates" || p === "/account/certificates") {
     const a=await account(req,env);
     if (!a) return page("Your certificates",heading("Your certificates")+login());
     const rows=await myCertificates(env,a);
     return page("Your certificates",heading("Your certificates")+
       (rows.length ? rows.map(r => "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
         dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Test environment":"Atlas"})+
-        link("/releases/"+r.publication+"/manifest.json","Publication receipt")+"</section>").join("") :
+        link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+link("/releases/"+r.publication+"/manifest.json","Publication receipt")+"</section>").join("") :
         "<p>You have no accepted contributions with a certificate entitlement.</p>"),200,{"cache-control":"private,no-store"});
   }
   if (p === "/api/v1/desk/certificates") {

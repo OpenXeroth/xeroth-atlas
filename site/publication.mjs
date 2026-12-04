@@ -1,3 +1,4 @@
+import { releaseAcceptances } from "./acceptance-manifest.mjs";
 import {
   canonical,
   bytes,
@@ -28,6 +29,7 @@ export async function publish(
   observations,
   request,
   extra = () => [],
+  contribution = null,
 ) {
   const prior = await first(
     env,
@@ -66,6 +68,7 @@ export async function publish(
     parent: head?.id ?? null,
     software_commit: env.SOFTWARE_COMMIT,
     request,
+    ...(contribution ? {certificate_contributions:[contribution]} : {}),
     changes: rows,
     observations,
   };
@@ -188,11 +191,21 @@ export async function flush(env) {
       new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip")),
     ).text();
     insist(logical === lines, "Archive chunk contents differ", 503);
+    const acceptances = [];
+    const owed = event.certificate_contributions ? await releaseAcceptances(env,p.id) : [];
+    insist(canonical(owed.map(r=>r.manifest.contribution))===canonical(event.certificate_contributions || []),
+      "Certificate entries differ from the committed publication",503);
+    for (const receipt of owed) {
+      const path = "certificates/sha256/" + receipt.digest + ".json";
+      await immutable(env.ARCHIVE,path,receipt.bytes);
+      acceptances.push({contribution:receipt.manifest.contribution,sha256:receipt.digest,path});
+    }
     const manifest = canonical({
       release_id: p.id,
       through_publication: p.seq,
       event,
       chunks: [{ path, bytes: data.byteLength, sha256: await sha(data) }],
+      ...(acceptances.length ? {acceptances} : {}),
       datasets_included: false,
       licences,
     });
