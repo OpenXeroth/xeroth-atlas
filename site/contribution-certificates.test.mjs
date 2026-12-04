@@ -12,17 +12,17 @@ test("only independently qualified work creates an entitlement for the submittin
   db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,role,disabled);
     CREATE TABLE publications(id PRIMARY KEY);
     CREATE TABLE drafts(id PRIMARY KEY,nonce,owner,status,publication);
-    CREATE TABLE referee_assignments(draft,revision,reviewer,commitment,body);
-    CREATE TABLE senior_reviews(draft,revision,reviewer,commitment,body);
+    CREATE TABLE referee_assignments(draft,revision,reviewer,commitment,body,assigned_at);
+    CREATE TABLE senior_reviews(draft,revision,reviewer,commitment,body,assigned_at);
     INSERT INTO desk_accounts VALUES ('author','contributor',0),('first','reviewer',0),('second','reviewer',0);
     INSERT INTO publications VALUES ('publication');
     INSERT INTO drafts VALUES ('draft','draft-revision','author','accepted','publication');
-    INSERT INTO referee_assignments VALUES ('draft','draft-revision','first','one','{"basis":"independent_person"}'),('draft','draft-revision','second','two','{"basis":"independent_person"}');`);
+    INSERT INTO referee_assignments VALUES ('draft','draft-revision','first','one','{"basis":"independent_person"}','9999'),('draft','draft-revision','second','two','{"basis":"independent_person"}','9999');`);
   await prepareCertificates(env);
   for(const reviewer of ["first","second"]){
     const application={reviewer,field:"Optics",standing:"Recorded field qualification"};
     await assert.rejects(appointField(env,application),{status:409});
-    db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES (?,'test',?,'now')").run(reviewer,reviewer);
+    db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES (?,'test',?,'2020')").run(reviewer,reviewer);
     await assert.rejects(appointField({...env,STRIPE_IDENTITY_MODE:"live"},application),{status:409});
     await appointField(env,application);
   }
@@ -35,6 +35,10 @@ test("only independently qualified work creates an entitlement for the submittin
   await publish();
   assert.deepEqual(await myCertificates(env,author),[]);
   db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='first'");
+  db.exec("UPDATE referee_assignments SET assigned_at='2000' WHERE reviewer='first'");
+  await publish();
+  assert.deepEqual(await myCertificates(env,author),[]);
+  db.exec("UPDATE referee_assignments SET assigned_at='9999' WHERE reviewer='first'");
   await publish();
   const [owed]=await myCertificates(env,author);
   assert.equal(owed.revision,record.revision);

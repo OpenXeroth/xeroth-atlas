@@ -49,12 +49,14 @@ export async function contributionAward(env,draft,record,round) {
       JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
       JOIN referee_identity i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
       WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner
+        AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
         AND json_extract(r.body,'$.basis')='independent_person')=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?
         JOIN desk_accounts a ON a.id=s.reviewer AND a.role='reviewer' AND a.disabled=0
         JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
-        WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL AND json_extract(s.body,'$.verdict')='accept'))`,
+        WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
+          AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`,
     contribution,record.id,record.revision,publication,field,mode,draft.id,draft.nonce,publication,field,mode,field,mode)];
 }
 export async function myCertificates(env,account) {
