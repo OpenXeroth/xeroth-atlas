@@ -295,6 +295,13 @@ def verify_proof_opening(opening, milestones):
         raise ValueError("Mission theorem preflight fingerprint differs")
     observed = set()
     for check in checks:
+        reading = check.get("blind_readback")
+        if reading and (reading["protocol"] != "atlas.blind-arithmetic-readback/1"
+                        or reading["instructions_sha256"] != "7ef062044a8b9a949ee2ddf42226f0f8a4299103a0a6ecf8d194b6cdf30c24aa"
+                        or digest(reading["declaration"].encode()) != reading["declaration_sha256"]
+                        or (reading["status"] == "read" and set(reading["report"]) !=
+                            {"reading", "assumptions", "conclusion", "limits"})):
+            raise ValueError("Blinded declaration or reading differs from its receipt")
         milestone = fixed[check["milestone"]]
         theorem = milestone.get("formal_challenge")
         if (check["status"] != "closure_unestablished" or milestone["id"] in observed

@@ -566,6 +566,88 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                      "blind_readback": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "protocol": {
+                            "const": "atlas.blind-arithmetic-readback/1"
+                          },
+                          "model": {
+                            "const": "gemini-4-hydrogen"
+                          },
+                          "status": {
+                            "enum": [
+                              "read",
+                              "unusable_response"
+                            ]
+                          },
+                          "declaration": {
+                            "type": "string",
+                            "maxLength": 16384
+                          },
+                          "declaration_sha256": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                          },
+                          "instructions_sha256": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                          },
+                          "report": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "reading",
+                              "assumptions",
+                              "conclusion",
+                              "limits"
+                            ],
+                            "properties": {
+                              "reading": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2400
+                              },
+                              "assumptions": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2400
+                              },
+                              "conclusion": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2400
+                              },
+                              "limits": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2400
+                              }
+                            }
+                          }
+                        },
+                        "required": [
+                          "protocol",
+                          "model",
+                          "status",
+                          "declaration",
+                          "declaration_sha256",
+                          "instructions_sha256"
+                        ],
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "read"
+                            }
+                          }
+                        },
+                        "then": {
+                          "required": [
+                            "report"
+                          ]
+                        }
+                      },
                       "milestone": {
                         "type": "string"
                       },
