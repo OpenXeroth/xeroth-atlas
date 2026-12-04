@@ -1,3 +1,4 @@
+import {publishErrorReviewCredits} from "./error-review-service.mjs";
 import {enableScienceDecisions,isStandaloneScience,settleScienceDecisions} from "./science-decision.mjs";
 import {recordPairAudit} from "./referee-draws.mjs";
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
@@ -848,10 +849,11 @@ export async function action(req, env, path, d, ctx) {
       }
       const fields=JSON.parse(body);
       const source=readingReviewed(proposal,fields);
-      const sealed=await sealReview(env,draft,a,fields,d.verdict,source);
+      const sealed=await sealReview(env,draft,a,fields,d.verdict,source,proposal.error_report);
       if(automatic || claim || readingTest)ctx.waitUntil((async()=>{
         if(automatic)await processScienceDecisions(env,ctx,draft.id);
         if(claim || readingTest)await publishReadingCredits(env,draft.id);
+        if(proposal.error_report)await publishErrorReviewCredits(env,draft.id);
         await flush(env);
       })());
       return sealed;

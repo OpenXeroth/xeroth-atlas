@@ -1,0 +1,11 @@
+{
+  "version": "atlas.error-review/1",
+  "task_type": 19,
+  "title": "Independently assess a scientific error report",
+  "requirements": [
+    "Inspect the exact contested passage and independently check the report's evidence. Record the strongest alternative explanation and your check for prior reports.",
+    "Seal whether the report is confirmed, refuted, unresolved or duplicates an earlier report. Each assigned reviewer can earn a separate certificate for a completed assessment.",
+    "A reviewer can earn one award for the same reported issue. Passing a planted fault earns none.",
+    "The receipt links to the original scientific revision. The private report, assessment, verdict and other referee stay in the desk."
+  ]
+}

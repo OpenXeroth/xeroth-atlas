@@ -1,3 +1,4 @@
+import {errorReviewPack,publishErrorReviewCredits} from "./error-review-service.mjs";
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
@@ -284,6 +285,7 @@ async function site(req, env, ctx) {
     if (p === "/internal/observe") return json(await observe(env));
     await processScienceDecisions(env,ctx);
     await publishReadingCredits(env);
+    await publishErrorReviewCredits(env);
     await flush(env);
     return json(await cp());
   }
@@ -308,6 +310,7 @@ async function site(req, env, ctx) {
     return json(await query(env,"scientific-corrections",sp));
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
+  if(p==="/api/v1/task-packs/error-review" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReviewPack());
   if(p==="/api/v1/task-packs/reading-review" && ["GET","HEAD"].includes(req.method))return Response.json(await readingReviewPack(Number(sp.get("task_type"))));
   if(p==="/api/v1/task-packs/measurement" && ["GET","HEAD"].includes(req.method))return Response.json(await measurementPack());
   if(p==="/api/v1/task-packs/explanation" && ["GET","HEAD"].includes(req.method))return Response.json(await explanationPack());
@@ -1417,7 +1420,7 @@ async function site(req, env, ctx) {
                       (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
                         field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
                         field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+
+                      (a.role==="reviewer" && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+link("/api/v1/task-packs/error-review","Read the independent error referee instructions (task 19)") +
                         '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
                         field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
                       (a.role==="reviewer" && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>A completed reading review can earn its own certificate whether you accept or reject. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
@@ -1710,6 +1713,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => flush(env)));
   },
 };
