@@ -23,6 +23,9 @@ export async function mcp(req, env) {
   const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" });
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
+  const size=z.number().int().min(1).max(100).optional();
+  const position=z.union([z.number().int().nonnegative().safe(),z.string().regex(/^[0-9]{1,16}$/)]).optional();
+  const cataloguePage={after:z.string().max(256).optional(),snapshot:position,limit:size};
   const reads = {
     search_aether: [
       {
@@ -66,18 +69,18 @@ export async function mcp(req, env) {
       { q, after: z.string().optional(), snapshot: z.string().optional() },
       "library",
     ],
-    search_atlas: [{ q, kind: q, field: q }, "records"],
-    find_questions: [{ q, disposition: q }, "questions"],
+    search_atlas: [{ q, kind: q, field: q, ...cataloguePage }, "records"],
+    find_questions: [{ q, disposition: q, ...cataloguePage }, "questions"],
     get_record: [{ id }, "records/:id"],
     get_question_brief: [{ id }, "questions/:id/brief"],
     get_dependencies: [
-      { id, direction: z.enum(["in", "out"]).optional() },
+      { id, direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
       "records/:id/relations",
     ],
-    get_changes: [{}, "changes"],
-    find_work: [{ q, disposition: q }, "questions"],
+    get_changes: [{before:position,limit:size}, "changes"],
+    find_work: [{ q, disposition: q, ...cataloguePage }, "questions"],
     get_task_brief: [{ id }, "questions/:id/brief"],
-    search_catalogue: [{ q }, "records"],
+    search_catalogue: [{ q, ...cataloguePage }, "records"],
   };
   reads.search_collections = reads.search_aether;
   reads.read_collection = reads.read_aether_collection;
@@ -85,8 +88,8 @@ export async function mcp(req, env) {
     { q, group: q, after: q, snapshot: q },
     "cloud-collections",
   ];
-  reads.find_investigations = [{ q }, "investigations"];
-  reads.find_missions = [{ q, disposition: q, after: q }, "missions"];
+  reads.find_investigations = [{ q, ...cataloguePage }, "investigations"];
+  reads.find_missions = [{ q, disposition: q, ...cataloguePage }, "missions"];
   reads.get_mission = [{ id }, "missions/:id"];
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
   for (const [name, [schema, path]] of Object.entries(reads))
@@ -164,33 +167,20 @@ export async function mcp(req, env) {
                       path.replace(":id", encodeURIComponent(args.id || "")),
                       new URLSearchParams(args),
                     );
-        if (
-          ["search_atlas", "search_catalogue"].includes(name) &&
-          !args.field &&
-          (!args.kind || ["statement", "definition"].includes(args.kind))
-        ) {
-          value.collections = await corpus(
-            env,
-            new URLSearchParams({ q: args.q || "" }),
-          );
-          value.aether = value.collections;
-          value.formalpedia = await librarySearch(
-            env,
-            new URLSearchParams({ ...args, limit: "10" }),
-          );
+        // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
+        // Add cross-catalogue suggestions only on the initial native page.
+        if (["search_atlas", "search_catalogue"].includes(name) && !args.after) {
+          const terms=new URLSearchParams({q:args.q || ""});
+          value.collections=await corpus(env,terms);
+          if(!args.field && (!args.kind || ["statement","definition"].includes(args.kind))){
+            value.aether=value.collections;
+            value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
+          }
         }
-        if (name === "find_investigations")
-          value = {
-            ...value,
-            research_studies: await studies(env, new URLSearchParams(args)),
-          };
+        if (name === "find_investigations" && !args.after)
+          value = {...value,research_studies:await studies(env,new URLSearchParams({q:args.q||""}))};
         if (name === "find_work")
-          value = { ...value, tasks: findTasks(new URLSearchParams(args)) };
-        if (name === "search_atlas" || name === "search_catalogue")
-          value = {
-            ...value,
-            collections: await corpus(env, new URLSearchParams(args)),
-          };
+          value = {...value,tasks:args.after ? [] : findTasks(new URLSearchParams(args))};
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: value,
