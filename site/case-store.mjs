@@ -4,7 +4,7 @@ import { insist, canonical, sha } from "./record.mjs";
 
 const schemaQuery = `SELECT type,name,tbl_name,sql FROM sqlite_master
   WHERE sql IS NOT NULL AND substr(tbl_name,1,7) != 'sqlite_'
-  AND substr(tbl_name,1,4) != '_cf_' AND substr(tbl_name,1,14) != 'catalogue_fts_'
+  AND tbl_name != '__miniflare_do_name' AND substr(tbl_name,1,4) != '_cf_' AND substr(tbl_name,1,14) != 'catalogue_fts_'
   ORDER BY type,name`;
 const quote = (s) => '"' + s.replaceAll('"', '""') + '"';
 const tables = (schema) =>

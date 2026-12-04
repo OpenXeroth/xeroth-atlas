@@ -29,7 +29,8 @@ def backup_cases(config, database, bucket, destination=None):
         return [
             r
             for r in rows
-            if not r["tbl_name"].startswith(("_cf_", "sqlite_", "catalogue_fts_"))
+            if r["tbl_name"] != "__miniflare_do_name"
+            and not r["tbl_name"].startswith(("_cf_", "sqlite_", "catalogue_fts_"))
         ]
 
     with tempfile.TemporaryDirectory() as tmp:
