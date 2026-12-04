@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {DatabaseSync} from "node:sqlite";
+import {receiveCalculation,requiredCalculation,calculationImage} from "./calculation-admission.mjs";
+import {technicalReturn} from "./technical-return.mjs";
+import {sha} from "./record.mjs";
+
+test("Milestone calculations require one immutable successful execution of every file on the submitted revision",async()=>{
+  const db=new DatabaseSync(":memory:");
+  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)})})}};
+  db.exec("CREATE TABLE drafts(id PRIMARY KEY,nonce,status,proposal)");
+  const file="a".repeat(64), draft={id:"d",nonce:"c".repeat(64)};
+  const f={milestone:{id:"m1",evidence_kind:"calculation"},target:{id:"t",revision:"b".repeat(64)},artifacts:[{purpose:"calculation",sha256:file}]};
+  db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(draft.id,draft.nonce,JSON.stringify(f));
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  const result={ran:true,exit:0,input_sha256:file,stdout:"3\n",stdout_bytes:2,stdout_sha256:await sha("3\n")};
+  const msg={draft:draft.id,revision:draft.nonce,build:"00000000-0000-0000-0000-000000000001",image:calculationImage,result_sha256:"e".repeat(64),results:[result]};
+  await assert.rejects(receiveCalculation(env,{...msg,results:[]}),{status:409});
+  await assert.rejects(receiveCalculation(env,{...msg,image:"floating"}));
+  const saved=await receiveCalculation(env,msg);
+  assert.deepEqual(await receiveCalculation(env,msg),saved);
+  assert.equal((await requiredCalculation(env,draft,f)).digest,saved.digest);
+  await assert.rejects(receiveCalculation(env,{...msg,results:[{...result,exit:7}]}),{status:409});
+  draft.nonce="8".repeat(64);
+  db.prepare("UPDATE drafts SET nonce=?").run(draft.nonce);
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  await receiveCalculation(env,{...msg,revision:draft.nonce,results:[{...result,exit:7}]});
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  assert.match((await technicalReturn(env,draft)).reason,/calculation/);
+  assert.equal(await requiredCalculation(env,draft,{...f,gap:{}}),null);
+  db.close();
+});

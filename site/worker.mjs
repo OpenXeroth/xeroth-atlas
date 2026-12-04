@@ -7,6 +7,7 @@ import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveOpening } from "./proof-opening.mjs";
 import { receiveProof } from "./proof-admission.mjs";
+import { receiveCalculation } from "./calculation-admission.mjs";
 import { reportedTestPage } from "./reported-test.mjs";
 import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
@@ -193,10 +194,10 @@ async function site(req, env, ctx) {
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
-  if(p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
+  if(p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
     insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Scientific writer unavailable",403);
     await requireGoogleJob(req,env.MILESTONE_PROOF_GOOGLE_SUB,u.origin+p);
-    return json(await (p==="/internal/milestone-proof" ? receiveProof : receiveOpening)(bindings(env),await req.json()));
+    return json(await (p==="/internal/milestone-proof" ? receiveProof : p==="/internal/milestone-calculation" ? receiveCalculation : receiveOpening)(bindings(env),await req.json()));
   }
   const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
   if (ledgerRoute) {
@@ -1292,6 +1293,7 @@ async function site(req, env, ctx) {
               (d.proposal.reading_gap ? link("/api/v1/reading-gaps?paper="+url(d.proposal.reading_gap.paper),"Inspect earlier reading gaps for this paper") : "") +
               (d.proposal.source_claim ? link("/api/v1/source-claims?paper="+url(d.proposal.source_claim.paper),"Inspect previously accepted claims from this paper version") : "") +
               (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+pre(d.proof_opening) : "") +
+              (d.calculation_replay ? "<h3>Isolated calculation output</h3>"+pre(d.calculation_replay) : "") +
               (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+pre(d.proof_replay) : "") +
               (d.round ? "<h3>Assigned referee verdicts</h3>" + dl(d.round) : "") +
               (d.assessment
@@ -1316,6 +1318,7 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
                       (a.role==="reviewer" && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
                         field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+
                         field("reading_prior_search","Which earlier reports did you check for the same gap?",true) : "")+

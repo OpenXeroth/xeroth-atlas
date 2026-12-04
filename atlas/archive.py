@@ -452,6 +452,17 @@ def restore(store, path, release=None):
                     opening = round_.get("proof_opening")
                     if opening is not None:
                         verify_proof_opening(opening, result["mission"]["milestones"])
+                    calculation = round_.get("calculation_replay")
+                    if calculation is not None:
+                        files = sorted(a["sha256"] for a in result["artifacts"] if a["purpose"] == "calculation")
+                        target = calculation["target"]
+                        if (not files or [row["file"] for row in calculation["checks"]] != files
+                                or calculation["revision"] != round_["revision"]
+                                or calculation["milestone"] != result["milestone"]["id"]
+                                or not any(edge["id"] == target["id"] and edge["revision"] == target["revision"]
+                                           and edge["type"] in ("explores", "answers") for edge in result["relations"])
+                                or any(row["status"] != "succeeded" or row["exit"] != 0 for row in calculation["checks"])):
+                            raise ValueError("Calculation replay disagrees with the accepted milestone")
                     if (acceptance["claim_sha256"] != digest(result["body"].encode())
                             or decision["target"] != acceptance["result"]
                             or acceptance["accepted_at"] != decision["created_at"]
@@ -471,6 +482,7 @@ def restore(store, path, release=None):
                             or acceptance.get("gap_return") != round_.get("gap_return")
                             or acceptance.get("prior_proof_qualification") != round_.get("prior_proof_qualification")
                             or acceptance.get("proof_opening") != opening
+                            or acceptance.get("calculation_replay") != calculation
                             or acceptance.get("kernel_replay") != round_.get("kernel_replay")
                             or acceptance["formal_environment"] != result.get("formal", {}).get("environment")
                             or acceptance["prior_work_sources"] != result.get("opportunity", {}).get("prior_work_search", {}).get("sources", [])
