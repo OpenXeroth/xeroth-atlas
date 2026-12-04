@@ -8,6 +8,7 @@ restricted preview with --secrets and --config.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -58,14 +59,19 @@ def main():
     act = lambda name, form, **kw: request("/actions/" + name, form, **kw)  # noqa: E731
     proposer = act("register", {"credit": "Mission exercise proposer"})["personal_key"]
     editor = act("register", {"credit": "Mission exercise checker"})["personal_key"]
-    account = request("/api/v1/account", key=editor)
-    if "STORE_ADMIN_KEY" in secrets_cfg:
-        native_call(str(Path(args.config).resolve()), "role", {"account": account["id"], "role": "editor", "reason": "Disposable mission exercise"})
-    else:
-        subprocess.run(
-            [str(ROOT / "site/node_modules/.bin/wrangler"), "--config", str(Path(args.config).resolve()), "d1", "execute", "DB", "--local",
-             "--command", f"UPDATE desk_accounts SET role='editor' WHERE id='{account['id']}'"],
-            cwd=ROOT / "site", check=True, capture_output=True)
+    def set_role(key, role):
+        account = request("/api/v1/account", key=key)
+        if "STORE_ADMIN_KEY" in secrets_cfg:
+            native_call(str(Path(args.config).resolve()), "role",
+                        {"account": account["id"], "role": role, "reason": "Disposable mission exercise"})
+        else:
+            subprocess.run(
+                [str(ROOT / "site/node_modules/.bin/wrangler"), "--config", str(Path(args.config).resolve()),
+                 "d1", "execute", "DB", "--local", "--command",
+                 f"UPDATE desk_accounts SET role='{role}' WHERE id='{account['id']}'"],
+                cwd=ROOT / "site", check=True, capture_output=True)
+
+    set_role(editor, "editor")
 
     anchor = (
         request("/api/v1/records/" + quote(args.anchor, safe=""))["record"]
@@ -111,6 +117,32 @@ def main():
     item = next(x for x in queue if x["id"] == draft["id"])
     assert item["proposal"]["mode"] == "mission"
     act("decide", {"draft": draft["id"], "decision": "accepted", "reason": "no assessment"}, key=editor, expected=422)
+    referees = [act("register", {"credit": f"Disposable test referee {i}"})["personal_key"] for i in (1, 2)]
+    try:
+        for key in referees:
+            set_role(key, "reviewer")
+        report = {"draft": draft["id"], "basis": "operator", "inspected": "Proposal and anchor record.",
+                  "reason": "First disposable referee report."}
+        act("assess", report, key=referees[0], expected=409)
+        act("assess", {**report, "proposal_sha": "0" * 64}, key=referees[0], expected=409)
+        report["proposal_sha"] = item["nonce"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            receipts = list(pool.map(lambda _: act("assess", report, key=referees[0]), range(2)))
+        assert receipts[0]["assessment"] == receipts[1]["assessment"]
+        act("assess", {**report, "reason": "Replacement opinion."}, key=referees[0], expected=409)
+        other = next(x for x in request("/api/v1/desk/queue", key=referees[1])["results"] if x["id"] == draft["id"])
+        assert other["assessment"] is None
+        second_report = {**report, "reason": "Second disposable referee report."}
+        second = act("assess", second_report, key=referees[1])
+        assert second["assessment"] != receipts[0]["assessment"]
+        for key, own, hidden in [(referees[0], report, second_report), (referees[1], second_report, report)]:
+            page = request("/review-desk", key=key, raw=True).decode()
+            assert own["reason"] in page and hidden["reason"] not in page
+            assert "Your assessment is final for this revision." in page
+    finally:
+        for key in referees:
+            set_role(key, "contributor")
+
     assessed = act("assess", {"draft": draft["id"], "proposal_sha": item["nonce"], "basis": "second_model",
                               "reason": "Well posed; milestones have completion tests.", "inspected": "Proposal and anchor record."}, key=editor)
     accepted = act("decide", {"draft": draft["id"], "proposal_sha": item["nonce"], "assessment": assessed["assessment"],

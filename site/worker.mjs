@@ -1108,15 +1108,17 @@ async function site(req, env, ctx) {
                   ),
                 )
                 .join(" · ") +
-              form(
-                "assess",
-                hidden("draft", d.id) +
-                  hidden("proposal_sha", d.nonce) +
-                  field("reason", "Assessment", true) +
-                  field("inspected", "Evidence inspected", true) +
-                  "<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=second_model>Second-model assessment</option><option value=independent_person>Independent human assessment</option><option value=unknown>Unknown</option></select></label><label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>",
-                "Retain assessment",
-              ) +
+              (a.role === "reviewer" && d.assessment
+                ? "<p>Your assessment is final for this revision.</p>"
+                : form(
+                    "assess",
+                    hidden("draft", d.id) +
+                      hidden("proposal_sha", d.nonce) +
+                      field("reason", "Assessment", true) +
+                      field("inspected", "Evidence inspected", true) +
+                      "<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=second_model>Second-model assessment</option><option value=independent_person>Independent human assessment</option><option value=unknown>Unknown</option></select></label><label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>",
+                    a.role === "reviewer" ? "Submit final assessment for this revision" : "Retain assessment",
+                  )) +
               (a.role === "editor"
                 ? form(
                     "decide",

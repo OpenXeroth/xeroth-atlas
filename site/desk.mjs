@@ -625,7 +625,7 @@ export async function action(req, env, path, d, ctx) {
   }
   insist(["editor", "reviewer"].includes(a.role), "Review role required", 403);
   insist(
-    d.proposal_sha === undefined || d.proposal_sha === draft.nonce,
+    d.proposal_sha === draft.nonce || (a.role === "editor" && d.proposal_sha === undefined),
     "The submitted finding changed; reopen the review",
     409,
   );
@@ -663,15 +663,21 @@ export async function action(req, env, path, d, ctx) {
       credit: a.credit,
     });
     const aid = crypto.randomUUID();
+    const referee = a.role === "reviewer";
+    // The native writer checks and inserts inside the same SQLite transaction.
+    const firstReport = referee
+      ? " AND NOT EXISTS (SELECT 1 FROM assessments s WHERE s.draft=drafts.id AND s.proposal_sha=drafts.nonce AND s.reviewer=?)"
+      : "";
     const assessed = await env.DB.batch([
       sql(
         env,
-        "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')",
+        "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')" + firstReport,
         aid,
         a.id,
         body,
         draft.id,
         draft.nonce,
+        ...(referee ? [a.id] : []),
       ),
       sql(
         env,
@@ -681,6 +687,19 @@ export async function action(req, env, path, d, ctx) {
         aid,
       ),
     ]);
+    if (referee && !assessed[0].meta.changes) {
+      const retained = await first(
+        env,
+        `SELECT s.id,s.body,d.status FROM assessments s JOIN drafts d ON d.id=s.draft
+         WHERE d.id=? AND d.nonce=? AND s.proposal_sha=d.nonce AND s.reviewer=?
+         AND d.status IN ('received','screening','review','revision requested')
+         ORDER BY s.rowid DESC LIMIT 1`,
+        draft.id, draft.nonce, a.id,
+      );
+      insist(retained, "The submission changed", 409);
+      insist(retained.body === body, "Your assessment is already retained for this revision", 409);
+      return { data: { assessment: retained.id, status: retained.status } };
+    }
     insist(assessed[1].meta.changes, "The submission changed", 409);
     return { data: { assessment: aid, status: "review" } };
   }
