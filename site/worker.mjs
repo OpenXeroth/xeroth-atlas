@@ -133,8 +133,8 @@ const choices = (values, selected = "") =>
     )
     .join("");
 const login = (env,record = "") =>
-  heading("Contributor account") + link("/account/passkeys","Sign in with a passkey") +
-  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? link("/account/email","Register with email and a passkey") : "<p>New account enrolment is closed during owner testing.</p>") : form(
+  heading("Contributor account") + "<p>" + link("/account/passkeys","Sign in with a passkey") + "</p>" +
+  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
     "register",
     field("credit", "Public credit") + hidden("record", record),
     "Create contributor account",
