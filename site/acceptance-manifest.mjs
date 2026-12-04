@@ -36,6 +36,7 @@ export async function acceptanceManifest(row) {
     supersedes:content.supersedes,
     ...(round.source_passage_sha256 ? {source_passage_sha256:round.source_passage_sha256} : {}),
     ...(round.numerical_receipt ? {numerical_receipt:round.numerical_receipt} : {}),
+    ...(round.proof_opening ? {proof_opening:round.proof_opening} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
   };
   const bytes = canonical(manifest);

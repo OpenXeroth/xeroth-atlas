@@ -1,0 +1,72 @@
+import { challengeOf } from "./proof-admission.mjs";
+import { canonical, first, hex, insist, sha, sql } from "./record.mjs";
+
+const table = `CREATE TABLE IF NOT EXISTS mission_proof_openings(
+  draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
+  PRIMARY KEY(draft,revision))`;
+
+async function targets(proposal) {
+  const expected = new Map();
+  if (proposal.mode !== "mission") return expected;
+  for (const milestone of proposal.milestones || []) {
+    const template = await challengeOf({content:{mission:proposal}}, {milestone});
+    if (template) expected.set(milestone.id, template);
+  }
+  return expected;
+}
+
+export async function receiveOpening(env,data) {
+  insist(typeof data.draft==="string" && hex(data.revision) && Array.isArray(data.results),"Invalid mission revision or preflight");
+  const draft=await first(env,"SELECT nonce,proposal FROM drafts WHERE id=?",data.draft);
+  insist(draft && draft.nonce===data.revision,"The mission revision changed",409);
+  const expected=await targets(JSON.parse(draft.proposal));
+  insist(expected.size && data.results.length===expected.size,"Provide all fixed milestone target checks",409);
+  const checks=[];
+  for (const row of data.results) {
+    const target=expected.get(row.milestone);
+    insist(target && row.theorem===target.theorem && row.toolchain_image===target.toolchain_image &&
+      row.challenge_sha256===target.challenge_sha256,"Preflight target differs from the proposed statement",409);
+    expected.delete(row.milestone);
+    insist(["closed","closure_unestablished","unsupported_statement"].includes(row.status),"Invalid preflight status",409);
+    const check={milestone:row.milestone,theorem:row.theorem,challenge_sha256:row.challenge_sha256,
+      toolchain_image:row.toolchain_image,status:row.status};
+    if (row.status!=="unsupported_statement") {
+      insist(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.build) && hex(row.result_sha256) && hex(row.candidate_sha256),
+        "Missing preflight execution receipt",409);
+      Object.assign(check,{build:row.build,result_sha256:row.result_sha256,candidate_sha256:row.candidate_sha256});
+    }
+    if (row.status==="closed") {
+      const r=row.receipt;
+      insist(r?.state==="checked" && r.theorem===target.theorem && r.toolchain_image===target.toolchain_image &&
+        r.challenge_sha256===target.challenge_sha256 && r.config_sha256===target.config_sha256 &&
+        (r.trusted_module_sha256??null)===(target.trusted_module_sha256??null) &&
+        hex(r.challenge_export_sha256) && (!target.challenge_export_sha256 || r.challenge_export_sha256===target.challenge_export_sha256) &&
+        hex(r.solution_export_sha256) && canonical(r.kernels)===canonical(["Lean","Nanoda"]) &&
+        typeof row.source==="string" && row.source.length<=20000 && await sha(row.source)===row.candidate_sha256 &&
+        r.solution_sha256===row.candidate_sha256,"Automatic proof does not match the fixed target",409);
+      Object.assign(check,{source:row.source,receipt:r});
+    }
+    checks.push(check);
+  }
+  checks.sort((a,b)=>a.milestone.localeCompare(b.milestone));
+  const body=canonical(checks),digest=await sha(body);
+  await sql(env,table).run();
+  await sql(env,`INSERT INTO mission_proof_openings SELECT id,nonce,?,? FROM drafts
+    WHERE id=? AND nonce=? AND status IN ('received','review','screening') ON CONFLICT DO NOTHING`,body,digest,data.draft,data.revision).run();
+  const stored=await first(env,"SELECT digest FROM mission_proof_openings WHERE draft=? AND revision=?",data.draft,data.revision);
+  insist(stored?.digest===digest,"The preflight changed or the mission has closed",409);
+  return {digest};
+}
+
+export async function openingForAcceptance(env,draft,proposal) {
+  if (!(await targets(proposal)).size) return null;
+  await sql(env,table).run();
+  const row=await first(env,"SELECT body,digest FROM mission_proof_openings WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  insist(row && await sha(row.body)===row.digest,"The fixed theorem awaits its prepublication automation check",409);
+  const checks=JSON.parse(row.body);
+  for (const check of checks) {
+    insist(check.status!=="closed","Standard automation already proves "+check.theorem+". Revise this proposed proving milestone.",409);
+    insist(check.status==="closure_unestablished","The automatic checker could not read the fixed declaration. Revise its statement.",409);
+  }
+  return {sha256:row.digest,checks};
+}
