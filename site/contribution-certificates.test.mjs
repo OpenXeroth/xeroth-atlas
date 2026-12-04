@@ -49,6 +49,12 @@ test("only independently qualified work creates an entitlement for the submittin
   env.DB.batch(withheld.write("publication"));
   assert.equal(db.prepare("SELECT reason FROM reviewed_proof_awards").get().reason,"closed_by_standard_automation");
   assert.deepEqual(await myCertificates(env,author),[]);
+  const gap=await contributionAward(env,draft,record,{revision:draft.nonce,gap_return:{sha256:"a".repeat(64),certificate:"none_for_proving"}});
+  assert.equal(gap.qualified,true);
+  assert.equal(gap.contribution,null);
+  await env.DB.batch(gap.write("publication"));
+  assert.equal(db.prepare("SELECT evidence FROM reviewed_proving_gaps").get().evidence,"a".repeat(64));
+  assert.deepEqual(await myCertificates(env,author),[]);
   const ready=await contributionAward(env,draft,record,{revision:draft.nonce});
   db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
   assert.throws(()=>env.DB.batch(ready.write("publication")),/NOT NULL/);
