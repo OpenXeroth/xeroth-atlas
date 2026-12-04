@@ -247,7 +247,10 @@ export function showRecord(v) {
           "Read the editorial decision",
         )
       : "") +
-    (c.gap ? "<h2>Confirmed obstacle</h2><p>"+esc(c.gap.review_test)+"</p>"+dl(c.gap.evidence)+"<h3>Follow-up task</h3><p>"+esc(c.gap.follow_up)+"</p>"+(c.relations.find(e=>["explores","answers"].includes(e.type)) ? link("/contribute?"+new URLSearchParams({record:c.relations.find(e=>["explores","answers"].includes(e.type)).id,revision:c.milestone.pack.body.target.revision,milestone:c.milestone.id,builds_on:r.id,evidence_kind:c.milestone.evidence_kind}),"Submit follow-up evidence for this milestone") : "") : "")+
+    (c.gap_resolution ? "<h2>"+(c.gap_resolution.outcome==="refuted"?"Earlier gap refuted":"Earlier gap resolved")+"</h2><p>"+esc(c.gap_resolution.explanation)+"</p>"+
+      link("/records/"+url(c.gap_resolution.gap.id),"Original gap")+" · "+link(c.gap_resolution.source,"Resolution evidence") : "")+
+    (v.gap_resolutions?.length ? "<h2>Subsequent decisions</h2><ul>"+v.gap_resolutions.map(x=>"<li>"+(x.outcome==="refuted"?"Refuted · ":"Resolved · ")+entry(x.id,x.title)+"</li>").join("")+"</ul>" : "")+
+    (c.gap ? "<h2>Confirmed obstacle</h2><p>"+esc(c.gap.review_test)+"</p>"+dl(c.gap.evidence)+"<h3>Follow-up task</h3><p>"+esc(c.gap.follow_up)+"</p>"+(!v.gap_resolutions?.length && c.relations.find(e=>["explores","answers"].includes(e.type)) ? link("/contribute?"+new URLSearchParams({record:c.relations.find(e=>["explores","answers"].includes(e.type)).id,revision:c.milestone.pack.body.target.revision,milestone:c.milestone.id,builds_on:r.id,evidence_kind:c.milestone.evidence_kind}),"Submit follow-up evidence for this milestone") : "") : "")+
     (c.referee_round?.proof_award_status ? "<h2>Proof certificate</h2><p>" +
       (c.referee_round.proof_award_status==="closed_by_standard_automation"
         ? "Lean’s standard automation proved this target. The checked proof is recorded without a certificate."

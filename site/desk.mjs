@@ -1,4 +1,5 @@
 import {technicalReturn} from "./technical-return.mjs";
+import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {priorQualification} from "./worked-instance.mjs";
 import {needsComparison} from "./blind-readback.mjs";
@@ -228,6 +229,15 @@ async function prepared(env, d, a) {
       fields.gap={...gap,pack_sha256:contract.sha256};
       if (passage && gap.evidence.passage) insist(JSON.parse(d.source_passage).quote===gap.evidence.passage,"The gap quotation differs from the verified source passage");
     }
+    if (!gap) {
+      const resolution=await resolutionFields(env,pin(target),milestone,d);
+      if (resolution) {
+        fields.gap_resolution=resolution;
+        const pins=fields.builds_on||[];
+        insist(!pins.some(p=>p.id===resolution.gap.id && p.revision!==resolution.gap.revision),"The original gap revision changed",409);
+        if (!pins.some(p=>p.id===resolution.gap.id)) fields.builds_on=[...pins,resolution.gap];
+      }
+    } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
     if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
     fields.milestone = {...milestone,pack};
@@ -327,6 +337,7 @@ export async function action(req, env, path, d, ctx) {
       d.preview === preview && d.attest === "yes",
       "Confirm the exact preview and your right to share it",
     );
+    if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
     if (prior) {
@@ -704,12 +715,19 @@ export async function action(req, env, path, d, ctx) {
       }
     }
     const gap=JSON.parse(draft.proposal).gap;
+    const resolution=JSON.parse(draft.proposal).gap_resolution;
+    let resolutionTest;
+    if (resolution && a.role==="reviewer") {
+      insist(d.resolution_sha256===resolution.sha256,"Inspect the exact original gap and proposed resolution",409);
+      resolutionTest={sha256:resolution.sha256,observations:words(d.resolution_test,"independent check of what changed since the original decision",3000)};
+    }
     let gapCheck;
     if (gap && a.role==="reviewer") {
       insist(d.gap_sha256===gap.sha256,"Inspect the current version of the gap evidence",409);
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
       ...(gapCheck ? {gap_check:gapCheck} : {}),
       ...(comparison ? {readback_comparison:comparison} : {}),
       disclosure,
@@ -822,6 +840,7 @@ export async function action(req, env, path, d, ctx) {
     }
     round.proof_opening=opening;
   }
+  if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
   if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
   const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
   if (proofReceipt) {
@@ -944,6 +963,7 @@ export async function action(req, env, path, d, ctx) {
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.gap ? {gap:f.gap} : {}),
+      ...(f.gap_resolution ? {gap_resolution:f.gap_resolution} : {}),
     },
   );
   let base = null;
@@ -1024,6 +1044,7 @@ export async function action(req, env, path, d, ctx) {
         round,
       )
     : null;
+  const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
   const pid = await publish(
@@ -1050,6 +1071,7 @@ export async function action(req, env, path, d, ctx) {
         draft.id,
       ),
       ...award.write(p),
+      ...strikeWrites(p),
     ],
     award.contribution,
   );

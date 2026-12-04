@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
-from .gaps import verify_gap
+from .gaps import verify_gap, verify_resolution
 from .worked import verify_worked, verify_prior
 from .records import (
     ROOT,
@@ -373,6 +373,12 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
+                for investigation in (r for r in records if "gap_resolution" in r["content"]):
+                    pin={"id":investigation["id"],"revision":investigation["revision"]}
+                    matches=[r for r in records if r["kind"]=="review_decision" and r["content"]["target"]==pin]
+                    if len(matches)!=1:
+                        raise ValueError("Gap resolution has no unique decision")
+                    verify_resolution(db,investigation,matches[0])
                 for investigation in (r for r in records if "gap" in r["content"]):
                     pin={"id":investigation["id"],"revision":investigation["revision"]}
                     matches=[r for r in records if r["kind"]=="review_decision" and r["content"]["target"]==pin]
@@ -444,6 +450,7 @@ def restore(store, path, release=None):
                             or acceptance.get("numerical_receipt") != round_.get("numerical_receipt")
                             or ("numerical_receipt" in acceptance and not any(a["purpose"]=="checker_receipt" and
                                 a["sha256"]==acceptance["numerical_receipt"] for a in result["artifacts"]))
+                            or acceptance.get("gap_resolution") != round_.get("gap_resolution")
                             or acceptance.get("gap_return") != round_.get("gap_return")
                             or acceptance.get("prior_proof_qualification") != round_.get("prior_proof_qualification")
                             or acceptance.get("proof_opening") != opening
