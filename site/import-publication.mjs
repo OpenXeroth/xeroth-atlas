@@ -1,3 +1,4 @@
+import { checkSourcePassage } from "./source-passage.mjs";
 import { checker as numericalChecker, checkNumericalArtifact } from "./numerical-evidence.mjs";
 import validators from "./.generated/validators.cjs";
 import { canonical, sha, hex, insist, bytes } from "./record.mjs";
@@ -30,6 +31,7 @@ export function allowedText(purpose, text) {
   );
   if (purpose === "checker_receipt") {
     const parsed = JSON.parse(text);
+    if (parsed.checker==="atlas.source-passage/1") return checkSourcePassage(parsed);
     if (parsed.checker===numericalChecker) return checkNumericalArtifact(parsed);
     if (parsed.checker === "xeroth-atlas-kernel/1") {
       insist(validators.replayReceipt(parsed), "Invalid replay receipt");
@@ -106,7 +108,7 @@ export async function internalPublication(req, env) {
         raw.length === a.bytes && (await sha(raw)) === a.sha256,
         "Changed artifact",
       );
-      allowedText(
+      await allowedText(
         a.purpose,
         new TextDecoder("utf-8", { fatal: true }).decode(raw),
       );

@@ -1,3 +1,4 @@
+import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveProof } from "./proof-admission.mjs";
 import { fisherCheck } from "./fisher.mjs";
@@ -373,6 +374,7 @@ async function site(req, env, ctx) {
       });
     return missionsPage(list, sp, result.next ? next : null);
   }
+  if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
   if (p === "/api/v1/task-pack") return json(await readMilestonePack(env,Object.fromEntries(sp)));
   if (p === "/missions/propose") {
     const a = await account(req, env);
@@ -1074,6 +1076,7 @@ async function site(req, env, ctx) {
               false,
               old.locator || "",
             ) +
+            '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"")+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review.</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
             field("numeric_counts","Counts. Fisher uses two rows of two integers. Pooled proportions use one size and printed proportion per line.",true,old.numerical_input?.counts||"")+

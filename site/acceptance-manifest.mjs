@@ -34,6 +34,7 @@ export async function acceptanceManifest(row) {
     verdict:round.verdict, referee_commitments:round.commitments,
     senior_commitment:round.senior_commitment || null,
     supersedes:content.supersedes,
+    ...(round.source_passage_sha256 ? {source_passage_sha256:round.source_passage_sha256} : {}),
     ...(round.numerical_receipt ? {numerical_receipt:round.numerical_receipt} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
   };

@@ -1,3 +1,4 @@
+import { passageEvidence } from "./source-passage.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
@@ -196,12 +197,15 @@ async function prepared(env, d, a) {
     ? await citedSource(evidence, locator)
     : (await resolveTarget(env, d.target, d.revision)).record;
   const files = await attachments(d);
+  const passage=await passageEvidence(d.source_passage,evidence);
+  if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
   const numerical=await numericalEvidence(d,evidence,locator);
   if(numerical){
     insist(files.length<6,"An attached numerical check uses one of six evidence files");
     files.push(numerical.file);
   }
   const fields = {
+    ...(passage ? {source_passage:JSON.parse(d.source_passage),source_passage_sha256:passage.meta.sha256} : {}),
     ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
     title: words(d.title, "title", 180),
     body: words(d.finding, "conclusion"),
@@ -768,6 +772,7 @@ export async function action(req, env, path, d, ctx) {
   await checkMissionAwardLimits(env,draft,f);
   const proofReceipt = await requiredProof(env,draft,f);
   if (proofReceipt) round.kernel_replay=proofReceipt;
+  if (f.source_passage_sha256) round.source_passage_sha256=f.source_passage_sha256;
   if (f.numerical_receipt) round.numerical_receipt=f.numerical_receipt;
   const decidingAssessment = adjudicated ? senior : await first(env,
     "SELECT id,body,reviewer FROM assessments WHERE id=? AND draft=? AND proposal_sha=?",

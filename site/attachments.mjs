@@ -20,7 +20,7 @@ export async function attachments(d) {
     );
     const data = bytes(text);
     insist(data.length <= 2 * 1024 ** 2, "Attachment too large", 413);
-    allowedText(purpose, text);
+    await allowedText(purpose, text);
     const h = await sha(data);
     insist(!result.some((x) => x.meta.sha256 === h), "Duplicate attachment");
     result.push({
@@ -56,7 +56,7 @@ export async function admit(env, owner, files) {
       "Evidence changed",
       409,
     );
-    allowedText(
+    await allowedText(
       a.purpose,
       new TextDecoder("utf-8", { fatal: true }).decode(data),
     );
