@@ -416,6 +416,9 @@ export function showRecord(v) {
           .join("") +
         "</ul>"
       : "") +
+    (c.error_review ? "<h2>Error referee receipt</h2>"+dl({task:19,"sealed assessment":c.error_review.assessment})+
+      link("/records/"+url(c.error_review.target.id)+"/revisions/"+c.error_review.target.revision,"Read the examined scientific revision")+" · "+
+      link("/api/v1/task-packs/error-review","Read the error referee instructions") : "")+
     (c.reading_review ? "<h2>Reading referee receipt</h2>"+dl({
       task:c.reading_review.task_type,paper:c.reading_review.paper,reading:c.reading_review.reading,
       passage:c.sources[0].locator,"source file SHA-256":c.reading_review.file_sha256,

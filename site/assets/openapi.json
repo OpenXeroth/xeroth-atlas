@@ -2058,6 +2058,17 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/error-review": {
+      "get": {
+        "operationId": "getErrorReviewPack",
+        "summary": "Read the independent scientific error referee task",
+        "responses": {
+          "200": {
+            "description": "Fixed task 19 and its fingerprint."
+          }
+        }
+      }
     }
   },
   "components": {

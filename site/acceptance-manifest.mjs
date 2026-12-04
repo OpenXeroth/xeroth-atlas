@@ -1,3 +1,4 @@
+import {errorServiceManifest} from "./error-review-service.mjs";
 import {readingServiceManifest} from "./reading-review.mjs";
 import { all, canonical, first, hex, insist, pin, sha } from "./record.mjs";
 
@@ -17,6 +18,7 @@ async function checkedRecord(body) {
 
 export async function acceptanceManifest(row) {
   const result = await checkedRecord(row.result);
+  if(result.content.error_review)return errorServiceManifest(row,result);
   if(result.content.reading_review)return readingServiceManifest(row,result);
   const decision = await checkedRecord(row.decision);
   const content = result.content;
@@ -88,9 +90,9 @@ export async function publicAcceptance(env,contribution) {
   insist(await sha(bytes)===entry.sha256,"Archived acceptance digest differs",503);
   const manifest=JSON.parse(bytes);
   const result=await checkedRecord(row.result);
-  if(result.content.reading_review){
-    const expected=await readingServiceManifest(row,result);
-    insist(expected.bytes===bytes && expected.digest===entry.sha256,"Archived reading review differs from its sealed service",503);
+  if(result.content.reading_review || result.content.error_review){
+    const expected=await (result.content.reading_review?readingServiceManifest:errorServiceManifest)(row,result);
+    insist(expected.bytes===bytes && expected.digest===entry.sha256,"Archived review differs from its sealed service",503);
     return expected;
   }
   const decision=await checkedRecord(row.decision);
