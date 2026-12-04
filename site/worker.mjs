@@ -432,6 +432,11 @@ async function site(req, env, ctx) {
           ),
       );
     }
+    if(name==="rerun-prior-work")return page("Assigned search rerun",heading("Assigned search rerun")+
+      "<p>"+esc(data.result.query)+" · "+data.result.results.length+" matching records shown"+(data.result.truncated?" (truncated)":"")+".</p>"+
+      data.result.results.map(r=>"<p>"+link("/records/"+url(r.id)+"/revisions/"+r.revision,r.title)+"</p>").join("")+
+      "<p>Copy this receipt into your assessment.</p>"+pre(data.replay_receipt)+link("/review-desk","Return to your review"),
+      200,{"cache-control":"private,no-store"});
     return page(
       "Contribution desk",
       heading(name === "register" ? "Your account key" : "Contribution desk") +
