@@ -2,6 +2,19 @@ import { first, insist, sql } from "./record.mjs";
 import { heading, link, page } from "./views.mjs";
 
 const route = "/review-desk/identity";
+export const refereeReturnPath = route + "/return";
+const pageHeaders = {
+  "cache-control": "private,no-store",
+  "referrer-policy": "same-origin",
+  "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self' https://checkout.stripe.com https://verify.stripe.com; base-uri 'none'; frame-ancestors 'none'",
+};
+
+export function refereeReturn() {
+  return page("Return to Atlas", heading("Return to Atlas") +
+    '<p>Continue to your referee desk to check your payment or identity verification.</p>' +
+    '<form method="post" action="' + route + '"><button>Continue to referee desk</button></form>', 200, pageHeaders);
+}
+
 const schema = `CREATE TABLE IF NOT EXISTS referee_identity(
   account TEXT NOT NULL REFERENCES desk_accounts(id), mode TEXT NOT NULL, attempt TEXT NOT NULL UNIQUE,
   checkout TEXT UNIQUE, session TEXT UNIQUE, verified_at TEXT, PRIMARY KEY(account,mode))`;
@@ -19,12 +32,13 @@ export async function refereeIdentity(req, env, account, request = fetch) {
   const configured = ["test","live"].includes(mode) && env.STRIPE_IDENTITY_KEY && /^price_[A-Za-z0-9]+$/.test(env.STRIPE_REFEREE_PRICE);
   const view = (message, submit = "") => page("Referee identity", heading("Referee identity") +
     "<p>" + message + "</p>" + (submit ? '<form method="post" action="'+route+'"><button>'+submit+"</button></form>" : "") +
-    "<p>" + link("/review-desk","Review desk") + "</p>",200,{"cache-control":"private,no-store","referrer-policy":"no-referrer"});
+    "<p>" + link("/review-desk","Review desk") + "</p>",200,pageHeaders);
   if (!configured) {
     insist(req.method === "GET","Referee identity verification is not open",503);
     return view("Referee identity verification has not opened.");
   }
   const returnUrl = new URL(route, env.NATIVE_ORIGIN);
+  const fromStripe = new URL(refereeReturnPath, returnUrl).href;
   insist(returnUrl.protocol === "https:", "Invalid referee return origin", 503);
   await sql(env,schema).run();
   const load = () => first(env,"SELECT * FROM referee_identity WHERE account=? AND mode=?",account.id,mode);
@@ -63,7 +77,7 @@ export async function refereeIdentity(req, env, account, request = fetch) {
     const common = {client_reference_id:account.id,"metadata[atlas_attempt]":row.attempt};
     const payment = row.checkout ? await call("checkout/sessions/"+row.checkout) :
       await call("checkout/sessions",{...common,mode:"payment","line_items[0][price]":env.STRIPE_REFEREE_PRICE,
-        "line_items[0][quantity]":"1",success_url:returnUrl.href,cancel_url:returnUrl.href},"checkout");
+        "line_items[0][quantity]":"1",success_url:fromStripe,cancel_url:fromStripe},"checkout");
     insist(payment.object === "checkout.session" && /^cs_[A-Za-z0-9_]+$/.test(payment.id) && payment.mode === "payment","Invalid fee session",502);
     if (!row.checkout) await bind("checkout",payment.id);
     if (payment.status === "expired") {
@@ -75,7 +89,7 @@ export async function refereeIdentity(req, env, account, request = fetch) {
       return view("Stripe is confirming the verification fee.", "Check payment");
     }
     const session = await call("identity/verification_sessions",{...common,type:"document",
-      "options[document][require_matching_selfie]":"true",return_url:returnUrl.href},"identity");
+      "options[document][require_matching_selfie]":"true",return_url:fromStripe},"identity");
     insist(session.object === "identity.verification_session" && /^vs_[A-Za-z0-9]+$/.test(session.id), "Invalid identity session",502);
     await bind("session",session.id);
     row = await load();

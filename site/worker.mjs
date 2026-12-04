@@ -32,7 +32,7 @@ export { AtlasCases } from "./case-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
-import { refereeIdentity } from "./referee-identity.mjs";
+import { refereeIdentity, refereeReturn, refereeReturnPath } from "./referee-identity.mjs";
 import { reviewQueue } from "./review-queue.mjs";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
@@ -159,6 +159,7 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
+  if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
   if (
     env.PREVIEW_KEY &&
     req.headers.get("authorization") !== "Bearer " + env.PREVIEW_KEY &&

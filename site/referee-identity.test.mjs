@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {refereeIdentity} from "./referee-identity.mjs";
+import {refereeIdentity,refereeReturn} from "./referee-identity.mjs";
 
 function fixture() {
   const db = new DatabaseSync(":memory:");
@@ -63,4 +63,14 @@ test("foreign origins, mismatched subjects and test responses on the live route 
   await assert.rejects(call("POST"),{status:502});
   delete env.STRIPE_IDENTITY_KEY;
   await assert.rejects(call("POST"),{status:503});
+});
+
+test("a browser returning from Stripe can resume from Atlas without exposing account state",async()=>{
+  const landing = refereeReturn();
+  assert.equal(landing.headers.get("referrer-policy"),"same-origin");
+  assert.match(await landing.text(), /<form method="post" action="\/review-desk\/identity">/);
+  const {call}=fixture();
+  const desk = await call("GET");
+  assert.equal(desk.headers.get("referrer-policy"),"same-origin");
+  assert.match(desk.headers.get("content-security-policy"), /form-action 'self' https:\/\/checkout.stripe.com https:\/\/verify.stripe.com;/);
 });
