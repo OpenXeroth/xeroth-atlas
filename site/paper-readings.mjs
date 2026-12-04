@@ -14,7 +14,7 @@ export async function listPaperReadings(env,params,kind){
   const present=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",table);
   const rows=present ? await all(env,`SELECT r.id,r.revision,p.seq,json_extract(r.body,'$.content.${property}') AS reading
     FROM ${table} t JOIN publications p ON p.id=t.publication JOIN revisions r ON r.seq=p.seq AND r.kind='investigation'
-    WHERE t.paper=? AND json_extract(r.body,'$.content.${property}.paper')=t.paper AND p.seq<?
+    WHERE p.archived=1 AND t.paper=? AND json_extract(r.body,'$.content.${property}.paper')=t.paper AND p.seq<?
     ORDER BY p.seq DESC LIMIT 41`,paper,before ? Number(before) : Number.MAX_SAFE_INTEGER) : [];
   const results=rows.slice(0,40).map(({id,revision,seq,reading})=>({id,revision,seq,[kind]:JSON.parse(reading)}));
   return {paper,results,next_before:rows.length>40 ? results.at(-1).seq : null};

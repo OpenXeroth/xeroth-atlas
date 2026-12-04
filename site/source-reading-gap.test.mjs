@@ -5,7 +5,7 @@ import {readingGapPack,readingGap,acceptReadingGap,listReadingGaps} from "./sour
 import {passageSources} from "./source-passage.mjs";
 test("a reading gap fixes its location and needs independent tests of the exact evidence",async()=>{
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE publications(id PRIMARY KEY,seq);CREATE TABLE revisions(id,revision,kind,seq,body);CREATE TABLE referee_assignments(draft,revision,commitment,body);INSERT INTO publications VALUES('a',1),('b',2)");
+  db.exec("CREATE TABLE publications(id PRIMARY KEY,seq,archived);CREATE TABLE revisions(id,revision,kind,seq,body);CREATE TABLE referee_assignments(draft,revision,commitment,body);INSERT INTO publications VALUES('a',1,0),('b',2,0)");
   const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),run:()=>db.prepare(q).run(...args)})})}};
   const [hash,entry]=Object.entries(passageSources)[0];
   const form={task_type:"2",reading_gap_kind:"undefined_symbol",reading_pack_sha256:(await readingGapPack()).sha256,
@@ -20,6 +20,8 @@ test("a reading gap fixes its location and needs independent tests of the exact 
   first("a").run();assert.throws(()=>other("b").run(),/UNIQUE/);
   await assert.rejects(readingGap(env,{...form,reading_search:"A longer description of the same search."},fields),{status:409});
   db.prepare("INSERT INTO revisions VALUES('i','r','investigation',1,?)").run(JSON.stringify({content:{reading_gap:gap}}));
+  assert.deepEqual((await listReadingGaps(env,new URLSearchParams({paper:entry.paper}))).results,[]);
+  db.exec("UPDATE publications SET archived=1 WHERE id='a'");
   assert.deepEqual((await listReadingGaps(env,new URLSearchParams({paper:entry.paper}))).results[0].gap,gap);
   db.close();
 });

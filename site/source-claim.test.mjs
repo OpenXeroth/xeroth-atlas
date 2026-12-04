@@ -5,7 +5,7 @@ import {sourceClaimPack,sourceClaim,acceptSourceClaim,listSourceClaims} from "./
 import {passageSources} from "./source-passage.mjs";
 test("claim scope and both reviews are fixed before award, including competing publication",async()=>{
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE publications(id PRIMARY KEY,seq);CREATE TABLE revisions(id,revision,kind,seq,body);CREATE TABLE referee_assignments(draft,revision,commitment,body);INSERT INTO publications VALUES('a',1),('b',2)");
+  db.exec("CREATE TABLE publications(id PRIMARY KEY,seq,archived);CREATE TABLE revisions(id,revision,kind,seq,body);CREATE TABLE referee_assignments(draft,revision,commitment,body);INSERT INTO publications VALUES('a',1,0),('b',2,0)");
   const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),run:()=>db.prepare(q).run(...args)})})}};
   const [hash,source]=Object.entries(passageSources)[0];
   const pack=await sourceClaimPack(),form={task_type:"1",finding:"One scoped assertion.",claim_pack_sha256:pack.sha256,
@@ -20,6 +20,8 @@ test("claim scope and both reviews are fixed before award, including competing p
   await assert.rejects(sourceClaim(env,{...form,claim_conditions:"Common    conditions"},fields),{status:409});
   assert.ok(await sourceClaim(env,{...form,claim_regime:"Large samples"},fields));
   db.prepare("INSERT INTO revisions VALUES('i','r','investigation',1,?)").run(JSON.stringify({content:{source_claim:claim}}));
+  assert.deepEqual((await listSourceClaims(env,new URLSearchParams({paper:source.paper}))).results,[]);
+  db.exec("UPDATE publications SET archived=1 WHERE id='a'");
   const listed=await listSourceClaims(env,new URLSearchParams({paper:source.paper}));assert.deepEqual(listed.results[0].claim,claim);
   db.close();
 });

@@ -1,6 +1,6 @@
 import { all, canonical, first, hex, insist, pin, sha } from "./record.mjs";
 
-const selection = `SELECT c.contribution,c.draft_revision,c.publication,p.seq,r.body AS result,
+const selection = `SELECT c.contribution,c.draft_revision,c.publication,p.seq,p.payload,r.body AS result,
     v.body AS decision FROM contribution_certificates c JOIN publications p ON p.id=c.publication
     JOIN revisions r ON r.id=c.record AND r.revision=c.revision AND r.seq=p.seq
     JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
@@ -60,8 +60,31 @@ export async function releaseAcceptances(env, publication) {
 
 export async function publicAcceptance(env,contribution) {
   insist(await installed(env),"Unknown certificate contribution",404);
-  const rows=await all(env,selection+" WHERE c.contribution=?",contribution);
-  insist(rows.length,"Unknown certificate contribution",404);
+  const rows=await all(env,selection+` WHERE c.contribution=? AND p.archived=1
+    AND EXISTS(SELECT 1 FROM json_each(p.payload,'$.certificate_contributions') WHERE value=c.contribution)`,contribution);
+  insist(rows.length,"Unknown archived certificate contribution",404);
   insist(rows.length===1,"Ambiguous acceptance decision",503);
-  return acceptanceManifest(rows[0]);
+  const row=rows[0];
+  const releaseObject=await env.ARCHIVE.get("releases/"+row.publication+"/manifest.json");
+  insist(releaseObject,"Archived release unavailable",503);
+  const release=JSON.parse(await releaseObject.text());
+  insist(release.release_id===row.publication && release.through_publication===row.seq &&
+    canonical(release.event)===canonical(JSON.parse(row.payload)),"Archived release differs from its publication",503);
+  const matches=(release.acceptances||[]).filter(a=>a.contribution===contribution);
+  const entry=matches[0];
+  insist(matches.length===1 && hex(entry.sha256) && entry.path==="certificates/sha256/"+entry.sha256+".json",
+    "Archived release lacks the unique acceptance reference",503);
+  const object=await env.ARCHIVE.get(entry.path);
+  insist(object,"Archived acceptance unavailable",503);
+  const bytes=await object.text();
+  insist(await sha(bytes)===entry.sha256,"Archived acceptance digest differs",503);
+  const manifest=JSON.parse(bytes);
+  const result=await checkedRecord(row.result),decision=await checkedRecord(row.decision);
+  insist(manifest.publication===row.publication && manifest.contribution===contribution &&
+    canonical(manifest.result)===canonical(pin(result)) && canonical(manifest.decision)===canonical(pin(decision)) &&
+    manifest.verdict==="accept" && decision.content.referee_round?.revision===row.draft_revision,
+    "Archived acceptance differs from its approved revision",503);
+  const proofAwardOnHold=result.content.milestone?.evidence_kind==="lean_proof" &&
+    decision.content.referee_round?.proof_award_status!=="qualified_before_opening";
+  return {manifest,bytes,digest:entry.sha256,proofAwardOnHold};
 }
