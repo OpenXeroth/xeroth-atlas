@@ -1491,7 +1491,7 @@ export default {
       }
       let status =
         e.status ||
-        (/conflict|UNIQUE constraint|NOT NULL constraint failed: drafts.feedback|already closed/i.test(
+        (/conflict|UNIQUE constraint|NOT NULL constraint failed: drafts.feedback|already closed|already has an accepted completion|has five published missions/i.test(
           e.message,
         )
           ? 409
