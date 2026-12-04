@@ -32,16 +32,28 @@ export async function receiveProof(env,data){
   const failures=data.results.filter(r=>r.verdict && r.verdict!=="verified");
   const objections=new Set(["declarations_checked_challenge_unbound","challenge_replay_unsuccessful","no_theorems","uses_sorry","extra_axioms","build_failed","forbidden","timeout","inspection_limit","mission_challenge_unbound"]);
   insist(failures.every(r=>objections.has(r.verdict)),"Unknown proof objection",409);
-  const checks=data.results.filter(r=>!failures.includes(r)).map(r=>{
+  const checks=await Promise.all(data.results.filter(r=>!failures.includes(r)).map(async r=>{
     insist(template,"The fixed milestone has no supported challenge",409);
     insist(r.state==="checked" && r.challenge_sha256===template.challenge_sha256 && r.theorem===template.theorem &&
       r.toolchain_image===template.toolchain_image && hex(r.challenge_export_sha256) && (!template.challenge_export_sha256 || r.challenge_export_sha256===template.challenge_export_sha256) &&
       r.config_sha256===template.config_sha256 && (r.trusted_module_sha256??null)===(template.trusted_module_sha256??null) &&
       hex(r.solution_export_sha256) && canonical(r.kernels)===canonical(["Lean","Nanoda"]),"Kernel receipt differs from the fixed target",409);
-    return {theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
+    let automation;
+    if (r.automation) {
+      const a=r.automation;
+      insist(a.method==="atlas.standard-automation/1" && ["closed","unestablished"].includes(a.status),"Unknown automation result",409);
+      automation={method:a.method,status:a.status};
+      if (a.status==="closed") {
+        insist(typeof a.source==="string" && a.source.length<=20000 && await sha(a.source)===a.solution_sha256 &&
+          hex(a.solution_export_sha256),"Missing independently checked automatic proof",409);
+        Object.assign(automation,{source:a.source,solution_sha256:a.solution_sha256,solution_export_sha256:a.solution_export_sha256});
+      }
+    }
+    return {...(automation ? {automation} : {}),theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
       solution_export_sha256:r.solution_export_sha256,challenge_export_sha256:r.challenge_export_sha256,config_sha256:r.config_sha256,
       trusted_module_sha256:r.trusted_module_sha256??null,kernels:["Lean","Nanoda"]};
-  }).sort((a,b)=>a.solution_sha256.localeCompare(b.solution_sha256));
+  }));
+  checks.sort((a,b)=>a.solution_sha256.localeCompare(b.solution_sha256));
   const body=canonical({build:data.build,result_sha256:data.result_sha256,target:f.target,milestone:f.milestone.id,checks,
     ...(failures.length ? {objections:failures.map(r=>({file:r.solution_sha256,verdict:r.verdict}))} : {})});
   const digest=await sha(body);

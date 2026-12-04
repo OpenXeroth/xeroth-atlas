@@ -339,6 +339,32 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
+                for record in records:
+                    content = record["content"]
+                    review = content.get("referee_round", {})
+                    status = review.get("proof_award_status")
+                    if status is None:
+                        continue
+                    result = next((r for r in records if r["id"] == content["target"]["id"]
+                                   and r["revision"] == content["target"]["revision"]), None)
+                    if result is None or any(a.get("result") == content["target"] for a in
+                                            (parse(store.get(item["path"])) for item in acceptances)):
+                        raise ValueError("Unrewarded proof has no matching result or has a certificate")
+                    checks = review["kernel_replay"]["checks"]
+                    files = sorted(a["sha256"] for a in result["content"]["artifacts"] if a["purpose"] == "proof")
+                    if not files or files != sorted(check["solution_sha256"] for check in checks):
+                        raise ValueError("Unrewarded proof attachments differ from replay")
+                    closed = False
+                    for check in checks:
+                        sweep = check.get("automation", {})
+                        if sweep.get("status") == "closed":
+                            if (sweep.get("method") != "atlas.standard-automation/1" or
+                                    digest(sweep["source"].encode()) != sweep["solution_sha256"]):
+                                raise ValueError("Automatic proof source differs from its replay")
+                            closed = True
+                    expected = "closed_by_standard_automation" if closed else "awaiting_statement_qualification"
+                    if status != expected:
+                        raise ValueError("Proof award status differs from the automation evidence")
                 for item in acceptances:
                     fingerprint = item["sha256"]
                     if not HEX.fullmatch(fingerprint) or item["path"] != f"certificates/sha256/{fingerprint}.json":
