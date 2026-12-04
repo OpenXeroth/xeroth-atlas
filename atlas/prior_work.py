@@ -43,6 +43,7 @@ def verify_search(db, result, round_, manifest):
     reviews=round_.get("prior_work_reviews",[])
     seals=round_["commitments"]+([round_["senior_commitment"]] if round_.get("senior_commitment") else [])
     if ([r["commitment"] for r in reviews]!=seals or any(r["sha256"]!=study["sha256"] or not r["assessment"].strip()
+            or (study.get("review_method") and not r.get("opened_at"))
             or not any(q["sha256"]==r["receipt"] and q["query"]==r["query"] for q in queries) for r in reviews)):
         raise ValueError("Missing independent sampled search replay")
     db.execute("CREATE TEMP TABLE IF NOT EXISTS verified_prior_work(identity TEXT PRIMARY KEY)")

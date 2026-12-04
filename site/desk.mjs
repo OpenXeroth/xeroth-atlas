@@ -1,5 +1,5 @@
 import {publishSeniorCredits} from "./senior-service.mjs";
-import {preparePriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
+import {preparePriorWork,rerunPriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
 import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
 import {missionReviewInput,publishMissionReviews} from "./mission-review.mjs";
 import {publishErrorReviewCredits} from "./error-review-service.mjs";
@@ -738,6 +738,7 @@ export async function action(req, env, path, d, ctx) {
     "The submitted finding changed; reopen the review",
     409,
   );
+  if(path==="rerun-prior-work")return {data:await rerunPriorWork(env,draft,a)};
   if (path === "recuse") {
     await prepareRounds(env);
     return recuse(env,draft,a,d.reason);

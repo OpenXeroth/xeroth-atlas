@@ -132,7 +132,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
     ...(missionReview ? accrueMissionReview(env,draft,account.id,missionReview,commitment) : []),
     ...(errorReport ? accrueErrorReview(env,draft,account.id,errorReport,JSON.parse(draft.proposal).field,commitment) : []),
     sql(env, `SELECT body,commitment,(SELECT status FROM drafts WHERE id=draft) AS status FROM referee_assignments
-      WHERE draft=? AND revision=? AND reviewer=? AND ${live}`, ...key),
+      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL`, ...key),
   ]);
   const stored = results.at(-1).results[0];
   insist(stored?.commitment, "The revision or referee appointment changed", 409);

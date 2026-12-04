@@ -1452,6 +1452,7 @@ async function site(req, env, ctx) {
                 ? form("recuse", hidden("draft", d.id) + hidden("proposal_sha", d.nonce) +
                     field("reason", "Private reason for stepping aside", true), "Decline this review")
                 : "") +
+              (a.role==="reviewer" && d.proposal.prior_work?.review_method && !d.assessment ? form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query") : "")+
               (a.role === "reviewer" && d.assessment
                 ? "<p>Your assessment is final for this revision.</p>"
                 : form(
@@ -1459,6 +1460,7 @@ async function site(req, env, ctx) {
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
                       (a.role==="reviewer" && d.proposal.prior_work ? hidden("search_sha256",d.proposal.prior_work.sha256)+d.proposal.prior_work.queries.map(q=>link("/prior-work?"+new URLSearchParams({q:q.query,checkpoint:q.checkpoint}),q.query)).join(" · ")+
+                        (d.proposal.prior_work.review_method ? field("search_replay","Receipt from your assigned rerun") : "")+
                         field("search_assessment","Assess the coverage of the rerun searches and any omitted work",true) : "")+
                       (a.role==="reviewer" && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
                       (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
