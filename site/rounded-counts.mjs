@@ -79,7 +79,7 @@ export async function pooledCounts(req) {
   } else if (!["GET","HEAD"].includes(req.method)) return new Response(null,{status:405,headers:{Allow:"GET, HEAD, POST"}});
   return page("Check a pooled proportion",heading("Check a pooled proportion")+
     "<p>Use this for disjoint subgroups that together contain every observation. Enter reported proportions rounded to the nearest printed place. Each observation counts once.</p>"+
-    (sample ? "<p>Leading digit 3 in Table I of Slepkov, Ironside and DiBattista. "+link("https://arxiv.org/pdf/1311.4787v1#page=4","Read the original table")+"</p>" : "<p>"+link(route+"?example=benford-v1","Try the published example from Table I")+"</p>")+result+
+    (sample ? "<p>Leading digit 3 in Table I of Slepkov, Ironside and DiBattista. "+link("https://arxiv.org/pdf/1311.4787v1#page=4","Read the original table")+" · "+link("/api/v1/checks/lean?theorem=Aether.Benford.incompatible_pooled_three","Read the independent Lean replay")+"</p>" : "<p>"+link(route+"?example=benford-v1","Try the published example from Table I")+"</p>")+result+
     '<form method=post action="'+route+'"><label>Subgroup size and proportion, one pair per line<textarea name=groups rows=6 required maxlength=5000>'+esc(groups)+
     '</textarea></label><label>Reported pooled proportion<input name=pooled value="'+esc(pooled)+'" required></label><label>Exact halfway values<select name=ties>'+
     '<option value=either'+(ties==="either"?" selected":"")+'>Allow either adjacent value</option><option value=up'+(ties==="up"?" selected":"")+'>Round up</option></select></label>'+

@@ -1027,12 +1027,14 @@ Prioritize a functioning contribution loop and reliable record over a formal gov
 
 ## 23 What has to change in the current build
 
-The public repository (`OpenXeroth/xeroth-atlas`, `main` at commit fb4afdb) against this specification:
+As of 4 December 2026, new missions go through Atlas. The public theorem reader resolves the UUID-sharded Formalpedia export. The desk can draw two editorial referees, seal their reports and publish their commitments. The public numerical checker and the [kernel receipts](https://atlas.xeroth.ai/checks/lean) show which calculations have been reproduced. Private desk backup and independent restore run on GCP. Scientific acceptance still requires independent field-qualified reviewers, conflict handling and live referee enrolment. The milestone checker, scout and Merlin still depend on Xen1.
 
-| Area | Today | Change |
+The table records the original implementation baseline at commit `fb4afdb` and the intended changes:
+
+| Area | At the baseline | Required outcome |
 | --- | --- | --- |
 | Token contract (`contracts/XerothToken.sol`) | A fungible ERC-20 token on Base Sepolia. All 100,000,000 tokens are minted to the contract at deployment; `mintYear` mints 2% of supply a year; commitments are limited by a five-year release schedule plus a shared reserve | Not used to reward contributors. Add a certificate contract: one unique token per accepted result, minted only on claim and only to the claimant's wallet, no editions, no shares, no attached rights. Add a proof-record writer that puts each accepted result's fingerprints on the chain |
-| Paid tasks and settlement (`site/finance/`) | Six paid roles (reader, referee, second referee, design, milestone, publication). Taking a task commits a token fee on-chain, and settlement pays it from the treasury on acceptance | Replace with a certificate ledger for the 41 tasks: one certificate per task per person, owed on acceptance, minted on claim, two-reviewer acceptance and challenges |
+| Paid tasks and settlement (`site/finance/`) | Six paid roles (reader, referee, second referee, design, milestone, publication). Taking a task commits a token fee on-chain, and settlement pays it from the treasury on acceptance | Replace with a certificate ledger for the 41 tasks: one certificate per distinct individually accepted contribution, owed on acceptance, minted on claim, two-reviewer acceptance and challenges |
 | Accounts and eligibility (`site/finance/`) | Google, email and passkey sign-in; a payment declaration whose legal name is checked against the UK Sanctions List; wallet connection by signed message; paid tasks open only to UK residents (`SUPPORTED_COUNTRIES`) | Certificates owed to every contributor wherever they live. Claim flow: contributor terms, the existing name check, wallet sanctions screening, blocking for sanctioned territories. Identity verification (paid by the applicant) for reviewers and maintainers |
 | Outbound Prove2Me (`atlas/prove2me.py`) | Prepares and creates Prove2Me mission proposals | Delete. Keep `scripts/sync_proof_returns.py`, which reads results for the 140 existing missions |
 | Formal targets | Identified by Prove2Me theorem ID | Atlas's own target identity: statement hash plus Lean and Mathlib versions, fixed before the target is opened |
