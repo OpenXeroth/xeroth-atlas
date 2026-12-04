@@ -1,16 +1,11 @@
 import {canonical,external,insist,sha,words} from "./record.mjs";
 import {esc} from "./views.mjs";
 
-export const gapReasons={
-  ambiguous_source:{label:"The passage permits two different statements",fields:{passage:"Exact passage",first_reading:"First reading",second_reading:"Second reading"},test:"Show that both readings fit the quoted passage and give different statements.",follow:"Request clarification of the passage"},
-  missing_premise:{label:"A step, definition or condition is missing",fields:{passage:"Exact passage",missing:"Missing step, definition or condition",searches:"Locations searched in the paper and its cited sources"},test:"Inspect the paper and cited sources for the stated missing item.",follow:"Locate the missing premise or obtain clarification"},
-  missing_library:{label:"A Lean definition or lemma is missing",fields:{statement:"Required Lean statement",lean_query:"Lean library search to rerun",atlas_query:"Atlas search to rerun"},test:"Rerun both library searches and test whether an existing definition or result suffices.",follow:"Supply the missing Lean definition or lemma"},
-  missing_material:{label:"Required code or data is unavailable",fields:{missing:"Required code or data",locations:"Public locations searched, one URL per line",observations:"What was present or missing at each location"},test:"Check the named release locations and whether available files suffice for the task.",follow:"Locate and verify the required code or data"},
-  resource_limit:{label:"The run reached a stated task limit",fields:{limit:"Published limit and its location",log:"Run log excerpt showing the limit reached",run_url:"Versioned run or log URL"},test:"Compare the retained run log with the limit stated by the task.",follow:"Reproduce the resource limit or supply a method within it"},
-};
+import gapReasons from "../schemas/gap-reasons-v1.json" with {type:"json"};
+export {gapReasons};
 export async function gapReturn(d,milestone,fixed){
   if (!d.gap_reason) return null;
-  const type=gapReasons[d.gap_reason];insist(type && milestone,"Choose one listed reason and an existing mission milestone");
+  const type=Object.hasOwn(gapReasons,d.gap_reason) ? gapReasons[d.gap_reason] : null;insist(type && milestone,"Choose one listed reason and an existing mission milestone");
   const evidence={};
   for (const [k,label] of Object.entries(type.fields)) evidence[k]=words(d["gap_"+k],label,k==="passage"?1200:3000);
   if (evidence.second_reading) insist(evidence.first_reading.toLowerCase().replace(/\s+/g," ")!==evidence.second_reading.toLowerCase().replace(/\s+/g," "),"State two materially different readings");

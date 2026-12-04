@@ -976,8 +976,9 @@ async function site(req, env, ctx) {
       sp.get("record") ||
       (await query(env, "questions", sp)).results[0]?.id;
     insist(id, "Choose a record", 404);
-    const r =
-      id === "new" ? null : (await query(env, "records/" + url(id), sp)).record;
+    const revision=old.target?.revision || sp.get("revision");
+    insist(!revision || /^[0-9a-f]{64}$/.test(revision),"Invalid target revision");
+    const r = id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
     const following = await all(
       env,
       "SELECT r.id,r.title,r.kind,r.seq,EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=r.id AND q.revision=r.revision) AS needs_review FROM followers f JOIN heads h ON h.id=f.record JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE f.account=? ORDER BY r.seq DESC LIMIT 50",
@@ -1045,7 +1046,7 @@ async function site(req, env, ctx) {
                       '<option value="' +
                       k +
                       '"' +
-                      (old.milestone?.evidence_kind === k ? " selected" : "") +
+                      ((old.milestone?.evidence_kind || sp.get("evidence_kind")) === k ? " selected" : "") +
                       ">" +
                       esc(label) +
                       "</option>",

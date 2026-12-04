@@ -1,14 +1,11 @@
 """Check archived gap evidence and its award against the previously published milestone."""
 
+from pathlib import Path
 from .records import canonical, digest, parse
 
-FIELDS = {
-    "ambiguous_source": {"passage", "first_reading", "second_reading"},
-    "missing_premise": {"passage", "missing", "searches"},
-    "missing_library": {"statement", "lean_query", "atlas_query"},
-    "missing_material": {"missing", "locations", "observations"},
-    "resource_limit": {"limit", "log", "run_url"},
-}
+RULES = parse(
+    (Path(__file__).resolve().parents[1] / "schemas/gap-reasons-v1.json").read_bytes()
+)
 
 
 def verify_gap(db, investigation, decision, award_count):
@@ -20,9 +17,36 @@ def verify_gap(db, investigation, decision, award_count):
     if (
         digest(canonical(fixed)) != gap["sha256"]
         or not gap.get("pack_sha256")
-        or set(gap["evidence"]) != FIELDS[gap["reason"]]
+        or set(gap["evidence"]) != set(RULES[gap["reason"]]["fields"])
     ):
         raise ValueError("Gap evidence differs from its fixed reason or fingerprint")
+    contract = {
+        "version": "atlas.gap-pack/1",
+        "parent": pack["sha256"],
+        "target": pack["body"]["target"],
+        "milestone": milestone["id"],
+        "evidence_kind": milestone["evidence_kind"],
+        "reasons": RULES,
+        "submit": {
+            "reason": "gap_reason",
+            "evidence": "Prefix the listed evidence fields with gap_.",
+            "preview": "/actions/preview",
+            "confirm": "/actions/submit",
+        },
+        "checks": [
+            "Two assigned reviewers must each record the result of testing the exact obstacle.",
+            "Only the first confirmed gap on this item is eligible. Proving gaps earn no certificate.",
+            "A confirmed obstacle keeps the milestone open for subsequent completion.",
+        ],
+    }
+    rule = RULES[gap["reason"]]
+    if (
+        digest(canonical(pack["body"])) != pack["sha256"]
+        or digest(canonical(contract)) != gap["pack_sha256"]
+        or gap["review_test"] != rule["test"]
+        or gap["follow_up"] != rule["follow"]
+    ):
+        raise ValueError("Published gap pack or review test differs")
     target = pack["body"]["target"]
     question = db.execute(
         "SELECT body FROM revisions WHERE id=? AND revision=? AND kind='question'",
