@@ -350,6 +350,64 @@
             "revision"
           ]
         },
+        "gap_resolution": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gap": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "revision": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "id",
+                "revision"
+              ]
+            },
+            "outcome": {
+              "enum": [
+                "supplied",
+                "refuted"
+              ]
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "protocol": {
+              "const": "atlas.gap-resolution/1"
+            },
+            "original_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "explanation": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "required": [
+            "gap",
+            "outcome",
+            "sha256",
+            "protocol",
+            "original_sha256",
+            "explanation",
+            "source"
+          ]
+        },
         "gap": {
           "type": "object",
           "properties": {
@@ -1084,6 +1142,45 @@
             },
             "prior_search_confirmed": {
               "type": "boolean"
+            },
+            "gap_resolution": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "gap": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "revision"
+                  ]
+                },
+                "outcome": {
+                  "enum": [
+                    "supplied",
+                    "refuted"
+                  ]
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "gap",
+                "outcome",
+                "sha256"
+              ]
             },
             "gap_return": {
               "type": "object",
@@ -2091,6 +2188,7 @@
                 "supersedes",
                 "licensing",
                 "field",
+                "gap_resolution",
                 "gap",
                 "method",
                 "outcome",

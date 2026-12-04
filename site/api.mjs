@@ -114,6 +114,10 @@ export async function query(env, path, params) {
     );
     return {
       record: JSON.parse(r.body),
+      ...(JSON.parse(r.body).content.gap ? {gap_resolutions:await all(env,`SELECT v.id,v.revision,v.title,
+        json_extract(v.body,'$.content.gap_resolution.outcome') AS outcome FROM relations e JOIN revisions v
+        ON v.id=e.id AND v.revision=e.revision WHERE e.target=? AND e.consumed=? AND e.type='requires'
+        AND json_extract(v.body,'$.content.gap_resolution.gap.id')=? ORDER BY v.seq`,r.id,r.revision,r.id)} : {}),
       related_contributions: await all(
         env,
         "SELECT DISTINCT v.id,v.revision,v.title,v.kind FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision WHERE e.target=? AND e.consumed=? AND v.kind IN ('interpretation','investigation','review_decision','mission_link') ORDER BY v.seq DESC LIMIT 20",

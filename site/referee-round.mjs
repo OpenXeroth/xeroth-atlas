@@ -1,3 +1,4 @@
+import {partiesTable} from "./gap-resolution.mjs";
 import {returnGateTable} from "./technical-return.mjs";
 import { recusals } from "./review-recusal.mjs";
 import { canonical, first, insist, sha, sql } from "./record.mjs";
@@ -35,7 +36,7 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v4
 export async function prepareRounds(env) {
   await prepareControls(env);
   await sql(env,recusals).run();
-  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
 }
 
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
@@ -58,6 +59,8 @@ export async function drawRounds(env, draft = null) {
           (SELECT json_extract(v.body,'$.content.field') FROM revisions v
            WHERE v.id=json_extract(d.proposal,'$.target.id') AND v.revision=json_extract(d.proposal,'$.target.revision'))))
         WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner
+        AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
+        AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce AND c.field<>f.field)
         AND (NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
           OR EXISTS(SELECT 1 FROM review_controls c JOIN review_holds h ON h.reviewer=a.id AND h.field=c.field

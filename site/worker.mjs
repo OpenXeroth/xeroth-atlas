@@ -1,3 +1,4 @@
+import {missionGaps} from "./gap-resolution.mjs";
 import {gapFields,gapScriptIntegrity} from "./gap-return.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageRoute } from "./source-passage.mjs";
@@ -979,6 +980,7 @@ async function site(req, env, ctx) {
     const revision=old.target?.revision || sp.get("revision");
     insist(!revision || /^[0-9a-f]{64}$/.test(revision),"Invalid target revision");
     const r = id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
+    const earlierGaps=r?.kind==="question" ? await missionGaps(env,r) : [];
     const following = await all(
       env,
       "SELECT r.id,r.title,r.kind,r.seq,EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=r.id AND q.revision=r.revision) AS needs_review FROM followers f JOIN heads h ON h.id=f.record JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE f.account=? ORDER BY r.seq DESC LIMIT 50",
@@ -1052,7 +1054,10 @@ async function site(req, env, ctx) {
                       "</option>",
                   )
                   .join("") +
-                "</select></label>"+gapFields(old.gap)
+                "</select></label>"+gapFields(old.gap)+(earlierGaps.length
+                  ? "<details open><summary>Resolve an earlier obstacle</summary><ul>"+earlierGaps.map(g=>"<li>"+esc(g.milestone)+" · "+link("/records/"+url(g.id),g.title)+"</li>").join("")+"</ul>"+
+                    '<label>What happened?<select name="gap_outcome"><option value="">Choose if completing the affected milestone</option><option value="supplied">The missing input or clarification was supplied</option><option value="refuted">The original task was already possible</option></select></label>'+
+                    '<label>Evidence of what changed since the original decision<textarea name="gap_explanation">'+esc(old.gap_resolution?.explanation||"")+'</textarea></label><label>Versioned evidence URL<input name="gap_evidence" type="url" value="'+esc(old.gap_resolution?.source||"")+'"></label></details>' : "")
               : "") +
             field("title", "Title", false, old.title || "") +
             field(
@@ -1260,6 +1265,9 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.gap_resolution ?
+                        hidden("resolution_sha256",d.proposal.gap_resolution.sha256)+field("resolution_test",
+                        "Check both revisions. Did this completion use new material, or was the original task already possible?",true) : "")+
                       (a.role==="reviewer" && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
                         field("gap_test","Record the result of your test. "+d.proposal.gap.review_test,true) : "")+
                       (a.role==="reviewer" && needsComparison(d.proof_opening)

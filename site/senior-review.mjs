@@ -26,6 +26,8 @@ export async function appointSenior(env, appointment) {
     JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
     JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=?
     WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>?
+    AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
+        AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
     AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
       (SELECT json_extract(r.body,'$.content.field') FROM revisions r WHERE r.id=json_extract(d.proposal,'$.target.id')
        AND r.revision=json_extract(d.proposal,'$.target.revision')))))=lower(trim(?))

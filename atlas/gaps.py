@@ -81,3 +81,35 @@ def verify_gap(db, investigation, decision, award_count):
         or len(set(round_["commitments"])) != 2
     ):
         raise ValueError("Gap review or entitlement differs from the accepted evidence")
+
+
+def verify_resolution(db, investigation, decision):
+    content = investigation["content"]
+    resolution = content["gap_resolution"]
+    original = resolution["gap"]
+    row = db.execute(
+        "SELECT body FROM revisions WHERE id=? AND revision=? AND kind='investigation'",
+        (original["id"], original["revision"]),
+    ).fetchone()
+    if not row:
+        raise ValueError("The resolved gap predates no accepted investigation")
+    gap = parse(row[0])["content"]
+    binding = {k: resolution[k] for k in ("sha256", "gap", "outcome")}
+    inputs = {k: v for k, v in resolution.items() if k != "sha256"}
+    if (
+        digest(canonical(inputs)) != resolution["sha256"]
+        or gap["gap"]["sha256"] != resolution["original_sha256"]
+        or gap["milestone"]["id"] != content["milestone"]["id"]
+        or gap["milestone"]["pack"]["body"]["target"]
+        != content["milestone"]["pack"]["body"]["target"]
+        or not any(
+            x["type"] == "requires"
+            and x["id"] == original["id"]
+            and x["revision"] == original["revision"]
+            for x in content["relations"]
+        )
+        or decision["content"]["referee_round"].get("gap_resolution") != binding
+    ):
+        raise ValueError(
+            "Gap resolution differs from the original evidence, verdict or mission"
+        )

@@ -42,19 +42,22 @@ export async function contributionAward(env,draft,record,round) {
   await prepareCertificates(env);
   const contribution=await sha("atlas:accepted-contribution:"+draft.id);
   const field=record.content.field;
+  const independentOfGap=round.gap_resolution?.outcome==="refuted" ? `AND NOT EXISTS(
+    SELECT 1 FROM original_gap_parties old WHERE old.id=json_extract(d.proposal,'$.gap_resolution.gap.id')
+    AND old.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND old.account=a.id)` : "";
   const eligible = `FROM drafts d WHERE d.id=? AND d.nonce=?
     AND (SELECT COUNT(*) FROM referee_assignments r
       JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.field=? AND f.mode=?
       JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
       JOIN referee_identity i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
-      WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner
+      WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner ${independentOfGap}
         AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
         AND json_extract(r.body,'$.basis')='independent_person')=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?
         JOIN desk_accounts a ON a.id=s.reviewer AND a.role='reviewer' AND a.disabled=0
         JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
-        WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
+        WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL ${independentOfGap}
           AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`;
   const args=[draft.id,draft.nonce,field,mode,field,mode];
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
