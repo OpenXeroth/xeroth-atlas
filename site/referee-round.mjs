@@ -1,5 +1,7 @@
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 
+import { seniorTable } from "./senior-review.mjs";
+
 const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
   draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
   seat INTEGER NOT NULL CHECK(seat IN (0,1)), reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
@@ -9,7 +11,7 @@ const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
          (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
 
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v2
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
   AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce)
@@ -17,10 +19,15 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate
     GROUP BY draft,revision HAVING COUNT(commitment)=2 AND
     (NEW.status='accepted' AND MIN(json_extract(body,'$.verdict'))='accept' AND MAX(json_extract(body,'$.verdict'))='accept'
      OR NEW.status IN ('closed','revision requested') AND MIN(json_extract(body,'$.verdict'))='reject' AND MAX(json_extract(body,'$.verdict'))='reject'))
+  AND NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=OLD.id AND s.revision=OLD.nonce AND s.commitment IS NOT NULL
+    AND ((NEW.status='accepted' AND json_extract(s.body,'$.verdict')='accept') OR
+         (NEW.status IN ('closed','revision requested') AND json_extract(s.body,'$.verdict')='reject'))
+    AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce
+      GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2))
   BEGIN SELECT RAISE(ABORT,'Assigned referee verdicts conflict with this decision'); END`;
 
 export function prepareRounds(env) {
-  return env.DB.batch([sql(env, table), sql(env, decisionGate)]);
+  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env, decisionGate), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate")]);
 }
 
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
@@ -42,7 +49,7 @@ export async function drawRounds(env, draft = null) {
 
 export async function assigned(env, id, nonce, account) {
   await prepareRounds(env);
-  return first(env, "SELECT 1 AS ok FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=?", id, nonce, account);
+  return first(env, "SELECT 1 AS ok FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=? UNION ALL SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", id, nonce, account, id, nonce, account);
 }
 
 export async function sealReview(env, draft, account, fields, verdict) {

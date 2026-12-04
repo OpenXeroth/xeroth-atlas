@@ -1,3 +1,4 @@
+import { adjudicate } from "./senior-review.mjs";
 import { drawRounds, sealReview } from "./referee-round.mjs";
 import { missionReader } from "./review-queue.mjs";
 import { fromResearchRegister } from "./record.mjs";
@@ -663,7 +664,12 @@ export async function action(req, env, path, d, ctx) {
       basis,
       credit: a.credit,
     });
-    if (a.role === "reviewer") return sealReview(env, draft, a, JSON.parse(body), d.verdict);
+    if (a.role === "reviewer") {
+      await drawRounds(env, draft.id);
+      if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id))
+        return adjudicate(env,draft,a,JSON.parse(body),d.verdict);
+      return sealReview(env, draft, a, JSON.parse(body), d.verdict);
+    }
     const aid = crypto.randomUUID();
     const assessed = await env.DB.batch([
       sql(
@@ -723,18 +729,22 @@ export async function action(req, env, path, d, ctx) {
     409,
   );
   const reports = await all(env, "SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? ORDER BY seat",draft.id,draft.nonce);
-  insist(!reports.length || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
-    "Both assigned referees must accept this revision", 409);
+  const senior = await first(env, "SELECT commitment AS id,body,reviewer,json_extract(body,'$.verdict') AS verdict FROM senior_reviews WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  const adjudicated = reports.length === 2 && reports.every(r=>r.commitment) && reports[0].verdict !== reports[1].verdict && senior?.id && senior.verdict === "accept";
+  insist(!reports.length || adjudicated || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
+    "An accepting decision from the assigned referees is required", 409);
   const round = reports.length ? {
     revision: draft.nonce, verdict: "accept", commitments: reports.map(r => r.commitment),
+    ...(adjudicated ? {senior_commitment:senior.id} : {}),
   } : null;
   const f = JSON.parse(draft.proposal);
-  const reviewed = JSON.parse(assessment.body);
+  const decidingAssessment = adjudicated ? senior : assessment;
+  const reviewed = JSON.parse(decidingAssessment.body);
   // Missions, milestone evidence and a mission's outcome are published only on
   // an assessment by someone other than the submitter.
   insist(
     !(f.mode === "mission" || f.milestone || d.disposition) ||
-      (assessment.reviewer !== draft.owner && reviewed.basis !== "self"),
+      (decidingAssessment.reviewer !== draft.owner && reviewed.basis !== "self"),
     "This needs an assessment by someone other than the submitter",
     422,
   );
@@ -746,7 +756,7 @@ export async function action(req, env, path, d, ctx) {
       f,
       t,
       a,
-      assessment,
+      decidingAssessment,
       reason,
       resolveTarget,
       round,

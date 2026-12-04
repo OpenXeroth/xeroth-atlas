@@ -551,6 +551,7 @@
           "properties": {
             "revision": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "verdict": {"const":"accept"},
+            "senior_commitment": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "commitments": {"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,
               "items":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
           },

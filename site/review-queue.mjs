@@ -30,9 +30,12 @@ export async function reviewQueue(env, account, desk = false) {
       CASE WHEN ? THEN d.feedback END AS feedback,
       CASE WHEN ? THEN o.credit END AS owner_credit, CASE WHEN ? THEN o.role END AS owner_role,
       (SELECT json_group_array(json_object('verdict',json_extract(body,'$.verdict'),'commitment',commitment,
-          'body',CASE WHEN ? THEN json(body) END,'salt',CASE WHEN ? THEN salt END))
+          'body',CASE WHEN ? THEN json(body) WHEN EXISTS(SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?)
+          THEN json_object('reason',json_extract(body,'$.reason'),'inspected',json_extract(body,'$.inspected')) END,'salt',CASE WHEN ? THEN salt END))
         FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
         HAVING COUNT(commitment)=2) AS revealed,
+      (SELECT reviewer=? FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS senior,
+      (SELECT json_extract(body,'$.verdict') FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS adjudication,
       (SELECT count(*) FROM referee_assignments WHERE draft=d.id AND revision=d.nonce) AS assigned,
       COALESCE((SELECT json_object('id',commitment,'body',json(body))
          FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=? AND commitment IS NOT NULL),
@@ -41,11 +44,11 @@ export async function reviewQueue(env, account, desk = false) {
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
-      AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
+      AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?) OR EXISTS (SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
       AND (?=0 OR json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object')
       ORDER BY d.rowid LIMIT ?`,
-      +editor, +editor, +editor, +editor, +editor, account.id, +editor, account.id, ...status,
-      +editor, account.id, +(role !== "reviewer"), account.id, +machine, desk ? 24 : 50);
+      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, ...status,
+      +editor, account.id, +(role !== "reviewer"), account.id, account.id, +machine, desk ? 24 : 50);
   return rows.map(row => {
     const proposal = JSON.parse(row.proposal);
     if (!editor) {
@@ -57,10 +60,13 @@ export async function reviewQueue(env, account, desk = false) {
     }
     const revealed = row.revealed ? JSON.parse(row.revealed) : [];
     const round = !machine && row.assigned ? {
-      outcome: revealed.length === 0 ? "awaiting verdicts" :
-        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict : "senior review required",
-      reports: revealed.map(r => editor ? r : {verdict:r.verdict,commitment:r.commitment}),
+      outcome: row.adjudication || (revealed.length === 0 ? "awaiting verdicts" :
+        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict : "senior review required"),
+      reports: revealed.map(r => editor ? r : {verdict:r.verdict,commitment:r.commitment,...(row.senior ? {body:r.body} : {})}),
     } : null;
+    if (!machine && row.senior) round.senior_assignment = true;
+    delete row.senior;
+    delete row.adjudication;
     delete row.revealed;
     delete row.assigned;
     return {

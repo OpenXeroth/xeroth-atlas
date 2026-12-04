@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { reviewQueue, missionReader } from "./review-queue.mjs";
+import { appointSenior, adjudicate } from "./senior-review.mjs";
 import { sealReview } from "./referee-round.mjs";
 import { canonical, sha } from "./record.mjs";
 import { privateFile } from "./attachments.mjs";
@@ -55,6 +56,30 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   for (const status of ["accepted","closed","revision requested"]) {
     assert.throws(() => db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,draft.id), /verdicts conflict/);
   }
+  db.exec("CREATE TABLE revisions(id,revision,body); CREATE TABLE referee_identity(account,mode,verified_at); INSERT INTO desk_accounts VALUES('senior','Senior scientist','reviewer',0)");
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.field','Numerical analysis') WHERE id=?").run(draft.id);
+  const requested={draft:draft.id,revision:draft.nonce,reviewer:"senior",field:"Numerical analysis",standing:"Operator inspected prior published work in this field."};
+  const preview={...env,STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"disposable"};
+  await assert.rejects(appointSenior(preview,requested),{status:409});
+  db.exec("INSERT INTO referee_identity VALUES('senior','test','2026-12-04'),('reviewer','test','2026-12-04')");
+  await assert.rejects(appointSenior({...preview,STRIPE_IDENTITY_MODE:"live"},requested),{status:409});
+  await assert.rejects(appointSenior(preview,{...requested,reviewer:"reviewer"}),{status:409});
+  await assert.rejects(appointSenior(preview,{...requested,field:"A different field"}),{status:409});
+  assert.equal((await appointSenior(preview,requested)).reviewer,"senior");
+  const senior={id:"senior",role:"reviewer"};
+  const assignedSplit=(await reviewQueue(env,senior)).find(x=>x.id===draft.id).round;
+  assert(assignedSplit.senior_assignment);
+  assert.deepEqual(assignedSplit.reports.map(x=>x.body.reason).sort(),["Conflicting calculation","Independent calculation"]);
+  assert.doesNotMatch(JSON.stringify(assignedSplit),/Other|Reviewer|Author Name/);
+  const independent={...report,basis:"independent_person",credit:"Senior scientist",disclosure:"No relationship",reason:"Recomputed both intervals and found the objection valid."};
+  await assert.rejects(adjudicate(env,draft,senior,report,"reject"),{status:422});
+  const result=await adjudicate(env,draft,senior,independent,"reject");
+  assert.equal((await adjudicate(env,draft,senior,independent,"reject")).data.assessment,result.data.assessment);
+  await assert.rejects(adjudicate(env,draft,senior,independent,"accept"),{status:409});
+  assert.throws(()=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(draft.id),/verdicts conflict/);
+  db.exec("SAVEPOINT outcome");
+  db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(draft.id);
+  db.exec("ROLLBACK TO outcome; RELEASE outcome");
   const advisory = await reviewQueue(env, reader);
   assert.deepEqual(advisory.map(x => x.id), ["m","milestone"]);
   assert.doesNotMatch(JSON.stringify(advisory),/Author Name|second opinion|operator notes/);

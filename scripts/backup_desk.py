@@ -37,7 +37,7 @@ def backup(config, destination=None):
             snap = call(config, "backup")
             native_tables = TABLES + [
                 t
-                for t in ("native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications")
+                for t in ("native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews")
                 if t in snap["data"]
             ]
             if set(snap["data"]) != set(native_tables):
@@ -93,7 +93,7 @@ def backup(config, destination=None):
                 )
             }
             - set(TABLES)
-            - {"sqlite_sequence", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications"}
+            - {"sqlite_sequence", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews"}
         ):
             raise ValueError("Unexpected table")
         if (
