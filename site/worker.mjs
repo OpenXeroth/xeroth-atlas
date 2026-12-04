@@ -260,6 +260,7 @@ async function site(req, env, ctx) {
     await flush(env);
     return json(await cp());
   }
+  if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
   if (p === "/review-desk/qualification") {
     const a = await account(req,env);
     if (!a && req.method === "GET") return page("Numerical referee qualification",login());
@@ -374,7 +375,6 @@ async function site(req, env, ctx) {
       });
     return missionsPage(list, sp, result.next ? next : null);
   }
-  if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
   if (p === "/api/v1/task-pack") return json(await readMilestonePack(env,Object.fromEntries(sp)));
   if (p === "/missions/propose") {
     const a = await account(req, env);
