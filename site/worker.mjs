@@ -1,3 +1,4 @@
+import { pooledCounts } from "./rounded-counts.mjs";
 import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
 import { historicalDesk, caseService } from "./historical-desk.mjs";
 import {
@@ -162,6 +163,7 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
+  if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
   if (
     env.PREVIEW_KEY &&
