@@ -1,3 +1,4 @@
+import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -183,7 +184,7 @@ test("review publishes work on a migrated record and on a new source with portab
           return {
             first: () => statement.get(...values),
             all: () => ({ results: statement.all(...values) }),
-            run: () => ({ meta: statement.run(...values) }),
+            run: () => ({results:statement.all(...values),meta:{changes:db.prepare("SELECT changes() AS n").get().n}}),
           };
         },
       };
@@ -221,6 +222,18 @@ test("review publishes work on a migrated record and on a new source with portab
     db.prepare("UPDATE desk_accounts SET role='editor' WHERE key_hash=?").run(
       await sha(reviewer),
     );
+    env.PREVIEW_KEY = "private fixture";
+    env.STRIPE_IDENTITY_MODE = "test";
+    await prepareCertificates(env);
+    const independent = [];
+    for(const credit of ["Referee A","Referee B"]) {
+      const {personal_key:key} = await act("register",{credit});
+      const digest = await sha(key);
+      db.prepare("UPDATE desk_accounts SET role='reviewer' WHERE key_hash=?").run(digest);
+      const {id} = db.prepare("SELECT id FROM desk_accounts WHERE key_hash=?").get(digest);
+      db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES (?,'test',?,'2020')").run(id,id);
+      independent.push({id,key});
+    }
     const page = await corpus(env, new URLSearchParams(), "1234.56789");
     const existing = (await aetherRecord(env, page.results[0].id)).record;
     for (const target of [
@@ -244,7 +257,7 @@ test("review publishes work on a migrated record and on a new source with portab
         { ...d, preview: preview.preview, attest: "yes" },
         writer,
       );
-      const review = await act(
+      await act(
         "assess",
         {
           draft: draft.id,
@@ -253,13 +266,19 @@ test("review publishes work on a migrated record and on a new source with portab
         },
         reviewer,
       );
+      const accept = {draft:draft.id,decision:"accepted",proposal_sha:preview.preview,reason:"Accept for two pixels."};
+      await assert.rejects(act("decide",accept,reviewer),{status:409});
+      for (const referee of independent)
+        await appointField(env,{reviewer:referee.id,field:d.field || existing.content.field,standing:"Fixture appointment"});
+      for (const referee of independent)
+        await act("assess",{draft:draft.id,proposal_sha:preview.preview,verdict:"accept",basis:"independent_person",
+          independence:"yes",disclosure:"Independent test account",reason:"The arithmetic agrees.",inspected:d.locator},referee.key);
       const decision = await act(
         "decide",
         {
           draft: draft.id,
           decision: "accepted",
           proposal_sha: preview.preview,
-          assessment: review.assessment,
           reason: "Accept for two pixels.",
         },
         reviewer,
@@ -273,6 +292,9 @@ test("review publishes work on a migrated record and on a new source with portab
       assert.ok(manifest);
       const stored = db.prepare("SELECT r.status FROM revisions r JOIN heads USING(id,revision) WHERE r.id=?").get(decision.record.id);
       assert.equal(JSON.parse(stored.status).review, "editorially_reviewed");
+      assert.equal(manifest.acceptances.length,1);
+      const accepted=await (await env.ARCHIVE.get(manifest.acceptances[0].path)).json();
+      assert.equal(new Set(accepted.referee_commitments).size,2);
       const pinned = preview.public_fields.target;
       assert.equal(
         db

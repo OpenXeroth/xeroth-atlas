@@ -203,7 +203,7 @@ async function prepared(env, d, a) {
     locator,
     ...(newSource
       ? { new_source: true, field: words(d.field, "research field", 120) }
-      : {}),
+      : {field: target.content.field}),
     assistance: words(d.assistance, "assistance", 1000),
     target: pin(target),
     mode: d.mode === "correction" ? "correction" : "investigation",
@@ -742,14 +742,17 @@ export async function action(req, env, path, d, ctx) {
   const reports = await all(env, "SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? ORDER BY seat",draft.id,draft.nonce);
   const senior = await first(env, "SELECT commitment AS id,body,reviewer,json_extract(body,'$.verdict') AS verdict FROM senior_reviews WHERE draft=? AND revision=?",draft.id,draft.nonce);
   const adjudicated = reports.length === 2 && reports.every(r=>r.commitment) && reports[0].verdict !== reports[1].verdict && senior?.id && senior.verdict === "accept";
-  insist(!reports.length || adjudicated || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
+  insist(adjudicated || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
     "An accepting decision from the assigned referees is required", 409);
   const round = reports.length ? {
     revision: draft.nonce, verdict: "accept", commitments: reports.map(r => r.commitment),
     ...(adjudicated ? {senior_commitment:senior.id} : {}),
   } : null;
   const f = JSON.parse(draft.proposal);
-  const decidingAssessment = adjudicated ? senior : assessment;
+  const decidingAssessment = adjudicated ? senior : await first(env,
+    "SELECT id,body,reviewer FROM assessments WHERE id=? AND draft=? AND proposal_sha=?",
+    reports[1].commitment,draft.id,draft.nonce);
+  insist(decidingAssessment,"The sealed assessment is unavailable",409);
   const reviewed = JSON.parse(decidingAssessment.body);
   // Missions, milestone evidence and a mission's outcome are published only on
   // an assessment by someone other than the submitter.
@@ -773,6 +776,7 @@ export async function action(req, env, path, d, ctx) {
       round,
     );
     const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
+    insist(award.contribution,"Two qualified independent assessments are required for acceptance",409);
     const pid = await publish(
       env,
       [
@@ -931,7 +935,8 @@ export async function action(req, env, path, d, ctx) {
         round,
       )
     : null;
-  const award = await contributionAward(env,draft,investigation,base ? null : round);
+  const award = await contributionAward(env,draft,investigation,round);
+  insist(award.contribution,"Two qualified independent assessments are required for acceptance",409);
   const pid = await publish(
     env,
     [

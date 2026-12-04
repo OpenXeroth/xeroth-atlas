@@ -17,6 +17,11 @@ function territory(policy, residence, region, network, networkRegion, now) {
 }
 
 export async function screenCertificate(env,row,{name=screenName,request=fetch,now=Date.now()}={}) {
+  if(env.ownerRehearsalScreening===true && env.CERTIFICATE_CHAIN_ID==="84532" && env.STRIPE_IDENTITY_MODE==="test" && env.PREVIEW_KEY){
+    const clear=row.legal_name==="Atlas Test Contributor";
+    return {clear,result:{checked_at:new Date(now).toISOString(),mode:"owner_simulation",policy:"owner-test-only",
+      territory:"simulated",name:clear?"simulated_clear":"simulated_hold",wallet:"simulated"}};
+  }
   let policy=null;
   try {policy=JSON.parse(env.CERTIFICATE_TERRITORY_POLICY);} catch {}
   const result={checked_at:new Date(now).toISOString(),policy:policy?.version || null,

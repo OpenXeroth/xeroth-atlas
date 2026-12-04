@@ -18,3 +18,14 @@ fs.writeFileSync(
   path.join(__dirname, ".generated/validators.cjs"),
   standalone(ajv, spec),
 );
+const { createHash } = require("node:crypto");
+const challenges = {};
+for (const folder of ["benford-replay","g2-mathlib-replay"]) {
+  const directory = path.join(__dirname, "../examples",folder);
+  const source = fs.readFileSync(path.join(directory,"Challenge.lean"));
+  const receipt = JSON.parse(fs.readFileSync(path.join(directory,"receipt.json")));
+  if(createHash("sha256").update(source).digest("hex") !== receipt.challenge_sha256)
+    throw new Error("Fixed challenge differs from its receipt: "+folder);
+  challenges[receipt.challenge_sha256] = source.toString("utf8");
+}
+fs.writeFileSync(path.join(__dirname,".generated/lean-challenges.json"),JSON.stringify(challenges));

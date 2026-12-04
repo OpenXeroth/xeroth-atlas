@@ -1,0 +1,197 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { Interface, ZeroHash } from "ethers";
+import { ledgerOperation } from "./certificate-ledger.mjs";
+import { certificateRegister } from "./certificate-register.mjs";
+import { prepareCertificates } from "./contribution-certificates.mjs";
+import { publicAcceptance } from "./acceptance-manifest.mjs";
+import { sha, canonical } from "./record.mjs";
+
+test("one reservation binds the archived approval, signer, calldata, event and final block", async () => {
+  const db = new DatabaseSync(":memory:");
+  const archive = new Map();
+  const contract = "0x0000000000000000000000000000000000000001";
+  const signer = "0x0000000000000000000000000000000000000002";
+  const env = {
+    PREVIEW_KEY: "test",
+    CERTIFICATE_CHAIN_ID: "84532",
+    CERTIFICATE_CONTRACT: contract,
+    CERTIFICATE_RECORDER_ADDRESS: signer,
+    ARCHIVE: {
+      get: async (k) =>
+        archive.has(k) ? { text: async () => archive.get(k) } : null,
+    },
+    DB: {
+      prepare(query) {
+        return {
+          bind(...args) {
+            const st = () => db.prepare(query);
+            return {
+              first: () => st().get(...args),
+              all: () => ({ results: st().all(...args) }),
+              run: () => ({
+                results: st().all(...args),
+                meta: { changes: db.prepare("SELECT changes() n").get().n },
+              }),
+            };
+          },
+        };
+      },
+      batch(stmts) {
+        db.exec("BEGIN");
+        try {
+          const r = stmts.map((s) => s.run());
+          db.exec("COMMIT");
+          return r;
+        } catch (e) {
+          db.exec("ROLLBACK");
+          throw e;
+        }
+      },
+    },
+  };
+  db.exec(
+    "CREATE TABLE desk_accounts(id TEXT PRIMARY KEY);CREATE TABLE drafts(id TEXT PRIMARY KEY);CREATE TABLE revisions(id,revision,kind,body,seq);CREATE TABLE publications(id TEXT PRIMARY KEY,payload,seq,archived);INSERT INTO desk_accounts VALUES('author');INSERT INTO drafts VALUES('draft')",
+  );
+  await prepareCertificates(env);
+  const contribution = "a".repeat(64),
+    revision = "b".repeat(64),
+    pub = "c".repeat(64);
+  async function add(kind, id, content) {
+    const data = { id, kind, content };
+    const r = { ...data, revision: await sha(canonical(data)) };
+    db.prepare("INSERT INTO revisions VALUES(?,?,?,?,1)").run(
+      id,
+      r.revision,
+      kind,
+      JSON.stringify(r),
+    );
+    return r;
+  }
+  const result = await add("investigation", "r", {
+    title: "Two intensities",
+    body: "9/4",
+    authors: [{ name: "Test" }],
+    artifacts: [],
+    sources: [],
+    supersedes: [],
+  });
+  await add("review_decision", "d", {
+    target: { id: "r", revision: result.revision },
+    created_at: "2026-12-04",
+    referee_round: {
+      revision,
+      verdict: "accept",
+      commitments: ["d".repeat(64), "e".repeat(64)],
+    },
+  });
+  db.prepare("INSERT INTO publications VALUES(?,?,1,1)").run(
+    pub,
+    JSON.stringify({ certificate_contributions: [contribution] }),
+  );
+  db.prepare(
+    "INSERT INTO contribution_certificates VALUES(?,?,?,?,?,?,?,?,?)",
+  ).run(
+    contribution,
+    "author",
+    "draft",
+    revision,
+    "r",
+    result.revision,
+    pub,
+    "Optics",
+    "test",
+  );
+  const receipt = await publicAcceptance(env, contribution);
+  const key = "certificates/sha256/" + receipt.digest + ".json";
+  await assert.rejects(ledgerOperation(env, "recorder", "next", {}), {
+    status: 503,
+  });
+  archive.set(key, receipt.bytes);
+  const jobs = await Promise.all(
+    Array.from({ length: 3 }, () =>
+      ledgerOperation(env, "recorder", "next", {}),
+    ),
+  );
+  assert.equal(new Set(jobs.map((j) => j.job)).size, 1);
+  const job = jobs[0].job,
+    hash = "0x" + "4".repeat(64),
+    blockHash = "0x" + "5".repeat(64);
+  assert.equal(
+    (await ledgerOperation(env, "recorder", "deliver", { job, hash }))
+      .authorized,
+    true,
+  );
+  await assert.rejects(
+    ledgerOperation(env, "recorder", "deliver", {
+      job,
+      hash: "0x" + "6".repeat(64),
+    }),
+    { status: 409 },
+  );
+  const abi = new Interface([
+    "function record(bytes32,bytes32,bytes32)",
+    "event Recorded(bytes32 indexed contribution,bytes32 indexed revision,bytes32 indexed previous)",
+  ]);
+  const args = ["0x" + contribution, "0x" + receipt.digest, ZeroHash];
+  const calls = {
+    eth_chainId: "0x14a34",
+    eth_getTransactionReceipt: {
+      transactionHash: hash,
+      blockHash,
+      blockNumber: "0x10",
+      to: contract,
+      status: "0x1",
+      logs: [],
+    },
+    eth_getTransactionByHash: {
+      hash,
+      blockHash,
+      to: contract,
+      from: signer,
+      value: "0x0",
+      input: abi.encodeFunctionData("record", args),
+    },
+  };
+  let tip = 15;
+  const read = async (_url, method, params) =>
+    method === "eth_getBlockByNumber"
+      ? params[0] === "finalized"
+        ? { number: tip }
+        : { hash: blockHash }
+      : calls[method];
+  const finish = () =>
+    ledgerOperation(
+      env,
+      "recorder",
+      "complete",
+      { job, hash, block: 16, block_hash: blockHash },
+      read,
+    );
+  await assert.rejects(finish(), { status: 409 });
+  tip = 16;
+  await assert.rejects(finish(), { status: 409 });
+  calls.eth_getTransactionReceipt.logs = [
+    { address: contract, topics: abi.encodeFilterTopics("Recorded", args) },
+  ];
+  calls.eth_getTransactionByHash.from = contract;
+  await assert.rejects(finish(), { status: 409 });
+  calls.eth_getTransactionByHash.from = signer;
+  assert.equal((await finish()).status, "confirmed");
+  assert.equal((await finish()).status, "confirmed");
+  assert.equal(
+    (await ledgerOperation(env, "recorder", "next", {})).status,
+    "idle",
+  );
+  const register = await (
+    await certificateRegister(
+      new Request("https://test/api/v1/certificates"),
+      env,
+    )
+  ).json();
+  assert.equal(register.results[0].recorded_transaction, hash);
+  assert.deepEqual(register.results[0].research_credit, ["Test"]);
+  assert.equal(JSON.stringify(register).includes(signer), false);
+  db.close();
+});
