@@ -28,7 +28,7 @@ test("only independently qualified work creates an entitlement for the submittin
   }
   const draft={id:"draft",nonce:"draft-revision"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
   const author={id:"author",role:"contributor"};
-  async function publish(target=record,round={revision:draft.nonce}){await env.DB.batch((await contributionAward(env,draft,target,round))("publication"));}
+  async function publish(target=record,round={revision:draft.nonce}){await env.DB.batch((await contributionAward(env,draft,target,round)).write("publication"));}
   await publish({...record,content:{field:"Chemistry"}});
   await publish(record,null);
   db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
@@ -39,6 +39,10 @@ test("only independently qualified work creates an entitlement for the submittin
   await publish();
   assert.deepEqual(await myCertificates(env,author),[]);
   db.exec("UPDATE referee_assignments SET assigned_at='9999' WHERE reviewer='first'");
+  const ready=await contributionAward(env,draft,record,{revision:draft.nonce});
+  db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
+  assert.throws(()=>env.DB.batch(ready.write("publication")),/NOT NULL/);
+  db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='first'");
   await publish();
   const [owed]=await myCertificates(env,author);
   assert.equal(owed.revision,record.revision);

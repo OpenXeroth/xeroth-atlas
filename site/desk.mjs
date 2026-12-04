@@ -784,8 +784,9 @@ export async function action(req, env, path, d, ctx) {
           "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
           p, draft.nonce, draft.id, draft.nonce, assessment.id, reason, draft.id,
         ),
-        ...award(p),
+        ...award.write(p),
       ],
+      award.contribution,
     );
     ctx.waitUntil(flush(env));
     return {
@@ -951,8 +952,9 @@ export async function action(req, env, path, d, ctx) {
         reason,
         draft.id,
       ),
-      ...award(p),
+      ...award.write(p),
     ],
+    award.contribution,
   );
   ctx.waitUntil(flush(env));
   return {

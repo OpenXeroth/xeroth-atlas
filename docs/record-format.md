@@ -11,3 +11,9 @@ A release names its parent publication, expected base revisions, exact envelope 
 Dataset references may name an external archive, version, checksum, access conditions, subset and scientific use. Raw observations, training inputs, weights and numerical collections stay in their external archives.
 
 The single-assessment desk and editor question decisions publish `editorially_reviewed`. A self-assessment publishes `self_reviewed`. Historical releases retain the review status originally declared, including `scientifically_reviewed`. The archived decision identifies the basis available at the time.
+
+## Certificate acceptance manifests
+
+A certificate-bearing publication commits the contribution identifier in its event. The release indexes a canonical UTF-8 acceptance manifest by its SHA-256 under `certificates/sha256/`. The manifest pins the exact result and decision revisions, claim text hash, source locators and versions, proof-file hashes, recorded formal environment, original referee commitments and acceptance time. A missing formal environment is encoded as null. It carries no inference about a proof toolchain. The independent public restore verifies these fields against the scientific records and rejects changed or omitted manifests. Earlier publications retain their original release format.
+
+The current reader at `/api/v1/certificates/{contribution}/manifest.json` reconstructs the same bytes. The response supplies `X-Atlas-Sha256`. The owner's certificate page links both the manifest and its publication.

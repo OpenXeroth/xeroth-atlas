@@ -336,6 +336,37 @@ def restore(store, path, release=None):
                         raise ValueError("Changed record")
                     for a in r["content"]["artifacts"]:
                         verify_artifact(a, store.get(objectkey(a["sha256"])))
+                acceptances = m.get("acceptances", [])
+                if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
+                    raise ValueError("Certificate entries differ from publication")
+                for item in acceptances:
+                    fingerprint = item["sha256"]
+                    if not HEX.fullmatch(fingerprint) or item["path"] != f"certificates/sha256/{fingerprint}.json":
+                        raise ValueError("Invalid acceptance manifest path")
+                    raw = store.get(item["path"])
+                    acceptance = parse(raw)
+                    if (digest(raw) != fingerprint or canonical(acceptance) != raw
+                            or acceptance["schema"] != "atlas.acceptance/1"
+                            or not HEX.fullmatch(item["contribution"])
+                            or acceptance["contribution"] != item["contribution"]
+                            or acceptance["publication"] != m["release_id"]):
+                        raise ValueError("Acceptance manifest differs from release")
+                    by_pin = {(r["id"], r["revision"]): r["content"] for r in records}
+                    result = by_pin[tuple(acceptance["result"][k] for k in ("id", "revision"))]
+                    decision = by_pin[tuple(acceptance["decision"][k] for k in ("id", "revision"))]
+                    round_ = decision["referee_round"]
+                    proofs = [{"sha256": a["sha256"], "bytes": a["bytes"]} for a in result["artifacts"] if a["purpose"] == "proof"]
+                    if (acceptance["claim_sha256"] != digest(result["body"].encode())
+                            or decision["target"] != acceptance["result"]
+                            or acceptance["accepted_at"] != decision["created_at"]
+                            or acceptance["verdict"] != round_["verdict"] or round_["verdict"] != "accept"
+                            or acceptance["referee_commitments"] != round_["commitments"]
+                            or acceptance["senior_commitment"] != round_.get("senior_commitment")
+                            or acceptance["supersedes"] != result["supersedes"] or acceptance["sources"] != result["sources"]
+                            or acceptance["formal_environment"] != result.get("formal", {}).get("environment")
+                            or acceptance["prior_work_sources"] != result.get("opportunity", {}).get("prior_work_search", {}).get("sources", [])
+                            or acceptance["proofs"] != proofs):
+                        raise ValueError("Acceptance manifest disagrees with scientific record")
                 apply(db, m["event"], records)
             db.execute("UPDATE publications SET archived=1")
         db.close()
