@@ -1,3 +1,4 @@
+import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
@@ -669,7 +670,16 @@ export async function action(req, env, path, d, ctx) {
         (d.independence === "yes" && disclosure),
       "State the basis for an independent human assessment",
     );
+    let comparison=null;
+    if (a.role==="reviewer" && d.verdict==="accept") {
+      const opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
+      if (needsComparison(opening?.checks)) {
+        insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
+        comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
+      }
+    }
     const body = canonical({
+      ...(comparison ? {readback_comparison:comparison} : {}),
       disclosure,
       reason: words(d.reason, "assessment"),
       inspected: words(d.inspected, "evidence inspected"),
@@ -754,7 +764,16 @@ export async function action(req, env, path, d, ctx) {
   const f = JSON.parse(draft.proposal);
   await checkMissionAwardLimits(env,draft,f);
   const opening = await openingForAcceptance(env,draft,f);
-  if (opening) round.proof_opening=opening;
+  if (opening) {
+    if (needsComparison(opening.checks)) {
+      const required=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments
+        WHERE draft=? AND revision=? AND commitment IS NOT NULL AND json_extract(body,'$.verdict')='accept'
+        AND json_extract(body,'$.readback_comparison.opening_sha256') IS NOT ?`,draft.id,draft.nonce,opening.sha256);
+      insist(required.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.opening_sha256===opening.sha256),
+        "The sealed acceptance must compare this blinded reading with the source. Return the mission for a fresh revision.",409);
+    }
+    round.proof_opening=opening;
+  }
   const proofReceipt = await requiredProof(env,draft,f);
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;

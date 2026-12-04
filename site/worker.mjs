@@ -1,3 +1,4 @@
+import {needsComparison} from "./blind-readback.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveOpening } from "./proof-opening.mjs";
@@ -1256,6 +1257,9 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && needsComparison(d.proof_opening)
+                        ? hidden("readback_sha256",d.proof_opening_sha)+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
+                        : "") +
                       (a.role === "reviewer" ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
                       field("reason", "Assessment", true) +
                       field("inspected", "Evidence inspected", true) +

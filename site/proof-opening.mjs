@@ -1,3 +1,4 @@
+import {checkedReadback} from "./blind-readback.mjs";
 import { challengeOf } from "./proof-admission.mjs";
 import { canonical, first, hex, insist, sha, sql } from "./record.mjs";
 
@@ -34,6 +35,10 @@ export async function receiveOpening(env,data) {
       insist(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.build) && hex(row.result_sha256) && hex(row.candidate_sha256),
         "Missing preflight execution receipt",409);
       Object.assign(check,{build:row.build,result_sha256:row.result_sha256,candidate_sha256:row.candidate_sha256});
+    }
+    if (row.blind_readback) {
+      insist(row.status==="closure_unestablished","A blinded reading requires an unresolved formal target",409);
+      check.blind_readback=await checkedReadback(row.blind_readback);
     }
     if (row.status==="closed") {
       const r=row.receipt;
