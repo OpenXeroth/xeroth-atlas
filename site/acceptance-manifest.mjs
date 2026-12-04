@@ -62,6 +62,7 @@ export async function acceptanceManifest(row) {
     ...(content.scientific_correction ? {correction_sha256:content.scientific_correction.sha256} : {}),
     ...(content.error_report ? {error_report_sha256:content.error_report.sha256} : {}),
     ...(content.measurement ? {measurement_sha256:content.measurement.sha256} : {}),
+    ...(content.prior_work ? {prior_work_sha256:content.prior_work.sha256} : {}),
     ...(content.explanation ? {explanation_sha256:content.explanation.sha256} : {}),
     ...(round.calculation_replay ? {calculation_replay:round.calculation_replay} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),

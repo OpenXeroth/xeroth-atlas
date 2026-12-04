@@ -1,3 +1,4 @@
+import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {calculationReviewPack,publishCodeReviews} from "./calculation-review.mjs";
 import {missionTask,missionReviewPack,publishMissionReviews} from "./mission-review.mjs";
 import { submissionHistory } from "./submission-history.mjs";
@@ -344,6 +345,18 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/senior-review" && ["GET","HEAD"].includes(req.method))return Response.json(await seniorReviewPack());
+  if(p==="/api/v1/task-packs/prior-work" && ["GET","HEAD"].includes(req.method))return json(await priorWorkPack());
+  if(p==="/prior-work" && ["GET","HEAD"].includes(req.method)){
+    const r=sp.get("q") ? await priorWorkSearch(env,sp) : null;
+    return page("Prior-work search",heading("Search the Atlas register")+
+      '<form method="get"><label>Words in the title or record body<input required maxlength="120" name="q" value="'+esc(sp.get("q"))+'"></label>'+
+      '<label>Archived publication (optional)<input name="checkpoint" value="'+esc(sp.get("checkpoint"))+'"></label><button>Search</button></form>'+
+      (r ? "<p>Archived release "+esc(r.checkpoint)+". "+r.results.length+" matching records shown"+(r.truncated?" (additional matches exist).":".")+"</p>"+
+        r.results.map(x=>"<p>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+" · "+esc(x.revision)+"</p>").join("")+
+        link("/api/v1/prior-work/search?"+new URLSearchParams({q:r.query,checkpoint:r.checkpoint}),"Open this exact search receipt") : ""));
+  }
+  if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
+    return json(await priorWorkSearch(env,sp));
   if(p==="/api/v1/task-packs/calculation-review" && ["GET","HEAD"].includes(req.method))return json(await calculationReviewPack());
   if (["/api/v1/task-packs/proposal-review","/api/v1/task-packs/milestone-review"].includes(p) && ["GET","HEAD"].includes(req.method))
     return json(await missionReviewPack(p.endsWith("proposal-review") ? 24 : 26));
@@ -1235,8 +1248,15 @@ async function site(req, env, ctx) {
               '<label>Source field<select name="error_field">'+(await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>'<option'+(old.error_report?.field===k?' selected':'')+'>'+k+'</option>').join("")+'</select></label>'+
               '<details><summary>Read the original text</summary>'+pre(Object.fromEntries((await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>[k,r.content[k]])))+'</details>'+
               field("error_quote","Exact disputed passage",true,old.error_report?.quote||"",false)+field("error_statement","Specific claim alleged to be wrong",true,old.error_report?.statement||"",false)+
+              (r?.content.prior_work ? field("search_missing_revision","Omitted prior revision, if reporting a search omission",false,old.error_report?.prior_omission?.prior.revision||"",false)+field("search_missing_relevance","Why the omitted work belongs in the declared scope",true,old.error_report?.prior_omission?.relevance||"",false) : "")+
               field("error_argument","Reproducible reasoning, including assumptions",true,old.error_report?.argument||"",false)+'</details>' : "")+
             (await measurementForm(r,old.measurement,old.measurement || sp.get("task_type")==="16"))+
+            (r ? '<details'+(old.prior_work || sp.get("task_type")==="23"?' open':'')+'><summary>Search prior work for this record</summary><label><input type="radio" name="task_type" value="23"'+(old.prior_work || sp.get("task_type")==="23"?" checked":"")+'>Submit a bounded search of the Atlas register</label>'+
+              link("/prior-work","Run a prior-work search")+hidden("search_pack",(await priorWorkPack()).sha256)+
+              field("search_checkpoint","Archived release from the search receipt",false,old.prior_work?.queries[0]?.checkpoint||"",false)+
+              field("search_queries","Queries, one per line",true,old.prior_work?.queries.map(q=>q.query).join("\n")||"",false)+
+              field("search_considered","Considered revision digests, one per line, or none",true,old.prior_work?.considered.map(p=>p.revision).join("\n")||"",false)+
+              field("search_scope","Search scope and its limitations",true,old.prior_work?.scope||"",false)+'</details>':"")+
             (r ? '<details'+(old.explanation || sp.get("task_type")==="30"?' open':'')+'><summary>Explain this record in plain English</summary><label><input type="radio" name="task_type" value="30"'+(old.explanation || sp.get("task_type")==="30"?' checked':'')+'> Submit an explanation of this revision</label>'+
               hidden("explanation_pack",(await explanationPack()).sha256)+
               (r.content.field?"":field("explanation_field","Field for review",false,old.field||"",false))+
@@ -1247,7 +1267,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1438,6 +1458,8 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.prior_work ? hidden("search_sha256",d.proposal.prior_work.sha256)+d.proposal.prior_work.queries.map(q=>link("/prior-work?"+new URLSearchParams({q:q.query,checkpoint:q.checkpoint}),q.query)).join(" · ")+
+                        field("search_assessment","Assess the coverage of the rerun searches and any omitted work",true) : "")+
                       (a.role==="reviewer" && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
                       (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
                       (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+

@@ -1,7 +1,7 @@
 import {all,first,sql} from "./record.mjs";
 
 // These standalone packs already have a publication rule for the exact scientific evidence.
-const standalone=["source_claim","reading_gap","printed_number","measurement","error_report","scientific_correction","explanation"];
+const standalone=["source_claim","reading_gap","printed_number","measurement","error_report","scientific_correction","explanation","prior_work"];
 export const isStandaloneScience=p=>p.mode==="investigation" && !p.milestone && standalone.some(k=>p[k]);
 const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,verdict TEXT NOT NULL,
@@ -10,7 +10,7 @@ const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
 const installed=(env,name,type)=>first(env,"SELECT 1 FROM sqlite_master WHERE name=? AND type=?",name,type);
 function enqueue(table,senior){
   const outcome=senior?"json_extract(NEW.body,'$.verdict')":"min(json_extract(peer.body,'$.verdict'))";
-  return `CREATE TRIGGER IF NOT EXISTS science_decision_${table} AFTER UPDATE OF commitment ON ${table}
+  return `CREATE TRIGGER IF NOT EXISTS science_decision_v2_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,${outcome} FROM drafts d JOIN referee_assignments peer ON peer.draft=d.id AND peer.revision=d.nonce
@@ -21,8 +21,8 @@ function enqueue(table,senior){
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  if(await installed(env,"science_decision_senior_reviews","trigger"))return;
-  await env.DB.batch([sql(env,pending),sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("senior_reviews",true))]);
+  if(await installed(env,"science_decision_v2_senior_reviews","trigger"))return;
+  await env.DB.batch([sql(env,pending),sql(env,"DROP TRIGGER IF EXISTS science_decision_referee_assignments"),sql(env,"DROP TRIGGER IF EXISTS science_decision_senior_reviews"),sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("senior_reviews",true))]);
 }
 export async function settleScienceDecisions(env,decide,only=null){
   if(!await installed(env,"pending_science_decisions","table"))return;

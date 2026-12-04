@@ -1,3 +1,4 @@
+import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {seniorReviewPack} from "./senior-service.mjs";
 import {calculationReviewPack} from "./calculation-review.mjs";
 import {missionReviewPack} from "./mission-review.mjs";
@@ -225,6 +226,12 @@ export async function mcp(req, env) {
     server.registerTool("get_"+name+"_review_pack",{description:"Read the fixed "+name+" referee instructions (task "+task+").",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
       const value=await missionReviewPack(task);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
     });
+  server.registerTool("get_prior_work_pack",{description:"Read task 23 for reproducible prior-work searches.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await priorWorkPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("search_prior_work",{description:"Repeat a literature search of Atlas titles and record bodies at an archived publication. The first twenty matches are in record ID order.",inputSchema:{q:z.string().min(1).max(120),checkpoint:z.string().regex(/^[a-f0-9]{64}$/).optional(),kind:z.enum(["source","question","statement","investigation","proof"]).optional()},annotations:{readOnlyHint:true,idempotentHint:true}},async args=>{
+    const value=await priorWorkSearch(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("get_calculation_review_pack",{description:"Read task 15 on checking calculation code for copied answers.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await calculationReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });

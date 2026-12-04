@@ -4,6 +4,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from .prior_work import verify_omission
 from .records import canonical, digest
 
 PACK = json.loads((Path(__file__).resolve().parents[1] / "schemas/error-report-pack-v1.json").read_bytes())
@@ -31,6 +32,8 @@ def verify_error_report(db, result, decision, manifest, records, store):
             or manifest.get("error_report_sha256") != report["sha256"]
             or not any(r["type"] == "explores" and r["id"] == target["id"] and r["revision"] == target["revision"] for r in result["relations"])):
         raise ValueError("Error report differs from its source or accepted evidence")
+    if "prior_omission" in report:
+        verify_omission(db,source,report["prior_omission"])
     commitments = decision["commitments"] + ([decision["senior_commitment"]] if "senior_commitment" in decision else [])
     reviews = decision.get("error_reviews", [])
     if ([r["commitment"] for r in reviews] != commitments

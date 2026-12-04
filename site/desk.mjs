@@ -1,4 +1,5 @@
 import {publishSeniorCredits} from "./senior-service.mjs";
+import {preparePriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
 import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
 import {missionReviewInput,publishMissionReviews} from "./mission-review.mjs";
 import {publishErrorReviewCredits} from "./error-review-service.mjs";
@@ -193,7 +194,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.measurement || f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -219,7 +220,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["16","18","20","30"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["16","18","20","23","30"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -247,7 +248,7 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","14","16","18","20","30"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","14","16","18","20","23","30"].includes(d.task_type),"Unknown paper task",422);
   if(d.task_type==="16"){
     fields.field ||= words(d.measure_research_field,"field for review",120);
     fields.measurement=await prepareMeasurement(env,d,target,fields);
@@ -257,6 +258,7 @@ async function prepared(env, d, a) {
     fields.field ||= words(d.error_research_field,"research field",120);
     fields.error_report=await prepareErrorReport(env,d,target,fields,a.id);
   }
+  if(d.task_type==="23")fields.prior_work=await preparePriorWork(env,d,target,a.id);
   if(d.task_type==="30"){
     fields.field ||= words(d.explanation_field,"field for review",120);
     fields.explanation=await prepareExplanation(env,d,target,fields);
@@ -411,8 +413,9 @@ export async function action(req, env, path, d, ctx) {
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
     const errorGuard=fields.error_report ? " AND (SELECT COUNT(*) FROM refuted_error_reports WHERE owner=?)<2" : "";
-    const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard;
-    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : [])];
+    const searchGuard=fields.prior_work ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
+    const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
+    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if (prior) {
       const updated = await env.DB.batch([
@@ -819,6 +822,7 @@ export async function action(req, env, path, d, ctx) {
     const codeInput = a.role==="reviewer" ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
     const missionInput = a.role==="reviewer" ? await missionReviewInput(JSON.parse(draft.proposal), d) : null;
     const body = canonical({
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
       ...(codeInput ? {code_review_test:codeInput.test} : {}),
       ...(missionInput ? {mission_review_test:missionInput.test} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
@@ -1018,6 +1022,15 @@ async function decideDraft(env,draft,d,recorder,ctx){
     });
     insist(round.error_reviews.filter(r=>r.outcome==="confirmed").length>=2,"Two confirmations of the exact error are required",409);
   }
+  const writeSearch=await searchAward(env,f.prior_work,draft.owner);
+  if(f.prior_work){
+    insist(!d.disposition,"Publish the search as its own contribution");
+    round.prior_work_reviews=evidenceReports.map((report,i)=>{
+      const t=report.prior_work_test;
+      insist(t?.sha256===f.prior_work.sha256 && f.prior_work.queries.some(q=>q.sha256===t.receipt && q.query===t.query),"Each referee must reproduce an archived search",409);
+      return {commitment:i<2?reports[i].commitment:senior.id,...t};
+    });
+  }
   const writeExplanation=await explanationAward(env,f.explanation);
   if(f.explanation){
     round.explanation_reviews=evidenceReports.map((report,i)=>{
@@ -1172,6 +1185,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(f.measurement ? {measurement:f.measurement} : {}),
       ...(f.scientific_correction ? {scientific_correction:f.scientific_correction} : {}),
       ...(f.error_report ? {error_report:f.error_report} : {}),
+      ...(f.prior_work ? {prior_work:f.prior_work} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
@@ -1289,6 +1303,8 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
       ...(writeError ? [writeError(p)] : []),
+      ...(writeSearch ? [writeSearch(p)] : []),
+      ...(f.error_report?.prior_omission ? [omissionStatement(env,f.error_report.prior_omission,p)] : []),
       ...(writeExplanation ? [writeExplanation(p)] : []),
       ...(writeReproduction ? [writeReproduction(p)] : []),
       ...(writeReading ? [writeReading(p)] : []),

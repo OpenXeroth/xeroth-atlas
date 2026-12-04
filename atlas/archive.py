@@ -15,6 +15,7 @@ from .referee_service import verify_referee_service
 from .measurement import verify_measurement
 from .scientific_correction import verify_correction
 from .error_report import verify_error_report
+from .prior_work import verify_search
 from .explanation import verify_explanation
 from .printed_number import verify_reproduction
 from .experiment import verify_experiment
@@ -382,7 +383,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -496,6 +497,10 @@ def restore(store, path, release=None):
                         raise ValueError("Error report is missing its acceptance or reviewed evidence")
                     if "error_report" in result:
                         verify_error_report(db, result, round_, acceptance, records, store)
+                    if ("prior_work" in result)!=("prior_work_sha256" in acceptance):
+                        raise ValueError("Prior-work evidence and manifest differ")
+                    if "prior_work" in result:
+                        verify_search(db,result,round_,acceptance)
                     if "explanation" in result:
                         verify_explanation(db, result, round_, acceptance, records)
                     if "experiment" in result or (calculation and "experiment" in calculation) or result.get("milestone",{}).get("pack",{}).get("body",{}).get("task_type") == 17 and not result.get("gap"):
