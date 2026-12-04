@@ -64,7 +64,7 @@ async function finish(req,env,a,input){
     const k=v.registrationInfo.credential;
     const create=a.enrolment ? createEmailAccount(env,a,usable,args) : [];
     const results=await env.DB.batch([...create,sql(env,`INSERT INTO account_passkeys(id,owner,rp,label,public_key,counter,created)
-      SELECT ?,?,?,?,?,?,unixepoch() WHERE EXISTS(${usable}) ON CONFLICT(id) DO NOTHING`,k.id,a.id,rpID,label,to64(k.publicKey),k.counter,...args),used]);
+      SELECT ?,?,?,?,?,?,unixepoch() WHERE EXISTS(${usable}) ${a.enrolment ? "" : "ON CONFLICT(id) DO NOTHING"}`,k.id,a.id,rpID,label,to64(k.publicKey),k.counter,...args),used]);
     insist(results[create.length].meta.changes,"Passkey already registered or interaction expired",409);
     if(a.enrolment) headers.append("set-cookie",cookie("__Host-atlas_enrol","",0));
     return Response.json({enrolled:true},{headers});

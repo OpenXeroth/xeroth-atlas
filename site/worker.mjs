@@ -132,13 +132,13 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (record = "") =>
+const login = (env,record = "") =>
   heading("Contributor account") + link("/account/passkeys","Sign in with a passkey") +
-  form(
+  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? link("/account/email","Register with email and a passkey") : "<p>New account enrolment is closed during owner testing.</p>") : form(
     "register",
     field("credit", "Public credit") + hidden("record", record),
     "Create contributor account",
-  ) +
+  )) +
   form(
     "login",
     "<label>Existing account key<input type=password name=key required autocomplete=current-password></label>" +
@@ -289,12 +289,12 @@ async function site(req, env, ctx) {
   }
   if (p === "/review-desk/qualification") {
     const a = await account(req,env);
-    if (!a && req.method === "GET") return page("Numerical referee qualification",login());
+    if (!a && req.method === "GET") return page("Numerical referee qualification",login(env));
     return qualification(req,env,a);
   }
   if (p === "/review-desk/identity") {
     const a = await account(req,env);
-    if (!a && req.method === "GET") return page("Referee identity",login());
+    if (!a && req.method === "GET") return page("Referee identity",login(env));
     return refereeIdentity(req,env,a);
   }
   if (req.method === "POST") {
@@ -439,7 +439,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/my-certificates" || p === "/account/certificates") {
     const a=await account(req,env);
-    if (!a) return page("Your certificates",heading("Your certificates")+login());
+    if (!a) return page("Your certificates",heading("Your certificates")+login(env));
     const rows=await myCertificates(env,a);
     const transactions = rows.length ? await certificateTransactions(env,a) : new Map();
     const claims = rows.length ? await claimStatuses(env,a) : new Map();
@@ -985,7 +985,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Contribute",
-        login(sp.get("record") || "") + (env.ATLAS_EMAIL_AUTH_KEY ? link("/account/email","Register with email and a passkey") : "") +
+        login(env,sp.get("record") || "") +
           "<p>" +
           link(
             "/history/review-desk",
@@ -1237,7 +1237,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Review desk",
-        login() +
+        login(env) +
           "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );

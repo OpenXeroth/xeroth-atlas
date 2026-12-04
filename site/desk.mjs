@@ -272,6 +272,7 @@ export async function action(req, env, path, d, ctx) {
   if (path === "register" || path === "login") {
     let token = d.key;
     if (path === "register") {
+      insist(env.NATIVE_STATE!=="active","Use verified email and a passkey for a new Atlas account",403);
       const credit = words(d.credit, "public credit", 100);
       token =
         crypto.randomUUID().replaceAll("-", "") +

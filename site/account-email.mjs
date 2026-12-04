@@ -41,6 +41,7 @@ export async function accountEmail(req,env){
   insist(pathname==="/account/email/send" || pathname==="/account/email/verify","Unknown email operation",404);
   const chunks=[];let length=0;for await(const part of req.body||[]){length+=part.length;insist(length<=4096,"Email request too large",413);chunks.push(part);}
   let data;try{data=JSON.parse(await new Blob(chunks).text());}catch{insist(false,"Invalid email request",400);}
+  insist(data && typeof data==="object" && !Array.isArray(data),"Invalid email request",400);
   const email=words(data.email,"email address",254);
   insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),"Supply an email address",422);
   if(env.INTAKE_LIMIT){for(const key of [req.headers.get("cf-connecting-ip")||"local",await sha(email.toLowerCase())]){
