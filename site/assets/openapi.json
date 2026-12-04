@@ -1938,6 +1938,58 @@
           }
         }
       }
+    },
+    "/api/v1/confirmed-error-impacts": {
+      "get": {
+        "operationId": "readConfirmedErrorImpacts",
+        "summary": "Read confirmed errors on a revision and its explicitly relied-on premises",
+        "parameters": [
+          {
+            "name": "record",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Original Atlas record ID"
+          },
+          {
+            "name": "revision",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Original revision SHA-256"
+          },
+          {
+            "name": "snapshot",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Archived publication checkpoint returned with the first page"
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the next report revision from the preceding page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exact affected passages, original revisions and confirmed error reports"
+          },
+          "422": {
+            "description": "Invalid record, revision, checkpoint or cursor"
+          }
+        }
+      }
     }
   },
   "components": {

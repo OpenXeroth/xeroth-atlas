@@ -247,6 +247,8 @@ export function showRecord(v) {
           "Read the editorial decision",
         )
       : "") +
+    (v.confirmed_error_impacts?.results.length ? "<h2>Confirmed errors affecting this revision or its premises</h2>"+v.confirmed_error_impacts.results.map(issue=>"<p>"+link("/records/"+url(issue.report_id)+"/revisions/"+issue.report_revision,issue.report_title)+"</p><blockquote>"+esc(issue.affected_passage)+"</blockquote>").join("")+
+      (v.confirmed_error_impacts.next ? link("/api/v1/confirmed-error-impacts?record="+url(r.id)+"&revision="+r.revision+"&snapshot="+v.confirmed_error_impacts.checkpoint+"&after="+v.confirmed_error_impacts.next,"More confirmed errors") : "") : "")+
     (v.scientific_corrections?.results.length ? "<h2>Reviewed corrections to this revision</h2>"+v.scientific_corrections.results.map(row=>"<blockquote>"+esc(row.correction.quote)+"</blockquote><p>"+esc(row.correction.statement)+"</p><p>"+esc(row.correction.scope)+"</p>"+link("/records/"+url(row.id)+"/revisions/"+row.revision,"Read the correction and its evidence")).join("")+
       (v.scientific_corrections.next_before ? link("/api/v1/scientific-corrections?record="+url(r.id)+"&revision="+r.revision+"&snapshot="+v.scientific_corrections.checkpoint+"&before="+v.scientific_corrections.next_before,"Earlier corrections") : "") : "")+
     (c.scientific_correction ? "<h2>Correction to the original statement</h2><blockquote>"+esc(c.scientific_correction.quote)+"</blockquote>"+link("/records/"+url(c.scientific_correction.original.id)+"/revisions/"+c.scientific_correction.original.revision,"Read the original and its corrections")+" · "+link("/records/"+url(c.scientific_correction.report.id)+"/revisions/"+c.scientific_correction.report.revision,"Read the confirmed error") : "")+
