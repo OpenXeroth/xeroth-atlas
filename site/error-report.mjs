@@ -1,3 +1,4 @@
+import {priorOmission} from "./prior-work-search.mjs";
 import pack from "../schemas/error-report-pack-v1.json" with {type:"json"};
 import {bytes,canonical,first,insist,sha,sql,words} from "./record.mjs";
 
@@ -24,7 +25,8 @@ export async function prepareErrorReport(env,form,target,fields,owner) {
     insist(fields.numerical_receipt && fields.numerical_input.expected==="incompatible","A numerical error requires a reproduced incompatible calculation");
   const statement=words(form.error_statement,"the specific claim alleged to be wrong",2000);
   const identity=await sha(canonical([fields.target,field,quote,normalized(statement)]));
-  const body={target:fields.target,field,quote,offset:bytes(source.slice(0,at)).length,kind,statement,
+  const missing=await priorOmission(env,form,target);
+  const body={...(missing ? {prior_omission:missing} : {}),target:fields.target,field,quote,offset:bytes(source.slice(0,at)).length,kind,statement,
     argument:words(form.error_argument,"reasoning that establishes the contradiction",6000),
     ...(kind==="numerical_recheck"?{numerical_receipt:fields.numerical_receipt}:{}),pack_sha256:contract.sha256,identity};
   await sql(env,refusalTable).run();

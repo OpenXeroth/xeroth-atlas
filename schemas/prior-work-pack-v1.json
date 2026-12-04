@@ -1,0 +1,11 @@
+{
+  "version": "atlas.prior-work-search/1",
+  "task_type": 23,
+  "title": "Search the prior work for a research question",
+  "scope": "This pack searches the published Atlas register at one archived release. Conclusions must identify the limits of this corpus.",
+  "requirements": [
+    "Name the research question and search scope. Submit two to six distinct queries, a frozen checkpoint and the revisions considered. Record how they bear on the question.",
+    "Each assigned referee reruns a sampled query and reviews the search terms, scope and conclusion. Empty or truncated results must be reported as such.",
+    "A confirmed omission adds a correction beside the original. Two independently confirmed omissions end the author's eligibility for new search awards."
+  ]
+}

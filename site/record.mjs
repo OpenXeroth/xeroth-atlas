@@ -14,7 +14,7 @@ export async function sha(data) {
     .map((x) => x.toString(16).padStart(2, "0"))
     .join("");
 }
-function keyOrder(a, b) {
+export function keyOrder(a, b) {
   const x = Array.from(a, (c) => c.codePointAt(0)),
     y = Array.from(b, (c) => c.codePointAt(0));
   for (let i = 0; i < Math.min(x.length, y.length); i++)
