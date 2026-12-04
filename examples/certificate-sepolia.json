@@ -1,0 +1,20 @@
+{
+  "chain": 84532,
+  "contract": "0xBbd9E33201A1F512d4F599156280Cc2F8Af912EC",
+  "contribution": "0x2db4fb93379895d1ee4f90f9dada49d4f7ead17483c6645afe109bcc5cd18cfe",
+  "revision": "0x9ccd147b63821d5ce3570035e9ca4d0e680fc8b3bb907370bda8dcb409740ffb",
+  "corrected_revision": "0xb816ee0263797135519a3455eacb8cf78f2258980a0137d2f2830a5c0c4442e1",
+  "first_wallet": "0x66c14accaCEc7468826f18dFcB621210777b5150",
+  "transferred_to": "0xC4Af9268347d08CDA041c0526888480BFEfeCb69",
+  "transactions": {
+    "deploy": "0x2f05efe1e5a7ffe7f12e291b30408fe8701fd72d6da32921a495086d71d6532d",
+    "recorder-role": "0xab2675241e8a53598b07fd5e593068bf5e24021cf3d2c0a073f35142ca784eb0",
+    "relay-role": "0xe3816279404e29428cc3d0ab1cd0ae797c17416742b21a4d5bfe81dec115abd3",
+    "recorder-test-gas": "0x96d90e6f101e0205c7b1dc88b214dd22555d553461620a4332b932c9cd5b9a21",
+    "claimant-test-gas": "0xcbb0f4586980f1362e3eae28840404dc532a072cf49b329f407a4d9eb68d6337",
+    "record": "0x764c8a9097afc3f5450ecd3a1580d8cdca845c3b18b4990bad0676e517c5c540",
+    "claim": "0xfadcd515456d879d04315ee1de6dada4f54fb0d29949c39127f60b04f2b224b0",
+    "transfer": "0xbf074d7589b42cf882a914cf8e4c61deda982aeff3381d3494dd8fdb21fa9d7f",
+    "correction": "0x7af2efb8f38dab36a196696f7ee135bcac2e651f5964fc10e200537dc544fd3a"
+  }
+}
