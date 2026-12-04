@@ -6,7 +6,7 @@ import {checkMissionAwardLimits} from "./mission-award-limits.mjs";
 test("racing completions and a sixth mission roll back, historic rows and UTC boundaries count",async()=>{
   const db=new DatabaseSync(":memory:");
   db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY, proposal TEXT, owner TEXT, status TEXT, publication TEXT); CREATE TABLE publications(id TEXT,seq INTEGER); CREATE TABLE revisions(seq INTEGER,kind TEXT,body TEXT)");
-  const env={DB:{prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),run:()=>db.prepare(query).run(...args)};}};}}};
+  const env={DB:{batch:async rows=>rows.map(r=>r.run()),prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),run:()=>db.prepare(query).run(...args)};}};}}};
   const add=(id,proposal,status="received",publication=null)=>db.prepare("INSERT INTO drafts VALUES(?,?,'account',?,?)").run(id,JSON.stringify(proposal),status,publication);
   const accept=id=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(id);
   const milestone={target:{id:"mission"},milestone:{id:"m1"}};
@@ -15,6 +15,12 @@ test("racing completions and a sixth mission roll back, historic rows and UTC bo
   accept("a");
   assert.throws(()=>accept("b"),/already has an accepted completion/);
   await assert.rejects(checkMissionAwardLimits(env,{id:"b"},milestone),{status:409});
+  const gapItem={target:{id:"other"},milestone:{id:"m1"}};
+  add("firstGap",{...gapItem,gap:{reason:"missing_material"}});add("otherGap",{...gapItem,gap:{reason:"resource_limit"}});
+  add("finished",gapItem);
+  accept("firstGap");
+  assert.throws(()=>accept("otherGap"),/already has a confirmed gap/);
+  await checkMissionAwardLimits(env,{id:"finished"},gapItem);accept("finished");
   const proposal={mode:"mission"};
   for(let i=0;i<6;i++){
     const pub="p"+i;

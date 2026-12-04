@@ -1,10 +1,12 @@
 import {first, insist, sql} from "./record.mjs";
 
 // Historical accepted submissions participate even when they predate certificate issuance.
-const completed = `SELECT 1 FROM drafts prior WHERE prior.status='accepted'
+const earlierItem = `SELECT 1 FROM drafts prior WHERE prior.status='accepted'
   AND json_extract(prior.proposal,'$.target.id')=json_extract(candidate.proposal,'$.target.id')
   AND json_extract(prior.proposal,'$.milestone.id')=json_extract(candidate.proposal,'$.milestone.id')
   AND prior.id<>candidate.id`;
+const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL";
+const priorGap=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NOT NULL";
 const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   JOIN publications pub ON pub.id=prior.publication
   JOIN revisions question ON question.seq=pub.seq AND question.kind='question'
@@ -12,6 +14,7 @@ const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   AND json_extract(prior.proposal,'$.mode')='mission'
   AND substr(json_extract(question.body,'$.content.created_at'),1,7)=strftime('%Y-%m','now')`;
 const rules = [
+  {condition:"json_extract(candidate.proposal,'$.gap') IS NOT NULL AND EXISTS ("+priorGap+")",message:"This item already has a confirmed gap"},
   {condition:"EXISTS ("+completed+")", message:"This mission milestone already has an accepted completion"},
   {condition:"json_extract(candidate.proposal,'$.mode')='mission' AND ("+publishedThisMonth+")>=5",
     message:"This account has five published missions this UTC month"}
@@ -25,8 +28,8 @@ export async function checkMissionAwardLimits(env,draft,proposal) {
   }
   // A competing editor can commit between the read and publication. SQLite evaluates
   // the same conditions inside the publication transaction, before the award is written.
-  await sql(env,`CREATE TRIGGER IF NOT EXISTS enforce_mission_award_limits
+  await env.DB.batch([sql(env,`CREATE TRIGGER IF NOT EXISTS enforce_mission_award_limits_v2
     BEFORE UPDATE OF status ON drafts WHEN NEW.status='accepted' AND OLD.status<>'accepted'
     BEGIN ${rules.map(rule=>"SELECT RAISE(ABORT,'"+rule.message+"') WHERE EXISTS "+
-      "(SELECT 1 FROM drafts candidate WHERE candidate.id=NEW.id AND ("+rule.condition+"));").join("\n")} END`).run();
+      "(SELECT 1 FROM drafts candidate WHERE candidate.id=NEW.id AND ("+rule.condition+"));").join("\n")} END`),sql(env,"DROP TRIGGER IF EXISTS enforce_mission_award_limits")]);
 }

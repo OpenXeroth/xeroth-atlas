@@ -60,6 +60,14 @@ export async function contributionAward(env,draft,record,round) {
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
   // A change of standing between the preflight and the transaction makes the
   // required account NULL and rolls back both the publication and entitlement.
+  if (round.gap_return?.certificate==="none_for_proving") {
+    await sql(env,`CREATE TABLE IF NOT EXISTS reviewed_proving_gaps(
+      draft TEXT PRIMARY KEY REFERENCES drafts(id), publication TEXT NOT NULL REFERENCES publications(id),
+      researcher TEXT NOT NULL REFERENCES desk_accounts(id),evidence TEXT NOT NULL)`).run();
+    return {qualified:true,contribution:null,write:publication=>[sql(env,`INSERT INTO reviewed_proving_gaps
+      VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
+      draft.id,publication,...args,publication,round.gap_return.sha256)]};
+  }
   if (round.proof_award_status && round.proof_award_status!=="qualified_before_opening") {
     // Recheck the same identities inside the publication transaction, including when no certificate is due.
     await sql(env,`CREATE TABLE IF NOT EXISTS reviewed_proof_awards(
