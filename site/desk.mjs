@@ -722,6 +722,12 @@ export async function action(req, env, path, d, ctx) {
     "Assessment changed; reopen the review",
     409,
   );
+  const reports = await all(env, "SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? ORDER BY seat",draft.id,draft.nonce);
+  insist(!reports.length || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
+    "Both assigned referees must accept this revision", 409);
+  const round = reports.length ? {
+    revision: draft.nonce, verdict: "accept", commitments: reports.map(r => r.commitment),
+  } : null;
   const f = JSON.parse(draft.proposal);
   const reviewed = JSON.parse(assessment.body);
   // Missions, milestone evidence and a mission's outcome are published only on
@@ -743,6 +749,7 @@ export async function action(req, env, path, d, ctx) {
       assessment,
       reason,
       resolveTarget,
+      round,
     );
     const pid = await publish(
       env,
@@ -755,10 +762,8 @@ export async function action(req, env, path, d, ctx) {
       (p) => [
         sql(
           env,
-          "UPDATE drafts SET status='accepted',publication=?,feedback=? WHERE id=?",
-          p,
-          reason,
-          draft.id,
+          "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
+          p, draft.nonce, draft.id, draft.nonce, assessment.id, reason, draft.id,
         ),
       ],
     );
@@ -876,6 +881,7 @@ export async function action(req, env, path, d, ctx) {
       relations: [edge(investigation, "interprets", "scope of acceptance")],
       target: pin(investigation),
       reviewer: { name: reviewed.credit, role: "reviewer" },
+      ...(round ? {referee_round: round} : {}),
       basis: reviewed.basis,
       inspected: [
         reviewed.inspected,
@@ -898,6 +904,7 @@ export async function action(req, env, path, d, ctx) {
           basis: reviewed.basis,
         },
         investigation,
+        round,
       )
     : null;
   const pid = await publish(

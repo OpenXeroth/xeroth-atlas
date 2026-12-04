@@ -546,6 +546,17 @@
             "statement_url"
           ]
         },
+        "referee_round": {
+          "type": "object",
+          "properties": {
+            "revision": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "verdict": {"const":"accept"},
+            "commitments": {"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,
+              "items":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+          },
+          "required": ["revision","verdict","commitments"],
+          "additionalProperties": false
+        },
         "reviewer": {
           "type": "object",
           "additionalProperties": false,
@@ -1322,6 +1333,7 @@
                 "field",
                 "target",
                 "reviewer",
+                "referee_round",
                 "basis",
                 "inspected",
                 "conclusion",

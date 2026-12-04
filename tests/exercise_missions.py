@@ -156,6 +156,10 @@ def main():
                               "decision": "accepted", "reason": "Published as a mission."}, key=editor)
     mission_id = accepted["record"]["id"]
     m = request("/api/v1/missions/" + quote(mission_id, safe=""))
+    decision = request("/api/v1/records/" + quote(m["decision"]["id"], safe="") + "?revision=" + m["decision"]["revision"])
+    witness = decision["record"]["content"]["referee_round"]
+    assert witness["revision"] == report["proposal_sha"] and witness["verdict"] == "accept"
+    assert set(witness["commitments"]) == {second["assessment"], receipts[0]["assessment"]}
     if args.related:
         assert any(r["id"] == args.related for r in m["relations"]), m["relations"]
     assert m["disposition"] == "available" and len(m["milestones"]) == 2, m
