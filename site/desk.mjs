@@ -1,3 +1,4 @@
+import {recordPairAudit} from "./referee-draws.mjs";
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
@@ -334,6 +335,11 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if(path==="audit-pair-certificate"){
+    insist(a.role==="editor","Editor account required",403);
+    await prepareRounds(env);
+    return {data:await recordPairAudit(env,a,d)};
+  }
   if (["issue-agent","revoke-agent"].includes(path)) return {data:await agentAction(env,a,path,d)};
   if (["certificate-prepare","certificate-sign","certificate-cancel","certificate-screen"].includes(path))
     return {data:await claimAction(req,env,a,path.slice("certificate-".length),d)};

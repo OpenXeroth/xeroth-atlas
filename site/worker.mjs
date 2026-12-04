@@ -1,3 +1,5 @@
+import {privateDrawPage,editorPairHistory} from "./referee-draws.mjs";
+import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
@@ -438,6 +440,32 @@ async function site(req, env, ctx) {
     if (missionRoute[3]) return txt(missionBrief(m));
     if (missionRoute[1]) return json(m);
     return missionPage(m, await account(req, env));
+  }
+  if (p === "/review-desk/draws") {
+    const a=await account(req,env);
+    insist(a?.role==="editor","Editor account required",403);
+    await prepareRefereeDrawHistory(env);
+    const history=await privateDrawPage(env,a,sp);
+    const month=new Date().toISOString().slice(0,7);
+    const pair=sp.has("first") ? await editorPairHistory(env,a,sp) : null;
+    return page("Referee assignment history",heading("Referee assignment history")+
+      "<p>Each draw records who could take the open seats at that instant. Monthly comparisons exclude planted controls. A verdict enters the comparison after both referees seal their reports.</p>"+
+      (pair ? pre(pair)+pair.certificate_audits.filter(x=>!x.disposition).map(x=>
+        "<p>"+link("/records/"+url(x.record)+"/revisions/"+x.revision,"Inspect the scientific record")+
+        " · "+link("/api/v1/certificates/"+x.contribution+"/manifest.json","Acceptance manifest")+"</p>"+
+        form("audit-pair-certificate",hidden("first",pair.first)+hidden("second",pair.second)+hidden("revision",x.revision)+hidden("contribution",x.contribution)+
+          '<label>Audit outcome<select name="outcome"><option value="supported">Supported</option><option value="requires_correction">Requires correction</option></select></label>'+
+          field("evidence","Evidence inspected and reason",true),"Record certificate audit")).join("") : "")+"<ul>"+history.results.map(draw=>"<li>"+esc(draw.drawn_at)+" · "+esc(draw.field)+" · "+
+        draw.selected.map(id=>link("/review-desk/draws?"+new URLSearchParams({first:draw.owner,second:id,month:draw.drawn_at.slice(0,7)}),id)).join(", ")+
+        " drawn from "+esc(String(draw.eligible.length))+" eligible for "+esc(draw.draft)+"</li>").join("")+"</ul>"+
+      (history.next ? link("/review-desk/draws?after="+history.next,"Next draws") : "")+
+      '<form method="get"><label>First account<input name="first" required></label><label>Second account<input name="second" required></label><label>Calendar month<input type="month" name="month" required value="'+month+'"></label><button>Compare both directions</button></form>',200,{"cache-control":"private,no-store"});
+  }
+  if (p === "/api/v1/desk/referee-draws" || p === "/api/v1/desk/referee-pair") {
+    const a=await account(req,env);
+    insist(a?.role==="editor","Editor account required",403);
+    await prepareRefereeDrawHistory(env);
+    return json(p.endsWith("referee-pair") ? await editorPairHistory(env,a,sp) : await privateDrawPage(env,a,sp),200,{"cache-control":"private,no-store"});
   }
   if (p === "/api/v1/desk/queue") {
     const a = await account(req, env);
@@ -1298,6 +1326,7 @@ async function site(req, env, ctx) {
     return page(
       "Review desk",
       heading("Review desk") +
+        (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
         link("/review-desk/qualification","Qualify to check pooled counts") +
         (a.role === "reviewer" && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
