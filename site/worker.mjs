@@ -1178,6 +1178,10 @@ async function site(req, env, ctx) {
                   ),
                 )
                 .join(" · ") +
+              (a.role === "reviewer" && !d.assessment
+                ? form("recuse", hidden("draft", d.id) + hidden("proposal_sha", d.nonce) +
+                    field("reason", "Private reason for stepping aside", true), "Decline this review")
+                : "") +
               (a.role === "reviewer" && d.assessment
                 ? "<p>Your assessment is final for this revision.</p>"
                 : form(

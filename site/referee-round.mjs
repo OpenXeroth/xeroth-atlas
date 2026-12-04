@@ -1,3 +1,4 @@
+import { recusals } from "./review-recusal.mjs";
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 
 import { identityMode, prepareCertificates } from "./contribution-certificates.mjs";
@@ -13,10 +14,11 @@ const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
          (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
 
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v2
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v3
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
-  AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce)
+  AND (EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce)
+    OR EXISTS (SELECT 1 FROM review_recusals WHERE draft=OLD.id AND revision=OLD.nonce))
   AND NOT EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce
     GROUP BY draft,revision HAVING COUNT(commitment)=2 AND
     (NEW.status='accepted' AND MIN(json_extract(body,'$.verdict'))='accept' AND MAX(json_extract(body,'$.verdict'))='accept'
@@ -30,7 +32,8 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v2
 
 export async function prepareRounds(env) {
   await prepareControls(env);
-  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env, decisionGate), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate")]);
+  await sql(env,recusals).run();
+  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env, decisionGate), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
 }
 
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
@@ -39,8 +42,13 @@ export async function drawRounds(env, draft = null) {
   const mode = identityMode(env);
   if (!mode) return;
   await prepareCertificates(env);
-  await sql(env, `WITH draws AS MATERIALIZED (
-    SELECT d.id,d.nonce,(SELECT json_group_array(id) FROM (
+  await sql(env, `WITH vacancies AS MATERIALIZED (
+    SELECT d.id,d.nonce,d.owner,d.proposal,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
+    FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
+    WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
+    GROUP BY d.id,d.nonce HAVING COUNT(r.seat)<2
+  ), draws AS MATERIALIZED (
+    SELECT d.id,d.nonce,d.filled,d.occupied,(SELECT json_group_array(id) FROM (
       SELECT a.id FROM desk_accounts a
         JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
         JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=trim(COALESCE(
@@ -52,15 +60,18 @@ export async function drawRounds(env, draft = null) {
         AND (NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
           OR EXISTS(SELECT 1 FROM review_controls c JOIN review_holds h ON h.reviewer=a.id AND h.field=c.field
             WHERE c.owner=d.owner AND c.revision=d.nonce AND c.field=f.field AND c.kind='requalification' AND h.cleared_score IS NULL))
+        AND NOT EXISTS (SELECT 1 FROM review_recusals c WHERE c.draft=d.id AND c.reviewer=a.id)
+        AND NOT EXISTS (SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce AND r.reviewer=a.id)
         AND a.id<>? AND NOT EXISTS (SELECT 1 FROM assessments s
           WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND s.reviewer=a.id)
       ORDER BY random() LIMIT 2)) AS picks
-    FROM drafts d WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
-      AND NOT EXISTS (SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce))
+    FROM vacancies d)
     INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at)
-    SELECT chosen.id,chosen.nonce,j.key,j.value,strftime('%Y-%m-%dT%H:%M:%fZ','now')
-    FROM (SELECT * FROM draws WHERE json_array_length(picks)=2 LIMIT 32) chosen JOIN json_each(chosen.picks) j`,
-    mode, env.MISSION_READER_ACCOUNT || "", draft, draft).run();
+    SELECT chosen.id,chosen.nonce,CASE chosen.filled WHEN 1 THEN 1-chosen.occupied ELSE j.key END,
+      j.value,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    FROM (SELECT * FROM draws WHERE json_array_length(picks)>=2-filled LIMIT 32) chosen
+    JOIN json_each(chosen.picks) j ON j.key<2-chosen.filled`,
+    draft, draft, mode, env.MISSION_READER_ACCOUNT || "").run();
 }
 
 export async function assigned(env, id, nonce, account) {

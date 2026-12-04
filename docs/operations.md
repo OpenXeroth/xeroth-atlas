@@ -159,6 +159,9 @@ When the two sealed verdicts disagree, the operator can appoint an independent r
 
 The senior reviewer opens the normal review desk, reads each original report and the evidence, and records an independent decision with reasons and a disclosure. An accepted public decision retains the two original commitments and the senior commitment. The private backup retains the appointment, reports and salts. Production adjudication requires a genuinely verified and appointed person.
 
+An assigned reviewer who recognises prior involvement can decline in the review desk before sealing their report. Atlas retains the reason privately, withdraws access and excludes that reviewer from subsequent draws on the submission. The other referee’s sealed report survives a replacement. A vacancy waits for an eligible person. A senior appointment requires a prior verified field appointment and is subject to the same recusal. An already sealed report remains in the record for challenge.
+
+
 ## Rehearse certificate issuance on Base Sepolia
 
 From `site`, run `node finance/rehearse-certificates.mjs` using the existing Base Sepolia deployment and relay identities. It creates separate test wallets for recording, claiming and receiving the transfer. Its private transaction journal under the operator's existing test-network configuration permits exact signed-transaction replay after an interruption. Keep this journal outside the repository.
