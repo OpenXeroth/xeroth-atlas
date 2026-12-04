@@ -78,5 +78,5 @@ export async function contributionAward(env,draft,record,round) {
 export async function myCertificates(env,account) {
   insist(account && account.role!=="mission_reader","Sign in to your contribution account",401);
   await prepareCertificates(env);
-  return all(env,"SELECT contribution,record,revision,publication,field,mode FROM contribution_certificates WHERE account=? ORDER BY rowid DESC",account.id);
+  return all(env,"SELECT c.contribution,c.record,c.revision,c.publication,c.field,c.mode,CASE WHEN json_extract(r.body,'$.content.milestone.evidence_kind')='lean_proof' THEN 'awaiting_statement_qualification' END AS proof_award_hold FROM contribution_certificates c LEFT JOIN revisions r ON r.id=c.record AND r.revision=c.revision WHERE c.account=? ORDER BY c.rowid DESC",account.id);
 }
