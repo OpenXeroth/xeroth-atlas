@@ -60,7 +60,7 @@ export async function refereeIdentity(req, env, account, request = fetch) {
     const headers = {Authorization:"Bearer "+env.STRIPE_IDENTITY_KEY};
     if (fields) headers["Idempotency-Key"]="atlas-referee-"+row.attempt+"-"+operation;
     const response = await request("https://api.stripe.com/v1/"+path,{
-      method:fields?"POST":"GET", headers, body:fields ? new URLSearchParams(fields) : undefined, redirect:"error",
+      method:fields?"POST":"GET", headers, body:fields ? new URLSearchParams(fields) : undefined, redirect:"manual",
     });
     insist(response.ok,"Stripe could not complete this step. You can retry.",502);
     const result = await response.json();
