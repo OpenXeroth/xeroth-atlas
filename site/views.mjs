@@ -319,7 +319,7 @@ export function showRecord(v) {
                   (s) =>
                     "<li>" +
                     link(
-                      s.record ? "/records/" + url(s.record) : s.url,
+                      s.record ? "/records/" + url(s.record) : (s.exported_file || s.url),
                       s.raw_status +
                         " · " +
                         (s.author || "attribution unavailable"),

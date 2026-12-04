@@ -1,5 +1,4 @@
-import { requireGoogleJob } from "./google-job.mjs";
-import { insist, sha } from "./record.mjs";
+import { insist } from "./record.mjs";
 import { esc, heading, link, page, url } from "./views.mjs";
 const cache = new WeakMap();
 const key = "feeds/aether-proofs.json";
@@ -123,66 +122,6 @@ export function compareReturns(prior, feed) {
   }
   for (const id of old.keys()) entries.push({ id, kind: "tracking_ended" });
   return { from: prior.checked_at, to: feed.checked_at, entries };
-}
-export async function syncReturns(req, env, keys) {
-  await requireGoogleJob(req, env.RETURNS_GOOGLE_SUB, "https://atlas.xeroth.ai/internal/proof-returns", keys);
-  if (req.method === "GET") {
-    const prior = await env.ARCHIVE.get(key);
-    return prior
-      ? new Response(prior.body, {
-          headers: {
-            "content-type": "application/json",
-            "cache-control": "no-store",
-          },
-        })
-      : Response.json({}, { status: 404 });
-  }
-  insist(req.method === "PUT", "Use PUT", 405);
-  const prior = await env.ARCHIVE.get(key);
-  const expected = prior?.customMetadata?.checked_at || "";
-  insist(
-    (req.headers.get("x-atlas-previous-check") || "") === expected,
-    "Feed changed during refresh",
-    409,
-  );
-  const bytes = await req.arrayBuffer();
-  insist(bytes.byteLength <= 12 * 1024 * 1024, "Feed too large", 413);
-  const feed = JSON.parse(new TextDecoder().decode(bytes));
-  validateFeed(feed);
-  insist(
-    !expected || Date.parse(feed.checked_at) > Date.parse(expected),
-    "Older feed",
-    409,
-  );
-  if (prior) {
-    const before = await prior.json();
-    let event = before.event || null;
-    async function retain(changes) {
-      if (!changes?.entries.length) return;
-      const body = JSON.stringify({ ...changes, previous: event });
-      event = await sha(body);
-      await env.ARCHIVE.put("feeds/proof-events/" + event + ".json", body, {
-        httpMetadata: {
-          contentType: "application/json",
-          cacheControl: "public,max-age=31536000,immutable",
-        },
-      });
-    }
-    if (!event) await retain(before.changes);
-    feed.changes = compareReturns(before, feed);
-    await retain(feed.changes);
-    if (event) feed.event = event;
-  }
-  const stored = await env.ARCHIVE.put(key, JSON.stringify(feed), {
-    customMetadata: { checked_at: feed.checked_at },
-    onlyIf: prior ? { etagMatches: prior.etag } : { etagDoesNotMatch: "*" },
-  });
-  insist(stored, "Feed changed during publication", 409);
-  cache.delete(env.ARCHIVE);
-  return Response.json({
-    checked_at: feed.checked_at,
-    targets: feed.rows.length,
-  });
 }
 async function readFeed(env) {
   const cached = cache.get(env.PUBLISHED_ARCHIVE || env.ARCHIVE);
@@ -403,7 +342,7 @@ export function returnPage(data, params) {
                                   e.added_submissions
                                     .map((s) =>
                                       link(
-                                        "https://prove2.me/submissions/" + s,
+                                        "/proof-returns/" + e.id + "#submission-" + s,
                                         "accepted submission",
                                       ),
                                     )
@@ -439,7 +378,7 @@ export function returnPage(data, params) {
         " in the historical Prove2Me record · observed " +
         esc(data.checked_at) +
         "</p><p>" +
-        link("https://prove2.me/theorems/" + r.id, r.theorem) +
+        esc(r.theorem) +
         "</p><p>Mathlib <code>" +
         esc(r.environment) +
         "</code></p>" +
@@ -492,24 +431,20 @@ export function returnPage(data, params) {
               .join("") +
             "</ul>"
           : "") +
-        "<h2>Upstream submissions</h2><p>" +
+        "<h2>Historical submissions</h2><p>" +
         (r.submissions_checked_at
           ? "Checked " + esc(r.submissions_checked_at)
           : "Submission check pending") +
         "</p><ul>" +
         r.submissions
           .map(
-            (s) =>
-              "<li>" +
-              link(
-                "https://prove2.me/submissions/" + s.id,
-                s.author || "Uncredited submission",
-              ) +
-              " · " +
-              esc(s.status) +
-              " · " +
-              esc(s.accepted_at) +
-              "</li>",
+            (s) => {
+              const file=data.archived_submissions?.find(f=>f.id===s.id);
+              return '<li id="submission-'+esc(s.id)+'">'+esc(s.author || "Uncredited submission")+
+                " · "+esc(s.status)+" · "+esc(s.accepted_at)+
+                (file ? " · "+link(file.original,"Read original Lean proof") : "")+
+                " · "+link("https://prove2.me/submissions/"+s.id,"Historical source record")+"</li>";
+            },
           )
           .join("") +
         "</ul>" +

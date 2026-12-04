@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {
   linkedReturn,
   proofReturns,
+  returnPage,
   validateFeed,
-  syncReturns,
 } from "./proof-returns.mjs";
 const row = {
   id: "8e898505-1866-44d1-b3f8-b861f9e70989",
@@ -64,29 +64,12 @@ test("public paper and theorem links require the exact environment", async () =>
     /refreshed/,
   );
 });
-test("refuse private source fields and concurrent replacements", async () => {
+test("refuse private source fields in historical data", async () => {
   assert.throws(
     () => validateFeed({ ...feed, rows: [{ ...row, contact: "private" }] }),
     /Invalid public theorem/,
   );
-  const { generateKeyPair, SignJWT } = await import("jose");
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
-  const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256" }).setSubject("returns")
-    .setIssuer("https://accounts.google.com").setAudience("https://atlas.xeroth.ai/internal/proof-returns")
-    .setExpirationTime("5m").sign(privateKey);
-  const req = new Request("https://atlas.xeroth.ai/internal/proof-returns", {
-    method: "PUT",
-    headers: { authorization: "Bearer " + token },
-  });
-  await assert.rejects(
-    syncReturns(req, {
-      RETURNS_GOOGLE_SUB: "returns",
-      ARCHIVE: {
-        get: async () => ({ customMetadata: { checked_at: feed.checked_at } }),
-      },
-    }, publicKey),
-    /changed during refresh/,
-  );
+
 });
 
 test("describe a newly proved target separately from a newly tracked one", async () => {
@@ -169,4 +152,15 @@ test("current catalogue matches both original identifiers and retains an absent 
   const html=await returnPage({checked_at:row.changed_at,record:row,catalogue:missing},new URLSearchParams()).text();
   assert.match(html,/Absent from this export/);
   assert.match(html,/Proved/);
+});
+
+test("historical submissions link to their own retained file when one is available",async()=>{
+  const submission={id:"a".repeat(36),author:"Example",status:"Accepted",accepted_at:feed.checked_at};
+  const record={...row,submissions:[submission]};
+  const original="/api/v1/proof-sources/frozen/target/submissions/"+submission.id+"/original.lean";
+  const render=async archived_submissions=>(await returnPage({record,checked_at:feed.checked_at,archived_submissions},new URLSearchParams()).text());
+  const archived=await render([{id:submission.id,original}]);
+  assert.ok(archived.includes('href="'+original+'"'));
+  assert.ok(archived.includes('id="submission-'+submission.id+'"'));
+  assert.ok(!(await render([{id:"another-submission",original}])).includes("Read original Lean proof"));
 });

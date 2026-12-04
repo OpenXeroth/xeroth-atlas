@@ -74,7 +74,7 @@ For recovery, keep the current writer and its pending work intact. Reconstruct t
 
 The historical register at `/proof-returns` preserves the last direct Prove2Me observation on 4 December 2026. Its 1,415 targets cover 140 public missions. Each target page also resolves its UUID, Lean name and full Mathlib revision against the currently indexed Formalpedia export on Atlas. Two historical targets were absent from the 4 December export and retain their original dated outcomes.
 
-The `atlas-proof-returns` scheduler is paused. The enrolled case job uses Atlas's historical register, indexed submissions and retained kernel receipts. It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
+The upstream collector and its schedule have been retired. To verify all 1,415 archived rows, run `python3 scripts/sync_proof_returns.py`. A previously downloaded file can be checked offline with `--file`. The GCP workflow `atlas-case-refresh` first waits for the current Formalpedia name index, then runs the enrolled case job against Atlas's historical register, indexed submissions and retained kernel receipts. Its source is [refresh_case_proofs.yaml](../scripts/refresh_case_proofs.yaml). Each case publication records one export snapshot. A pending index leaves the previous evidence readable. It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
 
 ## Aether research collections
 
@@ -123,7 +123,7 @@ For hosted inference policy and pre-launch cost estimates, see [operating costs 
 
 The old Sepolia payment desk returns HTTP 410. Its original Durable Object retains the test history. The read-only operations endpoint requires the historical operator credential. [Certificate operations and claim guide](certificates.md).
 
-The historical mission register pairs 140 proposal IDs with their published mission IDs. Atlas serves the retained mapping and proof outcomes from Cloudflare with a separate GCP recovery copy. The paused upstream collector and its original register document how the historical import was verified.
+The historical mission register pairs 140 proposal IDs with their published mission IDs. Atlas serves the retained mapping and proof outcomes from Cloudflare with a separate GCP recovery copy. The archived collector definition, execution history and original mission register document the historical import.
 
 The private mission checker reads only open mission proposals, milestone evidence and their draft files. Set `MISSION_READER_ACCOUNT` to its desk account ID and give the underlying account the contributor role. The Worker restricts that identity to read requests. The API and HTML review queues omit account attribution and other reviewers’ assessments for reviewers. Free text and evidence files may still identify their authors.
 
