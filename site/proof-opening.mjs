@@ -8,7 +8,7 @@ const table = `CREATE TABLE IF NOT EXISTS mission_proof_openings(
 async function targets(proposal) {
   const expected = new Map();
   if (proposal.mode !== "mission") return expected;
-  for (const milestone of proposal.milestones) {
+  for (const milestone of proposal.milestones || []) {
     const template = await challengeOf({content:{mission:proposal}}, {milestone});
     if (template) expected.set(milestone.id, template);
   }

@@ -382,6 +382,28 @@ def restore(store, path, release=None):
                     decision = by_pin[tuple(acceptance["decision"][k] for k in ("id", "revision"))]
                     round_ = decision["referee_round"]
                     proofs = [{"sha256": a["sha256"], "bytes": a["bytes"]} for a in result["artifacts"] if a["purpose"] == "proof"]
+                    opening = round_.get("proof_opening")
+                    if opening is not None:
+                        checks = opening["checks"]
+                        fixed = {m["id"]: m for m in result["mission"]["milestones"]}
+                        if digest(canonical(checks)) != opening["sha256"] or not checks:
+                            raise ValueError("Mission theorem preflight fingerprint differs")
+                        observed = set()
+                        for check in checks:
+                            m = fixed[check["milestone"]]
+                            theorem = m.get("formal_challenge")
+                            if (check["status"] != "closure_unestablished" or m["id"] in observed
+                                    or (theorem and (theorem["sha256"] != check["challenge_sha256"]
+                                        or theorem["theorem"] != check["theorem"]
+                                        or theorem["toolchain_image"] != check["toolchain_image"]
+                                        or digest(theorem["source"].encode()) != theorem["sha256"]))
+                                    or (not theorem and
+                                        "https://atlas.xeroth.ai/checks/lean/challenges/"+check["challenge_sha256"]
+                                        not in m["task"]+"\n"+m["done_when"])):
+                                raise ValueError("Mission opening differs from its proposed target")
+                            observed.add(m["id"])
+                        if any(m.get("formal_challenge") and m["id"] not in observed for m in fixed.values()):
+                            raise ValueError("Missing fixed target preflight")
                     if (acceptance["claim_sha256"] != digest(result["body"].encode())
                             or decision["target"] != acceptance["result"]
                             or acceptance["accepted_at"] != decision["created_at"]
@@ -395,6 +417,7 @@ def restore(store, path, release=None):
                             or acceptance.get("numerical_receipt") != round_.get("numerical_receipt")
                             or ("numerical_receipt" in acceptance and not any(a["purpose"]=="checker_receipt" and
                                 a["sha256"]==acceptance["numerical_receipt"] for a in result["artifacts"]))
+                            or acceptance.get("proof_opening") != opening
                             or acceptance.get("kernel_replay") != round_.get("kernel_replay")
                             or acceptance["formal_environment"] != result.get("formal", {}).get("environment")
                             or acceptance["prior_work_sources"] != result.get("opportunity", {}).get("prior_work_search", {}).get("sources", [])
