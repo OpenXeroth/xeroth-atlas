@@ -17,3 +17,14 @@ test("Printed precision and tail convention survive the evidence path",()=>{
   assert.deepEqual(calculate(input).output,{conclusion:"compatible",tail:"two-sided"});
   assert.throws(()=>calculate({...input,expected:"incompatible"}));
 });
+
+test("Two-sided t probabilities enclose both printed Welch degrees and statistic",()=>{
+  const broad=reportedTest("t 1.1 -2.00000000","<.28");
+  const narrow=reportedTest("t 1.10 2.00000000","<.28");
+  assert(broad.probability_range[0]<narrow.probability_range[0]);
+  assert(broad.probability_range[1]>narrow.probability_range[1]);
+  const near=reportedTest("t 12.30 0.00000000",">.99");
+  assert(near.probability_range[0]<1 && near.probability_range[1]===1);
+  assert.throws(()=>reportedTest("f 1.5 23 1.23","<.05"));
+  assert.throws(()=>reportedTest("t 1000.01 2.0","<.05"));
+});

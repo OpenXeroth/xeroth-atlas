@@ -14,9 +14,6 @@ def reported_probability(inputs):
             or len(parts) != degrees[parts[0]] + 2 or inputs["rule"] != "conventional-tails"):
         raise ValueError("Invalid reported test")
     kind = parts[0]
-    if any(not re.fullmatch(r"[1-9][0-9]{0,3}", x) or int(x)>1000 for x in parts[1:-1]):
-        raise ValueError("Invalid degrees of freedom")
-    dfs = list(map(int, parts[1:-1]))
 
     def decimal(raw):
         if not re.fullmatch(r"-?(?:[0-9]{1,4}(?:\.[0-9]{1,8})?|\.[0-9]{1,8})", raw):
@@ -24,6 +21,17 @@ def reported_probability(inputs):
         number = Decimal(raw)
         return context.mpf(str(number)), context.power(10, number.as_tuple().exponent)/2
 
+    df_args = parts[1:-1]
+    df_half = 0
+    if kind == "t" and re.fullmatch(r"[1-9][0-9]{0,3}\.[0-9]{1,8}", df_args[0]):
+        df, df_half = decimal(df_args[0])
+        if df > 1000:
+            raise ValueError("Degrees of freedom outside the supported range")
+        dfs = [df]
+    else:
+        if any(not re.fullmatch(r"[1-9][0-9]{0,3}", x) or int(x)>1000 for x in df_args):
+            raise ValueError("Invalid degrees of freedom")
+        dfs = list(map(int, df_args))
     stat, half = decimal(parts[-1])
     two_sided = kind in {"r", "z", "t"}
     if (not two_sided and stat < 0) or abs(stat) > (1 if kind == "r" else 1000):
@@ -32,10 +40,10 @@ def reported_probability(inputs):
     if kind == "r":
         hi = min(1, hi)
 
-    def tail(x):
+    def tail(x, df_offset=0):
         if kind == "z":
             return context.erfc(x/context.sqrt(2))
-        df = context.mpf(dfs[0])
+        df = context.mpf(dfs[0]) + df_offset
         if kind == "t":
             return context.betainc(df/2, context.mpf("0.5"), 0, df/(df+x*x), regularized=True)
         if kind == "r":
@@ -52,7 +60,7 @@ def reported_probability(inputs):
     p, margin = decimal(match[2])
     if not 0 <= p <= 1:
         raise ValueError("Probability out of bounds")
-    low, high = tail(hi), tail(lo)
+    low, high = tail(hi, df_half), tail(lo, -df_half)
     if relation.startswith("<"):
         comparisons = [(p, low)]
     elif relation.startswith(">"):
