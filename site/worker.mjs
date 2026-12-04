@@ -1,3 +1,4 @@
+import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
 import { certificateTransactions, ledgerOperation } from "./certificate-ledger.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
@@ -175,6 +176,7 @@ async function site(req, env, ctx) {
     return Response.redirect(target.href, 308);
   }
   if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p === "/api/v1/checks/lean") return leanReceipts(req);
+  if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
   const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
