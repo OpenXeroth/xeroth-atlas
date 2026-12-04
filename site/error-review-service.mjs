@@ -1,6 +1,6 @@
 import pack from "../schemas/error-review-pack-v1.json" with {type:"json"};
-import {canonical,insist,pin,sha} from "./record.mjs";
-import {accrueService,errorStore,prepareServiceCredits,publishServiceCredits} from "./review-service-store.mjs";
+import {canonical,insist,sha} from "./record.mjs";
+import {accrueService,errorStore,prepareServiceCredits,publishServiceCredits,sealedServiceManifest} from "./review-service-store.mjs";
 export const errorReviewPack=async()=>({body:pack,sha256:await sha(canonical(pack))});
 export const prepareErrorReviewCredits=env=>prepareServiceCredits(env,errorStore);
 export const accrueErrorReview=(env,draft,reviewer,report,field,seal)=>accrueService(env,errorStore,draft,reviewer,
@@ -26,12 +26,6 @@ export const publishErrorReviewCredits=(env,draft=null)=>publishServiceCredits(e
   return {content,contribution};
 });
 export async function errorServiceManifest(row,record){
-  const c=record.content,s=c.error_review;
-  insist(s?.task_type===19 && s.pack_sha256===(await errorReviewPack()).sha256 && s.assessment===row.draft_revision &&
-    c.field===s.field && c.created_at===s.submitted_at && c.provenance.snapshot===s.assessment &&
-    c.authors.length===1 && c.authors[0].role==="error referee" && !c.sources.length && !c.artifacts.length && !c.supersedes.length &&
-    canonical(c.relations)===canonical([reference(s.target)]) && await sha(canonical([pack.version,s.assessment]))===row.contribution,
-    "Error referee receipt differs from the sealed scientific service",503);
-  const manifest={schema:pack.version,publication:row.publication,contribution:row.contribution,result:pin(record),service:s,proofs:[],claim_sha256:await sha(c.body)};
-  const bytes=canonical(manifest);return {manifest,bytes,digest:await sha(bytes),proofAwardOnHold:false};
+  const s=record.content.error_review;
+  return sealedServiceManifest(row,record,pack,s,"error referee",[reference(s.target)]);
 }

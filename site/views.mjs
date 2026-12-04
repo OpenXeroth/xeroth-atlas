@@ -416,6 +416,9 @@ export function showRecord(v) {
           .join("") +
         "</ul>"
       : "") +
+    (c.senior_review ? "<h2>Senior referee receipt</h2>"+dl({task:27,"first sealed opinion":c.senior_review.ordinary_assessments[0],
+      "second sealed opinion":c.senior_review.ordinary_assessments[1],"senior decision":c.senior_review.assessment})+
+      link("/api/v1/task-packs/senior-review","Read the senior referee instructions") : "")+
     (c.error_review ? "<h2>Error referee receipt</h2>"+dl({task:19,"sealed assessment":c.error_review.assessment})+
       link("/records/"+url(c.error_review.target.id)+"/revisions/"+c.error_review.target.revision,"Read the examined scientific revision")+" · "+
       link("/api/v1/task-packs/error-review","Read the error referee instructions") : "")+

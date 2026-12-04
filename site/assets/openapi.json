@@ -2069,6 +2069,17 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/senior-review": {
+      "get": {
+        "operationId": "getSeniorReviewPack",
+        "summary": "Read the split adjudication task",
+        "responses": {
+          "200": {
+            "description": "Fixed task 27 and its fingerprint."
+          }
+        }
+      }
     }
   },
   "components": {

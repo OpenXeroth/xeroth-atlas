@@ -1,3 +1,4 @@
+import {publishSeniorCredits,seniorReviewPack} from "./senior-service.mjs";
 import {errorReviewPack,publishErrorReviewCredits} from "./error-review-service.mjs";
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
@@ -286,6 +287,7 @@ async function site(req, env, ctx) {
     await processScienceDecisions(env,ctx);
     await publishReadingCredits(env);
     await publishErrorReviewCredits(env);
+    await publishSeniorCredits(env);
     await flush(env);
     return json(await cp());
   }
@@ -310,6 +312,7 @@ async function site(req, env, ctx) {
     return json(await query(env,"scientific-corrections",sp));
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
+  if(p==="/api/v1/task-packs/senior-review" && ["GET","HEAD"].includes(req.method))return Response.json(await seniorReviewPack());
   if(p==="/api/v1/task-packs/error-review" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReviewPack());
   if(p==="/api/v1/task-packs/reading-review" && ["GET","HEAD"].includes(req.method))return Response.json(await readingReviewPack(Number(sp.get("task_type"))));
   if(p==="/api/v1/task-packs/measurement" && ["GET","HEAD"].includes(req.method))return Response.json(await measurementPack());
@@ -1417,6 +1420,7 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
                       (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
                         field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
                         field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
@@ -1713,6 +1717,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };

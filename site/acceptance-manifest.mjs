@@ -1,3 +1,4 @@
+import {seniorServiceManifest} from "./senior-service.mjs";
 import {errorServiceManifest} from "./error-review-service.mjs";
 import {readingServiceManifest} from "./reading-review.mjs";
 import { all, canonical, first, hex, insist, pin, sha } from "./record.mjs";
@@ -16,10 +17,17 @@ async function checkedRecord(body) {
   return record;
 }
 
+function serviceVerifier(content){
+  insist([content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
+  if(content.senior_review)return seniorServiceManifest;
+  if(content.error_review)return errorServiceManifest;
+  if(content.reading_review)return readingServiceManifest;
+  return null;
+}
 export async function acceptanceManifest(row) {
   const result = await checkedRecord(row.result);
-  if(result.content.error_review)return errorServiceManifest(row,result);
-  if(result.content.reading_review)return readingServiceManifest(row,result);
+  const service=serviceVerifier(result.content);
+  if(service)return service(row,result);
   const decision = await checkedRecord(row.decision);
   const content = result.content;
   const round = decision.content.referee_round;
@@ -90,8 +98,9 @@ export async function publicAcceptance(env,contribution) {
   insist(await sha(bytes)===entry.sha256,"Archived acceptance digest differs",503);
   const manifest=JSON.parse(bytes);
   const result=await checkedRecord(row.result);
-  if(result.content.reading_review || result.content.error_review){
-    const expected=await (result.content.reading_review?readingServiceManifest:errorServiceManifest)(row,result);
+  const service=serviceVerifier(result.content);
+  if(service){
+    const expected=await service(row,result);
     insist(expected.bytes===bytes && expected.digest===entry.sha256,"Archived review differs from its sealed service",503);
     return expected;
   }
