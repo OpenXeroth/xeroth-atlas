@@ -1,3 +1,4 @@
+import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
@@ -212,6 +213,9 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
+  insist(!d.task_type || ["1","2"].includes(d.task_type),"Unknown paper reading task",422);
+  const reading=await readingGap(env,d,fields);
+  if(reading) fields.reading_gap=reading;
   const claim=await sourceClaim(env,d,fields);
   if(claim) fields.source_claim=claim;
   const buildsOn = await recordPins(env, d.builds_on, "earlier Atlas result");
@@ -717,6 +721,13 @@ export async function action(req, env, path, d, ctx) {
         }
       }
     }
+    const reading=JSON.parse(draft.proposal).reading_gap;
+    let readingTest;
+    if (reading && a.role==="reviewer") {
+      insist(d.reading_gap_sha256===reading.sha256,"Inspect the fixed paper reading and source before submitting",409);
+      readingTest={sha256:reading.sha256,observations:words(d.reading_test,"evidence from the figure or definition search",3000),
+        prior_search:words(d.reading_prior_search,"earlier reading gaps checked",2000)};
+    }
     const claim=JSON.parse(draft.proposal).source_claim;
     let claimTest;
     if (claim && a.role==="reviewer") {
@@ -737,6 +748,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(readingTest ? {reading_gap_test:readingTest} : {}),
       ...(claimTest ? {claim_test:claimTest} : {}),
       ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
       ...(gapCheck ? {gap_check:gapCheck} : {}),
@@ -851,6 +863,8 @@ export async function action(req, env, path, d, ctx) {
     }
     round.proof_opening=opening;
   }
+  const writeReading=f.reading_gap ? await acceptReadingGap(env,draft,f.reading_gap,adjudicated?senior:null) : null;
+  if(writeReading) round.reading_gap_sha256=f.reading_gap.sha256;
   const writeClaim=f.source_claim ? await acceptSourceClaim(env,draft,f.source_claim,adjudicated?senior:null) : null;
   if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
@@ -975,6 +989,7 @@ export async function action(req, env, path, d, ctx) {
       limits: f.limits,
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
+      ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
       ...(f.source_claim ? {source_claim:f.source_claim} : {}),
       ...(f.gap ? {gap:f.gap} : {}),
       ...(f.gap_resolution ? {gap_resolution:f.gap_resolution} : {}),
@@ -1086,6 +1101,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeReading ? [writeReading(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
     ],
     award.contribution,

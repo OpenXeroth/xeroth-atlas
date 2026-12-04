@@ -1,5 +1,6 @@
+import {listPaperReadings} from "./paper-readings.mjs";
 import pack from "../schemas/source-claim-pack-v1.json" with {type:"json"};
-import {all,canonical,first,insist,sha,sql,words} from "./record.mjs";
+import {canonical,first,insist,sha,sql,words} from "./record.mjs";
 import {passageSources} from "./source-passage.mjs";
 export async function sourceClaimPack(){
   return {body:pack,sha256:await sha(canonical(pack))};
@@ -38,17 +39,4 @@ export async function acceptSourceClaim(env,draft,claim,senior){
   return publication=>sql(env,"INSERT INTO recorded_source_claims(identity,paper,publication) VALUES(?,?,?)",identity,claim.paper,publication);
 }
 
-export async function listSourceClaims(env,params){
-  const paper=params.get("paper");
-  insist(typeof paper==="string" && Object.values(passageSources).some(s=>s.paper===paper),"Supply a registered paper version",422);
-  const before=params.get("before");
-  insist(before===null || /^[1-9][0-9]{0,13}$/.test(before),"Invalid publication cursor",422);
-  const present=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='recorded_source_claims'");
-  const rows=present ? await all(env,`SELECT r.id,r.revision,p.seq,
-    json_extract(r.body,'$.content.source_claim') AS claim FROM recorded_source_claims c
-    JOIN publications p ON p.id=c.publication JOIN revisions r ON r.seq=p.seq AND r.kind='investigation'
-    WHERE c.paper=? AND json_extract(r.body,'$.content.source_claim.paper')=c.paper AND p.seq<?
-    ORDER BY p.seq DESC LIMIT 41`,paper,before===null ? Number.MAX_SAFE_INTEGER : Number(before)) : [];
-  const results=rows.slice(0,40).map(r=>({...r,claim:JSON.parse(r.claim)}));
-  return {paper,results,next_before:rows.length>40 ? results.at(-1).seq : null};
-}
+export const listSourceClaims=(env,params)=>listPaperReadings(env,params,"claim");

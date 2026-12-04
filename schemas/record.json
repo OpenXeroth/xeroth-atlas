@@ -350,6 +350,7 @@
             "revision"
           ]
         },
+        "reading_gap": {"type":"object","additionalProperties":false,"required":["paper","item","locator","search","limit","quote","sha256","file_sha256","receipt_sha256","pack_sha256","protocol","kind","offset"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"item":{"type":"string","minLength":1,"maxLength":350},"locator":{"type":"string","minLength":1,"maxLength":500},"search":{"type":"string","minLength":1,"maxLength":2500},"limit":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"protocol":{"const":"atlas.reading-gap/1"},"kind":{"enum":["figure_only","undefined_symbol"]},"offset":{"type":"integer","minimum":0}}},
         "source_claim": {"type":"object","additionalProperties":false,"required":["paper","statement","conditions","definitions","units","regime","quote","sha256","file_sha256","receipt_sha256","pack_sha256","offset","protocol"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"statement":{"type":"string","minLength":1,"maxLength":2000},"conditions":{"type":"string","minLength":1,"maxLength":2000},"definitions":{"type":"string","minLength":1,"maxLength":2000},"units":{"type":"string","minLength":1,"maxLength":500},"regime":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"offset":{"type":"integer","minimum":0},"protocol":{"const":"atlas.source-claim/1"}}},
         "gap_resolution": {
           "type": "object",
@@ -778,6 +779,7 @@
         "referee_round": {
           "type": "object",
           "properties": {
+            "reading_gap_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "source_claim_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "source_passage_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "numerical_receipt": {"type":"string","pattern":"^[a-f0-9]{64}$"},
@@ -2190,6 +2192,7 @@
                 "supersedes",
                 "licensing",
                 "field",
+                "reading_gap",
                 "source_claim",
                 "gap_resolution",
                 "gap",

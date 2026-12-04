@@ -23,6 +23,14 @@
     "size": 46985,
     "source": "https://arxiv.org/src/2202.03555v3"
   },
+  "3833fb2220d95a20c1fe4f82264f8f95e2e7ea7f78383d8285a89cae9e6c2178": {
+    "archive_sha256": "2500348e730741b9a8eafcac0301f7e3f0b1c670f9e08ce62e6c45a36a64cf0a",
+    "file": "visualizations.tex",
+    "paper": "1706.03762v5",
+    "root": "576b629ad60c44aaa4e79f6f9c706d614c9d358d62147a1180bec945821e123a",
+    "size": 1543,
+    "source": "https://arxiv.org/src/1706.03762v5"
+  },
   "992a92c7dfd1ae0c9bb2303f9743ffe67b32496660f94d4e62bff42cb4a719d5": {
     "archive_sha256": "84ea42e5a5fa061a7d2ab02a8fc6ab61710ccd339b4160c8d007d919009fb20e",
     "file": "ms.tex",

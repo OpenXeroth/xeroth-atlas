@@ -1,0 +1,12 @@
+{
+  "version": "atlas.reading-gap-pack/1",
+  "task_type": 2,
+  "title": "Record a gap in a paper reading",
+  "reasons": {
+    "figure_only": "Identify the quantity shown in the figure, its panel and the limit on what can be read from it. Inspect the underlying figure asset and any cited table or data source.",
+    "undefined_symbol": "Identify the symbol, the missing definition and its effect on the reading. Inspect its first use, the paper’s notation and any source it cites for the definition."
+  },
+  "required": ["source_passage", "reading_gap_kind", "reading_item", "reading_locator", "reading_search", "reading_limit", "reading_pack_sha256"],
+  "submission": {"task_type": "2", "preview": "/actions/preview", "confirm": "/actions/submit"},
+  "award": "The first accepted report of this distinct gap in the paper version earns one certificate."
+}
