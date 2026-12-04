@@ -1,3 +1,4 @@
+import {readMissionProposalPack} from "./desk.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
 import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
@@ -410,12 +411,17 @@ async function site(req, env, ctx) {
       });
     return missionsPage(list, sp, result.next ? next : null);
   }
+  if(p==="/api/v1/task-packs/mission-proposal"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    return json(await readMissionProposalPack(env,Object.fromEntries(sp)));
+  }
   if (p === "/api/v1/task-pack") return json(await readMilestonePack(env,Object.fromEntries(sp)));
   if (p === "/missions/propose") {
     const a = await account(req, env);
     const anchor = sp.get("record")
       ? (await query(env, "records/" + url(sp.get("record")), sp)).record
       : null;
+    if(sp.has("revision"))insist(anchor?.revision===sp.get("revision"),"The mission source revision changed",409);
     return proposePage(a, anchor);
   }
   if (p === "/missions/how") return howPage();

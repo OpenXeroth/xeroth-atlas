@@ -1,3 +1,4 @@
+import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {sourceFidelity} from "./worked-instance.mjs";
 import { fixedTheorem } from "./mission-theorem.mjs";
 // Atlas missions. A mission is a published research question (record kind
@@ -89,7 +90,7 @@ export function milestonesOf(q) {
   ];
 }
 
-async function readMilestones(d) {
+export async function readMilestones(d) {
   const out = [];
   for (let n = 1; n <= MAX_MILESTONES; n++) {
     const title = (d["milestone" + n + "_title"] || "").trim();
@@ -98,7 +99,7 @@ async function readMilestones(d) {
       .split(/[\s,]+/)
       .filter(Boolean);
     insist(
-      evidence.length && evidence.every((e) => e in evidenceKinds),
+      evidence.length && evidence.every((e) => Object.hasOwn(evidenceKinds,e)),
       "Milestone " +
         n +
         " needs evidence kinds from: " +
@@ -146,7 +147,7 @@ async function readMilestones(d) {
   }
   insist(out.length >= 2, "A mission needs at least two milestones");
   // Dependencies may name the form's own numbering; renumber to the stored ids.
-  return out.map(({ source, after, ...m }) => {
+  const milestones=out.map(({ source, after, ...m }) => {
     const deps = after.map((a) => {
       const k = /^m?(\d+)$/.exec(a);
       const target = k && out.find((x) => x.source === Number(k[1]));
@@ -158,6 +159,13 @@ async function readMilestones(d) {
     });
     return deps.length ? { ...m, depends_on: [...new Set(deps)] } : m;
   });
+  const reachable=new Set();
+  while(reachable.size<milestones.length){
+    const available=milestones.filter(m=>!reachable.has(m.id) && (m.depends_on || []).every(id=>reachable.has(id)));
+    insist(available.length,"Milestone prerequisites contain a cycle");
+    for(const m of available)reachable.add(m.id);
+  }
+  return milestones;
 }
 
 function searchedAt(value) {
@@ -221,6 +229,8 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
         words(d.locator, "source locator", 500),
       )
     : (await resolveTarget(env, d.target, d.revision)).record;
+  const pack=await missionProposalPack(pin(anchor));
+  if(d.proposal_pack_sha256)insist(d.proposal_pack_sha256===pack.sha256,"The source or mission proposal pack changed",409);
   const related = await recordPins(env, d.related, "related record");
   insist(
     opportunityClasses.includes(d.opportunity_class),
@@ -234,6 +244,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
   return {
     mode: "mission",
+    proposal_pack_sha256:pack.sha256,
     target: pin(anchor),
     ...(newSource
       ? {
@@ -375,6 +386,7 @@ export async function acceptedMission(
       field: f.field,
       opportunity: f.opportunity,
       mission: {
+        ...(f.proposal_pack_sha256 ? {proposal_pack_sha256:f.proposal_pack_sha256} : {}),
         milestones: f.milestones,
         proposed_by: f.proposed_by,
         origin: f.origin,
@@ -908,7 +920,8 @@ const optionalText = (k, label, hint) =>
   k +
   '"></textarea>';
 
-export function proposePage(a, anchor) {
+export async function proposePage(a, anchor) {
+  const pack=await missionProposalPack(anchor ? pin(anchor) : null);
   return page(
     "Propose a mission",
     heading("Propose a mission") +
@@ -920,6 +933,8 @@ export function proposePage(a, anchor) {
           "</p>") +
       form(
         "mission-preview",
+        link("/api/v1/task-packs/mission-proposal"+(anchor?"?record="+url(anchor.id)+"&revision="+url(anchor.revision):""),"Read the mission proposal requirements")+
+        (anchor ? hidden("proposal_pack_sha256",pack.sha256) : "")+
         (anchor
           ? "<p>Starting from " +
             entry(anchor.id, anchor.content.title) +

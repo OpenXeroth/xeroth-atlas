@@ -2,6 +2,7 @@ import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
+import {readMissionProposalPack} from "./desk.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest } from "./reported-test.mjs";
@@ -209,6 +210,10 @@ export async function mcp(req, env) {
     inputSchema:{paper:z.string().max(64),before:z.string().regex(/^[1-9][0-9]{0,13}$/).optional()},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async args=>{
     const value=await listSourceClaims(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("get_mission_proposal_pack",{description:"Get mission proposal requirements. Bind the pack to a current Atlas record and revision, or to a public source URL and its version locator.",inputSchema:{record:id.optional(),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),source:z.string().url().optional(),locator:z.string().max(500).optional()},annotations:{readOnlyHint:true,idempotentHint:true}},async args=>{
+    const value=await readMissionProposalPack(env,args);
+    return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_explanation_pack",{description:"Get the fixed requirements for submitting and reviewing a plain-English explanation of a fixed Atlas record.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await explanationPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_printed_number_pack",{description:"Get the fixed requirements for reproducing a printed scalar from an accepted source claim.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await printedNumberPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
