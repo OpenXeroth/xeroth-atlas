@@ -1,0 +1,55 @@
+import { canonical, first, insist, sha, sql, words } from "./record.mjs";
+
+export const seniorTable = `CREATE TABLE IF NOT EXISTS senior_reviews (
+  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL, reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
+  field TEXT NOT NULL, standing TEXT NOT NULL, assigned_at TEXT NOT NULL, body TEXT, salt TEXT, commitment TEXT UNIQUE,
+  PRIMARY KEY(draft,revision), CHECK ((body IS NULL AND salt IS NULL AND commitment IS NULL) OR
+    (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
+
+// A named field specialist is appointed by the operator for one disputed revision.
+export async function appointSenior(env, appointment) {
+  const {draft,revision,reviewer} = appointment;
+  const field = words(appointment.field,"research field",120);
+  const standing = words(appointment.standing,"evidence of field standing",1500);
+  const mode = env.STRIPE_IDENTITY_MODE;
+  insist(mode === "live" || (mode === "test" && env.PREVIEW_KEY), "Verified referee identity required", 409);
+  await sql(env,seniorTable).run();
+  const identity = await first(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='referee_identity'");
+  insist(identity, "No verified referee identity available", 409);
+  await sql(env,`INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
+    SELECT d.id,d.nonce,a.id,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    FROM drafts d JOIN desk_accounts a ON a.id=? AND a.role='reviewer' AND a.disabled=0
+    JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
+    WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>?
+    AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
+      (SELECT json_extract(r.body,'$.content.field') FROM revisions r WHERE r.id=json_extract(d.proposal,'$.target.id')
+       AND r.revision=json_extract(d.proposal,'$.target.revision')))))=lower(trim(?))
+    AND NOT EXISTS (SELECT 1 FROM assessments WHERE draft=d.id AND proposal_sha=d.nonce AND reviewer=a.id)
+    AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
+      GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2)
+    ON CONFLICT(draft,revision) DO NOTHING`,field,standing,reviewer,mode,draft,revision,env.MISSION_READER_ACCOUNT || "",field).run();
+  const row = await first(env,"SELECT reviewer,field,standing FROM senior_reviews WHERE draft=? AND revision=?",draft,revision);
+  insist(row && row.reviewer===reviewer && row.field===field && row.standing===standing, "No matching independent appointment for this split",409);
+  return {draft,revision,field,reviewer};
+}
+
+export async function adjudicate(env,draft,account,fields,verdict) {
+  insist(fields.basis==="independent_person" && fields.disclosure, "Disclose independence and prior exposure",422);
+  insist(["accept","reject"].includes(verdict),"Choose a verdict");
+  const body=canonical({...fields,verdict});
+  const salt=crypto.randomUUID();
+  const commitment=await sha(canonical([draft.id,draft.nonce,salt,JSON.parse(body)]));
+  const key=[draft.id,draft.nonce,account.id];
+  const results=await env.DB.batch([
+    sql(env,`UPDATE senior_reviews SET body=?,salt=?,commitment=? WHERE draft=? AND revision=? AND reviewer=? AND body IS NULL
+      AND EXISTS(SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=senior_reviews.reviewer WHERE d.id=senior_reviews.draft
+        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role='reviewer' AND a.disabled=0 AND d.owner<>a.id)`,body,salt,commitment,...key),
+    sql(env,`INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
+      SELECT commitment,draft,reviewer,revision,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment=?
+      ON CONFLICT(id) DO NOTHING`,...key,commitment),
+    sql(env,"SELECT body,commitment FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?",...key),
+  ]);
+  const stored=results[2].results[0];
+  insist(stored?.commitment && stored.body===body,"Senior decision unavailable or already sealed",409);
+  return {data:{assessment:stored.commitment,status:draft.status}};
+}
