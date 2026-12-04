@@ -44,6 +44,13 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             parse('{"a":1,"a":2}')
 
+    def test_calculation_artifact_preserves_python_and_text_output(self):
+        for text in [b"from fractions import Fraction\nprint(Fraction(1, 3))\n", b"1/3 2/3\n"]:
+            meta = dict(bytes=len(text), sha256=digest(text), purpose="calculation")
+            verify_artifact(meta, text)
+            with self.assertRaisesRegex(ValueError, "Lean source"):
+                verify_artifact({**meta, "purpose": "proof"}, text)
+
     def test_dataset_disguises(self):
         for text in [
             b"1,2,3\n",
@@ -52,11 +59,9 @@ class ArchiveTests(unittest.TestCase):
             b'{"observations":[1,2,3]}',
         ]:
             print("Mutation: explanation =", repr(text))
-            with self.assertRaises(ValueError):
-                verify_artifact(
-                    dict(bytes=len(text), sha256=digest(text), purpose="explanation"),
-                    text,
-                )
+            for purpose in ("explanation", "calculation"):
+                with self.subTest(purpose=purpose), self.assertRaises(ValueError):
+                    verify_artifact(dict(bytes=len(text), sha256=digest(text), purpose=purpose), text)
 
     def test_interruption_retry_and_missing_artifact(self):
         real = self.store.put

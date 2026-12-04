@@ -49,7 +49,9 @@ export function allowedText(purpose, text) {
       parsed && Object.keys(parsed).every((k) => permitted.includes(k)),
       "Unexpected receipt fields",
     );
-  } else if (purpose === "explanation")
+  } else if (purpose === "calculation")
+    insist(!/^\s*\{/.test(text), "Structured collections require external references");
+  else if (purpose === "explanation")
     insist(
       !/^\s*\{/.test(text) &&
         !(text.match(/^.{0,200},.{0,200},.{0,200}$/gm)?.length >= 4),
