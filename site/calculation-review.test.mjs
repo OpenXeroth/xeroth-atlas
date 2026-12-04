@@ -22,3 +22,12 @@ test("an assigned referee pins an actual source line and distinguishes inspectio
   env.STAGING.get=async()=>new Response("unexpected bytes");
   await assert.rejects(run(),{status:409});
 });
+
+test("mechanical inputs carry only the program, its digest and the submission revision",async()=>{
+  const {nextCodeReviewProgram}=await import("./calculation-admission.mjs");
+  const source="print(0.05)\n", digest=await sha(source);
+  const metadata={purpose:"calculation",bytes:source.length,sha256:digest};
+  const d={id:"draft",nonce:"revision",owner:"private-owner",proposal:JSON.stringify({printed_number:{file:digest},artifacts:[metadata],contact:"private-contact"})};
+  const env={DB:{prepare:()=>({bind:()=>({run:async()=>({}),first:()=>d})})},STAGING:{get:async()=>new Response(source)}};
+  assert.deepEqual(await nextCodeReviewProgram(env),{program:{draft:"draft",revision:"revision",sha256:digest,source}});
+});
