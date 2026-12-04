@@ -702,6 +702,8 @@ export async function action(req, env, path, d, ctx) {
     409,
   );
   await drawRounds(env, draft.id);
+  const control = await first(env,"SELECT 1 FROM review_controls WHERE owner=? AND revision=?",draft.owner,draft.nonce);
+  insist(!control || d.decision!=="accepted","Training submission cannot be published",409);
   const reason = words(d.reason, "decision reason");
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
     const updated = await sql(

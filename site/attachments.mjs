@@ -1,3 +1,4 @@
+import { prepareControls } from "./review-controls.mjs";
 import { assigned } from "./referee-round.mjs";
 import { missionEvidence } from "./review-queue.mjs";
 import { allowedText } from "./import-publication.mjs";
@@ -73,6 +74,10 @@ export async function privateFile(env, a, id, h) {
     id,
   );
   const proposal = d && JSON.parse(d.proposal);
+  if (a?.role==="mission_reader" && d) {
+    await prepareControls(env);
+    insist(!await first(env,"SELECT 1 FROM review_controls WHERE owner=? AND revision=?",d.owner,d.nonce),"Unknown draft file",404);
+  }
   insist(
     a && d &&
       (a.id === d.owner || a.role === "editor" ||

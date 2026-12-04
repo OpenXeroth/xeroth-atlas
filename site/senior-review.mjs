@@ -1,3 +1,4 @@
+import { prepareControls } from "./review-controls.mjs";
 import { canonical, first, insist, sha, sql, words } from "./record.mjs";
 
 export const seniorTable = `CREATE TABLE IF NOT EXISTS senior_reviews (
@@ -13,6 +14,7 @@ export async function appointSenior(env, appointment) {
   const standing = words(appointment.standing,"evidence of field standing",1500);
   const mode = env.STRIPE_IDENTITY_MODE;
   insist(mode === "live" || (mode === "test" && env.PREVIEW_KEY), "Verified referee identity required", 409);
+  await prepareControls(env);
   await sql(env,seniorTable).run();
   const identity = await first(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='referee_identity'");
   insist(identity, "No verified referee identity available", 409);
@@ -24,6 +26,8 @@ export async function appointSenior(env, appointment) {
     AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
       (SELECT json_extract(r.body,'$.content.field') FROM revisions r WHERE r.id=json_extract(d.proposal,'$.target.id')
        AND r.revision=json_extract(d.proposal,'$.target.revision')))))=lower(trim(?))
+    AND NOT EXISTS (SELECT 1 FROM review_holds WHERE reviewer=a.id AND cleared_score IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM review_controls WHERE owner=d.owner AND revision=d.nonce)
     AND NOT EXISTS (SELECT 1 FROM assessments WHERE draft=d.id AND proposal_sha=d.nonce AND reviewer=a.id)
     AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
       GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2)
