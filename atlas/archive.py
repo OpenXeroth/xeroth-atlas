@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .reading_review import verify_reading_service
 from .measurement import verify_measurement
 from .scientific_correction import verify_correction
 from .error_report import verify_error_report
@@ -380,7 +381,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report","scientific_correction","measurement"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report","scientific_correction","measurement","reading_review"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -449,13 +450,19 @@ def restore(store, path, release=None):
                     raw = store.get(item["path"])
                     acceptance = parse(raw)
                     if (digest(raw) != fingerprint or canonical(acceptance) != raw
-                            or acceptance["schema"] != "atlas.acceptance/1"
+                            or acceptance["schema"] not in ("atlas.acceptance/1","atlas.reading-review/1")
                             or not HEX.fullmatch(item["contribution"])
                             or acceptance["contribution"] != item["contribution"]
                             or acceptance["publication"] != m["release_id"]):
                         raise ValueError("Acceptance manifest differs from release")
                     by_pin = {(r["id"], r["revision"]): r["content"] for r in records}
                     result = by_pin[tuple(acceptance["result"][k] for k in ("id", "revision"))]
+                    if "reading_review" in result or acceptance["schema"] == "atlas.reading-review/1":
+                        service = next(r for r in records if r["id"] == acceptance["result"]["id"] and r["revision"] == acceptance["result"]["revision"])
+                        if "reading_review" not in result or service["kind"] != "investigation":
+                            raise ValueError("Missing the reading review service record")
+                        verify_reading_service(db, service, acceptance, m["release_id"])
+                        continue
                     decision = by_pin[tuple(acceptance["decision"][k] for k in ("id", "revision"))]
                     round_ = decision["referee_round"]
                     proofs = [{"sha256": a["sha256"], "bytes": a["bytes"]} for a in result["artifacts"] if a["purpose"] == "proof"]

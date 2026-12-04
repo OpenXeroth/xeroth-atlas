@@ -1,9 +1,10 @@
+import {readingServiceManifest} from "./reading-review.mjs";
 import { all, canonical, first, hex, insist, pin, sha } from "./record.mjs";
 
 const selection = `SELECT c.contribution,c.draft_revision,c.publication,p.seq,p.payload,r.body AS result,
     v.body AS decision FROM contribution_certificates c JOIN publications p ON p.id=c.publication
     JOIN revisions r ON r.id=c.record AND r.revision=c.revision AND r.seq=p.seq
-    JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
+    LEFT JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
     AND json_extract(v.body,'$.content.target.id')=r.id
     AND json_extract(v.body,'$.content.target.revision')=r.revision`;
 
@@ -16,6 +17,7 @@ async function checkedRecord(body) {
 
 export async function acceptanceManifest(row) {
   const result = await checkedRecord(row.result);
+  if(result.content.reading_review)return readingServiceManifest(row,result);
   const decision = await checkedRecord(row.decision);
   const content = result.content;
   const round = decision.content.referee_round;
@@ -85,7 +87,13 @@ export async function publicAcceptance(env,contribution) {
   const bytes=await object.text();
   insist(await sha(bytes)===entry.sha256,"Archived acceptance digest differs",503);
   const manifest=JSON.parse(bytes);
-  const result=await checkedRecord(row.result),decision=await checkedRecord(row.decision);
+  const result=await checkedRecord(row.result);
+  if(result.content.reading_review){
+    const expected=await readingServiceManifest(row,result);
+    insist(expected.bytes===bytes && expected.digest===entry.sha256,"Archived reading review differs from its sealed service",503);
+    return expected;
+  }
+  const decision=await checkedRecord(row.decision);
   insist(manifest.publication===row.publication && manifest.contribution===contribution &&
     canonical(manifest.result)===canonical(pin(result)) && canonical(manifest.decision)===canonical(pin(decision)) &&
     manifest.verdict==="accept" && decision.content.referee_round?.revision===row.draft_revision,

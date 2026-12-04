@@ -4,6 +4,7 @@ import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {prepareCorrection,correctionAward,correctionAssessment} from "./scientific-correction.mjs";
 import {prepareErrorReport,errorAssessment,errorAward,refutationStatement} from "./error-report.mjs";
+import {readingReviewed,publishReadingCredits} from "./reading-review.mjs";
 import {prepareMeasurement,measurementReview,measurementReviews,measurementAward} from "./measurement.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
@@ -831,7 +832,11 @@ export async function action(req, env, path, d, ctx) {
       await drawRounds(env, draft.id);
       if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id))
         return adjudicate(env,draft,a,JSON.parse(body),d.verdict);
-      return sealReview(env, draft, a, JSON.parse(body), d.verdict);
+      const fields=JSON.parse(body);
+      const source=readingReviewed(JSON.parse(draft.proposal),fields);
+      const sealed=await sealReview(env,draft,a,fields,d.verdict,source);
+      if(claim || readingTest)ctx.waitUntil(publishReadingCredits(env,draft.id).then(()=>flush(env)));
+      return sealed;
     }
     const aid = crypto.randomUUID();
     const assessed = await env.DB.batch([
