@@ -1,0 +1,11 @@
+{
+  "version": "atlas.independent-measurement/1",
+  "task_type": 16,
+  "scope": "Compare one fixed point prediction with a reported interval for the same physical quantity, units and regime.",
+  "requirements": [
+    "Quote the precise prediction from an immutable Atlas revision and name the quantity, units and physical regime.",
+    "Identify the external data origin, version, measurement report and location of the reported interval. Explain independence from the prediction and what the interval means. Leave the observations with their custodian.",
+    "Each assigned reviewer checks the source, units, interval interpretation and independence. A value outside the reported interval can be accepted as a correctly performed comparison.",
+    "Unresolved independence, incompatible units, or an inapplicable regime require further evidence."
+  ]
+}

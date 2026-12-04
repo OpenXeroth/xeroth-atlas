@@ -424,6 +424,8 @@ export function showRecord(v) {
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
     (c.error_report ? link("/contribute?task_type=20&record="+url(r.id)+"&revision="+r.revision,"Write a corrected statement")+" · " : "")+
+    (c.measurement ? "<h2>Independent measurement</h2><p>"+esc(c.measurement.quantity)+" · "+esc(c.measurement.outcome.replaceAll("_"," "))+"</p><p>Prediction "+esc(c.measurement.prediction)+" · reported interval ["+esc(c.measurement.low)+", "+esc(c.measurement.high)+"] "+esc(c.measurement.unit)+"</p><p>"+esc(c.measurement.uncertainty)+"</p><p>"+esc(c.measurement.regime)+"</p>"+link(c.measurement.dataset,"External data, "+c.measurement.version)+" · "+link(c.measurement.report,"Published measurement")+"<p>"+esc(c.measurement.independence)+"</p>" : "")+
+    link("/contribute?task_type=16&record="+url(r.id)+"&revision="+url(r.revision),"Compare with independent measured data")+" · "+
     link("/contribute?task_type=18&record="+url(r.id)+"&revision="+url(r.revision),"Report an error in this revision")+" · "+
     link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
     (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+

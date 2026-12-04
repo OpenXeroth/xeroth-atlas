@@ -5,6 +5,7 @@ import { readMilestonePack } from "./milestone-pack.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
 import {scientificCorrectionPack} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
+import {measurementPack} from "./measurement.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest } from "./reported-test.mjs";
@@ -209,6 +210,7 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_scientific_correction_pack",{description:"Get the fixed requirements for submitting and reviewing a corrected scientific statement beside its original revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await scientificCorrectionPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_error_report_pack",{description:"Get the fixed requirements for submitting and reviewing an evidence-backed error in a fixed Atlas revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReportPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  server.registerTool("get_measurement_pack",{description:"Read the fixed requirements for comparing a prediction with independently measured data and a reported interval.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await measurementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_explanation_pack",{description:"Get the fixed requirements for submitting and reviewing a plain-English explanation of a fixed Atlas record.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await explanationPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_printed_number_pack",{description:"Get the fixed requirements for reproducing a printed scalar from an accepted source claim.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await printedNumberPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_source_claim_pack",{description:"Get the fixed inputs, evidence and review requirements for recording one scientific claim.",inputSchema:{},

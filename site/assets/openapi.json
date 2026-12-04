@@ -2015,6 +2015,16 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/measurement": {
+      "get": {
+        "operationId": "getMeasurementPack",
+        "responses": {
+          "200": {
+            "description": "Fixed requirements for a source-bound independent measurement comparison"
+          }
+        }
+      }
     }
   },
   "components": {
