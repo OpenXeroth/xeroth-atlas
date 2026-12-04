@@ -1084,6 +1084,7 @@ async function site(req, env, ctx) {
     return page(
       "Review desk",
       heading("Review desk") +
+        (a.role === "reviewer" && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
           .map(
             (d) =>
@@ -1096,6 +1097,7 @@ async function site(req, env, ctx) {
                 "Inspect the exact research record",
               ) +
               dl(d.proposal) +
+              (d.round ? "<h3>Assigned referee verdicts</h3>" + dl(d.round) : "") +
               (d.assessment
                 ? "<h3>Retained assessment of this submission</h3>" +
                   dl(d.assessment.body)
@@ -1114,6 +1116,7 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role === "reviewer" ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
                       field("reason", "Assessment", true) +
                       field("inspected", "Evidence inspected", true) +
                       "<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=second_model>Second-model assessment</option><option value=independent_person>Independent human assessment</option><option value=unknown>Unknown</option></select></label><label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>",
