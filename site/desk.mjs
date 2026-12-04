@@ -851,7 +851,7 @@ export async function action(req, env, path, d, ctx) {
     insist(report.basis==="independent_person" && report.disclosure || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
-  round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:[],author_models:null});
+  round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   const f = JSON.parse(draft.proposal);
   await checkMissionAwardLimits(env,draft,f);
   const opening = await openingForAcceptance(env,draft,f);
