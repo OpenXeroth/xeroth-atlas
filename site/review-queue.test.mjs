@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { reviewQueue, missionReader } from "./review-queue.mjs";
 import { appointSenior, adjudicate } from "./senior-review.mjs";
+import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
 import { sealReview } from "./referee-round.mjs";
 import { canonical, sha } from "./record.mjs";
 import { privateFile } from "./attachments.mjs";
@@ -25,7 +26,16 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
       try { const result=statements.map(s => s.all()); db.exec("COMMIT"); return result; }
       catch (error) { db.exec("ROLLBACK"); throw error; }
     }
-  }, STAGING: {get: () => ({body: "evidence"})} };
+  }, PREVIEW_KEY:"isolated", STRIPE_IDENTITY_MODE:"test", STAGING: {get: () => ({body: "evidence"})} };
+  db.exec(`CREATE TABLE revisions(id,revision,body);
+    INSERT INTO revisions VALUES('anchor','v1','{"content":{"field":"Numerical analysis"}}'),
+      ('anchor','v2','{"content":{"field":"Optics"}}');
+    INSERT INTO desk_accounts VALUES('optics','Optics referee','reviewer',0),('noid','No identity','reviewer',0);`);
+  await prepareCertificates(env);
+  for (const [id,field] of [["reviewer","Numerical analysis"],["second","Numerical analysis"],["optics","Optics"]]) {
+    db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES (?,'test',?,'2020')").run(id,id);
+    await appointField(env,{reviewer:id,field,standing:"Independent controlled field appointment"});
+  }
   const reviewer = {id:"reviewer", role:"reviewer"};
   const reader = {id:"machine", role:"mission_reader"};
   const proposal = {mode:"mission",credit:"Author Name",proposed_by:{name:"Author Name"},artifacts:[{sha256:"h"}]};
@@ -33,7 +43,13 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   add("m","author","received",proposal);
   add("own","reviewer","received",{mode:"correction"});
   add("closed","author","closed",proposal);
-  add("milestone","author","review",{mode:"investigation",milestone:{id:"m1"}});
+  add("milestone","author","review",{mode:"investigation",target:{id:"anchor",revision:"v1"},milestone:{id:"m1"}});
+  await reviewQueue({...env, STRIPE_IDENTITY_MODE:"live"},reviewer);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM referee_assignments").get().n,0);
+  await reviewQueue({...env, PREVIEW_KEY:null},reviewer);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM referee_assignments").get().n,0);
+  assert.deepEqual(await reviewQueue(env,{id:"optics",role:"reviewer"}),[]);
+  assert.deepEqual(await reviewQueue(env,{id:"noid",role:"reviewer"}),[]);
   for (const desk of [true,false]) {
     const rows = await reviewQueue(env,reviewer,desk);
     assert.deepEqual(rows.map(x => x.id),["milestone"]);
@@ -56,12 +72,12 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   for (const status of ["accepted","closed","revision requested"]) {
     assert.throws(() => db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,draft.id), /verdicts conflict/);
   }
-  db.exec("CREATE TABLE revisions(id,revision,body); CREATE TABLE referee_identity(account,mode,verified_at); INSERT INTO desk_accounts VALUES('senior','Senior scientist','reviewer',0)");
+  db.exec("INSERT INTO desk_accounts VALUES('senior','Senior scientist','reviewer',0)");
   db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.field','Numerical analysis') WHERE id=?").run(draft.id);
   const requested={draft:draft.id,revision:draft.nonce,reviewer:"senior",field:"Numerical analysis",standing:"Operator inspected prior published work in this field."};
   const preview={...env,STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"disposable"};
   await assert.rejects(appointSenior(preview,requested),{status:409});
-  db.exec("INSERT INTO referee_identity VALUES('senior','test','2026-12-04'),('reviewer','test','2026-12-04')");
+  db.exec("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('senior','test','s','2026-12-04')");
   await assert.rejects(appointSenior({...preview,STRIPE_IDENTITY_MODE:"live"},requested),{status:409});
   await assert.rejects(appointSenior(preview,{...requested,reviewer:"reviewer"}),{status:409});
   await assert.rejects(appointSenior(preview,{...requested,field:"A different field"}),{status:409});

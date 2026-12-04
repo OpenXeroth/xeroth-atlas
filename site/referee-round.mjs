@@ -1,5 +1,6 @@
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 
+import { identityMode, prepareCertificates } from "./contribution-certificates.mjs";
 import { seniorTable } from "./senior-review.mjs";
 
 const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
@@ -33,9 +34,18 @@ export function prepareRounds(env) {
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
 export async function drawRounds(env, draft = null) {
   await prepareRounds(env);
+  const mode = identityMode(env);
+  if (!mode) return;
+  await prepareCertificates(env);
   await sql(env, `WITH draws AS MATERIALIZED (
     SELECT d.id,d.nonce,(SELECT json_group_array(id) FROM (
-      SELECT a.id FROM desk_accounts a WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner
+      SELECT a.id FROM desk_accounts a
+        JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
+        JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=trim(COALESCE(
+          NULLIF(json_extract(d.proposal,'$.field'),''),
+          (SELECT json_extract(v.body,'$.content.field') FROM revisions v
+           WHERE v.id=json_extract(d.proposal,'$.target.id') AND v.revision=json_extract(d.proposal,'$.target.revision'))))
+        WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner
         AND a.id<>? AND NOT EXISTS (SELECT 1 FROM assessments s
           WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND s.reviewer=a.id)
       ORDER BY random() LIMIT 2)) AS picks
@@ -44,7 +54,7 @@ export async function drawRounds(env, draft = null) {
     INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at)
     SELECT chosen.id,chosen.nonce,j.key,j.value,strftime('%Y-%m-%dT%H:%M:%fZ','now')
     FROM (SELECT * FROM draws WHERE json_array_length(picks)=2 LIMIT 32) chosen JOIN json_each(chosen.picks) j`,
-    env.MISSION_READER_ACCOUNT || "", draft, draft).run();
+    mode, env.MISSION_READER_ACCOUNT || "", draft, draft).run();
 }
 
 export async function assigned(env, id, nonce, account) {

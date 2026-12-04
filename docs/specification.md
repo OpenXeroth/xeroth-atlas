@@ -1027,7 +1027,7 @@ Prioritize a functioning contribution loop and reliable record over a formal gov
 
 ## 23 What has to change in the current build
 
-As of 4 December 2026, new missions go through Atlas. The public theorem reader resolves the UUID-sharded Formalpedia export. The desk can draw two editorial referees, seal their reports and publish their commitments. The public numerical checker and the [kernel receipts](https://atlas.xeroth.ai/checks/lean) show which calculations have been reproduced. Private desk backup and independent restore run on GCP. Scientific acceptance still requires independent field-qualified reviewers, conflict handling and live referee enrolment. The milestone checker, scout and Merlin still depend on Xen1.
+As of 4 December 2026, new missions go through Atlas. The public theorem reader resolves the UUID-sharded Formalpedia export. The desk can draw two editorial referees, seal their reports and publish their commitments. The public numerical checker and the [kernel receipts](https://atlas.xeroth.ai/checks/lean) show which calculations have been reproduced. Private desk backup and independent restore run on GCP. Scientific acceptance still requires independent field-qualified reviewers, conflict handling and live referee enrolment. The milestone checker, scout and Merlin run as finite GCP jobs. The final Xen1 scheduler, proof pool and token broker have stopped. New review draws require two verified field appointments for the proposed field or its pinned target revision.
 
 The table records the original implementation baseline at commit `fb4afdb` and the intended changes:
 
