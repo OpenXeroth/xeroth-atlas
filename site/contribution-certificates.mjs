@@ -60,7 +60,7 @@ export async function contributionAward(env,draft,record,round) {
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
   // A change of standing between the preflight and the transaction makes the
   // required account NULL and rolls back both the publication and entitlement.
-  if (round.proof_award_status) {
+  if (round.proof_award_status && round.proof_award_status!=="qualified_before_opening") {
     // Recheck the same identities inside the publication transaction, including when no certificate is due.
     await sql(env,`CREATE TABLE IF NOT EXISTS reviewed_proof_awards(
       draft TEXT PRIMARY KEY REFERENCES drafts(id),publication TEXT NOT NULL REFERENCES publications(id),
@@ -75,8 +75,13 @@ export async function contributionAward(env,draft,record,round) {
     contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode)]};
 
 }
+export const proofOnHoldSQL = `json_extract(r.body,'$.content.milestone.evidence_kind')='lean_proof'
+    AND NOT EXISTS (SELECT 1 FROM revisions d WHERE d.seq=r.seq AND d.kind='review_decision'
+      AND json_extract(d.body,'$.content.target.id')=r.id AND json_extract(d.body,'$.content.target.revision')=r.revision
+      AND json_extract(d.body,'$.content.referee_round.proof_award_status')='qualified_before_opening')`;
+
 export async function myCertificates(env,account) {
   insist(account && account.role!=="mission_reader","Sign in to your contribution account",401);
   await prepareCertificates(env);
-  return all(env,"SELECT c.contribution,c.record,c.revision,c.publication,c.field,c.mode,CASE WHEN json_extract(r.body,'$.content.milestone.evidence_kind')='lean_proof' THEN 'awaiting_statement_qualification' END AS proof_award_hold FROM contribution_certificates c LEFT JOIN revisions r ON r.id=c.record AND r.revision=c.revision WHERE c.account=? ORDER BY c.rowid DESC",account.id);
+  return all(env,`SELECT c.contribution,c.record,c.revision,c.publication,c.field,c.mode,CASE WHEN ${proofOnHoldSQL} THEN 'awaiting_statement_qualification' END AS proof_award_hold FROM contribution_certificates c LEFT JOIN revisions r ON r.id=c.record AND r.revision=c.revision WHERE c.account=? ORDER BY c.rowid DESC`,account.id);
 }

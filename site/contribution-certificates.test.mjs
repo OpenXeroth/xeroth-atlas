@@ -11,7 +11,7 @@ test("only independently qualified work creates an entitlement for the submittin
   }};
   db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,role,disabled);
     CREATE TABLE publications(id PRIMARY KEY);
-    CREATE TABLE revisions(id,revision,body);
+    CREATE TABLE revisions(id,revision,body,seq,kind);
     CREATE TABLE drafts(id PRIMARY KEY,nonce,owner,status,publication);
     CREATE TABLE referee_assignments(draft,revision,reviewer,commitment,body,assigned_at);
     CREATE TABLE senior_reviews(draft,revision,reviewer,commitment,body,assigned_at);

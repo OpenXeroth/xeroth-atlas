@@ -1,3 +1,4 @@
+import {checkedWorked} from "./worked-instance.mjs";
 import {checkedReadback} from "./blind-readback.mjs";
 import { challengeOf } from "./proof-admission.mjs";
 import { canonical, first, hex, insist, sha, sql } from "./record.mjs";
@@ -20,7 +21,8 @@ export async function receiveOpening(env,data) {
   insist(typeof data.draft==="string" && hex(data.revision) && Array.isArray(data.results),"Invalid mission revision or preflight");
   const draft=await first(env,"SELECT nonce,proposal FROM drafts WHERE id=?",data.draft);
   insist(draft && draft.nonce===data.revision,"The mission revision changed",409);
-  const expected=await targets(JSON.parse(draft.proposal));
+  const proposal=JSON.parse(draft.proposal);
+  const expected=await targets(proposal);
   insist(expected.size && data.results.length===expected.size,"Provide all fixed milestone target checks",409);
   const checks=[];
   for (const row of data.results) {
@@ -39,6 +41,11 @@ export async function receiveOpening(env,data) {
     if (row.blind_readback) {
       insist(row.status==="closure_unestablished","A blinded reading requires an unresolved formal target",409);
       check.blind_readback=await checkedReadback(row.blind_readback);
+    }
+    if (row.worked_instance) {
+      const milestone=proposal.milestones.find(m=>m.id===row.milestone);
+      check.worked_instance=await checkedWorked(row.worked_instance,check.blind_readback,milestone.formal_challenge?.worked_values);
+      if (milestone.source_fidelity) check.fidelity_sha256=milestone.source_fidelity.sha256;
     }
     if (row.status==="closed") {
       const r=row.receipt;
@@ -71,6 +78,7 @@ export async function openingForAcceptance(env,draft,proposal) {
   const checks=JSON.parse(row.body);
   for (const check of checks) {
     insist(check.status!=="closed","Standard automation already proves "+check.theorem+". Revise this proposed proving milestone.",409);
+    insist(!check.worked_instance || check.worked_instance.status==="verified","The proposed worked example did not establish simultaneous assumptions and bounded automation exhaustion. Revise the inputs.",409);
     insist(check.status==="closure_unestablished","The automatic checker could not read the fixed declaration. Revise its statement.",409);
   }
   return {sha256:row.digest,checks};

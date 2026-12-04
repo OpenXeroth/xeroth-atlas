@@ -1,3 +1,4 @@
+import {proofOnHoldSQL} from "./contribution-certificates.mjs";
 import { all, insist } from "./record.mjs";
 import { esc, heading, link, page, url } from "./views.mjs";
 
@@ -25,7 +26,7 @@ export async function certificateRegister(req, env) {
         `
     SELECT p.seq,c.contribution,c.record,c.revision,c.publication,c.field,c.mode,
       json_extract(r.body,'$.content.title') AS title, json_extract(r.body,'$.content.authors') AS authors,
-      json_extract(r.body,'$.content.milestone.evidence_kind') AS evidence_kind,
+      ${proofOnHoldSQL} AS proof_on_hold,
       ${job("recorder")} AS recorded_transaction,${job("relayer")} AS mint_transaction
     FROM contribution_certificates c JOIN publications p ON p.id=c.publication AND p.archived=1
     JOIN revisions r ON r.id=c.record AND r.revision=c.revision
@@ -43,7 +44,7 @@ export async function certificateRegister(req, env) {
     field: r.field,
     research_credit: JSON.parse(r.authors).map((a) => a.name),
     network: r.mode === "test" ? "Base Sepolia" : "Base",
-    ...(r.evidence_kind === "lean_proof" && !r.mint_transaction ? {claim_status:"awaiting_statement_qualification"} : {}),
+    ...(r.proof_on_hold && !r.mint_transaction ? {claim_status:"awaiting_statement_qualification"} : {}),
     manifest: "/api/v1/certificates/" + r.contribution + "/manifest.json",
     recorded_transaction: r.recorded_transaction,
     mint_transaction: r.mint_transaction,

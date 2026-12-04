@@ -37,10 +37,11 @@ export async function acceptanceManifest(row) {
     ...(round.source_passage_sha256 ? {source_passage_sha256:round.source_passage_sha256} : {}),
     ...(round.numerical_receipt ? {numerical_receipt:round.numerical_receipt} : {}),
     ...(round.proof_opening ? {proof_opening:round.proof_opening} : {}),
+    ...(round.prior_proof_qualification ? {prior_proof_qualification:round.prior_proof_qualification} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
   };
   const bytes = canonical(manifest);
-  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof"};
+  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof" && round.proof_award_status!=="qualified_before_opening"};
 }
 
 const installed = env => first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'");
