@@ -32,6 +32,7 @@ export { AtlasCases } from "./case-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
+import { privateRecovery } from "./private-recovery.mjs";
 import { refereeIdentity, refereeReturn, refereeReturnPath } from "./referee-identity.mjs";
 import { reviewQueue } from "./review-queue.mjs";
 import { privateFile } from "./attachments.mjs";
@@ -191,6 +192,7 @@ async function site(req, env, ctx) {
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
   if (p === "/internal/proof-returns") return syncReturns(req, env);
+  if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
   if (p.startsWith("/internal/native/cases-"))
     return json(
       await caseOperation(req, env, p.slice("/internal/native/cases-".length)),
