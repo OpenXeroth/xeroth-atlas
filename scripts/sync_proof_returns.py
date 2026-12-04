@@ -1,4 +1,4 @@
-"""Read public Prove2Me results for the exact theorem identities recorded by Aether."""
+"""Verify the frozen Atlas theorem feed. The import helpers retain the original provenance."""
 
 from collections import defaultdict
 import argparse
@@ -10,11 +10,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
 from uuid import UUID
 
 
@@ -419,76 +417,23 @@ def collect(root, revision, previous, captain=None, cited_sources=None, *, read=
     return dict(aether_commit=revision, checked_at=stamp(), rows=rows)
 
 
-def run(args):
-    origin = args.origin.rstrip("/")
-    headers = {
-        "User-Agent": "Xeroth-Atlas-proof-returns",
-        "Authorization": "Bearer " + args.key.read_text().strip(),
-    }
-    try:
-        with urlopen(
-            Request(origin + "/internal/proof-returns", headers=headers), timeout=60
-        ) as r:
-            prior = json.load(r)
-    except HTTPError as exc:
-        if exc.code != 404:
-            raise
-        prior = {}
-    git(
-        args.repository,
-        "fetch",
-        "--quiet",
-        "--no-write-fetch-head",
-        "origin",
-        "+refs/heads/main:refs/atlas/aether-main",
-    )
-    commit = git(args.repository, "rev-parse", "refs/atlas/aether-main")
-    with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
-        checkout = Path(tmp) / "aether"
-        git(
-            args.repository,
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            str(checkout),
-            commit,
-        )
-        try:
-            with urlopen(
-                Request(
-                    origin + "/api/v1/aether?view=theorem-sources",
-                    headers={"User-Agent": headers["User-Agent"]},
-                ),
-                timeout=60,
-            ) as res:
-                citations = json.load(res)
-            feed = collect(checkout, commit, prior, args.captain, citations["sources"])
-        finally:
-            git(args.repository, "worktree", "remove", "--force", str(checkout))
-    headers["Content-Type"] = "application/json"
-    headers["x-atlas-previous-check"] = prior.get("checked_at", "")
-    with urlopen(
-        Request(
-            origin + "/internal/proof-returns",
-            method="PUT",
-            headers=headers,
-            data=json.dumps(feed, separators=(",", ":")).encode(),
-        ),
-        timeout=90,
-    ) as r:
-        print(json.load(r), flush=True)
+ARCHIVED_FEED_SHA256 = "026e400612bd618ab051f6e8abeff9d634485df7a010be4143bf899880c4d7bb"
+ARCHIVED_FEED_BYTES = 1142420
+NATIVE_FEED = "https://archive.atlas.xeroth.ai/feeds/aether-proofs.json"
+
+
+def verify_archive(stream):
+    raw = stream.read(ARCHIVED_FEED_BYTES + 1)
+    if len(raw) != ARCHIVED_FEED_BYTES or hashlib.sha256(raw).hexdigest() != ARCHIVED_FEED_SHA256:
+        raise ValueError("Historical theorem feed differs from the recorded cutover")
+    feed = json.loads(raw)
+    return {"sha256": ARCHIVED_FEED_SHA256, "targets": len(feed["rows"]), "checked_at": feed["checked_at"]}
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        "--captain",
-        type=Path,
-        help="Operating Captain directory containing published proposal locators",
-    )
-    p.add_argument("--repository", type=Path, required=True)
-    p.add_argument("--scratch", type=Path, required=True)
-    p.add_argument("--key", type=Path, required=True)
-    p.add_argument("--origin", default="https://atlas.xeroth.ai")
-    run(p.parse_args())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--file", type=Path, help="Verify a previously downloaded feed, offline")
+    file = parser.parse_args().file
+    source = file.open("rb") if file else urlopen(Request(NATIVE_FEED, headers={"User-Agent":"Atlas-theorem-archive/1"}), timeout=60)
+    with source:
+        print(json.dumps(verify_archive(source)))

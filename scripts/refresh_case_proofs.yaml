@@ -1,0 +1,24 @@
+main:
+  steps:
+    - index:
+        call: googleapis.run.v1.namespaces.jobs.run
+        args:
+          name: ${"namespaces/" + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/jobs/atlas-current-formal-index"}
+          location: europe-west1
+          body: {}
+          connector_params:
+            timeout: 3600
+        result: indexed
+    - reconcile:
+        call: googleapis.run.v1.namespaces.jobs.run
+        args:
+          name: ${"namespaces/" + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/jobs/atlas-case-returns"}
+          location: europe-west1
+          body: {}
+          connector_params:
+            timeout: 3600
+        result: reconciled
+    - completed:
+        return:
+          index: ${indexed.metadata.name}
+          cases: ${reconciled.metadata.name}

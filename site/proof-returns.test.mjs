@@ -4,7 +4,6 @@ import {
   linkedReturn,
   proofReturns,
   validateFeed,
-  syncReturns,
 } from "./proof-returns.mjs";
 const row = {
   id: "8e898505-1866-44d1-b3f8-b861f9e70989",
@@ -64,29 +63,12 @@ test("public paper and theorem links require the exact environment", async () =>
     /refreshed/,
   );
 });
-test("refuse private source fields and concurrent replacements", async () => {
+test("refuse private source fields in historical data", async () => {
   assert.throws(
     () => validateFeed({ ...feed, rows: [{ ...row, contact: "private" }] }),
     /Invalid public theorem/,
   );
-  const { generateKeyPair, SignJWT } = await import("jose");
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
-  const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256" }).setSubject("returns")
-    .setIssuer("https://accounts.google.com").setAudience("https://atlas.xeroth.ai/internal/proof-returns")
-    .setExpirationTime("5m").sign(privateKey);
-  const req = new Request("https://atlas.xeroth.ai/internal/proof-returns", {
-    method: "PUT",
-    headers: { authorization: "Bearer " + token },
-  });
-  await assert.rejects(
-    syncReturns(req, {
-      RETURNS_GOOGLE_SUB: "returns",
-      ARCHIVE: {
-        get: async () => ({ customMetadata: { checked_at: feed.checked_at } }),
-      },
-    }, publicKey),
-    /changed during refresh/,
-  );
+
 });
 
 test("describe a newly proved target separately from a newly tracked one", async () => {

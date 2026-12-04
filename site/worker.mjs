@@ -39,7 +39,6 @@ import {
   studiesList,
 } from "./aether.mjs";
 import {
-  syncReturns,
   proofReturns,
   returnPage,
   returnList,
@@ -232,7 +231,10 @@ async function site(req, env, ctx) {
   if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
-  if (p === "/internal/proof-returns") return syncReturns(req, env);
+  if (p === "/internal/proof-returns") return Response.json(
+    {error:"The historical theorem import is closed.",register:"/api/v1/proof-returns"},
+    {status:410,headers:{"cache-control":"no-store"}},
+  );
   if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
   if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
   if (p.startsWith("/internal/native/cases-"))
