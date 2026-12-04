@@ -50,7 +50,9 @@ import {
   earlierResults,
   reviewLabel,
 } from "./missions.mjs";
+import {agentAccount,agentAction,agentGrant,isAgentRequest} from "./agent-keys.mjs";
 export async function account(req, env) {
+  if(isAgentRequest(req)) return agentAccount(req,env);
   const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
   const cookies = req.headers.get("cookie") || "";
   const auth = bearer || /\batlas_key=([a-f0-9]{64})\b/.exec(cookies)?.[1];
@@ -261,7 +263,7 @@ export async function action(req, env, path, d, ctx) {
     insist(
       ["preview", "submit", "mission-preview", "mission-submit"].includes(
         path,
-      ) && d.target === a.agentTarget,
+      ) && (a.agentTarget==="*" || d.target === a.agentTarget),
       "Research credential is restricted to its assigned record",
       403,
     );
@@ -300,6 +302,7 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if (["issue-agent","revoke-agent"].includes(path)) return {data:await agentAction(env,a,path,d)};
   if (["certificate-prepare","certificate-sign","certificate-cancel","certificate-screen"].includes(path))
     return {data:await claimAction(req,env,a,path.slice("certificate-".length),d)};
   if (path === "join-mission" || path === "leave-mission")
@@ -350,24 +353,26 @@ export async function action(req, env, path, d, ctx) {
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
+    const guard=a.agentKey ? " AND "+agentGrant : "";
+    const grantArgs=a.agentKey ? [a.agentKey,a.id,d.target] : [];
     if (prior) {
       const updated = await env.DB.batch([
         sql(
           env,
-          "INSERT OR IGNORE INTO draft_versions SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND nonce=? AND status='revision requested'",
+          "INSERT OR IGNORE INTO draft_versions SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND nonce=? AND status='revision requested'"+guard,
           prior.id,
           a.id,
-          d.previous,
+          d.previous,...grantArgs,
         ),
         sql(
           env,
-          "UPDATE drafts SET nonce=?,proposal=?,status='received',feedback='',contact=? WHERE id=? AND owner=? AND status='revision requested' AND nonce=?",
+          "UPDATE drafts SET nonce=?,proposal=?,status='received',feedback='',contact=? WHERE id=? AND owner=? AND status='revision requested' AND nonce=?"+guard,
           preview,
           canonical(fields),
           d.contact?.slice(0, 320) || prior.contact,
           prior.id,
           a.id,
-          d.previous,
+          d.previous,...grantArgs,
         ),
       ]);
       insist(updated[1].meta.changes, "The submission changed", 409);
@@ -375,21 +380,16 @@ export async function action(req, env, path, d, ctx) {
     }
     await sql(
       env,
-      "INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,?,?,?,'received') ON CONFLICT(owner,nonce) DO NOTHING",
+      "INSERT INTO drafts(id,owner,contact,nonce,proposal,status) SELECT ?,?,?,?,?,'received' WHERE 1"+guard+" ON CONFLICT(owner,nonce) DO NOTHING",
       id,
       a.id,
       d.contact?.slice(0, 320) || "",
       preview,
-      canonical(fields),
+      canonical(fields),...grantArgs,
     ).run();
-    return {
-      data: await first(
-        env,
-        "SELECT id,status FROM drafts WHERE owner=? AND nonce=?",
-        a.id,
-        preview,
-      ),
-    };
+    const created=await first(env,"SELECT id,status FROM drafts WHERE owner=? AND nonce=?"+guard,a.id,preview,...grantArgs);
+    insist(created,"The research authorization changed before submission",403);
+    return {data:created};
   }
   if (path === "unfollow") {
     await sql(
