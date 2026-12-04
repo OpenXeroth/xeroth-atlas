@@ -1,0 +1,10 @@
+{
+  "version": "atlas.record-explanation/1",
+  "task_type": 30,
+  "title": "Explain a published Atlas record in plain English",
+  "inputs": ["Atlas record ID and revision", "The original statement, methods and limits in that revision"],
+  "output": "Use one paragraph per interpretation in the finding. For each paragraph, give the name of a source field, a vertical bar and an exact extract on a matching line. Explain the assumptions and limits separately.",
+  "fields": ["body", "scope", "method", "outcome", "limits", "next_inference", "statement", "conclusion"],
+  "checks": ["Atlas resolves each extract in its named field of the fixed revision.", "Two independently assigned reviewers assess each interpretation for fidelity and plain language. They compare omissions and limitations with the source.", "An accepted explanation earns one distinct entitlement. Resubmitting the same text about the same revision cannot earn another."],
+  "insufficient_evidence": "If the source cannot support an interpretation, describe what cannot be inferred in the limitations. A reviewer can reject an unsupported interpretation."
+}
