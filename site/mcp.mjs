@@ -82,7 +82,7 @@ export async function mcp(req, env) {
     get_historical_submission: [{id:z.string().uuid()}, "proof-submissions/:id"],
     get_question_brief: [{ id }, "questions/:id/brief"],
     get_dependencies: [
-      { id, direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
+      { id, revision:fingerprint.optional(),direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
       "records/:id/relations",
     ],
     get_changes: [{before:position,limit:size}, "changes"],
