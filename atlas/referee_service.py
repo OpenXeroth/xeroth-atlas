@@ -6,6 +6,7 @@ from .records import canonical, digest
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 ERROR = json.loads((SCHEMAS / "error-review-pack-v1.json").read_bytes())
+CODE = json.loads((SCHEMAS / "calculation-review-pack-v1.json").read_bytes())
 SENIOR = json.loads((SCHEMAS / "senior-review-pack-v1.json").read_bytes())
 
 
@@ -14,7 +15,10 @@ MISSION = {task:json.loads((SCHEMAS / (kind+"-review-pack-v1.json")).read_bytes(
 
 def verify_referee_service(db, record, manifest, release):
     c = record["content"]
-    if "mission_review" in c:
+    if "calculation_review" in c:
+        service, pack, role = c["calculation_review"], CODE, "calculation referee"
+        edges = [{**service["target"],"type":"cites","role":"scientific claim examined in calculation code review"}]
+    elif "mission_review" in c:
         service = c["mission_review"]
         pack, role = MISSION[service["task_type"]], "mission referee"
         if ("target" in service) != (service["task_type"] == 26):

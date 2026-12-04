@@ -2070,6 +2070,17 @@
         }
       }
     },
+    "/api/v1/task-packs/calculation-review": {
+      "get": {
+        "operationId": "getCalculationReviewPack",
+        "summary": "Read the calculation code referee task",
+        "responses": {
+          "200": {
+            "description": "Fixed task 15 and its fingerprint."
+          }
+        }
+      }
+    },
     "/api/v1/task-packs/proposal-review": {
       "get": {
         "operationId": "getProposalReviewPack",

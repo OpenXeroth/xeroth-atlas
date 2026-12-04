@@ -46,16 +46,20 @@ export async function stage(env, owner, files) {
   for (const f of files)
     await immutable(env.STAGING, staged(owner, f.meta.sha256), f.data);
 }
+export async function stagedAttachment(env,owner,a) {
+  const object = await env.STAGING.get(staged(owner, a.sha256));
+  insist(object, "Private evidence missing", 503);
+  const data = await object.arrayBuffer();
+  insist(
+    data.byteLength === a.bytes && (await sha(data)) === a.sha256,
+    "Evidence changed",
+    409,
+  );
+  return data;
+}
 export async function admit(env, owner, files) {
   for (const a of files) {
-    const object = await env.STAGING.get(staged(owner, a.sha256));
-    insist(object, "Private evidence missing", 503);
-    const data = await object.arrayBuffer();
-    insist(
-      data.byteLength === a.bytes && (await sha(data)) === a.sha256,
-      "Evidence changed",
-      409,
-    );
+    const data = await stagedAttachment(env,owner,a);
     await allowedText(
       a.purpose,
       new TextDecoder("utf-8", { fatal: true }).decode(data),
