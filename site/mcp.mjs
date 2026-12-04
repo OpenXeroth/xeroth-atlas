@@ -2,6 +2,7 @@ import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
+import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
@@ -208,6 +209,7 @@ export async function mcp(req, env) {
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async args=>{
     const value=await listSourceClaims(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
+  server.registerTool("get_printed_number_pack",{description:"Get the fixed requirements for reproducing a printed scalar from an accepted source claim.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await printedNumberPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_source_claim_pack",{description:"Get the fixed inputs, evidence and review requirements for recording one scientific claim.",inputSchema:{},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
     const value=await sourceClaimPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

@@ -12,7 +12,7 @@ export async function technicalReturn(env,draft,decision){
     const row=await first(env,"SELECT body,digest FROM "+table+" WHERE draft=? AND revision=?",draft.id,draft.nonce);
     if (!row || await sha(row.body)!==row.digest) continue;
     const body=JSON.parse(row.body);
-    const reason=kind==="calculation" && body.checks?.some(c=>c.status!=="succeeded") ? "Submitted calculation did not complete successfully" :
+    const reason=kind==="calculation" && (body.checks?.some(c=>c.status!=="succeeded") || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.some(c=>c.status==="closed") ? "Standard automation independently proved the proposed target" :
       kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null;

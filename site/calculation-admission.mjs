@@ -1,3 +1,4 @@
+import {comparePrintedOutput} from "./printed-number.mjs";
 import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
 
 const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
@@ -5,7 +6,7 @@ const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
  digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))`;
 export const calculationImage = "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:cfa73c42a0a0f75a2a9948afb52a960acf70e61ef2084879d795477f589a6fc1";
 const filesOf = f => (f.artifacts || []).filter(a=>a.purpose==="calculation").map(a=>a.sha256).sort();
-export const needsCalculation = f => Boolean(f.milestone && !f.gap && (filesOf(f).length || f.milestone.evidence_kind==="calculation"));
+export const needsCalculation = f => Boolean(f.printed_number || (f.milestone && !f.gap && (filesOf(f).length || f.milestone.evidence_kind==="calculation")));
 
 export async function receiveCalculation(env, data) {
   insist(typeof data.draft==="string" && hex(data.revision),"Invalid calculation draft");
@@ -29,7 +30,8 @@ export async function receiveCalculation(env, data) {
     excerpts[file]={stdout_tail:row.stdout,stderr_tail:String(row.stderr||"").slice(-2000)};
     return {file,status:row.exit===0?"succeeded":"failed",exit:row.exit,stdout_sha256:row.stdout_sha256,stdout_bytes:row.stdout_bytes};
   }).sort((a,b)=>a.file.localeCompare(b.file));
-  const body=canonical({build:data.build,image:data.image,result_sha256:data.result_sha256,target:f.target,milestone:f.milestone.id,revision:data.revision,checks});
+  const scope=f.printed_number ? {comparison:await comparePrintedOutput(f.printed_number,data.results[0])} : {milestone:f.milestone.id};
+  const body=canonical({build:data.build,image:data.image,result_sha256:data.result_sha256,target:f.target,...scope,revision:data.revision,checks});
   const digest=await sha(body);
   await sql(env,table).run();
   await sql(env,`INSERT INTO milestone_calculation_receipts(draft,revision,body,digest,excerpts) SELECT id,nonce,?,?,? FROM drafts
@@ -47,7 +49,8 @@ export async function requiredCalculation(env,draft,proposal) {
   insist(row && await sha(row.body)===row.digest,"Acceptance awaits the isolated calculation rerun for this revision",409);
   const receipt=JSON.parse(row.body);
   insist(canonical(receipt.checks.map(c=>c.file))===canonical(files) &&
-    receipt.revision===draft.nonce && receipt.milestone===proposal.milestone.id && canonical(receipt.target)===canonical(proposal.target) &&
+    receipt.revision===draft.nonce && receipt.milestone===proposal.milestone?.id && canonical(receipt.target)===canonical(proposal.target) &&
     receipt.checks.every(c=>c.status==="succeeded" && c.exit===0),"Submitted calculation did not complete successfully",409);
+  if(proposal.printed_number)insist(receipt.comparison?.outcome==="matches","The rerun did not reproduce the cited quantity, units and printed value",409);
   return {digest:row.digest,receipt};
 }

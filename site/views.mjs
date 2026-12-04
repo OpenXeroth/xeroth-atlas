@@ -414,6 +414,7 @@ export function showRecord(v) {
     " · " +
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
+    (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+
     link("/contribute?record=" + url(r.id), "Contribute a finding") +
     (!v.snapshot && !v.corpus_url
       ? form(
