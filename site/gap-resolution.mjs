@@ -49,10 +49,10 @@ export async function retainParties(env,prior){
   await env.DB.batch([
     sql(env,"INSERT OR IGNORE INTO original_gap_parties VALUES(?,?,?,'contributor')",...params,old.owner),
     sql(env,`INSERT OR IGNORE INTO original_gap_parties
-      SELECT ?,?,reviewer,'referee' FROM referee_assignments WHERE draft=? AND revision=? AND commitment IS NOT NULL AND json_extract(body,'$.verdict')='accept'`,
+      SELECT ?,?,reviewer,CASE json_extract(body,'$.verdict') WHEN 'accept' THEN 'referee' ELSE 'dissent' END FROM referee_assignments WHERE draft=? AND revision=? AND commitment IS NOT NULL`,
       ...params,old.id,old.nonce),
     sql(env,`INSERT OR IGNORE INTO original_gap_parties
-      SELECT ?,?,reviewer,'senior' FROM senior_reviews WHERE draft=? AND revision=? AND commitment IS NOT NULL AND json_extract(body,'$.verdict')='accept'`,
+      SELECT ?,?,reviewer,CASE json_extract(body,'$.verdict') WHEN 'accept' THEN 'senior' ELSE 'dissent' END FROM senior_reviews WHERE draft=? AND revision=? AND commitment IS NOT NULL`,
       ...params,old.id,old.nonce)
   ]);
 }
@@ -63,7 +63,7 @@ export async function refutationWrites(env,resolution){
   await sql(env,strikesTable).run();
   await prepareControls(env);
   return publication=>[sql(env,`INSERT INTO gap_refutations(resolution,original,revision,account,role)
-    SELECT ?,id,revision,account,role FROM original_gap_parties WHERE id=? AND revision=?`,
+    SELECT ?,id,revision,account,role FROM original_gap_parties WHERE id=? AND revision=? AND role<>'dissent'`,
     publication,resolution.gap.id,resolution.gap.revision),
     sql(env,`INSERT INTO control_scores(reviewer,draft,revision,field,kind,expected,correct,commitment)
       SELECT f.account,old.id,old.nonce,json_extract(g.body,'$.content.field'),'gap_refutation','reject',0,

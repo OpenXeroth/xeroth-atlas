@@ -1,3 +1,5 @@
+import {suspendedSeat} from "./review-standing.mjs";
+import {partiesTable} from "./gap-resolution.mjs";
 import { prepareCertificates } from "./contribution-certificates.mjs";
 import { recusals } from "./review-recusal.mjs";
 import { prepareControls } from "./review-controls.mjs";
@@ -18,6 +20,7 @@ export async function appointSenior(env, appointment) {
   insist(mode === "live" || (mode === "test" && env.PREVIEW_KEY), "Verified referee identity required", 409);
   await prepareControls(env);
   await sql(env,seniorTable).run();
+  await sql(env,partiesTable).run();
   await prepareCertificates(env);
   await sql(env,recusals).run();
   await sql(env,`INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
@@ -53,7 +56,8 @@ export async function adjudicate(env,draft,account,fields,verdict) {
   const results=await env.DB.batch([
     sql(env,`UPDATE senior_reviews SET body=?,salt=?,commitment=? WHERE draft=? AND revision=? AND reviewer=? AND body IS NULL
       AND EXISTS(SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=senior_reviews.reviewer WHERE d.id=senior_reviews.draft
-        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role='reviewer' AND a.disabled=0 AND d.owner<>a.id)`,body,salt,commitment,...key),
+        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role='reviewer' AND a.disabled=0 AND d.owner<>a.id)
+      AND NOT (${suspendedSeat("senior_reviews")})`,body,salt,commitment,...key),
     sql(env,`INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
       SELECT commitment,draft,reviewer,revision,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment=?
       ON CONFLICT(id) DO NOTHING`,...key,commitment),
