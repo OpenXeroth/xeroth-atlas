@@ -27,14 +27,7 @@
     }
   ],
   "vars": {
-    "SOFTWARE_COMMIT": "local-development",
-    "FINANCE_NETWORK": "base-sepolia",
-    "XEROTH_TOKEN": "0xC852A8a31b817F738824e6cc8265Bae1CD4bF64D",
-    "FIREBASE_PROJECT_ID": "xeroth-atlas-sepolia",
-    "CHAIN_ID": "84532",
-    "CHAIN_RPC": "https://sepolia.base.org",
-    "PAYER_ADDRESS": "0x18a69c8752267168fc501654f7ceC4a0c407cf46",
-    "SUPPORTED_COUNTRIES": "GB"
+    "SOFTWARE_COMMIT": "local-development"
   },
   "compatibility_flags": [
     "nodejs_compat"
@@ -72,19 +65,7 @@
       "entrypoint": "SepoliaCaseDesk"
     }
   ],
-  "ratelimits": [
-    {
-      "name": "ACCOUNT_INTAKE",
-      "namespace_id": "137420",
-      "simple": {
-        "limit": 60,
-        "period": 60
-      }
-    }
-  ],
   "triggers": {
-    "crons": [
-      "17 3 * * *"
-    ]
+    "crons": []
   }
 }

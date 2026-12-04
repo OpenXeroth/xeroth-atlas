@@ -1,0 +1,9 @@
+# Research certificates
+
+Atlas records one entitlement for a distinct accepted contribution. The public register links the result, revision, sealed review commitments and scientific acceptance manifest. A contributor can work and receive credit before connecting a wallet.
+
+Open your contribution desk and select the entitlement to claim. Prove control of the receiving wallet, complete the required declaration and sign the claim for the named network, contract, contribution and revision. A held or cancelled claim stays out of the mint queue. A successful mint delivers the certificate directly to the claimant. The public register shows its finalized transaction. Later transfers are recorded on Base.
+
+The private owner installation uses Base Sepolia and controlled screening data. Its recorder and relayer are separate Cloud Run jobs with separate non-exportable signing keys. Production mainnet issuance awaits owner acceptance and live screening.
+
+The former fungible payment desk at atlas-sepolia.xeroth.ai is closed. Its historical Base Sepolia contract is `0xC852A8a31b817F738824e6cc8265Bae1CD4bF64D`. Its Durable Object retains the old financial records. The operator can read claim fingerprints, units, statuses and transaction hashes with an authenticated GET to `/internal/legacy-payment-history`. The response contains private operational history and belongs in restricted storage.
