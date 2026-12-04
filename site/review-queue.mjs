@@ -1,5 +1,5 @@
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
-import { all, insist } from "./record.mjs";
+import { all, first, insist } from "./record.mjs";
 
 const open = ["received", "screening", "review"];
 
@@ -26,7 +26,9 @@ export async function reviewQueue(env, account, desk = false) {
   const status = desk ? [...open, "revision requested"] : open;
   if (role === "reviewer") await drawRounds(env);
   else await prepareRounds(env);
-  const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,
+  const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
+  const proofReceipt=proofs ? "(SELECT body FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
+  const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,${proofReceipt} AS proof_replay,
       CASE WHEN ? THEN d.feedback END AS feedback,
       CASE WHEN ? THEN o.credit END AS owner_credit, CASE WHEN ? THEN o.role END AS owner_role,
       (SELECT json_group_array(json_object('verdict',json_extract(body,'$.verdict'),'commitment',commitment,
@@ -52,6 +54,8 @@ export async function reviewQueue(env, account, desk = false) {
       +editor, account.id, +(role !== "reviewer"), account.id, account.id, +machine, desk ? 24 : 50);
   return rows.map(row => {
     const proposal = JSON.parse(row.proposal);
+    if(row.proof_replay)row.proof_replay=JSON.parse(row.proof_replay);
+    else delete row.proof_replay;
     if (!editor) {
       delete proposal.credit;
       delete proposal.proposed_by;

@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {receiveProof,requiredProof} from "./proof-admission.mjs";
+import receipt from "../examples/benford-replay/receipt.json" with {type:"json"};
+
+test("only the pinned mission, exact files and two expected kernels can clear a proof revision",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const env={DB:{prepare(q){return{bind(...args){return{first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)};}};}}};
+ db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY,nonce,status,proposal);CREATE TABLE revisions(id,revision,body)");
+ const nonce="a".repeat(64),target={id:"mission",revision:"b".repeat(64)};
+ const makeDraft=id=>({id,nonce});
+ const f={target,milestone:{id:"m1",evidence_kind:"lean_proof"},artifacts:[{purpose:"proof",sha256:receipt.solution_sha256}]};
+ db.prepare("INSERT INTO revisions VALUES(?,?,?)").run(target.id,target.revision,JSON.stringify({content:{mission:{milestones:[{id:"m1",task:"https://atlas.xeroth.ai/checks/lean/challenges/"+receipt.challenge_sha256,done_when:"Both kernels accept."}]}}}));
+ for(const id of ["good","bad"])db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(id,nonce,JSON.stringify(f));
+ const payload={draft:"good",revision:nonce,build:"00000000-0000-4000-a000-000000000000",result_sha256:"c".repeat(64),results:[receipt]};
+ await assert.rejects(requiredProof(env,makeDraft("good"),f),{status:409});
+ for(const change of [{solution_sha256:"0".repeat(64)},{challenge_sha256:"0".repeat(64)},{kernels:["Lean"]},{toolchain_image:"unversioned"}])
+   await assert.rejects(receiveProof(env,{...payload,results:[{...receipt,...change}]}),{status:409});
+ assert.deepEqual(await receiveProof(env,payload),await receiveProof(env,payload));
+ assert.equal((await requiredProof(env,makeDraft("good"),f)).checks[0].solution_sha256,receipt.solution_sha256);
+ await assert.rejects(receiveProof(env,{...payload,result_sha256:"0".repeat(64)}),{status:409});
+ await receiveProof(env,{...payload,draft:"bad",results:[{solution_sha256:receipt.solution_sha256,verdict:"challenge_replay_unsuccessful"}]});
+ await assert.rejects(requiredProof(env,makeDraft("bad"),f),/challenge_replay_unsuccessful/);
+ await assert.rejects(receiveProof(env,{...payload,revision:"d".repeat(64)}),{status:409});
+ db.close();
+});

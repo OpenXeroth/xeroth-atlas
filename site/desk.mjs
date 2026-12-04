@@ -1,3 +1,4 @@
+import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
@@ -749,6 +750,8 @@ export async function action(req, env, path, d, ctx) {
     ...(adjudicated ? {senior_commitment:senior.id} : {}),
   } : null;
   const f = JSON.parse(draft.proposal);
+  const proofReceipt = await requiredProof(env,draft,f);
+  if (proofReceipt) round.kernel_replay=proofReceipt;
   const decidingAssessment = adjudicated ? senior : await first(env,
     "SELECT id,body,reviewer FROM assessments WHERE id=? AND draft=? AND proposal_sha=?",
     reports[1].commitment,draft.id,draft.nonce);

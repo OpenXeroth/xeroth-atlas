@@ -1,0 +1,64 @@
+import benford from "../examples/benford-replay/receipt.json" with {type:"json"};
+import heavyLimit from "../examples/g2-mathlib-replay/receipt.json" with {type:"json"};
+import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
+const challenges=new Map([benford,heavyLimit].map(r=>[r.challenge_sha256,r]));
+const distinct=xs=>[...new Set(xs)];
+export function challengeOf(mission,proposal){
+  const milestone=mission.content.mission?.milestones?.find(m=>m.id===proposal.milestone?.id);
+  if(!milestone)return null;
+  const pins=distinct([...String(milestone.task+"\n"+milestone.done_when).matchAll(/https:\/\/atlas\.xeroth\.ai\/checks\/lean\/challenges\/([a-f0-9]{64})(?![\w/])/g)].map(m=>m[1]));
+  return pins.length===1?challenges.get(pins[0])||null:null;
+}
+const table=`CREATE TABLE IF NOT EXISTS milestone_proof_receipts(
+  draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
+  PRIMARY KEY(draft,revision))`;
+const filesOf=f=>(f.artifacts||[]).filter(a=>a.purpose==="proof").map(a=>a.sha256).sort();
+export async function receiveProof(env,data){
+  insist(typeof data.draft==="string" && hex(data.revision),"Invalid draft revision");
+  const row=await first(env,"SELECT nonce,status,proposal FROM drafts WHERE id=?",data.draft);
+  insist(row && row.nonce===data.revision,"Scientific draft revision changed",409);
+  const f=JSON.parse(row.proposal);
+  insist(f.target && f.milestone,"Missing published mission milestone",409);
+  const prior=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",f.target.id,f.target.revision);
+  const template=prior && challengeOf(JSON.parse(prior.body),f);
+
+  const files=filesOf(f);
+  insist(files.length>0 && Array.isArray(data.results) && data.results.length===files.length &&
+    distinct(files).length===files.length && data.results.every(r=>r && hex(r.solution_sha256)) &&
+    canonical(data.results.map(r=>r.solution_sha256).sort())===canonical(files),"Proof attachment fingerprints differ",409);
+  insist(typeof data.build==="string" && /^[a-f0-9-]{36}$/.test(data.build) && hex(data.result_sha256),"Missing proof execution identity");
+  const failures=data.results.filter(r=>r.verdict && r.verdict!=="verified");
+  const objections=new Set(["declarations_checked_challenge_unbound","challenge_replay_unsuccessful","no_theorems","uses_sorry","extra_axioms","build_failed","forbidden","timeout","inspection_limit","mission_challenge_unbound"]);
+  insist(failures.every(r=>objections.has(r.verdict)),"Unknown proof objection",409);
+  const checks=data.results.filter(r=>!failures.includes(r)).map(r=>{
+    insist(template,"The fixed milestone has no supported challenge",409);
+    insist(r.state==="checked" && r.challenge_sha256===template.challenge_sha256 && r.theorem===template.theorem &&
+      r.toolchain_image===template.toolchain_image && r.challenge_export_sha256===template.challenge_export_sha256 &&
+      r.config_sha256===template.config_sha256 && (r.trusted_module_sha256??null)===(template.trusted_module_sha256??null) &&
+      hex(r.solution_export_sha256) && canonical(r.kernels)===canonical(["Lean","Nanoda"]),"Kernel receipt differs from the fixed target",409);
+    return {theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
+      solution_export_sha256:r.solution_export_sha256,challenge_export_sha256:r.challenge_export_sha256,config_sha256:r.config_sha256,
+      trusted_module_sha256:r.trusted_module_sha256??null,kernels:["Lean","Nanoda"]};
+  }).sort((a,b)=>a.solution_sha256.localeCompare(b.solution_sha256));
+  const body=canonical({build:data.build,result_sha256:data.result_sha256,target:f.target,milestone:f.milestone.id,checks,
+    ...(failures.length ? {objections:failures.map(r=>({file:r.solution_sha256,verdict:r.verdict}))} : {})});
+  const digest=await sha(body);
+  await sql(env,table).run();
+  await sql(env,`INSERT INTO milestone_proof_receipts(draft,revision,body,digest) SELECT id,nonce,?,? FROM drafts
+    WHERE id=? AND nonce=? AND status IN ('received','screening','review') ON CONFLICT DO NOTHING`,body,digest,data.draft,data.revision).run();
+  const stored=await first(env,"SELECT digest FROM milestone_proof_receipts WHERE draft=? AND revision=?",data.draft,data.revision);
+  insist(stored?.digest===digest,"A different proof run is already retained or the revision has closed",409);
+  return {digest};
+}
+export async function requiredProof(env,draft,proposal){
+  const files=filesOf(proposal);
+  if(!files.length && proposal.milestone?.evidence_kind!=="lean_proof")return null;
+  insist(files.length,"The milestone requires a proof attachment",409);
+  await sql(env,table).run();
+  const stored=await first(env,"SELECT body,digest FROM milestone_proof_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  insist(stored && await sha(stored.body)===stored.digest,"Acceptance awaits a successful two-kernel replay of the fixed milestone",409);
+  const evidence=JSON.parse(stored.body);
+  insist(!evidence.objections?.length,"Proof replay reported "+(evidence.objections||[]).map(x=>x.verdict).join(", "),409);
+  insist(canonical(evidence.checks.map(r=>r.solution_sha256).sort())===canonical(files),"Kernel receipt does not cover the submitted proofs",409);
+  return evidence;
+}

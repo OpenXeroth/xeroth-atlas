@@ -73,7 +73,7 @@ async function reserve(env, role, chain, contract, mode) {
     const manifest = await publicAcceptance(env, c.contribution);
     if (
       manifest.manifest.proofs.length &&
-      !manifest.manifest.formal_environment?.toolchain
+      !manifest.manifest.kernel_replay?.checks.length
     )
       continue;
     const archived = await env.ARCHIVE.get(
