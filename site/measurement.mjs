@@ -54,15 +54,14 @@ export async function prepareMeasurement(env,d,target,fields) {
 }
 export async function measurementAward(env,spec) {
   if(!spec)return null;
-  const identityOf = m => sha(canonical([m.target,m.dataset,m.version,m.quantity.normalize("NFC").trim().toLowerCase(),fixed(m.prediction).toString()]));
+  const identityOf = async m => "v2:"+await sha(canonical([m.target,m.dataset,m.version,m.quantity.normalize("NFC").trim().toLowerCase(),fixed(m.prediction).toString()]));
   const identity=await identityOf(spec);
   await sql(env,ledger).run();
   // Private pilot receipts used the passage offset in their deduplication key.
-  // Re-key prior results for this revision from their immutable published content.
+  // Bare SHA-256 keys sort before g. Once migrated this indexed range is empty.
   const prior=await all(env,`SELECT mc.identity,mc.publication,json_extract(r.body,'$.content.measurement') AS evidence
-    FROM relations dep JOIN revisions r ON r.id=dep.id AND r.revision=dep.revision
-    JOIN publications p ON p.seq=r.seq JOIN measurement_comparisons mc ON mc.publication=p.id
-    WHERE dep.target=? AND dep.consumed=? AND dep.type='explores' AND json_type(r.body,'$.content.measurement')='object'`,spec.target.id,spec.target.revision);
+    FROM measurement_comparisons mc JOIN publications p ON p.id=mc.publication JOIN revisions r ON r.seq=p.seq
+    WHERE mc.identity < 'g' AND json_type(r.body,'$.content.measurement')='object'`);
   for(const row of prior){
     const key=await identityOf(JSON.parse(row.evidence));
     if(row.identity!==key)await sql(env,"UPDATE measurement_comparisons SET identity=? WHERE publication=? AND identity=?",key,row.publication,row.identity).run();
