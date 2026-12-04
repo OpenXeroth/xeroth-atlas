@@ -8,6 +8,7 @@ import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { gapPack, milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
+import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { openingForAcceptance } from "./proof-opening.mjs";
 import { requiredProof } from "./proof-admission.mjs";
@@ -312,6 +313,8 @@ export async function action(req, env, path, d, ctx) {
           files: [],
         }
       : await prepared(env, d, a);
+    const models=declaredModels(d.author_models);
+    if (models!==null) fields.author_models=models;
     const prior = d.revise
       ? await first(
           env,
@@ -700,6 +703,7 @@ export async function action(req, env, path, d, ctx) {
         (d.independence === "yes" && disclosure),
       "State the basis for an independent human assessment",
     );
+    const independence = a.role==="reviewer" ? independentReview(JSON.parse(draft.proposal),d) : null;
     let comparison=null;
     if (a.role==="reviewer") {
       let opening;
@@ -748,6 +752,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(independence ? {independence} : {}),
       ...(readingTest ? {reading_gap_test:readingTest} : {}),
       ...(claimTest ? {claim_test:claimTest} : {}),
       ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
@@ -809,7 +814,7 @@ export async function action(req, env, path, d, ctx) {
       draft.status,
       draft.nonce,
     );
-    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft);
+    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft,d.decision);
     const updated=failure ? (await env.DB.batch([
       sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status),
@@ -830,7 +835,7 @@ export async function action(req, env, path, d, ctx) {
     "Assessment changed; reopen the review",
     409,
   );
-  const reports = await all(env, "SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? ORDER BY seat",draft.id,draft.nonce);
+  const reports = await all(env, "SELECT commitment,body,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? ORDER BY seat",draft.id,draft.nonce);
   const senior = await first(env, "SELECT commitment AS id,body,reviewer,json_extract(body,'$.verdict') AS verdict FROM senior_reviews WHERE draft=? AND revision=?",draft.id,draft.nonce);
   const adjudicated = reports.length === 2 && reports.every(r=>r.commitment) && reports[0].verdict !== reports[1].verdict && senior?.id && senior.verdict === "accept";
   insist(adjudicated || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
@@ -839,6 +844,14 @@ export async function action(req, env, path, d, ctx) {
     revision: draft.nonce, verdict: "accept", commitments: reports.map(r => r.commitment),
     ...(adjudicated ? {senior_commitment:senior.id} : {}),
   } : null;
+  const evidenceReports = [...reports,...(adjudicated ? [senior] : [])].map(r=>JSON.parse(r.body));
+  // Older directly checked reports retain their sealed bases. A model-assisted report
+  // without the two model declarations cannot establish independence for a new publication.
+  for (const report of evidenceReports) {
+    insist(report.basis==="independent_person" && report.disclosure || report.basis==="second_model" && report.independence?.reviewer_models?.length,
+      "A sealed report lacks an independent basis. Return this revision for a new review.",409);
+  }
+  round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   const f = JSON.parse(draft.proposal);
   await checkMissionAwardLimits(env,draft,f);
   const opening = await openingForAcceptance(env,draft,f);

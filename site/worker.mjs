@@ -1103,25 +1103,25 @@ async function site(req, env, ctx) {
             ) +
             '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="radio" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
             hidden("claim_pack_sha256",(await sourceClaimPack()).sha256)+
-            field("claim_conditions","Conditions stated by the paper",true,old.source_claim?.conditions||"")+
-            field("claim_definitions","Definitions needed to interpret the claim",true,old.source_claim?.definitions||"")+
-            field("claim_units","Units, including dimensionless quantities",false,old.source_claim?.units||"")+
-            field("claim_regime","Range or regime where the claim applies",true,old.source_claim?.regime||"")+
+            field("claim_conditions","Conditions stated by the paper",true,old.source_claim?.conditions||"",false)+
+            field("claim_definitions","Definitions needed to interpret the claim",true,old.source_claim?.definitions||"",false)+
+            field("claim_units","Units, including dimensionless quantities",false,old.source_claim?.units||"",false)+
+            field("claim_regime","Range or regime where the claim applies",true,old.source_claim?.regime||"",false)+
             '<p>Attach the exact source passage below.</p></details>'+
             '<details'+(old.reading_gap || sp.get("task_type")==="2"?' open':'')+'><summary>Record a reading gap</summary><label><input type="radio" name="task_type" value="2"'+(old.reading_gap || sp.get("task_type")==="2"?' checked':'')+'> Submit this finding as a gap in the paper reading</label>'+
             hidden("reading_pack_sha256",(await readingGapPack()).sha256)+
             '<label>Reason<select name="reading_gap_kind"><option value="">Choose a reason</option>'+[["figure_only","Value shown only in a figure"],["undefined_symbol","Undefined symbol"]].map(([k,t])=>'<option value="'+k+'"'+(old.reading_gap?.kind===k?' selected':'')+'>'+t+'</option>').join("")+'</select></label>'+
-            field("reading_item","Quantity or symbol",false,old.reading_gap?.item||"")+
-            field("reading_locator","Figure, panel or first use of the symbol",false,old.reading_gap?.locator||"")+
-            field("reading_search","Where you searched and what you found",true,old.reading_gap?.search||"")+
-            field("reading_limit","What the available material leaves unresolved",true,old.reading_gap?.limit||"")+
+            field("reading_item","Quantity or symbol",false,old.reading_gap?.item||"",false)+
+            field("reading_locator","Figure, panel or first use of the symbol",false,old.reading_gap?.locator||"",false)+
+            field("reading_search","Where you searched and what you found",true,old.reading_gap?.search||"",false)+
+            field("reading_limit","What the available material leaves unresolved",true,old.reading_gap?.limit||"",false)+
             '<p>Attach a verified passage from the figure caption or symbol’s use below.</p></details>'+
             '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !["1","2"].includes(sp.get("task_type"))?' checked':'')+'> Other contribution</label>'+
-            '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"")+'</details>'+
+            '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review.</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
-            field("numeric_counts","Counts. Fisher uses two rows of two integers. Pooled proportions use one size and printed proportion per line.",true,old.numerical_input?.counts||"")+
-            field("numeric_reported","Reported probability or pooled proportion",false,old.numerical_input?.reported||"")+
+            field("numeric_counts","Counts. Fisher uses two rows of two integers. Pooled proportions use one size and printed proportion per line.",true,old.numerical_input?.counts||"",false)+
+            field("numeric_reported","Reported probability or pooled proportion",false,old.numerical_input?.reported||"",false)+
             '<label>Test or rounding rule<select name="numeric_rule">'+[["","Method default"],["two-sided","Fisher two-sided"],["less","Fisher lower tail"],["greater","Fisher upper tail"],["either","Rounded, allow either result at ties"],["up","Round ties up"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.rule===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
             '<label>Your conclusion<select name="numeric_expected">'+[["","Choose"],["compatible","The reported number is compatible"],["incompatible","The reported number is incompatible"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.expected===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label></details>'+
             field("limits", "Limits", true, old.limits || "") +
@@ -1134,7 +1134,7 @@ async function site(req, env, ctx) {
               "Material assistance and prior exposure",
               true,
               old.assistance || "",
-            ) +
+            ) + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) +
             Array.from(
               { length: 6 },
               (_, i) =>
@@ -1324,7 +1324,11 @@ async function site(req, env, ctx) {
                       (a.role === "reviewer" ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
                       field("reason", "Assessment", true) +
                       field("inspected", "Evidence inspected", true) +
-                      "<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=second_model>Second-model assessment</option><option value=independent_person>Independent human assessment</option><option value=unknown>Unknown</option></select></label><label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>",
+                      (a.role==="reviewer" ?
+                        '<label>Review basis<select name=basis required><option value="">Choose your method</option><option value=independent_person>Independent review without a model</option><option value=second_model>Independent review with a model</option></select></label>'+
+                        field("reviewer_models","Models used for this review (one identifier per line)",true,"",false) :
+                        '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>')+
+                      '<label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>' ,
                     d.round?.senior_assignment ? "Resolve the disputed review" : a.role === "reviewer" ? "Submit final assessment for this revision" : "Retain assessment",
                   )) +
               (a.role === "editor"

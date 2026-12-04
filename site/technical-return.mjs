@@ -1,4 +1,4 @@
-import {first,sha,sql} from "./record.mjs";
+import {all,canonical,first,sha,sql} from "./record.mjs";
 
 export const returnGateTable=`CREATE TABLE IF NOT EXISTS technical_returns(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,evidence TEXT NOT NULL,
@@ -6,7 +6,7 @@ export const returnGateTable=`CREATE TABLE IF NOT EXISTS technical_returns(
 
 // Sealed opinions and checker receipts are both retained. An editor can return work
 // when the exact revision failed its mechanical gate. This never permits acceptance.
-export async function technicalReturn(env,draft){
+export async function technicalReturn(env,draft,decision){
   for (const [table,kind] of [["milestone_proof_receipts","proof"],["mission_proof_openings","opening"]]){
     if (!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",table)) continue;
     const row=await first(env,"SELECT body,digest FROM "+table+" WHERE draft=? AND revision=?",draft.id,draft.nonce);
@@ -16,6 +16,15 @@ export async function technicalReturn(env,draft){
       kind==="opening" && body.some(c=>c.status==="closed") ? "Standard automation independently proved the proposed target" :
       kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null;
     if(reason) return {reason,digest:row.digest};
+  }
+  if (decision==="revision requested") {
+    const invalid=await all(env,`SELECT commitment FROM referee_assignments WHERE draft=? AND revision=?
+      AND commitment IS NOT NULL AND NOT (
+        (json_extract(body,'$.basis')='independent_person' AND COALESCE(length(json_extract(body,'$.disclosure')),0)>0)
+        OR (json_extract(body,'$.basis')='second_model' AND COALESCE(json_array_length(body,'$.independence.reviewer_models'),0)>0))
+      ORDER BY seat`,draft.id,draft.nonce);
+    if(invalid.length) return {reason:"A sealed report lacks the evidence required for independent review",
+      digest:await sha(canonical([draft.id,draft.nonce,invalid.map(r=>r.commitment)]))};
   }
   return null;
 }

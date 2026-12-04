@@ -1038,7 +1038,7 @@ export function proposePage(a, anchor) {
             "assistance",
             "Assistance you used",
             "models, tools, and anyone else involved",
-          ),
+          ) + optionalText("author_models","Models used to produce the work","one model identifier per line, or none"),
         "Preview the proposal",
       ),
   );

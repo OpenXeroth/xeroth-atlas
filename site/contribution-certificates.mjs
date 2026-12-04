@@ -52,7 +52,10 @@ export async function contributionAward(env,draft,record,round) {
       JOIN referee_identity i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
       WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner ${independentOfGap}
         AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
-        AND json_extract(r.body,'$.basis')='independent_person')=2
+        AND (json_extract(r.body,'$.basis')='independent_person' OR (
+          json_extract(r.body,'$.basis')='second_model' AND json_extract(r.body,'$.independence.basis')='second_model'
+          AND json_type(r.body,'$.independence.author_models')='array'
+          AND json_array_length(r.body,'$.independence.reviewer_models')>0)))=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?
         JOIN desk_accounts a ON a.id=s.reviewer AND a.role='reviewer' AND a.disabled=0

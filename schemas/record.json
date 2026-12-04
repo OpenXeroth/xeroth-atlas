@@ -779,6 +779,13 @@
         "referee_round": {
           "type": "object",
           "properties": {
+            "review_methods": {
+              "type":"array","minItems":2,"maxItems":3,
+              "items":{"type":"object","additionalProperties":false,"required":["basis","author_models","reviewer_models"],
+                "properties":{"basis":{"enum":["independent_person","second_model"]},
+                  "author_models":{"type":["array","null"],"maxItems":8,"items":{"type":"string","maxLength":90}},
+                  "reviewer_models":{"type":["array","null"],"maxItems":8,"items":{"type":"string","maxLength":90}}}}
+            },
             "reading_gap_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "source_claim_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "source_passage_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},

@@ -47,7 +47,7 @@ export async function appointSenior(env, appointment) {
 }
 
 export async function adjudicate(env,draft,account,fields,verdict) {
-  insist(fields.basis==="independent_person" && fields.disclosure, "Disclose independence and prior exposure",422);
+  insist((fields.basis==="independent_person" || fields.basis==="second_model" && fields.independence?.reviewer_models?.length) && fields.disclosure, "Disclose independence and prior exposure",422);
   insist(["accept","reject"].includes(verdict),"Choose a verdict");
   const body=canonical({...fields,verdict});
   const salt=crypto.randomUUID();
