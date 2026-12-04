@@ -1,3 +1,4 @@
+import {technicalReturn} from "./technical-return.mjs";
 import {priorQualification} from "./worked-instance.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
@@ -741,7 +742,7 @@ export async function action(req, env, path, d, ctx) {
   insist(!control || d.decision!=="accepted","Training submission cannot be published",409);
   const reason = words(d.reason, "decision reason");
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
-    const updated = await sql(
+    const update = sql(
       env,
       "UPDATE drafts SET feedback=?,status=? WHERE id=? AND status=? AND nonce=?",
       reason,
@@ -749,7 +750,12 @@ export async function action(req, env, path, d, ctx) {
       draft.id,
       draft.status,
       draft.nonce,
-    ).run();
+    );
+    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft);
+    const updated=failure ? (await env.DB.batch([
+      sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
+        SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status),
+      update]))[1] : await update.run();
     insist(updated.meta.changes, "The submission changed", 409);
     return { data: { status: d.decision } };
   }

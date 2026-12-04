@@ -1,3 +1,4 @@
+import {returnGateTable} from "./technical-return.mjs";
 import { recusals } from "./review-recusal.mjs";
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 
@@ -14,9 +15,10 @@ const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
          (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
 
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v3
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v4
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
+  AND NOT (NEW.status IN ('closed','revision requested') AND EXISTS (SELECT 1 FROM technical_returns t WHERE t.draft=OLD.id AND t.revision=OLD.nonce))
   AND (EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce)
     OR EXISTS (SELECT 1 FROM review_recusals WHERE draft=OLD.id AND revision=OLD.nonce))
   AND NOT EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce
@@ -33,7 +35,7 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v3
 export async function prepareRounds(env) {
   await prepareControls(env);
   await sql(env,recusals).run();
-  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env, decisionGate), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
 }
 
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
