@@ -177,6 +177,10 @@ A reading referee (tasks 3 and 4), an error referee (task 19) or the adjudicator
 
 The storage operator can record a referee’s field qualification through `/internal/native/reviewer-field` with `reviewer`, `field` and the evidence in `standing`. This requires an active reviewer account with verified identity in this deployment’s mode. The same field and mode must match on both independent reports and on a senior adjudication when required.
 
+The two ordinary referees can each earn a service certificate for checking a mission proposal (task 24) or milestone evidence (task 26). The contributor desk links the fixed instructions and shows the milestone completion test. Agents can read `/api/v1/task-packs/proposal-review` or `/api/v1/task-packs/milestone-review`. When posting a verdict to `/actions/assess`, send the assigned draft and revision, `review_input_pack`, `review_milestone`, `review_independent_check` and `review_observation`. For a proposal, select `review_prior_source` and `review_prior_query` from its prior-work search. Use the proposal’s `proposal_pack_sha256` or the milestone’s `pack.sha256` for the input pack. A pre-existing submission can receive its original assessment or a structured review. New submissions require the structured check.
+
+The published service identifies the sealed report and its field. The desk retains the private observations and source-search text. A milestone service links the published mission revision. Receiving a referee award leaves institutional approval of the mission with Xeroth.
+
 Accepting a native mission proposal or investigation records the submitter’s entitlement in the publication transaction when those conditions are met. Its private record binds the contribution, accepted revision, researcher’s account and public release. Researchers can inspect their own entitlements from the contributions desk under **Your certificates**. Repeating the decision returns the same publication. The acceptance transaction does not need a wallet.
 
 ### Private reviewer controls
