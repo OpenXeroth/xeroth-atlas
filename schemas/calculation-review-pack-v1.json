@@ -1,0 +1,10 @@
+{
+  "version": "atlas.calculation-review/1",
+  "task_type": 15,
+  "title": "Independent review of calculation code",
+  "requirements": [
+    "Read the entire submitted program and check how the cited quantity is produced. Identify the exact line that connects inputs to output, or the copied result.",
+    "Describe a changed input, the independently expected result, and what the program did or what its source establishes. Distinguish executed controls from source inspection.",
+    "Seal your conclusion on the code. An assigned reviewer can earn one service on the same program for the same scientific claim, regardless of the scientific verdict. Passing a planted fault earns none."
+  ]
+}

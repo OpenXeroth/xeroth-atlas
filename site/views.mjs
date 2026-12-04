@@ -419,6 +419,9 @@ export function showRecord(v) {
     (c.senior_review ? "<h2>Senior referee receipt</h2>"+dl({task:27,"first sealed opinion":c.senior_review.ordinary_assessments[0],
       "second sealed opinion":c.senior_review.ordinary_assessments[1],"senior decision":c.senior_review.assessment})+
       link("/api/v1/task-packs/senior-review","Read the senior referee instructions") : "")+
+    (c.calculation_review ? "<h2>Calculation referee receipt</h2>"+dl({task:15,program:c.calculation_review.program,"sealed assessment":c.calculation_review.assessment})+
+      link("/records/"+url(c.calculation_review.target.id)+"/revisions/"+c.calculation_review.target.revision,"Read the examined source claim")+" · "+
+      link("/api/v1/task-packs/calculation-review","Read the code referee instructions") : "")+
     (c.mission_review ? "<h2>Mission referee receipt</h2>"+dl({task:c.mission_review.task_type,"sealed assessment":c.mission_review.assessment})+
       (c.mission_review.target ? link("/records/"+url(c.mission_review.target.id)+"/revisions/"+c.mission_review.target.revision,"Read the reviewed mission revision")+" · " : "")+
       link("/api/v1/task-packs/"+(c.mission_review.task_type===24?"proposal":"milestone")+"-review","Read the mission referee instructions") : "")+

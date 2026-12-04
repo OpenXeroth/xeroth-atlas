@@ -1,5 +1,6 @@
+import {accrueCodeReview} from "./calculation-review.mjs";
 import {accrueMissionReview} from "./mission-review.mjs";
-import {missionStore,prepareServiceCredits} from "./review-service-store.mjs";
+import {codeStore,missionStore,prepareServiceCredits} from "./review-service-store.mjs";
 import {accrueErrorReview,prepareErrorReviewCredits} from "./error-review-service.mjs";
 import {prepareReadingCredits,accrueReadingReview} from "./reading-review.mjs";
 import {prepareDraws,preparePairHolds,noPairHold,checkReciprocalPair} from "./referee-draws.mjs";
@@ -94,7 +95,7 @@ export async function assigned(env, id, nonce, account) {
   return first(env, "SELECT 1 AS ok FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=? UNION ALL SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", id, nonce, account, id, nonce, account);
 }
 
-export async function sealReview(env, draft, account, fields, verdict, source=null, errorReport=null, missionReview=null) {
+export async function sealReview(env, draft, account, fields, verdict, source=null, errorReport=null, missionReview=null, codeReview=null) {
   await prepareRounds(env);
   const key = [draft.id, draft.nonce, account.id];
   const legacy = await first(env, `SELECT id,body FROM assessments WHERE draft=? AND proposal_sha=? AND reviewer=?
@@ -112,6 +113,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
     WHERE d.id=referee_assignments.draft AND d.nonce=referee_assignments.revision AND d.owner<>a.id
     AND d.status IN ('received','screening','review') AND a.role='reviewer' AND a.disabled=0)`;
   if(source)await prepareReadingCredits(env);
+  if(codeReview)await prepareServiceCredits(env,codeStore);
   if(missionReview)await prepareServiceCredits(env,missionStore);
   if(errorReport)await prepareErrorReviewCredits(env);
   const results = await env.DB.batch([
@@ -126,6 +128,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
       ORDER BY seat ON CONFLICT(id) DO NOTHING`, draft.id,draft.nonce,draft.id,draft.nonce),
     ...scoreControls(env,draft.id,draft.nonce),
     ...accrueReadingReview(env,draft,account.id,source,commitment),
+    ...(codeReview ? accrueCodeReview(env,draft,account.id,codeReview,commitment) : []),
     ...(missionReview ? accrueMissionReview(env,draft,account.id,missionReview,commitment) : []),
     ...(errorReport ? accrueErrorReview(env,draft,account.id,errorReport,JSON.parse(draft.proposal).field,commitment) : []),
     sql(env, `SELECT body,commitment,(SELECT status FROM drafts WHERE id=draft) AS status FROM referee_assignments

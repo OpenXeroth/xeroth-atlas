@@ -1,3 +1,4 @@
+import {stagedAttachment} from "./attachments.mjs";
 import {experimentObservation} from "./preregistered-experiment.mjs";
 import {comparePrintedOutput} from "./printed-number.mjs";
 import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
@@ -8,6 +9,23 @@ const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
 export const calculationImage = "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:cfa73c42a0a0f75a2a9948afb52a960acf70e61ef2084879d795477f589a6fc1";
 const filesOf = f => (f.artifacts || []).filter(a=>a.purpose==="calculation").map(a=>a.sha256).sort();
 export const needsCalculation = f => Boolean(f.printed_number || (f.milestone && !f.gap && (filesOf(f).length || ["calculation","experiment"].includes(f.milestone.evidence_kind))));
+
+// This identity receives only the input for a reproducible calculation. Referee assignments,
+// planted-control labels, account details and the author's explanation stay in the desk.
+export async function nextCodeReviewProgram(env) {
+  await sql(env,table).run();
+  const d=await first(env,`SELECT id,nonce,owner,proposal FROM drafts d
+    WHERE status IN ('received','screening','review') AND json_extract(proposal,'$.code_review_version')=1
+    AND json_type(proposal,'$.printed_number')='object'
+    AND NOT EXISTS(SELECT 1 FROM milestone_calculation_receipts c WHERE c.draft=d.id AND c.revision=d.nonce)
+    ORDER BY d.rowid LIMIT 1`);
+  if(!d)return {program:null};
+  const p=JSON.parse(d.proposal), files=p.artifacts.filter(f=>f.purpose==="calculation");
+  insist(files.length===1 && files[0].sha256===p.printed_number.file,"Printed calculation source differs",409);
+  const bytes=await stagedAttachment(env,d.owner,files[0]);
+  return {program:{draft:d.id,revision:d.nonce,sha256:files[0].sha256,
+    source:new TextDecoder("utf-8",{fatal:true}).decode(bytes)}};
+}
 
 export async function receiveCalculation(env, data) {
   insist(typeof data.draft==="string" && hex(data.revision),"Invalid calculation draft");

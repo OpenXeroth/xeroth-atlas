@@ -13,6 +13,8 @@ export const readingStore={assignment:"referee_assignments",seat:"r.seat",table:
   already:"paper_already_credited"};
 export const errorStore={assignment:"referee_assignments",seat:"r.seat",table:"error_review_credits",unit:"report",unique:"error_review_per_report",pending:"pending_error_reviews",
   match:"json_extract(r.body,'$.error_test.sha256')",already:"report_already_credited"};
+export const codeStore={assignment:"referee_assignments",seat:"r.seat",table:"calculation_review_credits",unit:"program_subject",unique:"code_review_per_program",pending:"pending_code_reviews",
+  match:"json_extract(r.body,'$.code_review_test.subject')",already:"program_already_credited"};
 export const missionStore={assignment:"referee_assignments",seat:"r.seat",table:"mission_review_credits",unit:"subject",unique:"mission_review_per_subject",pending:"pending_mission_reviews",
   match:"json_extract(r.body,'$.mission_review_test.subject')",already:"mission_assessment_already_credited"};
 export const seniorStore={table:"senior_review_credits",assignment:"senior_reviews",seat:"NULL",unit:"disagreement",

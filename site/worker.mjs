@@ -1,3 +1,4 @@
+import {calculationReviewPack,publishCodeReviews} from "./calculation-review.mjs";
 import {missionTask,missionReviewPack,publishMissionReviews} from "./mission-review.mjs";
 import { submissionHistory } from "./submission-history.mjs";
 import {publishSeniorCredits,seniorReviewPack} from "./senior-service.mjs";
@@ -21,7 +22,7 @@ import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveOpening } from "./proof-opening.mjs";
 import { receiveProof } from "./proof-admission.mjs";
-import { receiveCalculation } from "./calculation-admission.mjs";
+import { receiveCalculation, nextCodeReviewProgram } from "./calculation-admission.mjs";
 import { reportedTestPage } from "./reported-test.mjs";
 import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
@@ -119,6 +120,17 @@ import {
   form,
   showRecord,
 } from "./views.mjs";
+function codeAssessmentFields(d) {
+  const file=d.proposal.printed_number.file;
+  return link("/api/v1/task-packs/calculation-review","Read the code referee instructions")+" · "+
+    link("/draft-files/"+url(d.id)+"/"+file,"Open the complete calculation program")+hidden("review_code_sha256",file)+
+    field("review_code_line","Number of the source line connecting the input to the output")+
+    field("review_code_quote","Quote that complete line",true)+
+    '<label>Source conclusion<select name="code_conclusion" required><option value="">Choose</option><option value="computed">Computed from inputs</option><option value="hard_coded">Copied or hard-coded</option><option value="inconclusive">Inconclusive</option></select></label>'+
+    '<label>How did you check the changed input?<select name="code_check_method" required><option value="">Choose</option><option value="executed">Executed the control</option><option value="source_inspection">Inspected the source</option></select></label>'+
+    field("code_changed_input","Changed input and units",true)+field("code_expected","Independently expected output",true)+
+    field("code_observed","Observed output or source-level consequence",true);
+}
 function missionAssessmentFields(p) {
   const proposal=missionTask(p)===24;
   const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
@@ -222,9 +234,10 @@ async function site(req, env, ctx) {
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
-  if(p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
+  if(p==="/internal/calculation-program" || p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
     insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Scientific writer unavailable",403);
     await requireGoogleJob(req,env.MILESTONE_PROOF_GOOGLE_SUB,u.origin+p);
+    if(p==="/internal/calculation-program")return json(await nextCodeReviewProgram(bindings(env)));
     return json(await (p==="/internal/milestone-proof" ? receiveProof : p==="/internal/milestone-calculation" ? receiveCalculation : receiveOpening)(bindings(env),await req.json()));
   }
   const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
@@ -302,6 +315,7 @@ async function site(req, env, ctx) {
     if (p === "/internal/observe") return json(await observe(env));
     await processScienceDecisions(env,ctx);
     await publishReadingCredits(env);
+    await publishCodeReviews(env);
     await publishMissionReviews(env);
     await publishErrorReviewCredits(env);
     await publishSeniorCredits(env);
@@ -330,6 +344,7 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/senior-review" && ["GET","HEAD"].includes(req.method))return Response.json(await seniorReviewPack());
+  if(p==="/api/v1/task-packs/calculation-review" && ["GET","HEAD"].includes(req.method))return json(await calculationReviewPack());
   if (["/api/v1/task-packs/proposal-review","/api/v1/task-packs/milestone-review"].includes(p) && ["GET","HEAD"].includes(req.method))
     return json(await missionReviewPack(p.endsWith("proposal-review") ? 24 : 26));
   if(p==="/api/v1/task-packs/error-review" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReviewPack());
@@ -1423,6 +1438,7 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
                       (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
                       (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
                       (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
@@ -1721,6 +1737,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishMissionReviews(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };

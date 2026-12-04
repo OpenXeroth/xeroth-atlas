@@ -1,4 +1,5 @@
 import {publishSeniorCredits} from "./senior-service.mjs";
+import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
 import {missionReviewInput,publishMissionReviews} from "./mission-review.mjs";
 import {publishErrorReviewCredits} from "./error-review-service.mjs";
 import {enableScienceDecisions,isStandaloneScience,settleScienceDecisions} from "./science-decision.mjs";
@@ -261,7 +262,7 @@ async function prepared(env, d, a) {
     fields.explanation=await prepareExplanation(env,d,target,fields);
   }
   const reproduction=await printedNumber(env,d,target,fields);
-  if(reproduction)fields.printed_number=reproduction;
+  if(reproduction){fields.printed_number=reproduction;fields.code_review_version=1;}
   const reading=await readingGap(env,d,fields);
   if(reading) fields.reading_gap=reading;
   const claim=await sourceClaim(env,d,fields);
@@ -815,8 +816,10 @@ export async function action(req, env, path, d, ctx) {
       insist(d.gap_sha256===gap.sha256,"Inspect the current version of the gap evidence",409);
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
+    const codeInput = a.role==="reviewer" ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
     const missionInput = a.role==="reviewer" ? await missionReviewInput(JSON.parse(draft.proposal), d) : null;
     const body = canonical({
+      ...(codeInput ? {code_review_test:codeInput.test} : {}),
       ...(missionInput ? {mission_review_test:missionInput.test} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
@@ -857,10 +860,11 @@ export async function action(req, env, path, d, ctx) {
       }
       const fields=JSON.parse(body);
       const source=readingReviewed(proposal,fields);
-      const sealed=await sealReview(env,draft,a,fields,d.verdict,source,proposal.error_report,missionInput?.source);
-      if(automatic || claim || readingTest || missionInput)ctx.waitUntil((async()=>{
+      const sealed=await sealReview(env,draft,a,fields,d.verdict,source,proposal.error_report,missionInput?.source,codeInput?.source);
+      if(automatic || claim || readingTest || missionInput || codeInput)ctx.waitUntil((async()=>{
         if(automatic)await processScienceDecisions(env,ctx,draft.id);
         if(claim || readingTest)await publishReadingCredits(env,draft.id);
+        if(codeInput)await publishCodeReviews(env,draft.id);
         if(missionInput)await publishMissionReviews(env,draft.id);
         if(proposal.error_report)await publishErrorReviewCredits(env,draft.id);
         await flush(env);

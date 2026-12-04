@@ -1,4 +1,5 @@
 import {seniorReviewPack} from "./senior-service.mjs";
+import {calculationReviewPack} from "./calculation-review.mjs";
 import {missionReviewPack} from "./mission-review.mjs";
 import {errorReviewPack} from "./error-review-service.mjs";
 import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
@@ -224,6 +225,9 @@ export async function mcp(req, env) {
     server.registerTool("get_"+name+"_review_pack",{description:"Read the fixed "+name+" referee instructions (task "+task+").",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
       const value=await missionReviewPack(task);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
     });
+  server.registerTool("get_calculation_review_pack",{description:"Read task 15 on checking calculation code for copied answers.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await calculationReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("get_error_review_pack",{description:"Get task 19 for independently confirming or refuting a scientific error report.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_error_report_pack",{description:"Get the fixed requirements for submitting and reviewing an evidence-backed error in a fixed Atlas revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReportPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_reading_review_pack",{description:"Get the fixed independent reading referee pack for the first or second assigned seat.",inputSchema:{task_type:z.union([z.literal(3),z.literal(4)])},annotations:{readOnlyHint:true,idempotentHint:true}},async({task_type})=>{const value=await readingReviewPack(task_type);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
