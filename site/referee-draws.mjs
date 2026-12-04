@@ -56,6 +56,22 @@ export async function pendingPairAudits(env,account,after=0){
   return {results,next:rows.length>25?results.at(-1).sequence:null};
 }
 
+// Each component is the likelihood ratio of one fixed rate of preferential selection
+// against a fair draw. Mixing complete histories preserves the fair-draw expectation.
+const preferentialRates=[0.25,0.5,1];
+export function selectionEvidence(draws){
+  const logs=preferentialRates.map(()=>0);
+  for(const {pool,seats,selected} of draws){
+    const chance=seats/pool;
+    if(chance===1)continue;
+    preferentialRates.forEach((rate,i)=>{
+      logs[i]+=selected ? Math.log1p(rate*(1-chance)/chance) : Math.log1p(-rate);
+    });
+  }
+  const largest=Math.max(...logs);
+  return largest+Math.log(logs.reduce((sum,value)=>sum+Math.exp(value-largest),0)/logs.length);
+}
+
 export async function pairHistory(env,author,reviewer,month){
   const rows=await all(env,`SELECT json_array_length(roster.members) AS pool,json_array_length(d.picks) AS seats,
     EXISTS(SELECT 1 FROM json_each(d.picks) WHERE value=?) AS selected,
@@ -70,20 +86,17 @@ export async function pairHistory(env,author,reviewer,month){
       AND EXISTS(SELECT 1 FROM json_each(roster.members) WHERE value=?)
       AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.revision)
     ORDER BY d.id`,reviewer,reviewer,reviewer,author,month+"-01",month+"-01",reviewer);
-  let expected=0,selected=0,accepted=0,rejected=0,agreements=0,logEvidence=0;
+  let expected=0,selected=0,accepted=0,rejected=0,agreements=0;
   for(const row of rows){
     const chance=row.seats/row.pool;
     expected+=chance;
-    // Compare random assignment with an alternative halfway between chance and certainty.
-    // A forced choice contributes no evidence, however often those accounts meet.
-    if(chance<1)logEvidence+=row.selected ? Math.log((1+chance)/(2*chance)) : Math.log(0.5);
     selected+=row.selected;
     if(row.selected && row.verdict && row.verdict===row.peer_verdict)agreements++;
     if(row.selected && row.verdict==="accept")accepted++;
     if(row.selected && row.verdict==="reject")rejected++;
   }
   return {eligible_draws:rows.length,expected_selections:expected.toFixed(3),selections:selected,
-    sealed_accepts:accepted,sealed_rejections:rejected,peer_agreements:agreements,log_selection_evidence:logEvidence};
+    sealed_accepts:accepted,sealed_rejections:rejected,peer_agreements:agreements,selection_model:"preferential-mixture/1",log_selection_evidence:selectionEvidence(rows)};
 }
 
 async function pairStatistics(env,a,b,month){
