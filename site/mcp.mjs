@@ -14,6 +14,7 @@ import { checkTable } from "./rounded-counts.mjs";
 import { cloud } from "./cloud-collections.mjs";
 import { findTasks } from "./work.mjs";
 import { corpus, studies } from "./aether.mjs";
+import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -28,6 +29,7 @@ export async function mcp(req, env) {
     q = z.string().max(120).optional();
   const size=z.number().int().min(1).max(100).optional();
   const position=z.union([z.number().int().nonnegative().safe(),z.string().regex(/^[0-9]{1,16}$/)]).optional();
+  const fingerprint=z.string().regex(/^[a-f0-9]{64}$/);
   const cataloguePage={after:z.string().max(256).optional(),snapshot:position,limit:size};
   const reads = {
     search_aether: [
@@ -74,10 +76,13 @@ export async function mcp(req, env) {
     ],
     search_atlas: [{ q, kind: q, field: q, ...cataloguePage }, "records"],
     find_questions: [{ q, disposition: q, ...cataloguePage }, "questions"],
-    get_record: [{ id }, "records/:id"],
+    get_record: [{id, revision:fingerprint.optional(), corpus_snapshot:fingerprint.optional(), import_snapshot:z.string().regex(/^[a-f0-9]{40}$/).optional()}, "records/:id"],
+    list_confirmed_error_impacts: [{record:id,revision:fingerprint,snapshot:position,after:fingerprint.optional()}, "confirmed-error-impacts"],
+    list_scientific_corrections: [{record:id,revision:fingerprint,snapshot:position,before:position}, "scientific-corrections"],
+    get_historical_submission: [{id:z.string().uuid()}, "proof-submissions/:id"],
     get_question_brief: [{ id }, "questions/:id/brief"],
     get_dependencies: [
-      { id, direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
+      { id, revision:fingerprint.optional(),direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
       "records/:id/relations",
     ],
     get_changes: [{before:position,limit:size}, "changes"],
@@ -99,7 +104,7 @@ export async function mcp(req, env) {
     server.registerTool(
       name,
       {
-        description: "Read public Atlas " + path,
+        description: name==="get_record" ? "Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version." : "Read public Atlas " + path,
         inputSchema: schema,
         annotations: {
           readOnlyHint: true,
@@ -160,6 +165,7 @@ export async function mcp(req, env) {
             ? await corpus(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
               ? await proofReturns(env, new URLSearchParams(args))
+              : path === "proof-submissions/:id" ? await requireHistoricalSubmission(env,args.id)
               : path === "library/current" ? await currentFormalSearch(env,new URLSearchParams(args))
               : path === "library/live"
                 ? await latestTheorems(env, new URLSearchParams(args))
@@ -167,7 +173,7 @@ export async function mcp(req, env) {
                   ? await librarySearch(env, new URLSearchParams(args))
                   : await query(
                       env,
-                      path.replace(":id", encodeURIComponent(args.id || "")),
+                      path.replace(":id", encodeURIComponent(args.id || ""))+(name==="get_record" && args.revision ? "/revisions/"+args.revision : ""),
                       new URLSearchParams(args),
                     );
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.

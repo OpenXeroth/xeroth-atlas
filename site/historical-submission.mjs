@@ -21,3 +21,9 @@ export async function historicalSubmission(env,id){
     record:row.returned ? origin+"/proof-returns/"+row.theorem+"#submission-"+id : source,
     original_sha256:row.original_sha256||null,original:source?source+"/submissions/"+id+"/original.lean":null};
 }
+
+export async function requireHistoricalSubmission(env,id){
+  const result=await historicalSubmission(env,id);
+  insist(result,"Unknown historical Atlas submission",404);
+  return result;
+}

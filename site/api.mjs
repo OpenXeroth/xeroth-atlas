@@ -80,6 +80,14 @@ export async function query(env, path, params) {
     .split("/")
     .filter(Boolean)
     .map(decodeURIComponent);
+  if(group==="confirmed-error-impacts" || group==="scientific-corrections"){
+    const snapshot=params.has("snapshot") ? Number(params.get("snapshot")) : cp.archived;
+    insist(Number.isSafeInteger(snapshot) && snapshot>=0 && snapshot<=cp.archived,"Invalid scientific lookup snapshot",422);
+    const record=params.get("record"), revision=params.get("revision");
+    return group==="confirmed-error-impacts"
+      ? confirmedErrorImpacts(env,record,revision,snapshot,params.get("after"))
+      : correctionsFor(env,record,revision,snapshot,params.get("before"));
+  }
   const n = Number(params.get("limit") || 24);
   insist(
     Number.isInteger(n) && n > 0 && n <= 100,
@@ -185,16 +193,18 @@ export async function query(env, path, params) {
         checkpoint: cp,
       };
     }
-    let r = await current(id, sub === "revisions" ? rev : null);
+    const requested = sub === "relations" ? params.get("revision") : sub === "revisions" ? rev : null;
+    if(requested)insist(/^[a-f0-9]{64}$/.test(requested),"Invalid scientific revision",422);
+    let r = await current(id,requested);
     if (
       group === "records" &&
       (!r || fromResearchRegister(r.record.content.provenance)) &&
-      (!sub || sub !== "revisions" || !r || params.has("corpus_snapshot"))
+      (!requested || !r || params.has("corpus_snapshot"))
     ) {
       const source = await aetherRecord(
         env,
         id,
-        sub === "revisions" ? rev : null,
+        requested,
         params.get("corpus_snapshot"),
       );
       if (source)
@@ -245,12 +255,12 @@ export async function query(env, path, params) {
       const imported = await libraryRecord(
         env,
         id,
-        sub === "revisions" ? rev : null,
+        requested,
         params.get("import_snapshot"),
       );
       if (imported) r = { ...imported, checkpoint: cp };
     }
-    insist(r, "Unknown public record or revision", 404);
+    insist(r && (!requested || r.record?.revision===requested), "Unknown public record or revision", 404);
     if(r?.record && (!sub || sub==="revisions" && rev || sub==="brief")){
       r.confirmed_error_impacts=await confirmedErrorImpacts(env,r.record.id,r.record.revision,cp.archived);
       if(r.confirmed_error_impacts.results.length){

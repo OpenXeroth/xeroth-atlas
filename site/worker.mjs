@@ -1,9 +1,8 @@
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
-import {historicalSubmission} from "./historical-submission.mjs";
-import {confirmedErrorImpacts} from "./error-impact.mjs";
-import {scientificCorrectionPack,correctionsFor} from "./scientific-correction.mjs";
+import {requireHistoricalSubmission} from "./historical-submission.mjs";
+import {scientificCorrectionPack} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
 import {measurementPack,measurementForm,measurementReviewForm} from "./measurement.mjs";
 import {explanationPack} from "./record-explanation.mjs";
@@ -298,16 +297,12 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/confirmed-error-impacts"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
-    const latest=(await cp()).archived,snapshot=sp.has("snapshot")?Number(sp.get("snapshot")):latest;
-    insist(Number.isSafeInteger(snapshot) && snapshot>=0 && snapshot<=latest,"Invalid error impact snapshot",422);
-    return json(await confirmedErrorImpacts(env,sp.get("record"),sp.get("revision"),snapshot,sp.get("after")));
+    return json(await query(env,"confirmed-error-impacts",sp));
   }
   if(p==="/api/v1/task-packs/scientific-correction" || p==="/api/v1/scientific-corrections"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     if(p.endsWith("/scientific-correction"))return json(await scientificCorrectionPack());
-    const latest=(await checkpoint(env)).archived, snapshot=sp.has("snapshot")?Number(sp.get("snapshot")):latest;
-    insist(Number.isSafeInteger(snapshot) && snapshot>=0 && snapshot<=latest,"Invalid correction snapshot",422);
-    return json(await correctionsFor(env,sp.get("record"),sp.get("revision"),snapshot,sp.get("before")));
+    return json(await query(env,"scientific-corrections",sp));
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/measurement" && ["GET","HEAD"].includes(req.method))return Response.json(await measurementPack());
@@ -599,8 +594,7 @@ async function site(req, env, ctx) {
   const submissionRoute=/^\/(api\/v1\/)?proof-submissions\/([a-f0-9-]{36})$/.exec(p);
   if(submissionRoute){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
-    const found=await historicalSubmission(env,submissionRoute[2]);
-    insist(found,"Unknown historical Atlas submission",404);
+    const found=await requireHistoricalSubmission(env,submissionRoute[2]);
     return submissionRoute[1]?json(found):Response.redirect(found.record,302);
   }
   const returnsRoute =
