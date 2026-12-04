@@ -1,4 +1,5 @@
 import { requireGoogleJob } from "./google-job.mjs";
+import {historicalSubmission} from "./historical-submission.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
 import { esc, heading, link, dl, page, url } from "./views.mjs";
 import { insist, sha, hex, make } from "./record.mjs";
@@ -437,7 +438,7 @@ export async function corpus(env, params, slug) {
         ...(row.evidence ? { evidence: row.evidence } : {}),
         ...(row.results ? { results: row.results } : {}),
         ...(row.file ? { file: row.file } : {}),
-        ...(row.upstream ? { upstream: row.upstream } : {}),
+        ...(row.upstream ? {upstream:row.upstream,archived_submission:await historicalSubmission(env,/^https:\/\/prove2\.me\/submissions\/([a-f0-9-]{36})$/.exec(row.upstream.url)?.[1])} : {}),
         ...(row.fields.theorem_ids?.length ||
         row.kind === "proof" ||
         row.kind === "claim" ||
@@ -866,7 +867,9 @@ export async function corpusPage(env, params, slug) {
     if (r.upstream)
       body +=
         "<p>" +
-        link(r.upstream.url, "Read the matching proof submission on Prove2Me") +
+        (r.archived_submission ? link(r.archived_submission.record,"Read the matching historical submission on Atlas")+
+          (r.archived_submission.original && r.archived_submission.original_sha256===r.upstream.sha256 ? " · "+link(r.archived_submission.original,"Read the original proof bytes") : "") :
+          "The research source records a historical submission outside the retained Atlas register.") +
         "</p>";
     body +=
       "<p>" +
@@ -971,8 +974,8 @@ export async function corpusPage(env, params, slug) {
       body +=
         "<p>" +
         link(
-          "https://prove2.me/theorems/" + r.fields.theorem_id,
-          "Historical theorem source",
+          "/proof-returns?q=" + url(r.fields.theorem_id),
+          "Find this theorem in the Atlas historical register",
         ) +
         "</p>";
     body +=

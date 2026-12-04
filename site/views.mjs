@@ -152,7 +152,7 @@ export function showRecord(v) {
         atlas_proof_check: v.atlas_proof_check,
         source_correspondence: v.source_correspondence,
       }) +
-      link(d.url, "Original theorem on Prove2Me") +
+      link("/proof-returns?q="+url(d.id || d.theorem_id || d.theorem_name || d.title), "Find the theorem in the Atlas register") +
       pre(v.submission || d.solutions)
     );
   }

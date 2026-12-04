@@ -1,6 +1,7 @@
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
+import {historicalSubmission} from "./historical-submission.mjs";
 import {confirmedErrorImpacts} from "./error-impact.mjs";
 import {scientificCorrectionPack,correctionsFor} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
@@ -592,6 +593,13 @@ async function site(req, env, ctx) {
     insist((kind==="submissions")===Boolean(submission),"Unknown proof source path",404);
     insist(req.method==="GET" || req.method==="HEAD","Use GET",405);
     return proofSource(env,snapshot,id,kind,submission,variant);
+  }
+  const submissionRoute=/^\/(api\/v1\/)?proof-submissions\/([a-f0-9-]{36})$/.exec(p);
+  if(submissionRoute){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    const found=await historicalSubmission(env,submissionRoute[2]);
+    insist(found,"Unknown historical Atlas submission",404);
+    return submissionRoute[1]?json(found):Response.redirect(found.record,302);
   }
   const returnsRoute =
     /^\/(api\/v1\/)?proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
