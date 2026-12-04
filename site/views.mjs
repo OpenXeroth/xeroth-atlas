@@ -225,7 +225,7 @@ export function showRecord(v) {
       ? "<p>" +
         link(
           "/proof-returns/" + v.live_proof_return.id,
-          "Current Prove2Me result",
+          "Archived theorem outcome",
         ) +
         " · " +
         esc(v.live_proof_return.status) +

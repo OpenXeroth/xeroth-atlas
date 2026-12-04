@@ -754,7 +754,11 @@
             "url": {
               "type": "string",
               "format": "uri",
-              "pattern": "^https://prove2[.]me/missions/"
+              "pattern": "^https://(?:prove2[.]me/missions/|atlas[.]xeroth[.]ai/(?:missions/|proof-returns[?]mission=))"
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
             },
             "title": {
               "type": "string",

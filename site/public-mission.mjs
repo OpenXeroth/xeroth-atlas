@@ -1,71 +1,53 @@
-import { external, insist, now } from "./record.mjs";
+import { external, first, insist, sha } from "./record.mjs";
 
-function missionURL(input) {
-  const u = new URL(external(input));
-  insist(
-    u.origin === "https://prove2.me" &&
-      !u.search &&
-      !u.hash &&
-      /^\/missions\/[^/]{1,1000}$/.test(u.pathname),
-    "Supply a public Prove2Me mission permalink",
-  );
-  let slug;
-  try {
-    slug = decodeURIComponent(u.pathname.slice("/missions/".length));
-  } catch {
-    slug = "";
-  }
-  insist(
-    slug && !/[\x00-\x1f\x7f/\\?#]/.test(slug) && ![".", ".."].includes(slug),
-    "Invalid mission permalink",
-  );
-  return (
-    u.origin +
-    "/missions/" +
-    encodeURIComponent(slug).replace(
-      /[!'()*]/g,
-      (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
-    )
-  );
+const origin = "https://atlas.xeroth.ai";
+const legacy = "https://prove2.me";
+const missionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const archiveHash = "c11c81044fc4b6982c6b1ba5213d4d45ae7b494c1eaea409a7e351e338dbdcbf";
+const cache = new WeakMap();
+
+async function historicalMissions(env) {
+  const bucket = env.PUBLISHED_ARCHIVE || env.ARCHIVE;
+  if (cache.has(bucket)) return cache.get(bucket);
+  const obj = await bucket.get("imports/historical-missions/" + archiveHash + ".json");
+  insist(obj, "Historical mission register unavailable", 503);
+  const bytes = await obj.arrayBuffer();
+  insist(await sha(bytes) === archiveHash, "Historical mission register differs", 503);
+  const register = JSON.parse(new TextDecoder().decode(bytes));
+  cache.set(bucket, register);
+  return register;
 }
 
-export async function publicMission(input) {
-  const url = missionURL(input);
-  const res = await fetch(url, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(15000),
-  });
-  insist(
-    res.status === 200 &&
-      res.headers.get("content-type")?.includes("text/html"),
-    "Mission is unavailable at that public permalink",
-  );
-  const tags = {};
-  const parsed = new HTMLRewriter()
-    .on("meta[property]", {
-      element(node) {
-        const prop = node.getAttribute("property");
-        if (prop === "og:url" || prop === "og:title")
-          tags[prop] = node.getAttribute("content");
-      },
-    })
-    .transform(res);
-  const reader = parsed.body.getReader();
-  let n = 0;
-  try {
-    while (!(tags["og:url"] && tags["og:title"])) {
-      const part = await reader.read();
-      if (part.done) break;
-      n += part.value.byteLength;
-      insist(n <= 512 * 1024, "Mission metadata exceeds the public read limit");
-    }
-  } finally {
-    await reader.cancel();
+export async function historicalMission(env, id) {
+  const register = await historicalMissions(env);
+  const entry = register.missions.find(m => m.id === id);
+  insist(entry, "Unknown historical mission", 404);
+  return {id, title:entry.title, original:entry.url, observed_at:register.observed_at};
+}
+
+export async function publicMission(env, input) {
+  const u = new URL(external(input));
+  insist(!u.hash && [origin, legacy].includes(u.origin), "Supply an Atlas mission or a retained mission permalink");
+  let path;
+  try { path = decodeURIComponent(u.pathname); }
+  catch { insist(false, "Invalid mission permalink"); }
+  const prefix = "/missions/urn:xeroth-atlas:question:";
+  if (u.origin === origin && path.startsWith(prefix)) {
+    const uuid = path.slice(prefix.length);
+    insist(missionId.test(uuid) && !u.search, "Invalid Atlas mission");
+    const id = "urn:xeroth-atlas:question:" + uuid;
+    const row = await first(env, `SELECT r.title,r.revision,json_extract(r.body,'$.content.created_at') AS observed_at
+      FROM revisions r JOIN heads h USING(id,revision) WHERE r.id=? AND r.kind='question'`, id);
+    insist(row, "Unknown Atlas mission", 404);
+    return {url:origin + "/missions/" + encodeURIComponent(id), title:row.title, observed_at:row.observed_at, revision:row.revision};
   }
-  const title = tags["og:title"]?.match(/^(.{1,500}) · Prove2Me$/u)?.[1];
-  insist(
-    title && tags["og:url"] && missionURL(tags["og:url"]) === url,
-    "The public page did not identify that mission",
-  );
-  return { url: tags["og:url"], title, observed_at: now() };
+  const historic = u.origin === origin && path === "/proof-returns";
+  const id = u.searchParams.get("mission");
+  insist(historic ? missionId.test(id) && [...u.searchParams].length === 1 :
+    u.origin === legacy && !u.search && /^\/missions\/[^/]+$/.test(path), "Invalid historical mission permalink");
+  const archive = await historicalMissions(env);
+  const found = archive.missions.find(m => historic ? m.id === id :
+    m.url && decodeURIComponent(new URL(m.url).pathname) === path);
+  insist(found, "Unknown historical mission", 404);
+  return {url:origin + "/proof-returns?mission=" + found.id, title:found.title, observed_at:archive.observed_at};
 }

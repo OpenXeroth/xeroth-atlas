@@ -418,7 +418,7 @@ export async function action(req, env, path, d, ctx) {
       envPin = null;
     const mission =
       d.mission
-        ? await publicMission(d.mission)
+        ? await publicMission(env,d.mission)
         : null;
     if (!mission || d.target || d.environment) {
       insist(
@@ -458,7 +458,7 @@ export async function action(req, env, path, d, ctx) {
         d.captain,
         target,
         envPin,
-        ...(mission ? [mission.url] : []),
+        ...(mission ? [mission.url, ...(mission.revision ? [mission.revision] : [])] : []),
       ]),
     );
     const state = mission ? "public mission linked" : "public target linked";
@@ -493,13 +493,13 @@ export async function action(req, env, path, d, ctx) {
         const q = JSON.parse(question.body),
           f = verifiedRecord?.content;
         const missionDigest = mission
-          ? await sha(canonical({ url: mission.url, title: mission.title }))
+          ? mission.revision || await sha(canonical(mission))
           : null;
         const sources = [...(f?.sources || [])];
         if (mission)
           sources.push({
             url: mission.url,
-            version: mission.observed_at,
+            version: mission.revision || mission.observed_at,
             locator: "Public mission page",
             correspondence:
               "The public page identifies the mission. Its relation to this question was supplied by the contributor.",
