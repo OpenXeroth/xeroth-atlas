@@ -2,6 +2,7 @@ import { passageEvidence } from "./source-passage.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
+import { openingForAcceptance } from "./proof-opening.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward } from "./contribution-certificates.mjs";
@@ -752,6 +753,8 @@ export async function action(req, env, path, d, ctx) {
   } : null;
   const f = JSON.parse(draft.proposal);
   await checkMissionAwardLimits(env,draft,f);
+  const opening = await openingForAcceptance(env,draft,f);
+  if (opening) round.proof_opening=opening;
   const proofReceipt = await requiredProof(env,draft,f);
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;
