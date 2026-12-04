@@ -5,6 +5,8 @@ import { registerControl } from "./review-controls.mjs";
 import { drawRounds, sealReview } from "./referee-round.mjs";
 import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
 import {adjudicate} from "./senior-review.mjs";
+import {readingReviewed,publishReadingCredits} from "./reading-review.mjs";
+import {passageSources} from "./source-passage.mjs";
 import { sha } from "./record.mjs";
 
 test("a missed private control freezes assignments until a fresh ten-item field check passes",async()=>{
@@ -16,6 +18,7 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,key_hash,role,disabled DEFAULT 0);
     CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal);
     CREATE TABLE revisions(id,revision,body);
+    CREATE TABLE publications(id PRIMARY KEY);
     CREATE TABLE assessments(id PRIMARY KEY,draft,reviewer,proposal_sha,body);
     INSERT INTO desk_accounts(id,role) VALUES('reader','reviewer'),('peer','reviewer');`);
   const ownerKey="a".repeat(64), field="Optics";
@@ -48,7 +51,21 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   const senior=await draft("pending-senior");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'reader',?,'fixture','2000-01-01')").run(senior.id,senior.nonce,field);
   const sentinel=await draft("contradicted","monitor","reject");
-  await pair(sentinel,"accept","reject");
+  const [file,entry]=Object.entries(passageSources)[0];
+  const gap={file_sha256:file,paper:entry.paper,offset:1,quote:"α",sha256:await sha("fixture gap")};
+  const assessment={basis:"independent_person",reading_gap_test:{sha256:gap.sha256}};
+  const source=readingReviewed({reading_gap:gap,field},assessment);
+  assert.equal(source.length,2);
+  assert.equal(source.reading,"gap");
+  assert.throws(()=>readingReviewed({reading_gap:gap,field},{claim_test:assessment.reading_gap_test}));
+  await sealReview(env,sentinel,{id:"reader"},assessment,"accept",source);
+  await publishReadingCredits(env,sentinel.id);
+  const credit=()=>db.prepare("SELECT state FROM reading_review_credits WHERE draft=? AND reviewer='reader'").get(sentinel.id).state;
+  assert.equal(credit(),"sealed");
+  await sealReview(env,sentinel,{id:"peer"},{basis:"independent_person"},"reject");
+  await publishReadingCredits(env,sentinel.id);
+  assert.equal(credit(),"missed_control");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM contribution_certificates").get().n,0);
   assert.equal(active(),1);
   const retained=db.prepare("SELECT reviewer,commitment FROM referee_assignments WHERE draft=? ORDER BY reviewer").all(pending.id);
   assert.deepEqual(retained.map(r=>[r.reviewer,r.commitment]),[["peer",peerReport.data.assessment]]);

@@ -416,6 +416,12 @@ export function showRecord(v) {
           .join("") +
         "</ul>"
       : "") +
+    (c.reading_review ? "<h2>Reading referee receipt</h2>"+dl({
+      task:c.reading_review.task_type,paper:c.reading_review.paper,reading:c.reading_review.reading,
+      passage:c.sources[0].locator,"source file SHA-256":c.reading_review.file_sha256,
+      "sealed assessment":c.reading_review.assessment})+
+      link(c.sources[0].url,"Open the reviewed paper")+" · "+
+      link("/api/v1/task-packs/reading-review?task_type="+c.reading_review.task_type,"Read the referee instructions") : "")+
     "<h2>Revision and reuse</h2>" +
     link(hist, r.revision) +
     "<p>" +

@@ -91,6 +91,14 @@ export async function publishReadingCredits(env,draft=null){
 
 export async function readingServiceManifest(row,record){
   const content=record.content,s=content.reading_review;
+  const source=s && sources[s.file_sha256];
+  const citation=source && {url:"https://arxiv.org/abs/"+s.paper,version:s.paper,
+    locator:source.file+" at UTF-8 byte "+s.offset+", length "+s.length,correspondence:"public source of the reviewed passage"};
+  insist(source && Number.isSafeInteger(s.offset) && s.offset>=0 && Number.isSafeInteger(s.length) && s.length>0 &&
+    s.offset+s.length<=source.size && canonical(content.sources)===canonical([citation]) &&
+    content.created_at===s.submitted_at && content.provenance.snapshot===s.assessment && content.field===s.field &&
+    content.authors.length===1 && content.authors[0].role==="reading referee" &&
+    !content.relations.length && !content.artifacts.length && !content.supersedes.length,"Invalid reading review source or attribution",503);
   insist(s && row.draft_revision===s.assessment && s.pack_sha256===(await readingReviewPack(s.task_type)).sha256 &&
     sources[s.file_sha256]?.paper===s.paper && await sha(canonical(["atlas.reading-review/1",s.assessment]))===row.contribution,"Invalid reading service receipt",503);
   const manifest={schema:"atlas.reading-review/1",publication:row.publication,contribution:row.contribution,result:pin(record),
