@@ -58,6 +58,23 @@ test("Private draws distinguish forced meetings from unlikely reciprocal approva
   await assert.rejects(recordPairAudit(env,editor,{...form,outcome:"requires_correction"}),{status:409});
   assert.equal((await editorPairHistory(env,editor,params)).certificate_audits[0].disposition.outcome,"supported");
   assert.equal((await pendingPairAudits(env,editor)).results[0].checked,1);
+  const insertService=(reviewer,id)=>{
+    const sealed=db.prepare("SELECT commitment FROM referee_assignments WHERE draft='forced' AND reviewer=?").get(reviewer).commitment;
+    db.prepare("INSERT INTO contribution_certificates VALUES(?,?,?,?,?,?,?,?,?)").run(id,reviewer,"forced",sealed,"service-"+id,"1".repeat(64),"pub","math","test");
+  };
+  const service="4".repeat(64),unrelated="5".repeat(64);
+  insertService("b",service);
+  insertService("c",unrelated);
+  const affected=()=>db.prepare("SELECT contribution FROM referee_pair_certificate_audits ORDER BY contribution").all().map(r=>r.contribution);
+  assert.deepEqual(affected(),[service,cert]);
+  // Simulate upgrading an existing writer holding both the pair and its paid service.
+  db.exec("DROP TRIGGER audit_pair_certificate_v2");
+  db.prepare("DELETE FROM referee_pair_certificate_audits WHERE contribution=?").run(service);
+  await prepareRounds(env);
+  assert.deepEqual(affected(),[service,cert]);
+  db.exec("DELETE FROM referee_pair_audit_findings; DELETE FROM referee_pair_certificate_audits; DELETE FROM referee_pair_holds");
+  db.prepare("INSERT INTO referee_pair_holds VALUES('a','b','2026-12','{}','2026-12-01')").run();
+  assert.deepEqual(affected(),[service,cert]);
   db.close();
 });
 

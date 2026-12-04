@@ -127,10 +127,18 @@ export const noPairHold=(author,reviewer)=>`NOT EXISTS(SELECT 1 FROM referee_pai
   WHERE h.first=min(${author},${reviewer}) AND h.second=max(${author},${reviewer}))`;
 const heldAssignment=table=>`EXISTS(SELECT 1 FROM drafts d WHERE d.id=${table}.draft AND
   ((d.owner=NEW.first AND ${table}.reviewer=NEW.second) OR (d.owner=NEW.second AND ${table}.reviewer=NEW.first)))`;
-const affectedCertificate=(certificate,first,second)=>"("+["referee_assignments","senior_reviews"].map(table=>
+const authorCertificate=(certificate,first,second)=>"("+["referee_assignments","senior_reviews"].map(table=>
   `EXISTS(SELECT 1 FROM ${table} a WHERE a.draft=${certificate}.draft AND a.revision=${certificate}.draft_revision
    AND a.commitment IS NOT NULL AND ((${certificate}.account=${first} AND a.reviewer=${second})
    OR (${certificate}.account=${second} AND a.reviewer=${first})))`).join(" OR ")+")";
+// A service certificate belongs to the referee. Its private revision is the
+// submitted assessment commitment, while an author's award identifies the draft revision.
+const serviceCertificate=(certificate,first,second)=>`EXISTS(
+  SELECT 1 FROM referee_assignments r JOIN drafts d ON d.id=r.draft
+  WHERE r.draft=${certificate}.draft AND r.commitment=${certificate}.draft_revision
+    AND r.reviewer=${certificate}.account AND ((d.owner=${first} AND r.reviewer=${second})
+      OR (d.owner=${second} AND r.reviewer=${first})))`;
+const affectedCertificate=(c,a,b)=>`(${authorCertificate(c,a,b)} OR ${serviceCertificate(c,a,b)})`;
 // Recusal after a draw and before a hold leaves its original selection in the history.
 const applyHold=`CREATE TRIGGER IF NOT EXISTS apply_referee_pair_hold AFTER INSERT ON referee_pair_holds BEGIN
   DELETE FROM referee_assignments WHERE commitment IS NULL AND ${heldAssignment("referee_assignments")};
@@ -138,14 +146,21 @@ const applyHold=`CREATE TRIGGER IF NOT EXISTS apply_referee_pair_hold AFTER INSE
   INSERT OR IGNORE INTO referee_pair_certificate_audits
     SELECT NEW.first,NEW.second,c.contribution FROM contribution_certificates c
     WHERE ${affectedCertificate("c","NEW.first","NEW.second")}; END`;
-const auditLater=`CREATE TRIGGER IF NOT EXISTS audit_future_pair_certificate AFTER INSERT ON contribution_certificates BEGIN
+const auditLater=`CREATE TRIGGER IF NOT EXISTS audit_pair_certificate_v2 AFTER INSERT ON contribution_certificates BEGIN
   INSERT OR IGNORE INTO referee_pair_certificate_audits SELECT h.first,h.second,NEW.contribution
   FROM referee_pair_holds h WHERE ${affectedCertificate("NEW","h.first","h.second")}; END`;
 
 export async function preparePairHolds(env){
-  if(await first(env,"SELECT 1 FROM sqlite_master WHERE name='audit_future_pair_certificate' AND type='trigger'"))return;
+  if(await first(env,"SELECT 1 FROM sqlite_master WHERE name='audit_pair_certificate_v2' AND type='trigger'"))return;
   await env.DB.batch([sql(env,pairHolds),sql(env,pairAudits),sql(env,pairFindings)]);
-  await env.DB.batch([sql(env,applyHold),sql(env,auditLater)]);
+  await env.DB.batch([
+    sql(env,"DROP TRIGGER IF EXISTS apply_referee_pair_hold"),
+    sql(env,"DROP TRIGGER IF EXISTS audit_future_pair_certificate"),
+    sql(env,applyHold),sql(env,auditLater),
+    sql(env,`INSERT OR IGNORE INTO referee_pair_certificate_audits
+      SELECT h.first,h.second,c.contribution FROM referee_pair_holds h JOIN contribution_certificates c
+      ON c.account IN (h.first,h.second) WHERE ${serviceCertificate("c","h.first","h.second")}`),
+  ]);
 }
 
 export async function checkReciprocalPair(env,draft,reviewer){
