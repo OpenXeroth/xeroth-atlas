@@ -342,7 +342,7 @@ export function returnPage(data, params) {
                                   e.added_submissions
                                     .map((s) =>
                                       link(
-                                        "https://prove2.me/submissions/" + s,
+                                        "/proof-returns/" + e.id + "#submission-" + s,
                                         "accepted submission",
                                       ),
                                     )
@@ -378,7 +378,7 @@ export function returnPage(data, params) {
         " in the historical Prove2Me record · observed " +
         esc(data.checked_at) +
         "</p><p>" +
-        link("https://prove2.me/theorems/" + r.id, r.theorem) +
+        esc(r.theorem) +
         "</p><p>Mathlib <code>" +
         esc(r.environment) +
         "</code></p>" +
@@ -431,24 +431,20 @@ export function returnPage(data, params) {
               .join("") +
             "</ul>"
           : "") +
-        "<h2>Upstream submissions</h2><p>" +
+        "<h2>Historical submissions</h2><p>" +
         (r.submissions_checked_at
           ? "Checked " + esc(r.submissions_checked_at)
           : "Submission check pending") +
         "</p><ul>" +
         r.submissions
           .map(
-            (s) =>
-              "<li>" +
-              link(
-                "https://prove2.me/submissions/" + s.id,
-                s.author || "Uncredited submission",
-              ) +
-              " · " +
-              esc(s.status) +
-              " · " +
-              esc(s.accepted_at) +
-              "</li>",
+            (s) => {
+              const file=data.archived_submissions?.find(f=>f.id===s.id);
+              return '<li id="submission-'+esc(s.id)+'">'+esc(s.author || "Uncredited submission")+
+                " · "+esc(s.status)+" · "+esc(s.accepted_at)+
+                (file ? " · "+link(file.original,"Read original Lean proof") : "")+
+                " · "+link("https://prove2.me/submissions/"+s.id,"Historical source record")+"</li>";
+            },
           )
           .join("") +
         "</ul>" +

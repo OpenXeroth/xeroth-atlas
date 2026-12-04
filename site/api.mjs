@@ -173,14 +173,14 @@ export async function query(env, path, params) {
         id,
       );
       const association = link ? await current(link.id, link.revision) : null;
+      const archived = m.target && await linkedReturn(env,{theorem_id:m.target,environment:{mathlib:m.environment}});
       return {
         ...m,
         association: link,
         observations: association?.observations || [],
         freshness: association?.freshness || null,
-        public_theorem: m.target
-          ? "https://prove2.me/theorems/" + m.target
-          : null,
+        public_theorem: archived ? "https://atlas.xeroth.ai/proof-returns/" + m.target :
+          (m.target ? "https://prove2.me/theorems/" + m.target : null),
         checkpoint: cp,
       };
     }

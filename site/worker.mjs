@@ -15,7 +15,7 @@ import { refreshSanctionsIfDue } from "./finance/screening.mjs";
 import { claimStatuses, claimTerms } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
-import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
+import { sourceSnapshot, proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
@@ -527,7 +527,13 @@ async function site(req, env, ctx) {
     if (data.record) {
       if (env.PUBLISHED_ARCHIVE || env.REFERENCE_MODE==="upstream") {
         try {
-          if(await sourceAvailable(env,data.record.id)) data.source_files=sourcePath(data.record.id);
+          if(await sourceAvailable(env,data.record.id)) {
+            data.source_files=sourcePath(data.record.id);
+            if (!returnsRoute[1]) {
+              const archived=await proofSource(env,sourceSnapshot,data.record.id);
+              data.archived_submissions=(await archived.json()).submissions;
+            }
+          }
         } catch (err) {
           if (err.status!==503) throw err;
           data.source_files_status="archive unavailable";
@@ -845,7 +851,7 @@ async function site(req, env, ctx) {
                 .map(
                   (r) =>
                     "<h2>" +
-                    link("https://prove2.me/theorems/" + r.id, r.theorem) +
+                    esc(r.theorem) +
                     "</h2><p>" +
                     esc(r.status) +
                     " · Mathlib " +
@@ -857,7 +863,7 @@ async function site(req, env, ctx) {
                       .map(
                         (s) =>
                           "<li>" +
-                          link(s.url, s.author || s.id) +
+                          esc(s.author || s.id) +
                           " · " +
                           esc(s.raw_status) +
                           " · " +

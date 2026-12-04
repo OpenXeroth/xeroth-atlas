@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   linkedReturn,
   proofReturns,
+  returnPage,
   validateFeed,
 } from "./proof-returns.mjs";
 const row = {
@@ -151,4 +152,15 @@ test("current catalogue matches both original identifiers and retains an absent 
   const html=await returnPage({checked_at:row.changed_at,record:row,catalogue:missing},new URLSearchParams()).text();
   assert.match(html,/Absent from this export/);
   assert.match(html,/Proved/);
+});
+
+test("historical submissions link to their own retained file when one is available",async()=>{
+  const submission={id:"a".repeat(36),author:"Example",status:"Accepted",accepted_at:feed.checked_at};
+  const record={...row,submissions:[submission]};
+  const original="/api/v1/proof-sources/frozen/target/submissions/"+submission.id+"/original.lean";
+  const render=async archived_submissions=>(await returnPage({record,checked_at:feed.checked_at,archived_submissions},new URLSearchParams()).text());
+  const archived=await render([{id:submission.id,original}]);
+  assert.ok(archived.includes('href="'+original+'"'));
+  assert.ok(archived.includes('id="submission-'+submission.id+'"'));
+  assert.ok(!(await render([{id:"another-submission",original}])).includes("Read original Lean proof"));
 });

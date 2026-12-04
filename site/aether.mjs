@@ -967,12 +967,12 @@ export async function corpusPage(env, params, slug) {
           ) +
           "</p>";
     }
-    if (/^[0-9a-f-]{36}$/.test(r.fields.theorem_id || ""))
+    if (/^[0-9a-f-]{36}$/.test(r.fields.theorem_id || "") && !r.live_proofs?.results.some(proof=>proof.id===r.fields.theorem_id))
       body +=
         "<p>" +
         link(
           "https://prove2.me/theorems/" + r.fields.theorem_id,
-          "Theorem on Prove2Me",
+          "Historical theorem source",
         ) +
         "</p>";
     body +=
