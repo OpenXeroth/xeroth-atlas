@@ -215,6 +215,7 @@ test("review publishes work on a migrated record and on a new source with portab
       )
     ).data;
   try {
+    env.STAGING=env.ARCHIVE;
     const writer = (await act("register", { credit: "Fixture contributor" }))
       .personal_key;
     const reviewer = (await act("register", { credit: "Fixture reviewer" }))
@@ -242,6 +243,8 @@ test("review publishes work on a migrated record and on a new source with portab
     ]) {
       const d = {
         ...target,
+        ...(target.target==="new" ? {numeric_method:"fisher-exact/v1",numeric_counts:"3 1\n1 3",
+          numeric_rule:"greater",numeric_reported:"0.243",numeric_expected:"compatible"} : {}),
         title: "Finite gain calculation",
         finding: "The two gains differ.",
         method: "Compare the two column means.",
@@ -295,6 +298,12 @@ test("review publishes work on a migrated record and on a new source with portab
       assert.equal(manifest.acceptances.length,1);
       const accepted=await (await env.ARCHIVE.get(manifest.acceptances[0].path)).json();
       assert.equal(new Set(accepted.referee_commitments).size,2);
+      if(target.target==="new"){
+        assert.match(accepted.numerical_receipt,/^[a-f0-9]{64}$/);
+        const h=accepted.numerical_receipt;
+        const result=await (await env.ARCHIVE.get("objects/sha256/"+h.slice(0,2)+"/"+h)).json();
+        assert.deepEqual(result.output.p_exact,{numerator:"17",denominator:"70"});
+      }
       const pinned = preview.public_fields.target;
       assert.equal(
         db

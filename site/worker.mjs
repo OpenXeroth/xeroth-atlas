@@ -347,7 +347,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -1072,6 +1072,12 @@ async function site(req, env, ctx) {
               false,
               old.locator || "",
             ) +
+            '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review.</p>'+
+            '<label>Method<select name="numeric_method">'+[["","No numerical check"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+            field("numeric_counts","Counts. Fisher uses two rows of two integers. Pooled proportions use one size and printed proportion per line.",true,old.numerical_input?.counts||"")+
+            field("numeric_reported","Reported probability or pooled proportion",false,old.numerical_input?.reported||"")+
+            '<label>Test or rounding rule<select name="numeric_rule">'+[["","Method default"],["two-sided","Fisher two-sided"],["less","Fisher lower tail"],["greater","Fisher upper tail"],["either","Rounded, allow either result at ties"],["up","Round ties up"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.rule===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+            '<label>Your conclusion<select name="numeric_expected">'+[["","Choose"],["compatible","The reported number is compatible"],["incompatible","The reported number is incompatible"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.expected===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label></details>'+
             field("limits", "Limits", true, old.limits || "") +
             field("next", "Next inference", true, old.next_inference || "") +
             '<label for="builds_on">Earlier Atlas results this builds on <span class=dim>one record ID per line, for example an accepted proof</span></label><textarea id="builds_on" name="builds_on">' +
