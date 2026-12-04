@@ -900,7 +900,7 @@ export async function corpusPage(env, params, slug) {
       );
     if (r.live_proofs?.results.length)
       body +=
-        "<h2>Live proof returns</h2><p>Prove2Me observation " +
+        "<h2>Historical proof returns</h2><p>Prove2Me observation " +
         esc(r.live_proofs.checked_at) +
         "</p><ul>" +
         r.live_proofs.results
@@ -1042,7 +1042,7 @@ export async function corpusPage(env, params, slug) {
           "Source paper",
         ) +
         " · " +
-        link("/proof-returns?paper=" + url(g.slug), "Live proof returns") +
+        link("/proof-returns?paper=" + url(g.slug), "Historical proof returns") +
         "</p>";
     body +=
       "<form><label>Search " +

@@ -75,3 +75,18 @@ export async function formalNames(env,snapshot,name,exact=false,limit=30) {
   }
   return rows;
 }
+
+// A theorem name can occur in several environments. Both the UUID and full
+// Mathlib revision must agree with the archived record.
+export async function catalogueReturn(env, generation, record) {
+  const environment = generation?.environments.find(e => e.mathlib_rev === record.environment);
+  if (!environment) return { snapshot:generation?.snapshot || null, matched:false };
+  const rows = await formalNames(env,generation.snapshot,record.theorem,true);
+  const target = rows.find(r => r[1]===environment.dir && r[2]===record.id);
+  return target ? {
+    snapshot:generation.snapshot, generated_at:generation.generated_at, matched:true,
+    status:target[3], statement_path:target[4],
+    submissions:target[5].map(([id,original_sha256,exported_sha256,path,status,proof_type,author]) =>
+      ({id,original_sha256,exported_sha256,path,status,proof_type,author})),
+  } : {snapshot:generation.snapshot,matched:false};
+}
