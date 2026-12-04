@@ -245,6 +245,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   return {
     mode: "mission",
     proposal_pack_sha256:pack.sha256,
+    mission_referee_pack:1,
     target: pin(anchor),
     ...(newSource
       ? {
