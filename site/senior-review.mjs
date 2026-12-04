@@ -1,3 +1,4 @@
+import {seniorCreditStatements} from "./senior-service.mjs";
 import {pairHolds,noPairHold} from "./referee-draws.mjs";
 import {suspendedSeat} from "./review-standing.mjs";
 import {partiesTable} from "./gap-resolution.mjs";
@@ -55,6 +56,7 @@ export async function adjudicate(env,draft,account,fields,verdict) {
   const salt=crypto.randomUUID();
   const commitment=await sha(canonical([draft.id,draft.nonce,salt,JSON.parse(body)]));
   const key=[draft.id,draft.nonce,account.id];
+  const credit=await seniorCreditStatements(env,draft,account.id,commitment);
   const results=await env.DB.batch([
     sql(env,`UPDATE senior_reviews SET body=?,salt=?,commitment=? WHERE draft=? AND revision=? AND reviewer=? AND body IS NULL
       AND EXISTS(SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=senior_reviews.reviewer WHERE d.id=senior_reviews.draft
@@ -63,9 +65,10 @@ export async function adjudicate(env,draft,account,fields,verdict) {
     sql(env,`INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
       SELECT commitment,draft,reviewer,revision,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment=?
       ON CONFLICT(id) DO NOTHING`,...key,commitment),
+    ...credit,
     sql(env,"SELECT body,commitment FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?",...key),
   ]);
-  const stored=results[2].results[0];
+  const stored=results.at(-1).results[0];
   insist(stored?.commitment && stored.body===body,"Senior decision unavailable or already sealed",409);
   return {data:{assessment:stored.commitment,status:draft.status}};
 }

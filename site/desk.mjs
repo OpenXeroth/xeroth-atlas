@@ -1,3 +1,4 @@
+import {publishSeniorCredits} from "./senior-service.mjs";
 import {publishErrorReviewCredits} from "./error-review-service.mjs";
 import {enableScienceDecisions,isStandaloneScience,settleScienceDecisions} from "./science-decision.mjs";
 import {recordPairAudit} from "./referee-draws.mjs";
@@ -844,7 +845,10 @@ export async function action(req, env, path, d, ctx) {
       if(automatic)await enableScienceDecisions(env);
       if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id)){
         const sealed=await adjudicate(env,draft,a,JSON.parse(body),d.verdict);
-        if(automatic)ctx.waitUntil(processScienceDecisions(env,ctx,draft.id));
+        ctx.waitUntil((async()=>{
+          if(automatic)await processScienceDecisions(env,ctx,draft.id);
+          await publishSeniorCredits(env,draft.id);await flush(env);
+        })());
         return sealed;
       }
       const fields=JSON.parse(body);

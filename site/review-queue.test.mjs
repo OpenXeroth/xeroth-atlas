@@ -13,7 +13,8 @@ const reviewQueue = async (...args) => (await reviewPage(...args)).results;
 
 test("HTML and API expose only the reader's assessment and omit author metadata", async () => {
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,feedback);
+  db.exec(`CREATE TABLE publications(id PRIMARY KEY);
+    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,feedback);
     CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,disabled DEFAULT 0);
     CREATE TABLE assessments(id PRIMARY KEY,draft,proposal_sha,reviewer,body);
     INSERT INTO desk_accounts(id,credit,role) VALUES('author','Author Name','contributor'),('reviewer','Reviewer','reviewer'),('second','Other','reviewer');
@@ -110,6 +111,8 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   const result=await adjudicate(env,draft,senior,independent,"reject");
   assert.equal((await adjudicate(env,draft,senior,independent,"reject")).data.assessment,result.data.assessment);
   await assert.rejects(adjudicate(env,draft,senior,independent,"accept"),{status:409});
+  const credits=db.prepare("SELECT commitment,reviewer,state FROM senior_review_credits").all();
+  assert.deepEqual(credits.map(r=>[r.commitment,r.reviewer,r.state]),[[result.data.assessment,senior.id,"sealed"]]);
   assert.throws(()=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(draft.id),/verdicts conflict/);
   db.exec("SAVEPOINT outcome");
   db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(draft.id);

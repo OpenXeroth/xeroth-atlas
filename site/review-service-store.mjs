@@ -1,4 +1,4 @@
-import {all,canonical,first,insist,make,sha,sql} from "./record.mjs";
+import {all,canonical,first,insist,make,pin,sha,sql} from "./record.mjs";
 import {identityMode} from "./contribution-certificates.mjs";
 import {publish} from "./publication.mjs";
 
@@ -8,22 +8,25 @@ const queue=(table,unit)=>`CREATE TABLE IF NOT EXISTS ${table}(
   ${unit} TEXT NOT NULL, source TEXT NOT NULL, granted_at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'sealed',
   publication TEXT REFERENCES publications(id))`;
 // All identifiers here are fixed by the application. Submitted data is always bound.
-export const readingStore={table:"reading_review_credits",unit:"paper",unique:"reading_review_per_paper",pending:"pending_reading_reviews",
+export const readingStore={assignment:"referee_assignments",seat:"r.seat",table:"reading_review_credits",unit:"paper",unique:"reading_review_per_paper",pending:"pending_reading_reviews",
   match:"COALESCE(json_extract(r.body,'$.claim_test.sha256'),json_extract(r.body,'$.reading_gap_test.sha256'))",
   already:"paper_already_credited"};
-export const errorStore={table:"error_review_credits",unit:"report",unique:"error_review_per_report",pending:"pending_error_reviews",
+export const errorStore={assignment:"referee_assignments",seat:"r.seat",table:"error_review_credits",unit:"report",unique:"error_review_per_report",pending:"pending_error_reviews",
   match:"json_extract(r.body,'$.error_test.sha256')",already:"report_already_credited"};
+export const seniorStore={table:"senior_review_credits",assignment:"senior_reviews",seat:"NULL",unit:"disagreement",
+  unique:"senior_service_per_split",pending:"pending_senior_services",match:"r.revision",already:"split_already_credited"};
 export async function prepareServiceCredits(env,{table,unit,unique,pending}){
-  await env.DB.batch([sql(env,queue(table,unit)),
+  await sql(env,queue(table,unit)).run();
+  await env.DB.batch([
     sql(env,`CREATE UNIQUE INDEX IF NOT EXISTS ${unique} ON ${table}(reviewer,${unit}) WHERE state='published'`),
     sql(env,`CREATE INDEX IF NOT EXISTS ${pending} ON ${table}(state,granted_at)`)]);
 }
-export function accrueService(env,{table,unit,match},draft,reviewer,source,commitment,key,fingerprint){
+export function accrueService(env,{table,unit,match,assignment},draft,reviewer,source,commitment,key,fingerprint){
   const mode=identityMode(env);
   if(!mode)return [];
   return [sql(env,`INSERT OR IGNORE INTO ${table}(commitment,draft,revision,reviewer,field,mode,${unit},source,granted_at)
     SELECT r.commitment,r.draft,r.revision,r.reviewer,f.field,f.mode,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
-    FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.owner<>r.reviewer
+    FROM ${assignment} r JOIN drafts d ON d.id=r.draft AND d.owner<>r.reviewer
     JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
     JOIN referee_identity i ON i.account=r.reviewer AND i.mode=? AND i.verified_at<=r.assigned_at
     JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.mode=i.mode AND f.field=? AND f.appointed_at<=r.assigned_at
@@ -33,16 +36,16 @@ export function accrueService(env,{table,unit,match},draft,reviewer,source,commi
     key,canonical(source),mode,source.field,draft.id,draft.nonce,reviewer,commitment,fingerprint)];
 }
 
-const eligible=table=>`FROM ${table} c JOIN referee_assignments r ON r.commitment=c.commitment
+const eligible=(table,assignment)=>`FROM ${table} c JOIN ${assignment} r ON r.commitment=c.commitment
   JOIN drafts d ON d.id=c.draft
   LEFT JOIN review_controls plant ON plant.owner=d.owner AND plant.revision=c.revision
   WHERE c.state='sealed' AND (d.nonce<>c.revision OR d.status IN ('accepted','closed','withdrawn','revision requested')
     OR (SELECT COUNT(commitment) FROM referee_assignments peers WHERE peers.draft=c.draft AND peers.revision=c.revision)=2)`;
 const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"unreviewed",novelty:"not_assessed"};
 
-export async function publishServiceCredits(env,{table,unit,already},draft,check,build){
+export async function publishServiceCredits(env,{table,unit,already,assignment,seat},draft,check,build){
   if(!identityMode(env) || !await first(env,"SELECT 1 FROM sqlite_master WHERE name=?",table))return;
-  const rows=await all(env,`SELECT c.*,r.seat,r.body,r.salt,plant.expected `+eligible(table)+(draft?" AND c.draft=?":"")+" ORDER BY c.granted_at,c.commitment LIMIT 16",...(draft?[draft]:[]));
+  const rows=await all(env,`SELECT c.*,${seat} AS seat,r.body,r.salt,plant.expected `+eligible(table,assignment)+(draft?" AND c.draft=?":"")+" ORDER BY c.granted_at,c.commitment LIMIT 16",...(draft?[draft]:[]));
   for(const row of rows){
     const assessment=JSON.parse(row.body), src=JSON.parse(row.source);
     check(src,assessment);
@@ -64,3 +67,16 @@ export async function publishServiceCredits(env,{table,unit,already},draft,check
   }
 }
 
+
+export async function sealedServiceManifest(row,record,pack,service,role,relations){
+  const c=record.content;
+  insist(service.task_type===pack.task_type && service.pack_sha256===await sha(canonical(pack)) &&
+    service.assessment===row.draft_revision && c.field===service.field && c.created_at===service.submitted_at &&
+    c.provenance.snapshot===service.assessment && c.authors.length===1 && c.authors[0].role===role &&
+    !c.sources.length && !c.artifacts.length && !c.supersedes.length && canonical(c.relations)===canonical(relations) &&
+    await sha(canonical([pack.version,service.assessment]))===row.contribution,"Referee receipt differs from its sealed service",503);
+  const manifest={schema:pack.version,publication:row.publication,contribution:row.contribution,
+    result:pin(record),service,proofs:[],claim_sha256:await sha(c.body)};
+  const bytes=canonical(manifest);
+  return {manifest,bytes,digest:await sha(bytes),proofAwardOnHold:false};
+}
