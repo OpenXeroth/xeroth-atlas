@@ -625,7 +625,7 @@ export async function action(req, env, path, d, ctx) {
   }
   insist(["editor", "reviewer"].includes(a.role), "Review role required", 403);
   insist(
-    d.proposal_sha === undefined || d.proposal_sha === draft.nonce,
+    d.proposal_sha === draft.nonce || (a.role === "editor" && d.proposal_sha === undefined),
     "The submitted finding changed; reopen the review",
     409,
   );
@@ -662,6 +662,28 @@ export async function action(req, env, path, d, ctx) {
       basis,
       credit: a.credit,
     });
+    if (a.role === "reviewer") {
+      const receipt = await sha(canonical(["atlas-referee-assessment", draft.id, draft.nonce, a.id]));
+      const eligible = `id=? AND nonce=? AND status IN ('received','screening','review','revision requested')
+        AND NOT EXISTS (SELECT 1 FROM assessments s
+          WHERE s.draft=drafts.id AND s.proposal_sha=drafts.nonce AND s.reviewer=?)`;
+      const reviewerRevision = [draft.id, draft.nonce, a.id];
+      const [, , readback] = await env.DB.batch([
+        sql(env, "UPDATE drafts SET status='review' WHERE " + eligible, ...reviewerRevision),
+        sql(env, `INSERT INTO assessments (id,draft,reviewer,proposal_sha,body)
+                  SELECT ?,id,?,nonce,? FROM drafts WHERE ${eligible} ON CONFLICT(id) DO NOTHING`,
+            receipt, a.id, body, ...reviewerRevision),
+        sql(env, `SELECT s.id,s.body,d.status FROM drafts d JOIN assessments s ON s.draft=d.id
+                  WHERE d.id=? AND d.nonce=? AND s.proposal_sha=d.nonce AND s.reviewer=?
+                  AND d.status IN ('received','screening','review','revision requested')
+                  ORDER BY s.rowid DESC LIMIT 1`, ...reviewerRevision),
+      ]);
+      // Earlier assessments have random IDs. Return the actual stored receipt in both cases.
+      const retained = readback.results[0];
+      insist(retained, "The submission changed", 409);
+      insist(retained.body === body, "Your assessment is already retained for this revision", 409);
+      return { data: { assessment: retained.id, status: retained.status } };
+    }
     const aid = crypto.randomUUID();
     const assessed = await env.DB.batch([
       sql(
