@@ -918,6 +918,43 @@
                       ]
                     }
                   },
+                  "formal_challenge": {
+                    "type": "object",
+                    "properties": {
+                      "theorem": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+                        "maxLength": 240
+                      },
+                      "source": {
+                        "type": "string",
+                        "maxLength": 16384,
+                        "minLength": 1
+                      },
+                      "profile": {
+                        "enum": [
+                          "standard",
+                          "mathlib"
+                        ]
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "toolchain_image": {
+                        "type": "string",
+                        "pattern": "@sha256:[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "theorem",
+                      "profile",
+                      "sha256",
+                      "toolchain_image"
+                    ],
+                    "additionalProperties": false
+                  },
                   "done_when": {
                     "type": "string",
                     "minLength": 1

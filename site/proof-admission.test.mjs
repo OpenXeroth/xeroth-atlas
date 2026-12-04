@@ -25,3 +25,17 @@ test("only the pinned mission, exact files and two expected kernels can clear a 
  await assert.rejects(receiveProof(env,{...payload,revision:"d".repeat(64)}),{status:409});
  db.close();
 });
+
+test("mission-defined targets pin exact source, qualified name and installed profile",async()=>{
+  const {fixedTheorem,comparatorFor}=await import("./mission-theorem.mjs");
+  const source="import Std.Tactic\ntheorem Custom.claim (n : Nat) : 2*n=n+n := by sorry\n";
+  const fixed=await fixedTheorem("Custom.claim",source,"standard");
+  const bound=await comparatorFor(fixed);
+  assert.equal(bound.challenge_sha256,fixed.sha256);
+  assert.equal(bound.theorem,"Custom.claim");
+  const reference=await comparatorFor(await fixedTheorem(receipt.theorem,source,"standard"));
+  assert.equal(reference.config_sha256,receipt.config_sha256);
+  await assert.rejects(comparatorFor({...fixed,source:source+" "}),{status:409});
+  await assert.rejects(comparatorFor({...fixed,toolchain_image:"untrusted"}),{status:409});
+  await assert.rejects(fixedTheorem("a bad name",source,"standard"));
+});

@@ -1,3 +1,4 @@
+import { fixedTheorem } from "./mission-theorem.mjs";
 // Atlas missions. A mission is a published research question (record kind
 // "question") with milestones. Anyone signed in can propose one; the proposal
 // waits in the review queue until a reviewer, normally the Atlas mission
@@ -87,7 +88,7 @@ export function milestonesOf(q) {
   ];
 }
 
-function readMilestones(d) {
+async function readMilestones(d) {
   const out = [];
   for (let n = 1; n <= MAX_MILESTONES; n++) {
     const title = (d["milestone" + n + "_title"] || "").trim();
@@ -105,7 +106,16 @@ function readMilestones(d) {
     const after = String(d["milestone" + n + "_after"] || "")
       .split(/[\s,]+/)
       .filter(Boolean);
+    const prefix="milestone"+n;
+    const source=d[prefix+"_challenge"] || "";
+    const theorem=(d[prefix+"_theorem"]||"").trim();
+    let fixed;
+    if(source || theorem) {
+      insist(evidence.includes("lean_proof"),"A fixed Lean statement requires lean_proof as an evidence kind");
+      fixed=await fixedTheorem(theorem,source,d[prefix+"_profile"] || "standard");
+    }
     out.push({
+      ...(fixed ? {formal_challenge:fixed} : {}),
       id: "m" + (out.length + 1),
       source: n,
       title: words(title, "milestone title", 180),
@@ -256,7 +266,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
         2000,
       ),
     },
-    milestones: readMilestones(d),
+    milestones: await readMilestones(d),
     assistance: words(d.assistance, "assistance", 1500),
   };
 }
@@ -749,6 +759,13 @@ export function missionPage(m, a) {
               ? " · start after " + esc(x.depends_on.join(", "))
               : "") +
             "</p>" +
+            (x.formal_challenge
+              ? "<details><summary>Exact Lean theorem for this milestone</summary><pre>" +
+                esc(x.formal_challenge.source) + "</pre><p>Theorem <code>" +
+                esc(x.formal_challenge.theorem) + "</code></p><p>Statement SHA-256 <code>" +
+                esc(x.formal_challenge.sha256) + "</code></p><p>Toolchain <code>" +
+                esc(x.formal_challenge.toolchain_image) + "</code></p></details>"
+              : "") +
             (x.accepted_evidence.length
               ? "<ul>" +
                 x.accepted_evidence
@@ -965,7 +982,11 @@ export function proposePage(a, anchor) {
               '_done"></textarea></label>' +
               '<label>Start after milestones (optional, for example 1, 2)<input name="milestone' +
               n +
-              '_after"></label></fieldset>'
+              '_after"></label>' +
+              '<details><summary>Fix a Lean theorem for this milestone</summary><p>The statement and environment become part of the reviewed mission. Submit the proof separately.</p>'+
+              '<label>Fully qualified theorem name<input name="milestone'+n+'_theorem"></label>'+
+              '<label>Environment<select name="milestone'+n+'_profile"><option value="standard">Lean standard library</option><option value="mathlib">Lean with Mathlib</option></select></label>'+
+              '<label>Fixed Lean source, including imports and a theorem ending in by sorry<textarea name="milestone'+n+'_challenge" maxlength="16384"></textarea></label></details></fieldset>'
             );
           }).join("") +
           textField("deliverable", "What the finished mission produces") +
