@@ -62,6 +62,7 @@ import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
+import {accountEmail} from "./account-email.mjs";
 import {passkeys} from "./passkeys.mjs";
 import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
 import { account, action } from "./desk.mjs";
@@ -271,6 +272,7 @@ async function site(req, env, ctx) {
     await flush(env);
     return json(await cp());
   }
+  if (p==="/account/email" || p.startsWith("/account/email/")) return accountEmail(req,env);
   if (p==="/account/passkeys" || p.startsWith("/account/passkeys/")) return passkeys(req,env,await account(req,env));
   if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
   if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
@@ -983,7 +985,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Contribute",
-        login(sp.get("record") || "") +
+        login(sp.get("record") || "") + (env.ATLAS_EMAIL_AUTH_KEY ? link("/account/email","Register with email and a passkey") : "") +
           "<p>" +
           link(
             "/history/review-desk",

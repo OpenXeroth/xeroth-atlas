@@ -1,5 +1,6 @@
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
 import {all,first,insist,sha,sql,words} from "./record.mjs";
+import {emailEnrolment,createEmailAccount} from "./account-email.mjs";
 import {esc,heading,link,page} from "./views.mjs";
 
 const tables=[
@@ -61,9 +62,11 @@ async function finish(req,env,a,input){
     const label=words(input.label||"Passkey","device label",100);
     const v=await verifyRegistrationResponse(expected).catch(()=>null);insist(v?.verified && v.registrationInfo,"Passkey registration failed",403);
     const k=v.registrationInfo.credential;
-    const [write]=await env.DB.batch([sql(env,`INSERT INTO account_passkeys(id,owner,rp,label,public_key,counter,created)
+    const create=a.enrolment ? createEmailAccount(env,a,usable,args) : [];
+    const results=await env.DB.batch([...create,sql(env,`INSERT INTO account_passkeys(id,owner,rp,label,public_key,counter,created)
       SELECT ?,?,?,?,?,?,unixepoch() WHERE EXISTS(${usable}) ON CONFLICT(id) DO NOTHING`,k.id,a.id,rpID,label,to64(k.publicKey),k.counter,...args),used]);
-    insist(write.meta.changes,"Passkey already registered or interaction expired",409);
+    insist(results[create.length].meta.changes,"Passkey already registered or interaction expired",409);
+    if(a.enrolment) headers.append("set-cookie",cookie("__Host-atlas_enrol","",0));
     return Response.json({enrolled:true},{headers});
   }
   const k=await first(env,`SELECT k.* FROM account_passkeys k JOIN desk_accounts a ON a.id=k.owner WHERE k.id=? AND k.rp=? AND k.revoked IS NULL AND a.disabled=0`,input.response.id,rpID);
@@ -87,10 +90,11 @@ export async function passkeys(req,env,a){
   const {origin,hostname,pathname}=new URL(req.url);
   insist(origin===env.NATIVE_ORIGIN,"Use the configured Atlas hostname",403);
   await prepare(env);
+  if(!a)a=await emailEnrolment(req,env);
   if(req.method==="GET" && pathname==="/account/passkeys"){
     const rows=a?await all(env,"SELECT id,label FROM account_passkeys WHERE owner=? AND rp=? AND revoked IS NULL ORDER BY created",a.id,hostname):[];
     return page("Atlas passkeys",heading("Atlas passkeys")+
-      (a?"<p>Signed in as "+esc(a.credit)+". Keep your personal recovery key somewhere private.</p>"+
+      (a?(a.enrolment?"<p>Email verified. Add a passkey for "+esc(a.credit)+", then use it to sign in.</p>":"<p>Signed in as "+esc(a.credit)+".</p>")+
         '<label>Device name<input id="device" maxlength=100 value="My passkey"></label><button data-op="enroll">Add a passkey</button>'+
         rows.map(r=>"<p>"+esc(r.label)+' <button data-revoke="'+esc(r.id)+'">Revoke</button></p>').join(""):"<p>Use a passkey already registered to your Atlas account.</p>")+
       '<button data-op="signin">Sign in with a passkey</button>'+(a?'<button data-op="signout">Sign out</button>':'')+
@@ -107,7 +111,7 @@ export async function passkeys(req,env,a){
   if(pathname==="/account/passkeys/revoke"){personal(a);const changed=await sql(env,"UPDATE account_passkeys SET revoked=unixepoch() WHERE owner=? AND id=? AND rp=?",a.id,data.id,hostname).run();insist(changed.meta.changes,"Unknown passkey",404);return Response.json({revoked:true},{headers:{"cache-control":"no-store"}});}
   if(pathname==="/account/passkeys/signout"){
     const token=readCookie(req,"__Host-atlas_session");if(token)await sql(env,"DELETE FROM passkey_sessions WHERE digest=?",await sha(token)).run();
-    const headers=new Headers({"cache-control":"no-store"});for(const name of ["atlas_key","__Host-atlas_session","__Host-atlas_flow"])headers.append("set-cookie",cookie(name,"",0));
+    const headers=new Headers({"cache-control":"no-store"});for(const name of ["atlas_key","__Host-atlas_session","__Host-atlas_flow","__Host-atlas_enrol"])headers.append("set-cookie",cookie(name,"",0));
     return Response.json({signed_out:true},{headers});
   }
   insist(false,"Unknown passkey operation",404);
