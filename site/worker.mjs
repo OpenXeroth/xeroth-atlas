@@ -1,3 +1,4 @@
+import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveProof } from "./proof-admission.mjs";
 import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
@@ -372,6 +373,7 @@ async function site(req, env, ctx) {
       });
     return missionsPage(list, sp, result.next ? next : null);
   }
+  if (p === "/api/v1/task-pack") return json(await readMilestonePack(env,Object.fromEntries(sp)));
   if (p === "/missions/propose") {
     const a = await account(req, env);
     const anchor = sp.get("record")

@@ -1,0 +1,50 @@
+import { query } from "./api.mjs";
+import { milestonesOf } from "./missions.mjs";
+import { canonical, hex, insist, pin, sha } from "./record.mjs";
+
+const guidance = {
+  lean_proof: "Submit Lean source proving the exact fixed theorem in the specified environment. Include all premises. An unrelated theorem with the same name fails.",
+  counterexample: "Give the instance, check each stated premise and show which conclusion fails.",
+  calculation: "Give the computation, units, conventions, output and printed value. Preserve the printed precision. Attach an exact numerical check when the method applies.",
+  literature_search: "List the queries, indexes, search dates, source versions and the closest prior result. State the limits of coverage.",
+  argument: "State the assumptions and each inference needed to reach the conclusion. Identify the step that would fail if an assumption were removed.",
+  dataset_reference: "Cite the external version, checksum if known, access conditions, relevant subset and measurement limitations. Keep the observations at the source.",
+  experiment: "Link the prediction dated before the experiment. Give the protocol, conditions, result and uncertainty, including unsuccessful runs.",
+  source_reading: "Quote the exact passage with its position in the named source version. Record conditions, definitions, units and regime.",
+};
+const obstacles = {
+  ambiguous_source: "Give the exact passage and two distinct statements consistent with its wording.",
+  missing_premise: "Name the missing condition, quote the relevant passage and document searches of the paper and its cited sources.",
+  missing_library: "State the missing definition or lemma and list reproducible searches of the Lean library and Atlas.",
+  missing_material: "Identify the required code or data release and the exact locations searched.",
+  resource_limit: "Retain the run log showing which published resource limit was reached.",
+};
+
+export async function milestonePack(target, milestoneID, kind) {
+  insist(target?.kind === "question", "Task packs require a mission revision", 404);
+  const m=milestonesOf(target).find(x=>x.id===milestoneID);
+  insist(m && m.evidence.includes(kind) && Object.hasOwn(guidance,kind), "Unknown evidence kind for this milestone", 404);
+  const proof=kind==="lean_proof";
+  const pack = {
+    version:"atlas.milestone-pack/1", task_type:proof?10:25, target:pin(target), milestone:m.id, evidence_kind:kind,
+    title:m.title, task:m.task, completion_test:m.done_when, instructions:guidance[kind],
+    sources:target.content.sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
+    fixed_theorem:proof ? m.formal_challenge||null : null,
+    output_schema:{type:"object",required:["target","revision","milestone","evidence_kind","finding","method","limits","next","title","evidence","locator","assistance","pack_sha256"],
+      ...(proof ? {anyOf:Array.from({length:6},(_,i)=>({required:["attachment"+(i+1)+"_purpose","attachment"+(i+1)+"_text"],properties:{["attachment"+(i+1)+"_purpose"]:{const:"proof"},["attachment"+(i+1)+"_text"]:{type:"string",minLength:1}}}))}:{}),
+      properties:{pack_sha256:{type:"string",pattern:"^[a-f0-9]{64}$"},target:{const:target.id},revision:{const:target.revision},milestone:{const:m.id},evidence_kind:{const:kind}}},
+    checks:["Atlas matches the mission revision, milestone, evidence kind and task pack digest.",
+      ...(proof?["An authenticated executor compares the submitted proof against the published target with Lean and Nanoda. Both must pass."]:[]),
+      "Two assigned field-qualified reviewers seal their reports. A disagreement requires senior adjudication.",
+      "The first accepted completion occupies this milestone."],
+    submit:{preview:"/actions/preview",confirm:"/actions/submit"},
+  };
+  return {sha256:await sha(canonical(pack)),body:pack};
+}
+
+export async function readMilestonePack(env, fields) {
+  insist(typeof fields.record==="string" && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(fields.record) && hex(fields.revision),"Supply a mission and its full revision");
+  const {record}=await query(env,"records/"+encodeURIComponent(fields.record)+"/revisions/"+fields.revision,new URLSearchParams());
+  insist(record?.revision===fields.revision,"The fixed mission revision is unavailable",404);
+  return milestonePack(record,fields.milestone,fields.evidence_kind);
+}

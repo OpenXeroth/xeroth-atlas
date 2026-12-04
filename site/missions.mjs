@@ -759,6 +759,7 @@ export function missionPage(m, a) {
               ? " · start after " + esc(x.depends_on.join(", "))
               : "") +
             "</p>" +
+            "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Task pack for "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
             (x.formal_challenge
               ? "<details><summary>Exact Lean theorem for this milestone</summary><pre>" +
                 esc(x.formal_challenge.source) + "</pre><p>Theorem <code>" +

@@ -1,3 +1,4 @@
+import { milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { requiredProof } from "./proof-admission.mjs";
@@ -226,7 +227,13 @@ async function prepared(env, d, a) {
       fields.mode === "investigation",
       "Submit milestone evidence as an investigation",
     );
-    fields.milestone = milestone;
+    const pack = await milestonePack(target,milestone.id,milestone.evidence_kind);
+    insist(!d.pack_sha256 || d.pack_sha256===pack.sha256,"The fixed task pack differs from this submission",409);
+    if(milestone.evidence_kind==="lean_proof")
+      insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
+    fields.milestone = {...milestone,pack};
+  } else {
+    insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
   return { target, fields, files };
 }

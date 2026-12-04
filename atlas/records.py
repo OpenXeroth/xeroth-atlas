@@ -114,6 +114,24 @@ def validate(r):
             or re.search(r"(?m)^(?:\s*[-+\d.eE]+[,\t]){2,}\s*[-+\d.eE]+\s*$", body)
         ):
             raise ValueError("Put numerical collections in an external archive")
+    milestone = r["content"].get("milestone", {})
+    if "pack" in milestone:
+        snapshot = milestone["pack"]
+        packed = snapshot["body"]
+        target = packed.get("target")
+        if (
+            packed.get("version") != "atlas.milestone-pack/1"
+            or digest(canonical(packed)) != snapshot["sha256"]
+            or packed.get("milestone") != milestone["id"]
+            or packed.get("evidence_kind") != milestone["evidence_kind"]
+            or not isinstance(target, dict)
+            or not any(
+                edge["type"] in ("explores", "answers")
+                and {k: edge[k] for k in ("id", "revision")} == target
+                for edge in r["content"]["relations"]
+            )
+        ):
+            raise ValueError("Milestone task pack differs from its fixed inputs")
     for s in r["content"]["sources"] + r["content"]["artifacts"]:
         parts = urlsplit(s["url"])
         if not parts.hostname or parts.username or parts.password:

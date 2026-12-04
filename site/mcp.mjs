@@ -1,3 +1,4 @@
+import { readMilestonePack } from "./milestone-pack.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { cloud } from "./cloud-collections.mjs";
@@ -189,6 +190,14 @@ export async function mcp(req, env) {
         };
       },
     );
+  server.registerTool("get_milestone_task_pack",{
+    description:"Read the instructions, fixed inputs, output schema and checks for a specific published mission revision and milestone.",
+    inputSchema:{record:id,revision:z.string().regex(/^[a-f0-9]{64}$/),milestone:z.string().regex(/^m[1-9][0-9]?$/),evidence_kind:id},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
+  },async args=>{
+    const value=await readMilestonePack(env,args);
+    return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("check_fisher_exact",{
     description:"Return the exact conditional Fisher probability and check a printed probability or inequality from a 2 by 2 table of independent observations.",
     inputSchema:{table:z.tuple([z.tuple([z.number().int().nonnegative(),z.number().int().nonnegative()]),z.tuple([z.number().int().nonnegative(),z.number().int().nonnegative()])]),
