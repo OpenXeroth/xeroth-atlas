@@ -45,6 +45,17 @@ export async function privateDrawPage(env,account,params){
   return {results,next:rows.length>limit?results.at(-1).id:null,reciprocal_check:env.REVIEW_PAIR_POLICY ? JSON.parse(env.REVIEW_PAIR_POLICY).version : null};
 }
 
+export async function pendingPairAudits(env,account,after=0){
+  insist(account?.role==="editor","Editor account required",403);
+  insist(Number.isSafeInteger(after) && after>=0,"Invalid audit cursor",400);
+  const rows=await all(env,`SELECT h.rowid AS sequence,h.first,h.second,h.month,h.held_at,
+      (SELECT count(*) FROM referee_pair_certificate_audits t WHERE t.first=h.first AND t.second=h.second) AS certificates,
+      (SELECT count(*) FROM referee_pair_audit_findings f WHERE f.first=h.first AND f.second=h.second) AS checked
+    FROM referee_pair_holds h WHERE h.rowid>? ORDER BY h.rowid LIMIT 26`,after);
+  const results=rows.slice(0,25);
+  return {results,next:rows.length>25?results.at(-1).sequence:null};
+}
+
 export async function pairHistory(env,author,reviewer,month){
   const rows=await all(env,`SELECT json_array_length(roster.members) AS pool,json_array_length(d.picks) AS seats,
     EXISTS(SELECT 1 FROM json_each(d.picks) WHERE value=?) AS selected,

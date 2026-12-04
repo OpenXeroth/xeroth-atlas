@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {DatabaseSync} from "node:sqlite";
 import {drawRounds,prepareRounds,sealReview} from "./referee-round.mjs";
-import {editorPairHistory,privateDrawPage,recordPairAudit} from "./referee-draws.mjs";
+import {editorPairHistory,privateDrawPage,recordPairAudit,pendingPairAudits} from "./referee-draws.mjs";
 
 test("Private draws distinguish forced meetings from unlikely reciprocal approvals and preserve the certificate for audit",async()=>{
   const db=new DatabaseSync(":memory:");
@@ -53,8 +53,10 @@ test("Private draws distinguish forced meetings from unlikely reciprocal approva
   await assert.rejects(privateDrawPage(env,{id:"a",role:"reviewer"},new URLSearchParams()),{status:403});
   const form={first:"a",second:"b",contribution:cert,revision:"1".repeat(64),outcome:"supported",evidence:"The fixed record and independent calculation agree."};
   await assert.rejects(recordPairAudit(env,editor,{...form,revision:"0".repeat(64)}),{status:409});
+  const inbox=await pendingPairAudits(env,editor);assert.equal(inbox.results.length,1);assert.equal(inbox.results[0].checked,0);
   const checked=await recordPairAudit(env,editor,form);assert.deepEqual(await recordPairAudit(env,editor,form),checked);
   await assert.rejects(recordPairAudit(env,editor,{...form,outcome:"requires_correction"}),{status:409});
   assert.equal((await editorPairHistory(env,editor,params)).certificate_audits[0].disposition.outcome,"supported");
+  assert.equal((await pendingPairAudits(env,editor)).results[0].checked,1);
   db.close();
 });
