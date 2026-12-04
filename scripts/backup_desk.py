@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atlas.records import digest  # noqa: E402
 from native_operator import call  # noqa: E402
+from cloud_private_recovery import writer_sql  # noqa: E402
 
 TABLES = "publications revisions heads relations aliases observations desk_accounts drafts assessments followers mission_requests watch_attempts stewardship linked_targets draft_versions draft_handoffs".split()
 
@@ -35,35 +36,9 @@ def backup(config, destination=None):
             == "active"
         ):
             snap = call(config, "backup")
-            native_tables = TABLES + [
-                t
-                for t in ("native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates")
-                if t in snap["data"]
-            ]
-            if set(snap["data"]) != set(native_tables):
-                raise ValueError("Unexpected native writer tables")
-            copy = sqlite3.connect(":memory:")
-            for item in snap["schema"]:
-                if item["type"] == "table":
-                    copy.execute(item["sql"])
-            for table in native_tables:
-                for row in snap["data"][table]:
-                    cols = list(row)
-                    copy.execute(
-                        "INSERT INTO "
-                        + table
-                        + " ("
-                        + ",".join(cols)
-                        + ") VALUES ("
-                        + ",".join("?" for _ in cols)
-                        + ")",
-                        list(row.values()),
-                    )
-            for item in snap["schema"]:
-                if item["type"] != "table":
-                    copy.execute(item["sql"])
-            sql.write_text("\n".join(copy.iterdump()))
-            copy.close()
+            if not set(TABLES).issubset(snap["data"]):
+                raise ValueError("Incomplete writer snapshot")
+            sql.write_bytes(gzip.decompress(writer_sql(snap)))
         else:
             subprocess.run(
                 [
@@ -85,17 +60,6 @@ def backup(config, destination=None):
         data = sql.read_bytes()
         check = sqlite3.connect(":memory:")
         check.executescript(data.decode())
-        if (
-            {
-                r[0]
-                for r in check.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                )
-            }
-            - set(TABLES)
-            - {"sqlite_sequence", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates"}
-        ):
-            raise ValueError("Unexpected table")
         if (
             list(check.execute("pragma foreign_key_check"))
             or check.execute("pragma integrity_check").fetchone()[0] != "ok"

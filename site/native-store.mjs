@@ -1,3 +1,4 @@
+import { immutable } from "./publication.mjs";
 import { registerControl } from "./review-controls.mjs";
 import { appointField } from "./contribution-certificates.mjs";
 import { appointSenior } from "./senior-review.mjs";
@@ -77,11 +78,12 @@ export class AtlasWriter extends DurableObject {
   initialize(source) {
     const db = this.ctx.storage.sql;
     if (
-      db.exec("SELECT 1 FROM sqlite_master WHERE name='publications'").toArray()
+      db.exec(objects).toArray()
         .length
     )
       return;
     this.ctx.storage.transactionSync(() => {
+      db.exec("PRAGMA defer_foreign_keys=ON");
       for (const ddl of source.schema.filter((x) => x.type === "table"))
         db.exec(ddl.sql);
       for (const table of Object.keys(source.data))
@@ -151,6 +153,27 @@ export async function manage(req, env, operation) {
     403,
   );
   const obj = writer(env);
+  if (operation === "restore" || operation.startsWith("restore-file/")) {
+    insist(env.NATIVE_STATE === "frozen" && env.NATIVE_IMPORT === "enabled",
+      "Recovery import is closed", 409);
+    if (operation === "restore") {
+      const {snapshot, digest} = await req.json();
+      insist(await sha(canonical(snapshot)) === digest, "Recovery snapshot digest differs", 409);
+      await obj.initialize(snapshot);
+      insist(await sha(canonical(await obj.snapshot())) === digest, "Destination writer differs", 409);
+      return {digest};
+    }
+    const match = /^restore-file\/([a-zA-Z0-9_-]{1,128})\/([a-f0-9]{64})$/.exec(operation);
+    insist(match, "Invalid recovery object", 400);
+    const [,owner,hash] = match;
+    const bytes = await req.arrayBuffer();
+    insist(await sha(bytes) === hash, "Recovery evidence differs", 409);
+    const key = "drafts/" + owner + "/" + hash;
+    await immutable(env.STAGING, key, bytes);
+    const saved = await env.STAGING.get(key);
+    insist(saved && await sha(await saved.arrayBuffer()) === hash, "Stored recovery evidence differs", 409);
+    return {digest:hash};
+  }
   if (operation === "migrate") {
     insist(
       env.NATIVE_STATE === "frozen",
