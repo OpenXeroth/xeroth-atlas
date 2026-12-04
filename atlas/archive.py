@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .explanation import verify_explanation
 from .printed_number import verify_reproduction
 from .source_claims import verify_reading
 from .gaps import verify_gap, verify_resolution
@@ -375,10 +376,10 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if "printed_number" in r["content"]):
+                for reproduction in (r for r in records if "printed_number" in r["content"] or "explanation" in r["content"]):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
-                        raise ValueError("A printed-number reproduction needs one distinct entitlement")
+                        raise ValueError("This contribution needs one distinct entitlement")
                 for result in (r for r in records if any(k in r["content"] for k in ("source_claim","reading_gap"))):
                     content = result["content"]
                     kinds = [k for k in ("source_claim","reading_gap") if k in content]
@@ -458,6 +459,8 @@ def restore(store, path, release=None):
                     if opening is not None:
                         verify_proof_opening(opening, result["mission"]["milestones"])
                     calculation = round_.get("calculation_replay")
+                    if "explanation" in result:
+                        verify_explanation(db, result, round_, acceptance, records)
                     if "printed_number" in result:
                         if calculation is None:
                             raise ValueError("Missing printed-number run")

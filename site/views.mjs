@@ -247,6 +247,9 @@ export function showRecord(v) {
           "Read the editorial decision",
         )
       : "") +
+    (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
+      link("/records/"+url(c.explanation.target.id)+"/revisions/"+c.explanation.target.revision,"Read the source revision")+
+      "<ol>"+c.explanation.anchors.map(a=>"<li><p>"+esc(a.paragraph)+"</p><blockquote>"+esc(a.quote)+"</blockquote><p>"+esc(a.field)+", byte "+a.offset+"</p></li>").join("")+"</ol>" : "")+
     (c.gap_resolution ? "<h2>"+(c.gap_resolution.outcome==="refuted"?"Earlier gap refuted":"Earlier gap resolved")+"</h2><p>"+esc(c.gap_resolution.explanation)+"</p>"+
       link("/records/"+url(c.gap_resolution.gap.id),"Original gap")+" · "+link(c.gap_resolution.source,"Resolution evidence") : "")+
     (v.gap_resolutions?.length ? "<h2>Subsequent decisions</h2><ul>"+v.gap_resolutions.map(x=>"<li>"+(x.outcome==="refuted"?"Refuted · ":"Resolved · ")+entry(x.id,x.title)+"</li>").join("")+"</ul>" : "")+
@@ -414,6 +417,7 @@ export function showRecord(v) {
     " · " +
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
+    link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
     (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+
     link("/contribute?record=" + url(r.id), "Contribute a finding") +
     (!v.snapshot && !v.corpus_url

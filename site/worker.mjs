@@ -1,3 +1,4 @@
+import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
 import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
@@ -287,6 +288,7 @@ async function site(req, env, ctx) {
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await listSourceClaims(env,new URL(req.url).searchParams));
   }
+  if(p==="/api/v1/task-packs/explanation" && ["GET","HEAD"].includes(req.method))return Response.json(await explanationPack());
   if(p==="/api/v1/task-packs/printed-number" && ["GET","HEAD"].includes(req.method))return Response.json(await printedNumberPack());
   if(p==="/api/v1/task-packs/source-claim"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
@@ -1130,11 +1132,17 @@ async function site(req, env, ctx) {
             field("reading_search","Where you searched and what you found",true,old.reading_gap?.search||"",false)+
             field("reading_limit","What the available material leaves unresolved",true,old.reading_gap?.limit||"",false)+
             '<p>Attach a verified passage from the figure caption or symbol’s use below.</p></details>'+
+            (r ? '<details'+(old.explanation || sp.get("task_type")==="30"?' open':'')+'><summary>Explain this record in plain English</summary><label><input type="radio" name="task_type" value="30"'+(old.explanation || sp.get("task_type")==="30"?' checked':'')+'> Submit an explanation of this revision</label>'+
+              hidden("explanation_pack",(await explanationPack()).sha256)+
+              (r.content.field?"":field("explanation_field","Field for review",false,old.field||"",false))+
+              '<p>In the finding above, use one paragraph per line. For each paragraph, give the source field and an exact extract on the corresponding line below. Separate the field and extract with |.</p>'+
+              '<details><summary>Read the source revision</summary>'+pre(Object.fromEntries((await explanationPack()).body.fields.filter(key=>typeof r.content[key]==="string").map(key=>[key,r.content[key]])))+'</details>'+
+              field("explanation_sources","Source field and extract for each paragraph",true,old.explanation?.anchors.map(a=>a.field+" | "+a.quote).join("\n")||"",false)+'</details>' : "")+
             (r?.content?.source_claim ? '<details'+(old.printed_number || sp.get("task_type")==="14"?' open':'')+'><summary>Reproduce a printed number</summary><label><input type="radio" name="task_type" value="14"'+(old.printed_number || sp.get("task_type")==="14"?' checked':'')+'> Submit a reproduction of this exact claim</label>'+
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !old.printed_number && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !(r && sp.get("task_type")==="30") && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1324,6 +1332,9 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
+                        field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+
+                        field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
                       (a.role==="reviewer" && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
                       (a.role==="reviewer" && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+

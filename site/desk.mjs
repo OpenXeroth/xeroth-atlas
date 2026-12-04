@@ -1,5 +1,6 @@
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
+import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
@@ -77,7 +78,11 @@ const status = {
   review: "editorially_reviewed",
   novelty: "not_assessed",
 };
-async function resolveTarget(env, id, revision) {
+async function resolveTarget(env, id, revision, historical = false) {
+  if (historical) {
+    const row=await first(env,"SELECT r.body FROM revisions r JOIN publications p ON p.seq=r.seq WHERE r.id=? AND r.revision=? AND p.archived=1",id,revision);
+    if(row)return {record:JSON.parse(row.body),imports:[]};
+  }
   const head = await first(
     env,
     "SELECT r.body FROM revisions r JOIN heads USING(id,revision) WHERE id=?",
@@ -166,7 +171,7 @@ async function citedSource(source, locator) {
   });
 }
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision);
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -192,7 +197,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision)).record;
+    : (await resolveTarget(env, d.target, d.revision, d.task_type==="30")).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -220,7 +225,11 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","14"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","14","30"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="30"){
+    fields.field ||= words(d.explanation_field,"field for review",120);
+    fields.explanation=await prepareExplanation(env,d,target,fields);
+  }
   const reproduction=await printedNumber(env,d,target,fields);
   if(reproduction)fields.printed_number=reproduction;
   const reading=await readingGap(env,d,fields);
@@ -761,6 +770,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).printed_number ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
       ...(calculation ? {calculation_sha256:calculation.digest} : {}),
       ...(independence ? {independence} : {}),
@@ -886,6 +896,14 @@ export async function action(req, env, path, d, ctx) {
       round.prior_search_confirmed=true;
     }
     round.proof_opening=opening;
+  }
+  const writeExplanation=await explanationAward(env,f.explanation);
+  if(f.explanation){
+    round.explanation_reviews=evidenceReports.map((report,i)=>{
+      const test=report.explanation_test;
+      insist(test?.sha256===f.explanation.sha256 && test.comparisons.length===f.explanation.anchors.length,"Each referee must check every paragraph of this explanation",409);
+      return {commitment:i<2?reports[i].commitment:senior.id,...test};
+    });
   }
   const writeReproduction=await reproductionAward(env,f);
   const writeReading=f.reading_gap ? await acceptReadingGap(env,draft,f.reading_gap,adjudicated?senior:null) : null;
@@ -1027,6 +1045,7 @@ export async function action(req, env, path, d, ctx) {
       limits: f.limits,
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
+      ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
       ...(f.source_claim ? {source_claim:f.source_claim} : {}),
@@ -1140,6 +1159,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeExplanation ? [writeExplanation(p)] : []),
       ...(writeReproduction ? [writeReproduction(p)] : []),
       ...(writeReading ? [writeReading(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
