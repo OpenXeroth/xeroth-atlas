@@ -1,8 +1,9 @@
+import {prepareDraws,preparePairHolds,noPairHold,checkReciprocalPair} from "./referee-draws.mjs";
 import {installStandingRelease,suspendedSeat} from "./review-standing.mjs";
 import {partiesTable} from "./gap-resolution.mjs";
 import {returnGateTable} from "./technical-return.mjs";
 import { recusals } from "./review-recusal.mjs";
-import { canonical, first, insist, sha, sql } from "./record.mjs";
+import { all, canonical, first, insist, sha, sql } from "./record.mjs";
 
 import { identityMode, prepareCertificates } from "./contribution-certificates.mjs";
 import { prepareControls, scoreControls } from "./review-controls.mjs";
@@ -38,6 +39,9 @@ export async function prepareRounds(env) {
   await prepareControls(env);
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await prepareCertificates(env);
+  await preparePairHolds(env);
+  await prepareDraws(env);
   await installStandingRelease(env);
 }
 
@@ -46,21 +50,19 @@ export async function drawRounds(env, draft = null) {
   await prepareRounds(env);
   const mode = identityMode(env);
   if (!mode) return;
-  await prepareCertificates(env);
   await sql(env, `WITH vacancies AS MATERIALIZED (
-    SELECT d.id,d.nonce,d.owner,d.proposal,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
+    SELECT d.id,d.nonce,d.owner,d.proposal,trim(COALESCE(NULLIF(json_extract(d.proposal,'$.field'),''),
+      (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
+       AND v.revision=json_extract(d.proposal,'$.target.revision')))) AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
     FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
     WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
     GROUP BY d.id,d.nonce HAVING COUNT(r.seat)<2
-  ), draws AS MATERIALIZED (
-    SELECT d.id,d.nonce,d.filled,d.occupied,(SELECT json_group_array(id) FROM (
+  ), pools AS MATERIALIZED (
+    SELECT d.id,d.nonce,d.owner,d.field,d.filled,d.occupied,(SELECT json_group_array(id) FROM (
       SELECT a.id FROM desk_accounts a
         JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
-        JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=trim(COALESCE(
-          NULLIF(json_extract(d.proposal,'$.field'),''),
-          (SELECT json_extract(v.body,'$.content.field') FROM revisions v
-           WHERE v.id=json_extract(d.proposal,'$.target.id') AND v.revision=json_extract(d.proposal,'$.target.revision'))))
-        WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner
+        JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=d.field
+        WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner AND ${noPairHold("d.owner","a.id")}
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce AND c.field<>f.field)
@@ -71,14 +73,16 @@ export async function drawRounds(env, draft = null) {
         AND NOT EXISTS (SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce AND r.reviewer=a.id)
         AND a.id<>? AND NOT EXISTS (SELECT 1 FROM assessments s
           WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND s.reviewer=a.id)
-      ORDER BY random() LIMIT 2)) AS picks
-    FROM vacancies d)
-    INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at)
-    SELECT chosen.id,chosen.nonce,CASE chosen.filled WHEN 1 THEN 1-chosen.occupied ELSE j.key END,
-      j.value,strftime('%Y-%m-%dT%H:%M:%fZ','now')
-    FROM (SELECT * FROM draws WHERE json_array_length(picks)>=2-filled LIMIT 32) chosen
-    JOIN json_each(chosen.picks) j ON j.key<2-chosen.filled`,
-    draft, draft, mode, env.MISSION_READER_ACCOUNT || "").run();
+      ORDER BY a.id)) AS members
+    FROM vacancies d), ready AS MATERIALIZED (
+      SELECT * FROM pools WHERE json_array_length(members)>=2-filled ORDER BY id LIMIT 32)
+    INSERT INTO referee_draw_input(draft,revision,owner,field,mode,members,picks,previous_seat)
+    SELECT d.id,d.nonce,d.owner,d.field,?,d.members,
+      (SELECT json_group_array(value) FROM json_each((
+        SELECT json_group_array(value) FROM (SELECT value FROM json_each(d.members) ORDER BY random() LIMIT 2)
+      )) WHERE key<2-d.filled),
+      d.occupied FROM ready d`,
+    draft, draft, mode, env.MISSION_READER_ACCOUNT || "", mode).run();
 }
 
 export async function assigned(env, id, nonce, account) {
@@ -120,5 +124,9 @@ export async function sealReview(env, draft, account, fields, verdict) {
   const stored = results.at(-1).results[0];
   insist(stored?.commitment, "The revision or referee appointment changed", 409);
   insist(stored.body === body, "Your verdict is already sealed for this revision", 409);
+  if(env.REVIEW_PAIR_POLICY){
+    const peers=await all(env,"SELECT reviewer FROM referee_assignments WHERE draft=? AND revision=? AND commitment IS NOT NULL",draft.id,draft.nonce);
+    if(peers.length===2)for(const peer of peers)await checkReciprocalPair(env,draft,peer.reviewer);
+  }
   return {data: {assessment: stored.commitment, status: stored.status}};
 }

@@ -1,3 +1,4 @@
+import {pairHolds,noPairHold} from "./referee-draws.mjs";
 import {suspendedSeat} from "./review-standing.mjs";
 import {partiesTable} from "./gap-resolution.mjs";
 import { prepareCertificates } from "./contribution-certificates.mjs";
@@ -20,6 +21,7 @@ export async function appointSenior(env, appointment) {
   insist(mode === "live" || (mode === "test" && env.PREVIEW_KEY), "Verified referee identity required", 409);
   await prepareControls(env);
   await sql(env,seniorTable).run();
+  await sql(env,pairHolds).run();
   await sql(env,partiesTable).run();
   await prepareCertificates(env);
   await sql(env,recusals).run();
@@ -28,7 +30,7 @@ export async function appointSenior(env, appointment) {
     FROM drafts d JOIN desk_accounts a ON a.id=? AND a.role='reviewer' AND a.disabled=0
     JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
     JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=?
-    WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>?
+    WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>? AND ${noPairHold('d.owner','a.id')}
     AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
     AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
