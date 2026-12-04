@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { appointField, contributionAward, myCertificates, prepareCertificates } from "./contribution-certificates.mjs";
+
+test("only independently qualified work creates an entitlement for the submitting account",async()=>{
+  const db=new DatabaseSync(":memory:");
+  const env={STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"isolated owner fixture",DB:{
+    prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args), all:()=>({results:db.prepare(query).all(...args)}),run:()=>db.prepare(query).run(...args)};}};},
+    batch(stmts){db.exec("BEGIN");try{const results=stmts.map(s=>s.all());db.exec("COMMIT");return results;}catch(err){db.exec("ROLLBACK");throw err;}}
+  }};
+  db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,role,disabled);
+    CREATE TABLE publications(id PRIMARY KEY);
+    CREATE TABLE drafts(id PRIMARY KEY,nonce,owner,status,publication);
+    CREATE TABLE referee_assignments(draft,revision,reviewer,commitment,body);
+    CREATE TABLE senior_reviews(draft,revision,reviewer,commitment,body);
+    INSERT INTO desk_accounts VALUES ('author','contributor',0),('first','reviewer',0),('second','reviewer',0);
+    INSERT INTO publications VALUES ('publication');
+    INSERT INTO drafts VALUES ('draft','draft-revision','author','accepted','publication');
+    INSERT INTO referee_assignments VALUES ('draft','draft-revision','first','one','{"basis":"independent_person"}'),('draft','draft-revision','second','two','{"basis":"independent_person"}');`);
+  await prepareCertificates(env);
+  for(const reviewer of ["first","second"]){
+    const application={reviewer,field:"Optics",standing:"Recorded field qualification"};
+    await assert.rejects(appointField(env,application),{status:409});
+    db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES (?,'test',?,'now')").run(reviewer,reviewer);
+    await assert.rejects(appointField({...env,STRIPE_IDENTITY_MODE:"live"},application),{status:409});
+    await appointField(env,application);
+  }
+  const draft={id:"draft",nonce:"draft-revision"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
+  const author={id:"author",role:"contributor"};
+  async function publish(target=record,round={revision:draft.nonce}){await env.DB.batch((await contributionAward(env,draft,target,round))("publication"));}
+  await publish({...record,content:{field:"Chemistry"}});
+  await publish(record,null);
+  db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
+  await publish();
+  assert.deepEqual(await myCertificates(env,author),[]);
+  db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='first'");
+  await publish();
+  const [owed]=await myCertificates(env,author);
+  assert.equal(owed.revision,record.revision);
+  assert.equal(owed.mode,"test");
+  assert.deepEqual(await myCertificates(env,{id:"first",role:"reviewer"}),[]);
+  await assert.rejects(myCertificates(env,{id:"machine",role:"mission_reader"}),{status:401});
+  db.close();
+});
