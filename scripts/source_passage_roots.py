@@ -1,46 +1,129 @@
-"""Rebuild the passage registry from each publisher archive, verifying existing file pins."""
+"""Register or independently reproduce the exact TeX sources for passage receipts."""
 
+import argparse
+import fcntl
+import gzip
 import hashlib
 import io
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 import re
 import tarfile
-import urllib.request
+import tempfile
+from urllib.request import Request, urlopen
+
 from atlas.passages import merkle_levels
 
-repo = Path(__file__).resolve().parents[1]
-script = (repo / "site/assets/source-checks/replay.mjs").read_text()
-sources = json.loads(re.search(r"const sources = (\{.*?\});", script, re.S)[1])
-entries = {}
-for source in sources.values():
-    paper = source["paper"]
+REGISTRY = Path(__file__).resolve().parents[1] / "schemas/source-passages.json"
+PAPER = re.compile(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-z][a-z0-9.-]*/[0-9]{7})v[1-9][0-9]*")
+PACKED_LIMIT = 20_000_000
+TAR_LIMIT = 80_000_000
+FILE_LIMIT = 2_000_000
+
+
+def read_source(paper, filenames):
+    if not PAPER.fullmatch(paper):
+        raise ValueError("Supply an arXiv identifier ending in an explicit version such as v2")
+    for name in filenames:
+        path = PurePosixPath(name)
+        if path.is_absolute() or name != str(path) or ".." in path.parts or path.suffix.lower() != ".tex":
+            raise ValueError(f"Expected a relative TeX filename: {name}")
     url = "https://arxiv.org/src/" + paper
-    with urllib.request.urlopen(
-        urllib.request.Request(
-            url, headers={"User-Agent": "Atlas paper source verification"}
-        ),
-        timeout=90,
-    ) as stream:
-        data = stream.read(20_000_001)
-    assert (
-        len(data) <= 20_000_000
-        and hashlib.sha256(data).hexdigest() == source["archive"]
-    ), paper
-    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        members = {m.name.removeprefix("./"): m for m in archive if m.isfile()}
-        for filename, expected in source["files"].items():
-            member = members[filename]
-            assert member.size <= 2_000_000
-            raw = archive.extractfile(member).read()
-            assert hashlib.sha256(raw).hexdigest() == expected, filename
-            entries[expected] = {
-                "paper": paper,
-                "file": filename,
-                "archive_sha256": source["archive"],
-                "source": url,
-                "size": len(raw),
-                "root": merkle_levels(raw)[-1][0].hex(),
+    with urlopen(Request(url, headers={"User-Agent": "Atlas paper source verification"}), timeout=90) as response:
+        if response.geturl() != url:
+            raise ValueError("Source redirected away from the exact version requested")
+        packed = response.read(PACKED_LIMIT + 1)
+    if len(packed) > PACKED_LIMIT:
+        raise ValueError("Source archive exceeds download limit")
+    if packed.startswith(b"%PDF"):
+        raise ValueError("Publisher provides a PDF for this version. This checker requires original TeX")
+    raw = packed
+    if packed.startswith(b"\x1f\x8b"):
+        with gzip.GzipFile(fileobj=io.BytesIO(packed)) as zipped:
+            raw = zipped.read(TAR_LIMIT + 1)
+    if len(raw) > TAR_LIMIT:
+        raise ValueError("Expanded source archive exceeds size limit")
+    archive_digest = hashlib.sha256(packed).hexdigest()
+    entries = {}
+    wanted = set(filenames)
+    seen = set()
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+        for index, member in enumerate(archive):
+            if index >= 10000:
+                raise ValueError("Too many members in the source archive")
+            name = member.name.removeprefix("./")
+            if name not in wanted:
+                continue
+            if name in seen or not member.isreg() or member.issparse() or not 0 < member.size <= FILE_LIMIT:
+                raise ValueError(f"Expected one bounded regular member for {name}")
+            seen.add(name)
+            stream = archive.extractfile(member)
+            data = stream.read(FILE_LIMIT + 1)
+            if len(data) != member.size:
+                raise ValueError(f"Source file size mismatch: {name}")
+            digest = hashlib.sha256(data).hexdigest()
+            if digest in entries:
+                raise ValueError("Identical file bytes have two different source locations")
+            entries[digest] = {
+                "paper": paper, "file": name, "archive_sha256": archive_digest,
+                "source": url, "size": len(data), "root": merkle_levels(data)[-1][0].hex(),
             }
-out = repo / "schemas/source-passages.json"
-out.write_text(json.dumps(entries, sort_keys=True, indent=2) + "\n")
+    if wanted != seen:
+        raise ValueError(f"Missing TeX source in publisher archive: {sorted(wanted - seen)}")
+    return entries
+
+
+def merge_entries(old, added):
+    locations = {(e["paper"], e["file"]): digest for digest, e in old.items()}
+    archives = {e["paper"]: e["archive_sha256"] for e in old.values()}
+    for digest, entry in added.items():
+        key = (entry["paper"], entry["file"])
+        if (locations.get(key, digest) != digest or old.get(digest, entry) != entry or
+                archives.get(entry["paper"], entry["archive_sha256"]) != entry["archive_sha256"]):
+            raise ValueError("Source registration conflicts with a retained receipt or version")
+    return {**old, **added}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--add", metavar="PAPER", help="Register these files from a versioned arXiv source")
+    parser.add_argument("files", nargs="*", help="Exact TeX member paths in the publisher archive")
+    args = parser.parse_args()
+    if bool(args.add) != bool(args.files):
+        parser.error("Use --add PAPER with one or more exact TeX filenames, or omit arguments to verify the registry")
+    if args.add:
+        added = read_source(args.add, args.files)
+        directory = os.open(REGISTRY.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            original = json.loads(REGISTRY.read_bytes())
+            updated = merge_entries(original, added)
+            if updated != original:
+                with tempfile.NamedTemporaryFile(dir=REGISTRY.parent, mode="w", delete=False) as tmp:
+                    try:
+                        json.dump(updated, tmp, indent=2, sort_keys=True)
+                        tmp.write("\n")
+                        tmp.flush()
+                        os.fchmod(tmp.fileno(), REGISTRY.stat().st_mode & 0o777)
+                        os.replace(tmp.name, REGISTRY)
+                    finally:
+                        Path(tmp.name).unlink(missing_ok=True)
+        finally:
+            os.close(directory)
+        print(f"Registered {len(set(args.files))} file(s) from {args.add}")
+        return
+    original = json.loads(REGISTRY.read_bytes())
+    by_paper = {}
+    for entry in original.values():
+        by_paper.setdefault(entry["paper"], []).append(entry["file"])
+    rebuilt = {}
+    for paper, files in sorted(by_paper.items()):
+        rebuilt = merge_entries(rebuilt, read_source(paper, files))
+    if rebuilt != original:
+        raise ValueError("Publisher bytes differ from the committed registry")
+    print(f"Verified {len(rebuilt)} original files from {len(by_paper)} versioned papers")
+
+
+if __name__ == "__main__":
+    main()
