@@ -77,7 +77,7 @@ import { observedExport, query, librarySearch, currentFormalSearch, latestTheore
 import {accountEmail} from "./account-email.mjs";
 import {passkeys} from "./passkeys.mjs";
 import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
-import { account, action } from "./desk.mjs";
+import { account, action, processScienceDecisions } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { mcp } from "./mcp.mjs";
 import {
@@ -282,6 +282,7 @@ async function site(req, env, ctx) {
     if (p === "/internal/publication")
       return json(await internalPublication(req, env));
     if (p === "/internal/observe") return json(await observe(env));
+    await processScienceDecisions(env,ctx);
     await publishReadingCredits(env);
     await flush(env);
     return json(await cp());
@@ -1709,6 +1710,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => publishReadingCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => flush(env)));
   },
 };
