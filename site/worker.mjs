@@ -1134,7 +1134,7 @@ async function site(req, env, ctx) {
               "Material assistance and prior exposure",
               true,
               old.assistance || "",
-            ) + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : "")) +
+            ) + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) +
             Array.from(
               { length: 6 },
               (_, i) =>

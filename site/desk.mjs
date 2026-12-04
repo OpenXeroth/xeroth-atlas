@@ -814,7 +814,7 @@ export async function action(req, env, path, d, ctx) {
       draft.status,
       draft.nonce,
     );
-    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft);
+    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft,d.decision);
     const updated=failure ? (await env.DB.batch([
       sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status),
