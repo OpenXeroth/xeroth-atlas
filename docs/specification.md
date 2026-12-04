@@ -1043,13 +1043,13 @@ The table records the original implementation baseline at commit `fb4afdb` and t
 | Review | Reviewers with desk access pick submissions from the review desk queue | Random assignment, blind to author, sealed verdicts, planted faults, reviewer standing, ring detection |
 | Signing | The Sepolia Worker holds a payer key as a secret (`PAYER_KEY`) | Google Cloud KMS hardware key, used only by the minting job and proof-record writer in their own cloud project |
 | Code certificates | None | GitHub account linking, certificate labels on issues, certificate after release |
-| `docs/payments.md` | Documents the fungible token test deployment | Replaced by documentation of the certificate contract and claim flow when they are built |
+| Certificate operations | [Certificate and claim guide](certificates.md). The former fungible payment desk is retired. | Live identity, screening and mainnet activation follow owner acceptance. |
 
 ## 24 Sources
 
 - [Atlas North Star](https://github.com/OpenXeroth/xeroth-atlas-research/blob/main/NORTH_STAR.md)
 - [Atlas regulatory position](regulatory-position.md), which lists the legal sources behind section 9
-- [OpenXeroth/xeroth-atlas](https://github.com/OpenXeroth/xeroth-atlas): `docs/payments.md`, `contracts/XerothToken.sol`, `site/finance/payments.mjs`, `site/missions.mjs`, `atlas/kernel.py`, `atlas/prove2me.py`, `NOTICE`
+- [OpenXeroth/xeroth-atlas](https://github.com/OpenXeroth/xeroth-atlas): `docs/certificates.md`, `contracts/AtlasCertificates.sol`, `site/certificate-ledger.mjs`, `site/missions.mjs`, `atlas/kernel.py`, `NOTICE`
 - [Bittensor commit-reveal](https://guides.learnbittensor.org/concepts/commit-reveal)
 - [arXiv bulk data access](https://info.arxiv.org/help/bulk_data.html) and [arXiv bulk data on Amazon S3](https://info.arxiv.org/help/bulk_data_s3.html)
 - [OpenAlex snapshot](https://help.openalex.org/access/snapshot/)

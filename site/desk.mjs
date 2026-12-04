@@ -44,24 +44,6 @@ import {
 export async function account(req, env) {
   const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
   const cookies = req.headers.get("cookie") || "";
-  if (env.FINANCE_NETWORK === "base-sepolia" && env.FINANCE) {
-    const finance = env.FINANCE.getByName("sepolia-ledger");
-    if (bearer?.startsWith("atlas_agent_")) {
-      const path = new URL(req.url).pathname;
-      if (
-        req.method !== "POST" ||
-        !/^\/actions\/(preview|submit|mission-preview|mission-submit)$/.test(
-          path,
-        )
-      )
-        return null;
-      return finance.researchAgent(await sha(bearer));
-    }
-    const session = /(?:^|; )__Host-atlas_owner=([a-f0-9-]+)/.exec(
-      cookies,
-    )?.[1];
-    if (!bearer && session) return finance.researchOwner(await sha(session));
-  }
   const auth = bearer || /\batlas_key=([a-f0-9]{64})\b/.exec(cookies)?.[1];
   const user = auth && hex(auth)
     ? await first(

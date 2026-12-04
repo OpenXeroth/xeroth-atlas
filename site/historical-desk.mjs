@@ -65,23 +65,7 @@ export async function historicalDesk(req, env) {
     duplex: "half",
     redirect: "manual",
   });
-  let linked;
-  if (
-    env.FINANCE_NETWORK === "base-sepolia" &&
-    env.FINANCE &&
-    /^\/(review-desk|contribute|correspondence|source-checks)(\/|$)/.test(
-      path,
-    ) &&
-    !/^\/review-desk\/(join|sign-in|sign-out)$/.test(path)
-  ) {
-    const { sessionDigest } = await import("./finance/owner.mjs");
-    const digest = await sessionDigest(req);
-    if (digest)
-      linked = await env.FINANCE.getByName("sepolia-ledger").linkedCase(digest);
-  }
-  const original = linked
-    ? await service.fetchLinked(upstream, linked)
-    : await service.fetch(upstream);
+  const original = await service.fetch(upstream);
   const result = new Response(original.body, original);
   const cookie = result.headers.get("set-cookie");
   result.headers.delete("set-cookie");

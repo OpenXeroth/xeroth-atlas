@@ -121,7 +121,7 @@ For hosted inference policy and pre-launch cost estimates, see [operating costs 
 
 ## Testnet research payments
 
-The Sepolia Worker has its own research store and pays researchers in the test Xeroth token. [Paying researchers in Xeroth](payments.md) covers the contract, settlement, operator routes and deployment. The [specification](specification.md) replaces this token with research certificates; section 23 lists the change.
+The old Sepolia payment desk returns HTTP 410. Its original Durable Object retains the test history. The read-only operations endpoint requires the historical operator credential. [Certificate operations and claim guide](certificates.md).
 
 The historical mission register pairs 140 proposal IDs with their published mission IDs. Atlas serves the retained mapping and proof outcomes from Cloudflare with a separate GCP recovery copy. The paused upstream collector and its original register document how the historical import was verified.
 
