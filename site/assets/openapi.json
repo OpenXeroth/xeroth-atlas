@@ -1697,6 +1697,37 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/error-report": {
+      "get": {
+        "operationId": "readErrorReportPack",
+        "summary": "Read the scientific error reporting and independent confirmation requirements",
+        "responses": {
+          "200": {
+            "description": "Versioned task requirements and the digest of their canonical JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

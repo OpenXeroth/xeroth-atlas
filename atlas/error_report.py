@@ -1,0 +1,54 @@
+"""Verify a finding against its original revision, independent opinions and optional calculation."""
+import json
+import re
+import unicodedata
+from pathlib import Path
+
+from .records import canonical, digest
+
+PACK = json.loads((Path(__file__).resolve().parents[1] / "schemas/error-report-pack-v1.json").read_bytes())
+
+
+def verify_error_report(db, result, decision, manifest, records, store):
+    report = result["error_report"]
+    target = report["target"]
+    source = next((r["content"] for r in records if r["id"] == target["id"] and r["revision"] == target["revision"]), None)
+    if source is None:
+        row = db.execute("SELECT body FROM revisions WHERE id=? AND revision=?", (target["id"], target["revision"])).fetchone()
+        if row is None:
+            raise ValueError("Missing original error report revision")
+        source = json.loads(row[0])["content"]
+    text = source.get(report["field"])
+    if report["field"] not in PACK["fields"] or not isinstance(text, str):
+        raise ValueError("Missing quoted scientific field")
+    raw, quote = text.encode(), report["quote"].encode()
+    at = raw.find(quote)
+    normalized = re.sub(r"\s+", " ", unicodedata.normalize("NFC", report["statement"])).strip()
+    identity = digest(canonical([target, report["field"], report["quote"], normalized]))
+    if (not quote or at < 0 or at != report["offset"] or raw.find(quote, at + 1) != -1
+            or report["identity"] != identity or report["pack_sha256"] != digest(canonical(PACK))
+            or digest(canonical({k: v for k, v in report.items() if k != "sha256"})) != report["sha256"]
+            or manifest.get("error_report_sha256") != report["sha256"]
+            or not any(r["type"] == "explores" and r["id"] == target["id"] and r["revision"] == target["revision"] for r in result["relations"])):
+        raise ValueError("Error report differs from its source or accepted evidence")
+    commitments = decision["commitments"] + ([decision["senior_commitment"]] if "senior_commitment" in decision else [])
+    reviews = decision.get("error_reviews", [])
+    if ([r["commitment"] for r in reviews] != commitments
+            or sum(r["outcome"] == "confirmed" for r in reviews) != 2 or reviews[-1]["outcome"] != "confirmed"
+            or any(r["sha256"] != report["sha256"] or not all(r[k].strip() for k in ("check", "alternative", "prior")) for r in reviews)):
+        raise ValueError("Missing independent confirmation of the actual error")
+    if report["kind"] == "numerical_recheck":
+        h = report.get("numerical_receipt")
+        if not h or h != manifest.get("numerical_receipt") or not any(a["sha256"] == h and a["purpose"] == "checker_receipt" for a in result["artifacts"]):
+            raise ValueError("Missing reproducible calculation for numerical error")
+        from .numerical import check_receipt
+        receipt = json.loads(store.get(f"objects/sha256/{h[:2]}/{h}"))
+        check_receipt(receipt)
+        if receipt["input"]["expected"] != "incompatible" or not any(s["url"] == receipt["source"] and s["locator"] == receipt["locator"] for s in result["sources"]):
+            raise ValueError("Calculation does not establish the recorded incompatibility")
+    elif report["kind"] != "reasoned_argument" or "numerical_receipt" in report:
+        raise ValueError("Unexpected error evidence")
+    db.execute("CREATE TEMP TABLE IF NOT EXISTS verified_errors(identity TEXT PRIMARY KEY)")
+    if db.execute("SELECT 1 FROM verified_errors WHERE identity=?", (identity,)).fetchone():
+        raise ValueError("Repeated award for the same error")
+    db.execute("INSERT INTO verified_errors VALUES(?)", (identity,))

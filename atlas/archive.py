@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .error_report import verify_error_report
 from .explanation import verify_explanation
 from .printed_number import verify_reproduction
 from .experiment import verify_experiment
@@ -377,7 +378,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if "printed_number" in r["content"] or "explanation" in r["content"]):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -469,6 +470,10 @@ def restore(store, path, release=None):
                         target = {k:anchors[0][k] for k in ("id","revision")}
                         if proposal_pack != digest(canonical({**template,"target":target})) or acceptance.get("proposal_pack_sha256") != proposal_pack:
                             raise ValueError("Mission proposal pack differs from its original source or entitlement")
+                    if bool("error_report" in result) != bool("error_report_sha256" in acceptance) or bool("error_report" in result) != bool("error_reviews" in round_):
+                        raise ValueError("Error report is missing its acceptance or reviewed evidence")
+                    if "error_report" in result:
+                        verify_error_report(db, result, round_, acceptance, records, store)
                     if "explanation" in result:
                         verify_explanation(db, result, round_, acceptance, records)
                     if "experiment" in result or (calculation and "experiment" in calculation) or result.get("milestone",{}).get("pack",{}).get("body",{}).get("task_type") == 17 and not result.get("gap"):

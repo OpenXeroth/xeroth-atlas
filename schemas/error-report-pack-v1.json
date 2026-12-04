@@ -1,0 +1,8 @@
+{
+  "version": "atlas.error-report/1",
+  "task_type": 18,
+  "title": "Report an error in a fixed scientific statement",
+  "fields": ["body", "scope", "method", "outcome", "limits", "statement", "conclusion"],
+  "evidence": ["reasoned_argument", "numerical_recheck"],
+  "requirements": ["Identify one exact passage in a published Atlas revision. State the contested inference, its assumptions and how to check the contradiction.", "For a numerical recheck attach a reproducible incompatible calculation. Each referee must compare its inputs and assumptions with the original.", "Each assigned referee records a verdict, the independent check, the strongest alternative explanation and the search for earlier reports. An unresolved report can be returned. Only substantiated refutations count against the right to submit further error reports.", "Confirmation publishes a separate finding linked to the original revision. A correction is a separate contribution."]
+}
