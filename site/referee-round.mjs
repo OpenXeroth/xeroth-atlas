@@ -1,6 +1,7 @@
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 
 import { identityMode, prepareCertificates } from "./contribution-certificates.mjs";
+import { prepareControls, scoreControls } from "./review-controls.mjs";
 import { seniorTable } from "./senior-review.mjs";
 
 const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
@@ -27,7 +28,8 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v2
       GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2))
   BEGIN SELECT RAISE(ABORT,'Assigned referee verdicts conflict with this decision'); END`;
 
-export function prepareRounds(env) {
+export async function prepareRounds(env) {
+  await prepareControls(env);
   return env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env, decisionGate), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate")]);
 }
 
@@ -46,6 +48,10 @@ export async function drawRounds(env, draft = null) {
           (SELECT json_extract(v.body,'$.content.field') FROM revisions v
            WHERE v.id=json_extract(d.proposal,'$.target.id') AND v.revision=json_extract(d.proposal,'$.target.revision'))))
         WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner
+        AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce AND c.field<>f.field)
+        AND (NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
+          OR EXISTS(SELECT 1 FROM review_controls c JOIN review_holds h ON h.reviewer=a.id AND h.field=c.field
+            WHERE c.owner=d.owner AND c.revision=d.nonce AND c.field=f.field AND c.kind='requalification' AND h.cleared_score IS NULL))
         AND a.id<>? AND NOT EXISTS (SELECT 1 FROM assessments s
           WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND s.reviewer=a.id)
       ORDER BY random() LIMIT 2)) AS picks
@@ -79,7 +85,7 @@ export async function sealReview(env, draft, account, fields, verdict) {
   const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=referee_assignments.reviewer
     WHERE d.id=referee_assignments.draft AND d.nonce=referee_assignments.revision AND d.owner<>a.id
     AND d.status IN ('received','screening','review') AND a.role='reviewer' AND a.disabled=0)`;
-  const [,,, readback] = await env.DB.batch([
+  const results = await env.DB.batch([
     sql(env, `UPDATE referee_assignments SET body=?,salt=?,commitment=?
       WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live}`, body, salt, commitment, ...key),
     sql(env, `UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')
@@ -89,10 +95,11 @@ export async function sealReview(env, draft, account, fields, verdict) {
       SELECT commitment,draft,reviewer,revision,body FROM referee_assignments WHERE draft=? AND revision=?
       AND (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=? AND revision=?)=2
       ORDER BY seat ON CONFLICT(id) DO NOTHING`, draft.id,draft.nonce,draft.id,draft.nonce),
+    ...scoreControls(env,draft.id,draft.nonce),
     sql(env, `SELECT body,commitment,(SELECT status FROM drafts WHERE id=draft) AS status FROM referee_assignments
       WHERE draft=? AND revision=? AND reviewer=? AND ${live}`, ...key),
   ]);
-  const stored = readback.results[0];
+  const stored = results.at(-1).results[0];
   insist(stored?.commitment, "The revision or referee appointment changed", 409);
   insist(stored.body === body, "Your verdict is already sealed for this revision", 409);
   return {data: {assessment: stored.commitment, status: stored.status}};

@@ -169,3 +169,9 @@ The [public test receipts](../examples/certificate-sepolia.json) cover one synth
 The storage operator can record a referee’s field qualification through `/internal/native/reviewer-field` with `reviewer`, `field` and the evidence in `standing`. This requires an active reviewer account with verified identity in this deployment’s mode. The same field and mode must match on both independent reports and on a senior adjudication when required.
 
 Accepting a native mission proposal or investigation records the submitter’s entitlement in the publication transaction when those conditions are met. Its private record binds the contribution, accepted revision, researcher’s account and public release. Researchers can inspect their own entitlements from the contributions desk under **Your certificates**. Repeating the decision returns the same publication. The acceptance transaction does not need a wallet.
+
+### Private reviewer controls
+
+The operator can register the expected verdict on an owner-controlled desk preview using the private `review-control` operation before its author submits it. Supply the preview revision, author credential, field, kind, expected verdict and the independently checked evidence. The writer verifies control of the author account. Changing the expected answer or registering a submitted case fails. The reviewer sees the ordinary submission. A control cannot enter the scientific record or earn a contribution certificate.
+
+When both referees commit, the writer compares each verdict with the frozen answer inside the same transaction. A missed monitoring item suspends new scientific assignments. Requalification uses fresh cases in the affected field. Each ten-case set must contain valid and faulty work and at least nine correct decisions. Preserve the private control, score, commitment and hold tables during recovery. Select private items whose answers have been independently established for the scientific task being assessed.
