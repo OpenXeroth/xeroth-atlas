@@ -5,7 +5,7 @@ import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { librarySearch, latestTheorems, query } from "./api.mjs";
+import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
 export async function mcp(req, env) {
   if (req.method !== "POST")
@@ -51,6 +51,7 @@ export async function mcp(req, env) {
       { theorem: z.string().min(1).max(300), environment: q },
       "library/live",
     ],
+    search_current_formal_names: [{q:z.string().min(1).max(300)}, "library/current"],
     search_formalpedia: [
       { q, after: z.string().optional(), snapshot: z.string().optional() },
       "library",
@@ -143,6 +144,7 @@ export async function mcp(req, env) {
             ? await corpus(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
               ? await proofReturns(env, new URLSearchParams(args))
+              : path === "library/current" ? await currentFormalSearch(env,new URLSearchParams(args))
               : path === "library/live"
                 ? await latestTheorems(env, new URLSearchParams(args))
                 : path === "library"

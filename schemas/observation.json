@@ -85,6 +85,7 @@
             "type": "string",
             "pattern": "^urn:xeroth-atlas:evidence:[0-9a-f-]{36}$"
           },
+          "exported_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
           "solution_sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
@@ -107,7 +108,7 @@
           },
           "exported_file": {
             "type": "string",
-            "pattern": "^https://raw\\.githubusercontent\\.com/prove2me/formalpedia/[0-9a-f]{40}/envs/[a-f0-9]{7,40}/Solutions/[^/]+[.]lean$"
+            "pattern": "^https://raw\\.githubusercontent\\.com/prove2me/formalpedia/[0-9a-f]{40}/envs/[a-f0-9]{7,40}/Solutions/(?:hex_[a-f0-9]{2}/hex_[a-f0-9]{2}/)?[^/]+[.]lean$"
           }
         },
         "required": [

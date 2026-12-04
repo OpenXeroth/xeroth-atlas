@@ -1,0 +1,11 @@
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+WORKDIR /app
+RUN pip install --no-cache-dir uv==0.8.21
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --extra recovery --no-dev --no-install-project
+COPY atlas atlas
+COPY schemas schemas
+COPY migrations migrations
+COPY scripts/cloud_formal_index.py scripts/
+USER 65532:65532
+ENTRYPOINT ["/app/.venv/bin/python", "/app/scripts/cloud_formal_index.py"]

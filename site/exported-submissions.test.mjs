@@ -83,3 +83,22 @@ test("latest export joins the header UUID and name in the selected Mathlib envir
   );
   assert.equal(await exportedTheorem(gen, env, "Example_x", null, read), null);
 });
+
+test("sharded exports preserve the submitted digest when imports were rewritten", async () => {
+  const { exportedTheorem } = await import("./exported-submissions.mjs");
+  const target = uid(1), submitted = "a".repeat(64), exported = await sha(proof);
+  const dir="1234567", name="Example.x", root="envs/"+dir+"/";
+  const statement=root+"Theorems/hex_01/hex_23/Thm_Example_x.lean";
+  const file=root+"Solutions/hex_01/hex_23/Sol_Example_x_renamed.lean";
+  const row=[name,dir,target,"Proved",statement,[[uid(2),submitted,exported,file,"ACCEPTED","prove","Joël"]]];
+  const read=async u=>{
+    if(u.endsWith(statement)) return new Response("-- name : Example.x\n-- status : Proved\n-- url : https://prove2.me/theorems/"+target+"\n\nstatement");
+    assert.ok(u.endsWith(file)); return new Response((await solution(1).text()).replace(uid(1),uid(2)));
+  };
+  const args=[{snapshot},{dir,mathlib_rev:dir+"0".repeat(33)},name,target,read,row];
+  const got=await exportedTheorem(...args);
+  assert.equal(got.returned_submissions[0].solution_sha256,submitted);
+  assert.equal(got.returned_submissions[0].exported_sha256,exported);
+  row[5][0][2]="0".repeat(64);
+  await assert.rejects(exportedTheorem(...args),/differs from export/);
+});

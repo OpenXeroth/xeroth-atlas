@@ -1,3 +1,4 @@
+import { formalNames } from "./current-formal-index.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { exportedSubmissions } from "./exported-submissions.mjs";
 import { sourceRow } from "./portable.mjs";
@@ -77,7 +78,9 @@ export async function observe(env) {
           e.toolchain === f.environment.toolchain,
       );
       insist(e, "Environment missing from export", 503);
-      const path = c.provenance.locator;
+      const current = manifest.path_layout ? (await formalNames(env,snap,f.theorem_name,true)).find(row=>row[1]===e.dir && row[2]===f.theorem_id) : null;
+      insist(!manifest.path_layout || current, "Target missing from current export", 503);
+      const path = current?.[4] || c.provenance.locator;
       insist(
         (path.startsWith("envs/" + e.dir + "/Theorems/") ||
           path.startsWith("envs/" + e.dir + "/Definitions/")) &&
@@ -93,7 +96,7 @@ export async function observe(env) {
       const status = header.match(/^-- status\s*:\s*(.+)$/m)?.[1].trim();
       const name = header.match(/^-- name\s*:\s*(.+)$/m)?.[1].trim();
       insist(
-        id === f.theorem_id && name === f.theorem_name && status,
+        id === f.theorem_id && name === f.theorem_name && status && (!current || current[3] === status),
         "Public identity mismatch",
       );
       const item = indexed
@@ -123,6 +126,7 @@ export async function observe(env) {
               proof_type: s.proof_type,
               raw_status: s.status,
               solution_sha256: s.sha256,
+              ...(s.exported_sha256 ? {exported_sha256:s.exported_sha256} : {}),
             };
           }),
         };
@@ -143,7 +147,7 @@ export async function observe(env) {
             ...(submission_count === undefined ? {} : { submission_count }),
             returned_submissions,
           };
-        } else returns = await exportedSubmissions(snap, path, name);
+        } else returns = await exportedSubmissions(snap, path, name, fetch, current?.[5]);
       }
       observations.push({
         ...returns,

@@ -53,7 +53,7 @@ def retain(args):
                 for sol in row["solutions"]:
                     dst.execute(
                         "INSERT OR IGNORE INTO paths VALUES(?,?,?,?)",
-                        (sol["path"], sol["url"], "proof", sol["sha256"]),
+                        (sol["path"], sol["url"], "proof", sol.get("exported_sha256",sol["sha256"])),
                     )
             dst.execute("INSERT INTO inventory VALUES(?)", (env,))
     from .formal_packs import Packs
