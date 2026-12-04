@@ -181,8 +181,7 @@ export async function query(env, path, params) {
         association: link,
         observations: association?.observations || [],
         freshness: association?.freshness || null,
-        public_theorem: archived ? "https://atlas.xeroth.ai/proof-returns/" + m.target :
-          (m.target ? "https://prove2.me/theorems/" + m.target : null),
+        public_theorem: archived ? "https://atlas.xeroth.ai/proof-returns/" + m.target : null,
         checkpoint: cp,
       };
     }

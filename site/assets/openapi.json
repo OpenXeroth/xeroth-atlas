@@ -1990,6 +1990,31 @@
           }
         }
       }
+    },
+    "/api/v1/proof-submissions/{id}": {
+      "get": {
+        "operationId": "readHistoricalSubmission",
+        "summary": "Resolve a retained historical submission to its Atlas theorem and licensed original proof",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native record link, theorem and original proof fingerprint and URL when licensed"
+          },
+          "404": {
+            "description": "Submission absent from the retained register"
+          }
+        }
+      }
     }
   },
   "components": {

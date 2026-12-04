@@ -250,6 +250,7 @@ export async function proofReturns(env, params, id) {
         )) &&
       (!q ||
         [
+          r.id,
           r.title,
           r.theorem,
           ...r.papers.map((p) => p.paper),
