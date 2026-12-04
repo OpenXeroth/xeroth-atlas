@@ -1,3 +1,5 @@
+import { refreshSanctionsIfDue } from "./finance/screening.mjs";
+import { claimStatuses, claimTerms } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
 import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
@@ -386,11 +388,37 @@ async function site(req, env, ctx) {
     const a=await account(req,env);
     if (!a) return page("Your certificates",heading("Your certificates")+login());
     const rows=await myCertificates(env,a);
+    const claims = rows.length ? await claimStatuses(env,a) : new Map();
     return page("Your certificates",heading("Your certificates")+
-      (rows.length ? rows.map(r => "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
-        dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Test environment":"Atlas"})+
-        link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+link("/releases/"+r.publication+"/manifest.json","Publication receipt")+"</section>").join("") :
-        "<p>You have no accepted contributions with a certificate entitlement.</p>"),200,{"cache-control":"private,no-store"});
+      (rows.length ? rows.map(r => {
+        const claim=claims.get(r.contribution);
+        const open=(r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
+          (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453");
+        const fields=hidden("contribution",r.contribution);
+        return "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
+          dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
+          link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+
+          link("/releases/"+r.publication+"/manifest.json","Publication receipt")+
+          (claim ? dl({claim:claim.status.replaceAll("_"," "),wallet:claim.wallet,expires:new Date(claim.deadline*1000).toISOString()}) : "")+
+          (open && (!claim || claim.status==="prepared" || (["awaiting_screening","ready_to_mint"].includes(claim.status) && claim.deadline*1000<=Date.now()))
+            ? '<form data-certificate-claim="prepare" method="post" action="/actions/certificate-prepare">'+fields+
+              '<label>Legal name<input name="legal_name" required maxlength="200" autocomplete="name"></label>'+
+              '<label>Country of residence (two-letter code)<input name="residence" required maxlength="2" autocomplete="country"></label>'+
+              '<label>Residence region code, if applicable<input name="region" maxlength="12"></label>'+
+              '<label><input type="checkbox" name="terms" value="yes" required> '+esc(claimTerms)+'</label>'+
+              '<button>Connect wallet and sign claim</button><output role="status"></output></form>' : "")+
+          (open && claim?.status==="awaiting_screening" && claim.deadline*1000>Date.now() ?
+            '<form data-certificate-claim="screen" method="post" action="/actions/certificate-screen">'+fields+hidden("id",claim.id)+
+            '<button>Check screening status</button><output role="status"></output></form>' : "")+
+          (open && claim && ["prepared","awaiting_screening","ready_to_mint"].includes(claim.status) ?
+            '<form data-certificate-claim="cancel" method="post" action="/actions/certificate-cancel">'+fields+hidden("id",claim.id)+
+            '<button>Cancel claim request</button><output role="status"></output></form>' : "")+
+          (!open ? "<p>Claims on this network are closed. Your entitlement is recorded.</p>" : "")+"</section>";
+      }).join("")+'<script src="/certificate-claim.js" defer></script>' :
+        "<p>You have no accepted contributions with a certificate entitlement.</p>"),200,{
+          "cache-control":"private,no-store",
+          "content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        });
   }
   if (p === "/api/v1/desk/certificates") {
     return json({results:await myCertificates(env,await account(req,env))});
@@ -1454,6 +1482,8 @@ export default {
   async scheduled(event, env, ctx) {
     if (env.NATIVE_STATE === "frozen") return;
     env = bindings(env);
+    if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
+      ctx.waitUntil(refreshSanctionsIfDue(env));
     ctx.waitUntil(observe(env).finally(() => flush(env)));
   },
 };

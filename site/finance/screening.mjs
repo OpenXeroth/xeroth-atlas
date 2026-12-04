@@ -52,6 +52,12 @@ export function parseSanctions(xml) {
   };
 }
 
+export async function refreshSanctionsIfDue(env) {
+  const object=await env.STAGING.head(KEY);
+  if (object && Date.now()-new Date(object.uploaded).getTime()<86400000) return;
+  return refreshSanctions(env);
+}
+
 export async function refreshSanctions(env) {
   const r = await fetch(SANCTIONS_SOURCE, {
     signal: AbortSignal.timeout(60000),

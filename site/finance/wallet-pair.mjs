@@ -1,4 +1,4 @@
-import { getAddress, verifyMessage, Interface, hashMessage } from "ethers";
+import { getAddress, recoverAddress, Interface, hashMessage } from "ethers";
 import { rpc, network } from "./chain.mjs";
 import { requireValue } from "./store.mjs";
 import { fresh, validSession, limit, audit } from "./owner.mjs";
@@ -21,6 +21,10 @@ export function walletMessage(origin, reference, address, nonce, expires, net) {
 }
 
 export async function verifyWallet(env, challenge, signature) {
+  return verifyWalletDigest(env,challenge.address,hashMessage(challenge.message),signature);
+}
+
+export async function verifyWalletDigest(env,address,digest,signature) {
   requireValue(
     typeof signature === "string" &&
       /^0x(?:[0-9a-f]{2})*$/i.test(signature) &&
@@ -29,8 +33,7 @@ export async function verifyWallet(env, challenge, signature) {
   );
   try {
     if (
-      getAddress(verifyMessage(challenge.message, signature)) ===
-      challenge.address
+      getAddress(recoverAddress(digest, signature)) === address
     )
       return;
   } catch {}
@@ -44,9 +47,9 @@ export async function verifyWallet(env, challenge, signature) {
   );
   const result = await rpc(net.rpc, "eth_call", [
     {
-      to: challenge.address,
+      to: address,
       data: api.encodeFunctionData("isValidSignature", [
-        hashMessage(challenge.message),
+        digest,
         signature,
       ]),
     },
