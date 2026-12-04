@@ -1,3 +1,4 @@
+import { historicalMission } from "./public-mission.mjs";
 import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
@@ -486,6 +487,9 @@ async function site(req, env, ctx) {
         if (item) data.atlas_record = item.atlas_id;
       }
     }
+    if (!data.record && sp.get("mission") && (env.PUBLISHED_ARCHIVE || env.REFERENCE_MODE === "upstream")) {
+      data.mission = await historicalMission(env, sp.get("mission"));
+    }
     return returnsRoute[1] ? json(data) : returnPage(data, sp);
   }
   if (p === "/api/v1/library/current") return json(await currentFormalSearch(env,sp));
@@ -836,7 +840,7 @@ async function site(req, env, ctx) {
         "<h2>Link existing public work</h2>" +
         link("/api/v1/questions/" + url(r.id) + "/package?captain=existing", "Download the pinned package") +
         form("mission", base + hidden("captain", "existing") +
-          "<label>Public mission permalink<input type=url name=mission></label><label>Public theorem UUID<input name=target></label><label>Full Mathlib revision<input name=environment></label>",
+          "<label>Atlas or historical mission permalink<input type=url name=mission></label><label>Public theorem UUID<input name=target></label><label>Full Mathlib revision<input name=environment></label>",
           "Verify and link public work"),
     );
   }

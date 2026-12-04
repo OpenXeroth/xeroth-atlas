@@ -541,7 +541,7 @@ export function returnPage(data, params) {
   next.set("snapshot", data.checked_at);
   return page(
     "Historical proof returns",
-    heading(params.get("mission") ? "Historical mission targets" : "Historical proof returns") +
+    heading(data.mission?.title || (params.get("mission") ? "Historical mission targets" : "Historical proof returns")) +
       "<p>Historical theorem outcomes linked to papers, missions and proof records. Submit new work through the " + link("/missions","Atlas mission desk") + ". " +
       (data.checked_at
         ? "Last upstream observation " +
