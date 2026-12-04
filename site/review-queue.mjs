@@ -5,7 +5,7 @@ const open = ["received", "screening", "review"];
 
 export function missionEvidence(draft) {
   return open.includes(draft.status) && !draft.proposal.gap &&
-    (draft.proposal.mode === "mission" || Boolean(draft.proposal.milestone || draft.proposal.printed_number));
+    (draft.proposal.mode === "mission" || Boolean(draft.proposal.milestone || (draft.proposal.printed_number && !draft.proposal.code_review_version)));
 }
 
 export function missionReader(req, account, id) {
@@ -55,7 +55,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?) OR EXISTS (SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
-      AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object' OR json_type(d.proposal,'$.printed_number')='object')
+      AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
       +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
