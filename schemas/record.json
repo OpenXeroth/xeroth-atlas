@@ -566,6 +566,120 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                      "worked_instance": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "protocol": {
+                            "const": "atlas.arithmetic-instance/1"
+                          },
+                          "status": {
+                            "const": "verified"
+                          },
+                          "declaration_sha256": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "values": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 12,
+                            "items": {
+                              "type": "integer",
+                              "minimum": -1000000,
+                              "maximum": 1000000
+                            }
+                          },
+                          "challenge": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "solution": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "build": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "result_sha256": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "receipt": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "state": {
+                                "const": "checked"
+                              },
+                              "theorem": {
+                                "const": "AtlasWorked.assumptions"
+                              },
+                              "kernels": {
+                                "const": [
+                                  "Lean",
+                                  "Nanoda"
+                                ]
+                              },
+                              "toolchain_image": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "challenge_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "solution_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "challenge_export_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "solution_export_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "config_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "trusted_module_sha256": {
+                                "type": "null"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "theorem",
+                              "kernels",
+                              "toolchain_image",
+                              "challenge_sha256",
+                              "solution_sha256",
+                              "challenge_export_sha256",
+                              "solution_export_sha256",
+                              "config_sha256",
+                              "trusted_module_sha256"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "protocol",
+                          "status",
+                          "declaration_sha256",
+                          "values",
+                          "challenge",
+                          "solution",
+                          "build",
+                          "result_sha256",
+                          "receipt"
+                        ]
+                      },
+                      "fidelity_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
                       "blind_readback": {
                         "type": "object",
                         "additionalProperties": false,
@@ -697,7 +811,57 @@
               ],
               "additionalProperties": false
             },
-            "proof_award_status": {"enum":["closed_by_standard_automation","awaiting_statement_qualification"]},
+            "fidelity_confirmed": {
+              "type": "boolean"
+            },
+            "prior_proof_qualification": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mission": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "revision": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "revision"
+                  ]
+                },
+                "opening_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "challenge_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "source_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "worked_proof_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "mission",
+                "opening_sha256",
+                "challenge_sha256",
+                "source_sha256",
+                "worked_proof_sha256"
+              ]
+            },
+            "proof_award_status": {"enum":["closed_by_standard_automation","awaiting_statement_qualification","qualified_before_opening"]},
             "kernel_replay": {
               "type": "object",
               "additionalProperties": false,
@@ -1112,9 +1276,47 @@
                       ]
                     }
                   },
+                  "source_fidelity": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "paper": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "file": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "quote": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "receipt": {
+                        "type": "object"
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "paper",
+                      "file",
+                      "offset",
+                      "quote",
+                      "receipt",
+                      "sha256"
+                    ]
+                  },
                   "formal_challenge": {
                     "type": "object",
                     "properties": {
+                      "worked_values": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "integer", "minimum": -1000000, "maximum": 1000000}},
                       "theorem": {
                         "type": "string",
                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",

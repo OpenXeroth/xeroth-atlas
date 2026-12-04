@@ -250,6 +250,7 @@ export function showRecord(v) {
     (c.referee_round?.proof_award_status ? "<h2>Proof certificate</h2><p>" +
       (c.referee_round.proof_award_status==="closed_by_standard_automation"
         ? "Lean’s standard automation proved this target. The checked proof is recorded without a certificate."
+        : c.referee_round.proof_award_status==="qualified_before_opening" ? "The fixed target passed its prepublication checks. The accepted proof earned its contribution certificate."
         : "The proof was checked. A certificate requires a qualifying target fixed before the proof was submitted.") +
       "</p>" : "") +
     (c.opportunity

@@ -1,3 +1,4 @@
+import {priorQualification} from "./worked-instance.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
@@ -681,6 +682,10 @@ export async function action(req, env, path, d, ctx) {
       if (needsComparison(opening?.checks)) {
         insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
         comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
+        if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
+          insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
+          comparison.fidelity_confirmed=true;
+        }
       }
     }
     const body = canonical({
@@ -777,14 +782,22 @@ export async function action(req, env, path, d, ctx) {
       insist(required.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.opening_sha256===opening.sha256),
         "The sealed acceptance must compare this blinded reading with the source. Return the mission for a fresh revision.",409);
     }
+    if (opening.checks.some(c=>c.fidelity_sha256)) {
+      const matching=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+        AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.fidelity_confirmed')=1`,draft.id,draft.nonce);
+      round.fidelity_confirmed=matching.n===2 || (adjudicated && matching.n===1 && JSON.parse(senior.body).readback_comparison?.fidelity_confirmed===true);
+    }
     round.proof_opening=opening;
   }
   const proofReceipt = await requiredProof(env,draft,f);
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;
     if (f.milestone?.evidence_kind==="lean_proof") {
-      round.proof_award_status=proofReceipt.checks.some(check=>check.automation?.status==="closed")
-        ? "closed_by_standard_automation" : "awaiting_statement_qualification";
+      const automatic=proofReceipt.checks.some(check=>check.automation?.status==="closed");
+      const qualification=!automatic && proofReceipt.checks.every(c=>c.automation?.status==="unestablished") ? await priorQualification(env,f) : null;
+      if (qualification) round.prior_proof_qualification=qualification;
+      round.proof_award_status=automatic ? "closed_by_standard_automation" :
+        qualification ? "qualified_before_opening" : "awaiting_statement_qualification";
     }
   }
   if (f.source_passage_sha256) round.source_passage_sha256=f.source_passage_sha256;

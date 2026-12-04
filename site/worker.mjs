@@ -1258,7 +1258,8 @@ async function site(req, env, ctx) {
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
                       (a.role==="reviewer" && needsComparison(d.proof_opening)
-                        ? hidden("readback_sha256",d.proof_opening_sha)+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
+                        ? hidden("readback_sha256",d.proof_opening_sha)+(d.proof_opening.some(c=>c.fidelity_sha256)
+                          ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
                         : "") +
                       (a.role === "reviewer" ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
                       field("reason", "Assessment", true) +

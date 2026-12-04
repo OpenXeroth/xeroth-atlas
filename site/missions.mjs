@@ -1,3 +1,4 @@
+import {sourceFidelity} from "./worked-instance.mjs";
 import { fixedTheorem } from "./mission-theorem.mjs";
 // Atlas missions. A mission is a published research question (record kind
 // "question") with milestones. Anyone signed in can propose one; the proposal
@@ -109,13 +110,22 @@ async function readMilestones(d) {
     const prefix="milestone"+n;
     const source=d[prefix+"_challenge"] || "";
     const theorem=(d[prefix+"_theorem"]||"").trim();
-    let fixed;
-    if(source || theorem) {
+    let fixed, fidelity;
+    if(source || theorem || d[prefix+"_values"] || d[prefix+"_fidelity"]) {
       insist(evidence.includes("lean_proof"),"A fixed Lean statement requires lean_proof as an evidence kind");
       fixed=await fixedTheorem(theorem,source,d[prefix+"_profile"] || "standard");
+      if (d[prefix+"_values"] || d[prefix+"_fidelity"]) insist(fixed.profile==="standard","Worked arithmetic and passage binding currently require the standard Lean profile");
+      if (d[prefix+"_values"]) {
+        const raw=String(d[prefix+"_values"]).trim();
+        insist(/^-?\d{1,7}(?:\s*,\s*-?\d{1,7}){0,11}$/.test(raw),"Supply at most twelve comma-separated whole numbers for the worked example");
+        fixed.worked_values=raw.split(",").map(Number);
+        insist(fixed.worked_values.every(v=>Math.abs(v)<=1000000),"Worked values must be between −1,000,000 and 1,000,000");
+      }
+      fidelity=await sourceFidelity(d[prefix+"_fidelity"]);
     }
     out.push({
       ...(fixed ? {formal_challenge:fixed} : {}),
+      ...(fidelity ? {source_fidelity:fidelity} : {}),
       id: "m" + (out.length + 1),
       source: n,
       title: words(title, "milestone title", 180),
@@ -211,6 +221,11 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     opportunityClasses.includes(d.opportunity_class),
     "Choose the kind of opportunity",
   );
+  const milestones=await readMilestones(d);
+  for (const m of milestones.filter(m=>m.source_fidelity)) {
+    insist(anchor.content.sources.slice(0,6).some(s=>["abs","pdf","src"].some(kind=>
+      s.url==="https://arxiv.org/"+kind+"/"+m.source_fidelity.paper)),"The verified passage must belong to the cited paper version");
+  }
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
   return {
     mode: "mission",
@@ -266,7 +281,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
         2000,
       ),
     },
-    milestones: await readMilestones(d),
+    milestones,
     assistance: words(d.assistance, "assistance", 1500),
   };
 }
@@ -760,6 +775,7 @@ export function missionPage(m, a) {
               : "") +
             "</p>" +
             "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Task pack for "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
+            (x.source_fidelity ? "<blockquote>"+esc(x.source_fidelity.quote)+"</blockquote><p>"+link("https://arxiv.org/abs/"+x.source_fidelity.paper,x.source_fidelity.paper)+" · "+esc(x.source_fidelity.file)+" · byte "+esc(String(x.source_fidelity.offset))+"</p>" : "") +
             (x.formal_challenge
               ? "<details><summary>Exact Lean theorem for this milestone</summary><pre>" +
                 esc(x.formal_challenge.source) + "</pre><p>Theorem <code>" +
@@ -987,6 +1003,8 @@ export function proposePage(a, anchor) {
               '<details><summary>Fix a Lean theorem for this milestone</summary><p>The statement and environment become part of the reviewed mission. Submit the proof separately.</p>'+
               '<label>Fully qualified theorem name<input name="milestone'+n+'_theorem"></label>'+
               '<label>Environment<select name="milestone'+n+'_profile"><option value="standard">Lean standard library</option><option value="mathlib">Lean with Mathlib</option></select></label>'+
+              '<label>Worked example values in binder order, separated by commas<input name="milestone'+n+'_values" maxlength="120"></label>'+
+              '<label>Verified source passage for statement fidelity<textarea name="milestone'+n+'_fidelity" maxlength="20000"></textarea></label>'+
               '<label>Fixed Lean source, including imports and a theorem ending in by sorry<textarea name="milestone'+n+'_challenge" maxlength="16384"></textarea></label></details></fieldset>'
             );
           }).join("") +
