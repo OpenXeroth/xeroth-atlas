@@ -1,3 +1,4 @@
+import {proofSearch,checkSearch,existingNativeProof} from "./existing-proof.mjs";
 import {checkedWorked} from "./worked-instance.mjs";
 import {checkedReadback} from "./blind-readback.mjs";
 import { challengeOf } from "./proof-admission.mjs";
@@ -24,6 +25,9 @@ export async function receiveOpening(env,data) {
   const proposal=JSON.parse(draft.proposal);
   const expected=await targets(proposal);
   insist(expected.size && data.results.length===expected.size,"Provide all fixed milestone target checks",409);
+  await sql(env,table).run();
+  const previous=await first(env,"SELECT body FROM mission_proof_openings WHERE draft=? AND revision=?",data.draft,data.revision);
+  const original=new Map((previous ? JSON.parse(previous.body) : []).map(c=>[c.milestone,c]));
   const checks=[];
   for (const row of data.results) {
     const target=expected.get(row.milestone);
@@ -46,6 +50,12 @@ export async function receiveOpening(env,data) {
       const milestone=proposal.milestones.find(m=>m.id===row.milestone);
       check.worked_instance=await checkedWorked(row.worked_instance,check.blind_readback,milestone.formal_challenge?.worked_values);
       if (milestone.source_fidelity) check.fidelity_sha256=milestone.source_fidelity.sha256;
+    }
+    if (check.worked_instance?.status==="verified" && check.fidelity_sha256) {
+      const milestone=proposal.milestones.find(m=>m.id===row.milestone);
+      const earlier=original.get(row.milestone);
+      if (!earlier) check.prior_search=await proofSearch(env,check,milestone.formal_challenge.search_names);
+      else if (earlier.prior_search) check.prior_search=earlier.prior_search;
     }
     if (row.status==="closed") {
       const r=row.receipt;
@@ -78,6 +88,10 @@ export async function openingForAcceptance(env,draft,proposal) {
   const checks=JSON.parse(row.body);
   for (const check of checks) {
     insist(check.status!=="closed","Standard automation already proves "+check.theorem+". Revise this proposed proving milestone.",409);
+    if (check.prior_search) {
+      checkSearch(check.prior_search);
+      insist(!await existingNativeProof(env,check),"Another researcher has since published a proof of this target. Link the accepted decision.",409);
+    }
     const requested=proposal.milestones.find(m=>m.id===check.milestone);
     if (requested.source_fidelity || requested.formal_challenge?.worked_values) {
       insist(check.worked_instance?.status==="verified" && check.blind_readback?.status==="read" &&

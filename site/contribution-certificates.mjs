@@ -69,10 +69,15 @@ export async function contributionAward(env,draft,record,round) {
       (draft,publication,researcher,reason) VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
       draft.id,publication,...args,publication,round.proof_award_status)]};
   }
+  const declaration=round.prior_proof_qualification?.declaration_sha256;
+  if (declaration) {
+    await sql(env,`CREATE TABLE IF NOT EXISTS proved_statements(
+      declaration TEXT PRIMARY KEY, publication TEXT NOT NULL REFERENCES publications(id))`).run();
+  }
   return {qualified:true,contribution, write:publication=>[sql(env,`INSERT INTO contribution_certificates
     (contribution,account,draft,draft_revision,record,revision,publication,field,mode)
     VALUES(?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?,?,?,?,?,?,?)`,
-    contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode)]};
+    contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode),...(declaration ? [sql(env,"INSERT INTO proved_statements(declaration,publication) VALUES(?,?)",declaration,publication)] : [])]};
 
 }
 export const proofOnHoldSQL = `json_extract(r.body,'$.content.milestone.evidence_kind')='lean_proof'

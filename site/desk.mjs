@@ -685,6 +685,10 @@ export async function action(req, env, path, d, ctx) {
         if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
           insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
           comparison.fidelity_confirmed=true;
+          if (opening.checks.some(c=>c.prior_search)) {
+            insist(d.prior_search_confirmed==="yes","Compare the returned prior proofs before confirming this target",409);
+            comparison.prior_search_confirmed=true;
+          }
         }
       }
     }
@@ -786,6 +790,12 @@ export async function action(req, env, path, d, ctx) {
       const matching=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
         AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.fidelity_confirmed')=1`,draft.id,draft.nonce);
       round.fidelity_confirmed=matching.n===2 || (adjudicated && matching.n===1 && JSON.parse(senior.body).readback_comparison?.fidelity_confirmed===true);
+    }
+    if (opening.checks.some(c=>c.prior_search)) {
+      const missing=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+        AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.prior_search_confirmed') IS NOT 1`,draft.id,draft.nonce);
+      insist(missing.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.prior_search_confirmed),"Prior proof candidates require a sealed comparison",409);
+      round.prior_search_confirmed=true;
     }
     round.proof_opening=opening;
   }
