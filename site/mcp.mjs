@@ -2,6 +2,7 @@ import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
+import { reportedTest } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { cloud } from "./cloud-collections.mjs";
@@ -231,6 +232,14 @@ export async function mcp(req, env) {
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
   },async args=>{
     const value=await readMilestonePack(env,args);
+    return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("check_reported_test",{
+    description:"Check consistency of a printed statistic and p value with rounding. Two-sided t, z and r, upper-tail F, chi2, Q and Qb. Example: counts 't 28 2.0', reported '<.05'.",
+    inputSchema:{counts:z.string().max(80),reported:z.string().max(32)},
+    annotations:{readOnlyHint:true,idempotentHint:true,openWorldHint:false},
+  },async({counts,reported})=>{
+    const value=reportedTest(counts,reported);
     return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("check_fisher_exact",{

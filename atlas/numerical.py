@@ -6,6 +6,8 @@ from math import ceil, comb, floor
 import re
 import json
 
+from .reported_test import reported_probability
+
 
 def fisher(inputs):
     rows = [line.split() for line in inputs["counts"].splitlines()]
@@ -115,7 +117,6 @@ def check_receipt(receipt):
         not isinstance(receipt, dict)
         or set(receipt) != keys
         or receipt["checker"] != "atlas-numerical-evidence/1"
-        or receipt["scope"] != "Arithmetic on the supplied counts"
         or not isinstance(receipt["source"], str)
         or not receipt["source"].startswith(("http://", "https://"))
         or not isinstance(receipt["locator"], str)
@@ -131,7 +132,11 @@ def check_receipt(receipt):
         or len(inputs["reported"]) > 32
     ):
         raise ValueError("Invalid numerical receipt inputs")
-    method = {"fisher-exact/v1": fisher, "rounded-pooled-counts/v1": pooled}.get(
+    scope = ("Internal consistency of a printed test statistic and probability"
+             if inputs["method"] == "reported-significance/v1" else "Arithmetic on the supplied counts")
+    if receipt["scope"] != scope:
+        raise ValueError("Invalid numerical receipt scope")
+    method = {"reported-significance/v1": reported_probability, "fisher-exact/v1": fisher, "rounded-pooled-counts/v1": pooled}.get(
         inputs["method"]
     )
     if not method:
