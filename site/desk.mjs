@@ -1,6 +1,7 @@
 import { contributionAward } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
-import { drawRounds, sealReview } from "./referee-round.mjs";
+import { recuse } from "./review-recusal.mjs";
+import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
 import { missionReader } from "./review-queue.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
@@ -632,6 +633,10 @@ export async function action(req, env, path, d, ctx) {
     "The submitted finding changed; reopen the review",
     409,
   );
+  if (path === "recuse") {
+    await prepareRounds(env);
+    return recuse(env,draft,a,d.reason);
+  }
   if (path === "assess") {
     insist(a.role !== "reviewer" || draft.owner !== a.id, "Cannot referee your own submission", 403);
     insist(

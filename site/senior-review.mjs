@@ -1,3 +1,5 @@
+import { prepareCertificates } from "./contribution-certificates.mjs";
+import { recusals } from "./review-recusal.mjs";
 import { prepareControls } from "./review-controls.mjs";
 import { canonical, first, insist, sha, sql, words } from "./record.mjs";
 
@@ -16,22 +18,24 @@ export async function appointSenior(env, appointment) {
   insist(mode === "live" || (mode === "test" && env.PREVIEW_KEY), "Verified referee identity required", 409);
   await prepareControls(env);
   await sql(env,seniorTable).run();
-  const identity = await first(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='referee_identity'");
-  insist(identity, "No verified referee identity available", 409);
+  await prepareCertificates(env);
+  await sql(env,recusals).run();
   await sql(env,`INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,a.id,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
     FROM drafts d JOIN desk_accounts a ON a.id=? AND a.role='reviewer' AND a.disabled=0
     JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
+    JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=?
     WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>?
     AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
       (SELECT json_extract(r.body,'$.content.field') FROM revisions r WHERE r.id=json_extract(d.proposal,'$.target.id')
        AND r.revision=json_extract(d.proposal,'$.target.revision')))))=lower(trim(?))
+    AND NOT EXISTS (SELECT 1 FROM review_recusals WHERE draft=d.id AND reviewer=a.id)
     AND NOT EXISTS (SELECT 1 FROM review_holds WHERE reviewer=a.id AND cleared_score IS NULL)
     AND NOT EXISTS (SELECT 1 FROM review_controls WHERE owner=d.owner AND revision=d.nonce)
     AND NOT EXISTS (SELECT 1 FROM assessments WHERE draft=d.id AND proposal_sha=d.nonce AND reviewer=a.id)
     AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
       GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2)
-    ON CONFLICT(draft,revision) DO NOTHING`,field,standing,reviewer,mode,draft,revision,env.MISSION_READER_ACCOUNT || "",field).run();
+    ON CONFLICT(draft,revision) DO NOTHING`,field,standing,reviewer,mode,field,draft,revision,env.MISSION_READER_ACCOUNT || "",field).run();
   const row = await first(env,"SELECT reviewer,field,standing FROM senior_reviews WHERE draft=? AND revision=?",draft,revision);
   insist(row && row.reviewer===reviewer && row.field===field && row.standing===standing, "No matching independent appointment for this split",409);
   return {draft,revision,field,reviewer};

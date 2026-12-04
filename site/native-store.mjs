@@ -10,7 +10,7 @@ const tables =
     " ",
   );
 // Tables created on first use; included in snapshots once they exist.
-const optionalTables = ["native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds"];
+const optionalTables = ["native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds","review_recusals"];
 const names = [...tables, "qualified_heads", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");
