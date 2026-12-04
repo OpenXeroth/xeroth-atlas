@@ -126,9 +126,10 @@ def main():
         act("assess", report, key=referees[0], expected=409)
         act("assess", {**report, "proposal_sha": "0" * 64}, key=referees[0], expected=409)
         report["proposal_sha"] = item["nonce"]
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            receipts = list(pool.map(lambda _: act("assess", report, key=referees[0]), range(2)))
-        assert receipts[0]["assessment"] == receipts[1]["assessment"]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            receipts = list(pool.map(lambda _: act("assess", report, key=referees[0]), range(4)))
+        assert len({r["assessment"] for r in receipts}) == 1
+        assert len(receipts[0]["assessment"]) == 64
         act("assess", {**report, "reason": "Replacement opinion."}, key=referees[0], expected=409)
         other = next(x for x in request("/api/v1/desk/queue", key=referees[1])["results"] if x["id"] == draft["id"])
         assert other["assessment"] is None
@@ -196,6 +197,7 @@ def main():
     act("decide", {"draft": own_draft["id"], "proposal_sha": item["nonce"], "decision": "closed", "reason": "Exercise."}, key=editor)
     act("leave-mission", {"record": mission_id}, key=proposer)
     assert request("/api/v1/missions/" + quote(mission_id, safe=""))["crew"] == []
+    set_role(editor, "contributor")
     assert request("/questions", raw=True)  # redirects to /missions
     print(json.dumps({"mission": mission_id, "milestone_evidence": m["milestones"][0]["accepted_evidence"][0]["id"]}))
 

@@ -662,22 +662,38 @@ export async function action(req, env, path, d, ctx) {
       basis,
       credit: a.credit,
     });
+    if (a.role === "reviewer") {
+      const receipt = await sha(canonical(["atlas-referee-assessment", draft.id, draft.nonce, a.id]));
+      const eligible = `id=? AND nonce=? AND status IN ('received','screening','review','revision requested')
+        AND NOT EXISTS (SELECT 1 FROM assessments s
+          WHERE s.draft=drafts.id AND s.proposal_sha=drafts.nonce AND s.reviewer=?)`;
+      const reviewerRevision = [draft.id, draft.nonce, a.id];
+      const [, , readback] = await env.DB.batch([
+        sql(env, "UPDATE drafts SET status='review' WHERE " + eligible, ...reviewerRevision),
+        sql(env, `INSERT INTO assessments (id,draft,reviewer,proposal_sha,body)
+                  SELECT ?,id,?,nonce,? FROM drafts WHERE ${eligible} ON CONFLICT(id) DO NOTHING`,
+            receipt, a.id, body, ...reviewerRevision),
+        sql(env, `SELECT s.id,s.body,d.status FROM drafts d JOIN assessments s ON s.draft=d.id
+                  WHERE d.id=? AND d.nonce=? AND s.proposal_sha=d.nonce AND s.reviewer=?
+                  AND d.status IN ('received','screening','review','revision requested')
+                  ORDER BY s.rowid DESC LIMIT 1`, ...reviewerRevision),
+      ]);
+      // Earlier assessments have random IDs. Return the actual stored receipt in both cases.
+      const retained = readback.results[0];
+      insist(retained, "The submission changed", 409);
+      insist(retained.body === body, "Your assessment is already retained for this revision", 409);
+      return { data: { assessment: retained.id, status: retained.status } };
+    }
     const aid = crypto.randomUUID();
-    const referee = a.role === "reviewer";
-    // The native writer checks and inserts inside the same SQLite transaction.
-    const firstReport = referee
-      ? " AND NOT EXISTS (SELECT 1 FROM assessments s WHERE s.draft=drafts.id AND s.proposal_sha=drafts.nonce AND s.reviewer=?)"
-      : "";
     const assessed = await env.DB.batch([
       sql(
         env,
-        "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')" + firstReport,
+        "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')",
         aid,
         a.id,
         body,
         draft.id,
         draft.nonce,
-        ...(referee ? [a.id] : []),
       ),
       sql(
         env,
@@ -687,19 +703,6 @@ export async function action(req, env, path, d, ctx) {
         aid,
       ),
     ]);
-    if (referee && !assessed[0].meta.changes) {
-      const retained = await first(
-        env,
-        `SELECT s.id,s.body,d.status FROM assessments s JOIN drafts d ON d.id=s.draft
-         WHERE d.id=? AND d.nonce=? AND s.proposal_sha=d.nonce AND s.reviewer=?
-         AND d.status IN ('received','screening','review','revision requested')
-         ORDER BY s.rowid DESC LIMIT 1`,
-        draft.id, draft.nonce, a.id,
-      );
-      insist(retained, "The submission changed", 409);
-      insist(retained.body === body, "Your assessment is already retained for this revision", 409);
-      return { data: { assessment: retained.id, status: retained.status } };
-    }
     insist(assessed[1].meta.changes, "The submission changed", 409);
     return { data: { assessment: aid, status: "review" } };
   }
