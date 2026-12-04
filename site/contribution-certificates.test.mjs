@@ -11,6 +11,7 @@ test("only independently qualified work creates an entitlement for the submittin
   }};
   db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,role,disabled);
     CREATE TABLE publications(id PRIMARY KEY);
+    CREATE TABLE revisions(id,revision,body);
     CREATE TABLE drafts(id PRIMARY KEY,nonce,owner,status,publication);
     CREATE TABLE referee_assignments(draft,revision,reviewer,commitment,body,assigned_at);
     CREATE TABLE senior_reviews(draft,revision,reviewer,commitment,body,assigned_at);
@@ -39,6 +40,15 @@ test("only independently qualified work creates an entitlement for the submittin
   await publish();
   assert.deepEqual(await myCertificates(env,author),[]);
   db.exec("UPDATE referee_assignments SET assigned_at='9999' WHERE reviewer='first'");
+  const withheld=await contributionAward(env,draft,record,{revision:draft.nonce,proof_award_status:"closed_by_standard_automation"});
+  assert.equal(withheld.qualified,true);
+  assert.equal(withheld.contribution,null);
+  db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
+  assert.throws(()=>env.DB.batch(withheld.write("publication")),/NOT NULL/);
+  db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='first'");
+  env.DB.batch(withheld.write("publication"));
+  assert.equal(db.prepare("SELECT reason FROM reviewed_proof_awards").get().reason,"closed_by_standard_automation");
+  assert.deepEqual(await myCertificates(env,author),[]);
   const ready=await contributionAward(env,draft,record,{revision:draft.nonce});
   db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
   assert.throws(()=>env.DB.batch(ready.write("publication")),/NOT NULL/);

@@ -55,6 +55,8 @@ export async function claimAction(req,env,account,action,input) {
   await prepareCertificates(env);
   const owed=await first(env,"SELECT mode FROM contribution_certificates WHERE contribution=? AND account=?",input.contribution,account.id);
   insist(owed,"Unknown certificate contribution",404);
+  const receipt=action==="cancel" ? null : await publicAcceptance(env,input.contribution);
+  insist(!receipt?.proofAwardOnHold,"The archived proof lacks prior target qualification for a proving certificate",409);
   const net=chainFor(env,owed.mode);
   await prepareClaims(env);
   const now=Math.floor(Date.now()/1000);
@@ -69,7 +71,6 @@ export async function claimAction(req,env,account,action,input) {
     insist(residence,"Supply your country of residence");
     const region=String(input.region||"").trim().toUpperCase();
     insist(!region || /^[A-Z0-9-]{1,12}$/.test(region),"Invalid residence region");
-    const receipt=await publicAcceptance(env,input.contribution);
     insist(!receipt.manifest.proofs.length || receipt.manifest.kernel_replay?.checks.length,
       "Proof toolchain evidence must be reviewed before claim",409);
     const id=crypto.randomUUID(), terms=await sha(claimTerms), origin=new URL(req.url).origin;

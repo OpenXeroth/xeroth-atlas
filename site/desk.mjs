@@ -753,7 +753,13 @@ export async function action(req, env, path, d, ctx) {
   const f = JSON.parse(draft.proposal);
   await checkMissionAwardLimits(env,draft,f);
   const proofReceipt = await requiredProof(env,draft,f);
-  if (proofReceipt) round.kernel_replay=proofReceipt;
+  if (proofReceipt) {
+    round.kernel_replay=proofReceipt;
+    if (f.milestone?.evidence_kind==="lean_proof") {
+      round.proof_award_status=proofReceipt.checks.some(check=>check.automation?.status==="closed")
+        ? "closed_by_standard_automation" : "awaiting_statement_qualification";
+    }
+  }
   if (f.source_passage_sha256) round.source_passage_sha256=f.source_passage_sha256;
   if (f.numerical_receipt) round.numerical_receipt=f.numerical_receipt;
   const decidingAssessment = adjudicated ? senior : await first(env,
@@ -783,7 +789,7 @@ export async function action(req, env, path, d, ctx) {
       round,
     );
     const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
-    insist(award.contribution,"Two qualified independent assessments are required for acceptance",409);
+    insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
     const pid = await publish(
       env,
       [
@@ -943,7 +949,7 @@ export async function action(req, env, path, d, ctx) {
       )
     : null;
   const award = await contributionAward(env,draft,investigation,round);
-  insist(award.contribution,"Two qualified independent assessments are required for acceptance",409);
+  insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
   const pid = await publish(
     env,
     [
@@ -973,6 +979,6 @@ export async function action(req, env, path, d, ctx) {
   );
   ctx.waitUntil(flush(env));
   return {
-    data: { status: "accepted", publication: pid, record: pin(investigation) },
+    data: { status: "accepted", publication: pid, record: pin(investigation), ...(round.proof_award_status ? {proof_award_status:round.proof_award_status} : {}) },
   };
 }

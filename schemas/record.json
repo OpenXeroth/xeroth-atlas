@@ -551,6 +551,7 @@
           "properties": {
             "source_passage_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "numerical_receipt": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "proof_award_status": {"enum":["closed_by_standard_automation","awaiting_statement_qualification"]},
             "kernel_replay": {
               "type": "object",
               "additionalProperties": false,
@@ -590,6 +591,7 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "automation": {"type":"object","additionalProperties":false,"properties":{"method":{"const":"atlas.standard-automation/1"},"status":{"enum":["closed","unestablished"]},"source":{"type":"string","maxLength":20000},"solution_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"solution_export_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["method","status"],"if":{"properties":{"status":{"const":"closed"}}},"then":{"required":["source","solution_sha256","solution_export_sha256"]}},
                       "theorem": {
                         "type": "string",
                         "minLength": 1

@@ -44,6 +44,10 @@ async function prepare(env) {
 }
 async function reserve(env, role, chain, contract, mode) {
   let row = await current(env, role, chain);
+  if (row?.status==="reserved" && role==="relayer" && (await publicAcceptance(env,row.contribution)).proofAwardOnHold) {
+    await sql(env,"UPDATE certificate_chain_jobs SET status='cancelled' WHERE job=? AND status='reserved' AND tx_hash IS NULL",row.job).run();
+    row=await current(env,role,chain);
+  }
   if (row) return row;
   const record = role === "recorder";
   const source = record
@@ -71,6 +75,7 @@ async function reserve(env, role, chain, contract, mode) {
   ).all();
   for (const c of candidates.results) {
     const manifest = await publicAcceptance(env, c.contribution);
+    if (!record && manifest.proofAwardOnHold) continue;
     if (
       manifest.manifest.proofs.length &&
       !manifest.manifest.kernel_replay?.checks.length

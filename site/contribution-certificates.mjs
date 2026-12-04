@@ -37,7 +37,7 @@ export async function appointField(env, data) {
 // to the owner of this independently accepted submission, even without a connected wallet.
 export async function contributionAward(env,draft,record,round) {
   const mode=identityMode(env);
-  const none = {contribution:null, write:() => []};
+  const none = {qualified:false, contribution:null, write:() => []};
   if (!round || !mode || !record.content.field) return none;
   await prepareCertificates(env);
   const contribution=await sha("atlas:accepted-contribution:"+draft.id);
@@ -60,7 +60,16 @@ export async function contributionAward(env,draft,record,round) {
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
   // A change of standing between the preflight and the transaction makes the
   // required account NULL and rolls back both the publication and entitlement.
-  return {contribution, write:publication=>[sql(env,`INSERT INTO contribution_certificates
+  if (round.proof_award_status) {
+    // Recheck the same identities inside the publication transaction, including when no certificate is due.
+    await sql(env,`CREATE TABLE IF NOT EXISTS reviewed_proof_awards(
+      draft TEXT PRIMARY KEY REFERENCES drafts(id),publication TEXT NOT NULL REFERENCES publications(id),
+      researcher TEXT NOT NULL REFERENCES desk_accounts(id),reason TEXT NOT NULL)`).run();
+    return {qualified:true,contribution:null,write:publication=>[sql(env,`INSERT INTO reviewed_proof_awards
+      (draft,publication,researcher,reason) VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
+      draft.id,publication,...args,publication,round.proof_award_status)]};
+  }
+  return {qualified:true,contribution, write:publication=>[sql(env,`INSERT INTO contribution_certificates
     (contribution,account,draft,draft_revision,record,revision,publication,field,mode)
     VALUES(?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?,?,?,?,?,?,?)`,
     contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode)]};
@@ -69,5 +78,5 @@ export async function contributionAward(env,draft,record,round) {
 export async function myCertificates(env,account) {
   insist(account && account.role!=="mission_reader","Sign in to your contribution account",401);
   await prepareCertificates(env);
-  return all(env,"SELECT contribution,record,revision,publication,field,mode FROM contribution_certificates WHERE account=? ORDER BY rowid DESC",account.id);
+  return all(env,"SELECT c.contribution,c.record,c.revision,c.publication,c.field,c.mode,CASE WHEN json_extract(r.body,'$.content.milestone.evidence_kind')='lean_proof' THEN 'awaiting_statement_qualification' END AS proof_award_hold FROM contribution_certificates c LEFT JOIN revisions r ON r.id=c.record AND r.revision=c.revision WHERE c.account=? ORDER BY c.rowid DESC",account.id);
 }

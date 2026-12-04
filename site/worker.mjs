@@ -418,8 +418,8 @@ async function site(req, env, ctx) {
     return page("Your certificates",heading("Your certificates")+
       (rows.length ? rows.map(r => {
         const claim=claims.get(r.contribution);
-        const open=(r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
-          (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453");
+        const open=!r.proof_award_hold && ((r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
+          (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453"));
         const fields=hidden("contribution",r.contribution);
         return "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
@@ -442,7 +442,7 @@ async function site(req, env, ctx) {
           (open && claim && ["prepared","awaiting_screening","ready_to_mint"].includes(claim.status) ?
             '<form data-certificate-claim="cancel" method="post" action="/actions/certificate-cancel">'+fields+hidden("id",claim.id)+
             '<button>Cancel claim request</button><output role="status"></output></form>' : "")+
-          (!open ? "<p>Claims on this network are closed. Your entitlement is recorded.</p>" : "")+"</section>";
+          (r.proof_award_hold ? "<p>This proof predates target qualification. Its original scientific decision is preserved. Certificate claims are on hold.</p>" : !open ? "<p>Claims on this network are closed. Your entitlement is recorded.</p>" : "")+"</section>";
       }).join("")+'<script src="/certificate-claim.js" defer></script>' :
         "<p>You have no accepted contributions with a certificate entitlement.</p>"),200,{
           "cache-control":"private,no-store",

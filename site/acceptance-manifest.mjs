@@ -39,7 +39,7 @@ export async function acceptanceManifest(row) {
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
   };
   const bytes = canonical(manifest);
-  return {manifest, bytes, digest:await sha(bytes)};
+  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof"};
 }
 
 const installed = env => first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'");
