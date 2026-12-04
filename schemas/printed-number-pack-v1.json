@@ -1,0 +1,10 @@
+{
+  "version":"atlas.printed-number-pack/1",
+  "task_type":14,
+  "title":"Reproduce a printed numerical claim",
+  "inputs":["Accepted source claim at a fixed revision with a verified quotation containing the printed decimal","Name of the quantity, units, input values or versioned external source, and calculation conditions","One complete Python calculation"],
+  "output":"Print one UTF-8 line: quantity, computed decimal and units separated by tab characters. Use explicit units, including 1 for a dimensionless number. End the line with LF. Print the computed value before rounding.",
+  "comparison":"The difference from the cited decimal must be at most half its last printed unit. Atlas compares decimal integers exactly, including scientific notation. Ties at the boundary are admitted.",
+  "review":"Read the complete submitted code. Compare its inputs, quantity, units and conditions with the cited source. Check for copied answers with an independent calculation or a changed-input control. Record what you tested.",
+  "award":"One accepted reproduction per source claim. Each accepting review binds the exact rerun of the submitted program."
+}

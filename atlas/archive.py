@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .printed_number import verify_reproduction
 from .source_claims import verify_reading
 from .gaps import verify_gap, verify_resolution
 from .worked import verify_worked, verify_prior
@@ -374,6 +375,10 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
+                for reproduction in (r for r in records if "printed_number" in r["content"]):
+                    pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
+                    if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
+                        raise ValueError("A printed-number reproduction needs one distinct entitlement")
                 for result in (r for r in records if any(k in r["content"] for k in ("source_claim","reading_gap"))):
                     content = result["content"]
                     kinds = [k for k in ("source_claim","reading_gap") if k in content]
@@ -453,12 +458,20 @@ def restore(store, path, release=None):
                     if opening is not None:
                         verify_proof_opening(opening, result["mission"]["milestones"])
                     calculation = round_.get("calculation_replay")
+                    if "printed_number" in result:
+                        if calculation is None:
+                            raise ValueError("Missing printed-number run")
+                        expected = round_["commitments"] + ([round_["senior_commitment"]] if round_.get("senior_commitment") else [])
+                        if [r["commitment"] for r in round_.get("calculation_reviews",[])] != expected:
+                            raise ValueError("Missing independent code comparisons")
+                        verify_reproduction(db, result, calculation)
                     if calculation is not None:
                         files = sorted(a["sha256"] for a in result["artifacts"] if a["purpose"] == "calculation")
                         target = calculation["target"]
                         if (not files or [row["file"] for row in calculation["checks"]] != files
                                 or calculation["revision"] != round_["revision"]
-                                or calculation["milestone"] != result["milestone"]["id"]
+                                or calculation.get("milestone") != result.get("milestone",{}).get("id")
+                                or ("comparison" in calculation) != ("printed_number" in result)
                                 or not any(edge["id"] == target["id"] and edge["revision"] == target["revision"]
                                            and edge["type"] in ("explores", "answers") for edge in result["relations"])
                                 or any(row["status"] != "succeeded" or row["exit"] != 0 for row in calculation["checks"])):

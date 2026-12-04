@@ -11,6 +11,7 @@ import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { openingForAcceptance } from "./proof-opening.mjs";
+import {printedNumber,reproductionAward} from "./printed-number.mjs";
 import { requiredCalculation } from "./calculation-admission.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
@@ -219,7 +220,9 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2"].includes(d.task_type),"Unknown paper reading task",422);
+  insist(!d.task_type || ["1","2","14"].includes(d.task_type),"Unknown paper task",422);
+  const reproduction=await printedNumber(env,d,target,fields);
+  if(reproduction)fields.printed_number=reproduction;
   const reading=await readingGap(env,d,fields);
   if(reading) fields.reading_gap=reading;
   const claim=await sourceClaim(env,d,fields);
@@ -758,6 +761,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).printed_number ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
       ...(calculation ? {calculation_sha256:calculation.digest} : {}),
       ...(independence ? {independence} : {}),
       ...(readingTest ? {reading_gap_test:readingTest} : {}),
@@ -883,6 +887,7 @@ export async function action(req, env, path, d, ctx) {
     }
     round.proof_opening=opening;
   }
+  const writeReproduction=await reproductionAward(env,f);
   const writeReading=f.reading_gap ? await acceptReadingGap(env,draft,f.reading_gap,adjudicated?senior:null) : null;
   if(writeReading) round.reading_gap_sha256=f.reading_gap.sha256;
   const writeClaim=f.source_claim ? await acceptSourceClaim(env,draft,f.source_claim,adjudicated?senior:null) : null;
@@ -894,6 +899,12 @@ export async function action(req, env, path, d, ctx) {
     const stale=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
       AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.calculation_sha256') IS NOT ?`,draft.id,draft.nonce,calculation.digest);
     insist(!stale.n && (!adjudicated || JSON.parse(senior.body).calculation_sha256===calculation.digest),"An accepting reviewer must inspect the same calculation run",409);
+    if(f.printed_number){
+      round.calculation_reviews=evidenceReports.map((report,i)=>({
+        commitment:i<2?reports[i].commitment:senior.id,
+        comparison:words(report.source_code_comparison,"independent code and original source comparison",2400)
+      }));
+    }
     round.calculation_replay=calculation.receipt;
   }
   const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
@@ -1016,6 +1027,7 @@ export async function action(req, env, path, d, ctx) {
       limits: f.limits,
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
+      ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
       ...(f.source_claim ? {source_claim:f.source_claim} : {}),
       ...(f.gap ? {gap:f.gap} : {}),
@@ -1128,6 +1140,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeReproduction ? [writeReproduction(p)] : []),
       ...(writeReading ? [writeReading(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
     ],

@@ -351,6 +351,7 @@
           ]
         },
         "reading_gap": {"type":"object","additionalProperties":false,"required":["paper","item","locator","search","limit","quote","sha256","file_sha256","receipt_sha256","pack_sha256","protocol","kind","offset"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"item":{"type":"string","minLength":1,"maxLength":350},"locator":{"type":"string","minLength":1,"maxLength":500},"search":{"type":"string","minLength":1,"maxLength":2500},"limit":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"protocol":{"const":"atlas.reading-gap/1"},"kind":{"enum":["figure_only","undefined_symbol"]},"offset":{"type":"integer","minimum":0}}},
+        "printed_number": {"type":"object","additionalProperties":false,"properties":{"quantity":{"type":"string","minLength":1,"maxLength":100},"unit":{"type":"string","minLength":1,"maxLength":100},"printed":{"type":"string","minLength":1,"maxLength":45},"conditions":{"type":"string","minLength":1,"maxLength":1600},"inputs":{"type":"string","minLength":1,"maxLength":2000},"file":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"claim_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["quantity","unit","printed","conditions","inputs","file","pack_sha256","claim_sha256"]},
         "source_claim": {"type":"object","additionalProperties":false,"required":["paper","statement","conditions","definitions","units","regime","quote","sha256","file_sha256","receipt_sha256","pack_sha256","offset","protocol"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"statement":{"type":"string","minLength":1,"maxLength":2000},"conditions":{"type":"string","minLength":1,"maxLength":2000},"definitions":{"type":"string","minLength":1,"maxLength":2000},"units":{"type":"string","minLength":1,"maxLength":500},"regime":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"offset":{"type":"integer","minimum":0},"protocol":{"const":"atlas.source-claim/1"}}},
         "gap_resolution": {
           "type": "object",
@@ -1279,6 +1280,7 @@
               ]
             },
             "proof_award_status": {"enum":["closed_by_standard_automation","awaiting_statement_qualification","qualified_before_opening"]},
+            "calculation_reviews":{"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","additionalProperties":false,"properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"comparison":{"type":"string","minLength":1,"maxLength":2400}},"required":["commitment","comparison"]}},
             "calculation_replay": {
               "type": "object",
               "additionalProperties": false,
@@ -1312,6 +1314,7 @@
                     "revision"
                   ]
                 },
+                "comparison": {"type":"object","additionalProperties":false,"properties":{"outcome":{"const":"matches"},"value":{"type":"string","maxLength":45}},"required":["outcome","value"]},
                 "milestone": {
                   "type": "string"
                 },
@@ -1356,12 +1359,12 @@
                   }
                 }
               },
+              "oneOf":[{"required":["milestone"]},{"required":["comparison"]}],
               "required": [
                 "build",
                 "image",
                 "result_sha256",
                 "target",
-                "milestone",
                 "revision",
                 "checks"
               ]
@@ -2288,6 +2291,7 @@
                 "field",
                 "reading_gap",
                 "source_claim",
+                "printed_number",
                 "gap_resolution",
                 "gap",
                 "method",
