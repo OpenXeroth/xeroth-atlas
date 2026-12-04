@@ -1018,6 +1018,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "pack": {
+              "type": "object", "required": ["sha256","body"], "additionalProperties": false,
+              "properties": {"sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"}, "body": {"type":"object"}}
+            },
             "id": {
               "type": "string",
               "pattern": "^m[1-9][0-9]?$"
