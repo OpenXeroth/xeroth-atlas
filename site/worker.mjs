@@ -1088,7 +1088,7 @@ async function site(req, env, ctx) {
               false,
               old.locator || "",
             ) +
-            '<details'+(old.source_claim?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="checkbox" name="task_type" value="1"'+(old.source_claim?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
+            '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="checkbox" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
             hidden("claim_pack_sha256",(await sourceClaimPack()).sha256)+
             field("claim_conditions","Conditions stated by the paper",true,old.source_claim?.conditions||"")+
             field("claim_definitions","Definitions needed to interpret the claim",true,old.source_claim?.definitions||"")+
