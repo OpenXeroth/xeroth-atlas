@@ -1,3 +1,4 @@
+import { roundedRange } from "./rounded-counts.mjs";
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 import { esc, heading, hidden, link, page } from "./views.mjs";
 
@@ -8,21 +9,15 @@ const schema = `CREATE TABLE IF NOT EXISTS referee_qualifications(
   previous TEXT NOT NULL, items TEXT NOT NULL, answers TEXT, score INTEGER CHECK(score BETWEEN 0 AND 10),
   completed_at TEXT, receipt TEXT UNIQUE, UNIQUE(account,skill,previous))`;
 
-function range(size, printed, scale) {
-  // A nonnegative proportion rounds half up to p/S iff (2p-1)n <= 2Sk < (2p+1)n.
-  return [Math.max(0, Math.ceil((2 * printed - 1) * size / (2 * scale))),
-          Math.min(size, Math.ceil((2 * printed + 1) * size / (2 * scale)) - 1)];
-}
-
 export function gradeItem(item) {
   let min = 0, max = 0, size = 0;
   for (const group of item.groups) {
-    const [low, high] = range(group.size, group.printed, item.scale);
+    const [low, high] = roundedRange(group.size, group.printed, item.scale);
     min += low;
     max += high;
     size += group.size;
   }
-  const [low, high] = range(size, item.pooled, item.scale);
+  const [low, high] = roundedRange(size, item.pooled, item.scale);
   return {min, max, compatible: Math.max(min, low) <= Math.min(max, high) ? "yes" : "no"};
 }
 
@@ -84,7 +79,7 @@ function view(attempt) {
     content += form(hidden("previous",attempt?.id || ""), attempt ? "Start a new assessment" : "Start assessment");
   }
   return page("Numerical referee qualification", heading("Checking pooled counts") + content +
-    link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
+    link("/checks/pooled-counts","Check a published table") + " · " + link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
 }
 
 export async function qualification(req, env, account) {
