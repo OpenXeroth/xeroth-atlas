@@ -1,3 +1,4 @@
+import { checkTable } from "./rounded-counts.mjs";
 import { cloud } from "./cloud-collections.mjs";
 import { findTasks } from "./work.mjs";
 import { corpus, studies } from "./aether.mjs";
@@ -187,6 +188,18 @@ export async function mcp(req, env) {
         };
       },
     );
+  server.registerTool("check_pooled_proportion", {
+    description: "Check integer counts for disjoint subgroups and their unweighted pool. Supply proportions as printed decimal strings, preserving trailing zeros.",
+    inputSchema: {
+      groups: z.array(z.object({size:z.number().int().min(1).max(99999999), proportion:z.string().max(8)})).min(2).max(100),
+      pooled: z.string().max(8), ties: z.enum(["either","up"]),
+    },
+    annotations: {readOnlyHint:true, idempotentHint:true, openWorldHint:false},
+  }, async ({groups,pooled,ties}) => {
+    const input = groups.map(group => group.size + " " + group.proportion).join("\n");
+    const result = {method:"rounded-pooled-counts/v1",ties,...checkTable(input,pooled,ties)};
+    return {content:[{type:"text",text:JSON.stringify(result)}], structuredContent:result};
+  });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
