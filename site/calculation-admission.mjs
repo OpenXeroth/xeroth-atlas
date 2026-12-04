@@ -1,0 +1,53 @@
+import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
+
+const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
+ draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL, body TEXT NOT NULL,
+ digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))`;
+export const calculationImage = "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:cfa73c42a0a0f75a2a9948afb52a960acf70e61ef2084879d795477f589a6fc1";
+const filesOf = f => (f.artifacts || []).filter(a=>a.purpose==="calculation").map(a=>a.sha256).sort();
+export const needsCalculation = f => Boolean(f.milestone && !f.gap && (filesOf(f).length || f.milestone.evidence_kind==="calculation"));
+
+export async function receiveCalculation(env, data) {
+  insist(typeof data.draft==="string" && hex(data.revision),"Invalid calculation draft");
+  const draft=await first(env,"SELECT nonce,proposal FROM drafts WHERE id=?",data.draft);
+  insist(draft && draft.nonce===data.revision,"Calculation revision changed",409);
+  const f=JSON.parse(draft.proposal), files=filesOf(f);
+  insist(needsCalculation(f) && files.length>0,"No pending calculation files",409);
+  insist(data.image===calculationImage && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.build) && hex(data.result_sha256),"Unknown calculation environment or run");
+  insist(Array.isArray(data.results) && data.results.length===files.length &&
+    canonical(data.results.map(r=>r?.input_sha256).sort())===canonical(files),"Calculation files differ from submitted revision",409);
+  const excerpts={};
+  const checks=data.results.map(row=>{
+    const file=row.input_sha256;
+    insist(typeof row.ran==="boolean","Missing execution state");
+    if(!row.ran) {
+      excerpts[file]={detail:String(row.detail||"").slice(0,200)};
+      return {file,status:"did_not_run"};
+    }
+    insist((Number.isSafeInteger(row.exit) || row.exit==="timeout") && hex(row.stdout_sha256) &&
+      Number.isSafeInteger(row.stdout_bytes) && row.stdout_bytes>=0 && typeof row.stdout==="string" && row.stdout.length<=12000,"Incomplete output fingerprint");
+    excerpts[file]={stdout_tail:row.stdout,stderr_tail:String(row.stderr||"").slice(-2000)};
+    return {file,status:row.exit===0?"succeeded":"failed",exit:row.exit,stdout_sha256:row.stdout_sha256,stdout_bytes:row.stdout_bytes};
+  }).sort((a,b)=>a.file.localeCompare(b.file));
+  const body=canonical({build:data.build,image:data.image,result_sha256:data.result_sha256,target:f.target,milestone:f.milestone.id,revision:data.revision,checks});
+  const digest=await sha(body);
+  await sql(env,table).run();
+  await sql(env,`INSERT INTO milestone_calculation_receipts(draft,revision,body,digest,excerpts) SELECT id,nonce,?,?,? FROM drafts
+    WHERE id=? AND nonce=? AND status IN ('received','screening','review') ON CONFLICT DO NOTHING`,body,digest,canonical(excerpts),data.draft,data.revision).run();
+  const stored=await first(env,"SELECT digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",data.draft,data.revision);
+  insist(stored?.digest===digest,"Another calculation is retained or the draft is closed",409);
+  return {digest};
+}
+export async function requiredCalculation(env,draft,proposal) {
+  if(!needsCalculation(proposal)) return null;
+  const files=filesOf(proposal);
+  insist(files.length>0,"Attach the calculation source before accepting a calculation milestone",409);
+  await sql(env,table).run();
+  const row=await first(env,"SELECT body,digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  insist(row && await sha(row.body)===row.digest,"Acceptance awaits the isolated calculation rerun for this revision",409);
+  const receipt=JSON.parse(row.body);
+  insist(canonical(receipt.checks.map(c=>c.file))===canonical(files) &&
+    receipt.revision===draft.nonce && receipt.milestone===proposal.milestone.id && canonical(receipt.target)===canonical(proposal.target) &&
+    receipt.checks.every(c=>c.status==="succeeded" && c.exit===0),"Submitted calculation did not complete successfully",409);
+  return {digest:row.digest,receipt};
+}

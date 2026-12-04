@@ -28,9 +28,11 @@ export async function reviewQueue(env, account, desk = false) {
   else await prepareRounds(env);
   const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
   const proofReceipt=proofs ? "(SELECT body FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
+  const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");
+  const calculation=calc ? "(SELECT json_object('digest',digest,'receipt',json(body),'excerpts',json(excerpts)) FROM milestone_calculation_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const openings=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_proof_openings'");
   const opening= openings ? "(SELECT json_object('digest',digest,'body',json(body)) FROM mission_proof_openings WHERE draft=d.id AND revision=d.nonce)" : "NULL";
-  const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,${proofReceipt} AS proof_replay,${opening} AS proof_opening,
+  const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,${proofReceipt} AS proof_replay,${calculation} AS calculation_replay,${opening} AS proof_opening,
       CASE WHEN ? THEN d.feedback END AS feedback,
       CASE WHEN ? THEN o.credit END AS owner_credit, CASE WHEN ? THEN o.role END AS owner_role,
       (SELECT json_group_array(json_object('verdict',json_extract(body,'$.verdict'),'commitment',commitment,
@@ -58,6 +60,8 @@ export async function reviewQueue(env, account, desk = false) {
     const proposal = JSON.parse(row.proposal);
     if(row.proof_opening){const opening=JSON.parse(row.proof_opening);row.proof_opening_sha=opening.digest;row.proof_opening=opening.body;}
     else delete row.proof_opening;
+    if(row.calculation_replay)row.calculation_replay=JSON.parse(row.calculation_replay);
+    else delete row.calculation_replay;
     if(row.proof_replay)row.proof_replay=JSON.parse(row.proof_replay);
     else delete row.proof_replay;
     if (!editor) {

@@ -11,6 +11,7 @@ import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { openingForAcceptance } from "./proof-opening.mjs";
+import { requiredCalculation } from "./calculation-admission.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward } from "./contribution-certificates.mjs";
@@ -706,6 +707,8 @@ export async function action(req, env, path, d, ctx) {
         (d.independence === "yes" && disclosure),
       "State the basis for an independent human assessment",
     );
+    const calculation=a.role==="reviewer" && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
+    if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
     const independence = a.role==="reviewer" ? independentReview(JSON.parse(draft.proposal),d) : null;
     let comparison=null;
     if (a.role==="reviewer") {
@@ -755,6 +758,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(calculation ? {calculation_sha256:calculation.digest} : {}),
       ...(independence ? {independence} : {}),
       ...(readingTest ? {reading_gap_test:readingTest} : {}),
       ...(claimTest ? {claim_test:claimTest} : {}),
@@ -885,6 +889,13 @@ export async function action(req, env, path, d, ctx) {
   if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
   if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
+  const calculation=await requiredCalculation(env,draft,f);
+  if(calculation){
+    const stale=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+      AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.calculation_sha256') IS NOT ?`,draft.id,draft.nonce,calculation.digest);
+    insist(!stale.n && (!adjudicated || JSON.parse(senior.body).calculation_sha256===calculation.digest),"An accepting reviewer must inspect the same calculation run",409);
+    round.calculation_replay=calculation.receipt;
+  }
   const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;
