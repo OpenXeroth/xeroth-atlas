@@ -143,6 +143,10 @@ def verify_artifact(meta, data):
         raise ValueError("Numerical collections belong in an external archive")
     if meta["purpose"] == "checker_receipt":
         receipt = parse(data)
+        if isinstance(receipt, dict) and receipt.get("checker") == "atlas-numerical-evidence/1":
+            from .numerical import check_receipt
+            check_receipt(receipt)
+            return
         if (
             isinstance(receipt, dict)
             and receipt.get("checker") == "xeroth-atlas-kernel/1"

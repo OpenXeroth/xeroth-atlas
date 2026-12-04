@@ -549,6 +549,7 @@
         "referee_round": {
           "type": "object",
           "properties": {
+            "numerical_receipt": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "kernel_replay": {
               "type": "object",
               "additionalProperties": false,

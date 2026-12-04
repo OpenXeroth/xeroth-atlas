@@ -1,3 +1,4 @@
+import { numericalEvidence } from "./numerical-evidence.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward } from "./contribution-certificates.mjs";
@@ -193,7 +194,13 @@ async function prepared(env, d, a) {
     ? await citedSource(evidence, locator)
     : (await resolveTarget(env, d.target, d.revision)).record;
   const files = await attachments(d);
+  const numerical=await numericalEvidence(d,evidence,locator);
+  if(numerical){
+    insist(files.length<6,"An attached numerical check uses one of six evidence files");
+    files.push(numerical.file);
+  }
   const fields = {
+    ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
     title: words(d.title, "title", 180),
     body: words(d.finding, "conclusion"),
     method: words(d.method, "method and assumptions"),
@@ -752,6 +759,7 @@ export async function action(req, env, path, d, ctx) {
   const f = JSON.parse(draft.proposal);
   const proofReceipt = await requiredProof(env,draft,f);
   if (proofReceipt) round.kernel_replay=proofReceipt;
+  if (f.numerical_receipt) round.numerical_receipt=f.numerical_receipt;
   const decidingAssessment = adjudicated ? senior : await first(env,
     "SELECT id,body,reviewer FROM assessments WHERE id=? AND draft=? AND proposal_sha=?",
     reports[1].commitment,draft.id,draft.nonce);

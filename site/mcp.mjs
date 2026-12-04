@@ -1,3 +1,4 @@
+import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { cloud } from "./cloud-collections.mjs";
 import { findTasks } from "./work.mjs";
@@ -188,6 +189,15 @@ export async function mcp(req, env) {
         };
       },
     );
+  server.registerTool("check_fisher_exact",{
+    description:"Return the exact conditional Fisher probability and check a printed probability or inequality from a 2 by 2 table of independent observations.",
+    inputSchema:{table:z.tuple([z.tuple([z.number().int().nonnegative(),z.number().int().nonnegative()]),z.tuple([z.number().int().nonnegative(),z.number().int().nonnegative()])]),
+      alternative:z.enum(["two-sided","less","greater"]),reported:z.string().max(32).optional(),relation:z.enum(["rounded","<","<=",">",">="]).optional()},
+    annotations:{readOnlyHint:true,idempotentHint:true,openWorldHint:false},
+  },async({table,alternative,reported,relation})=>{
+    const result=fisherExact(table,alternative,reported,relation);
+    return {content:[{type:"text",text:JSON.stringify(result)}],structuredContent:result};
+  });
   server.registerTool("check_pooled_proportion", {
     description: "Check integer counts for disjoint subgroups and their unweighted pool. Supply proportions as printed decimal strings, preserving trailing zeros.",
     inputSchema: {

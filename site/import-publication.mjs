@@ -1,3 +1,4 @@
+import { checker as numericalChecker, checkNumericalArtifact } from "./numerical-evidence.mjs";
 import validators from "./.generated/validators.cjs";
 import { canonical, sha, hex, insist, bytes } from "./record.mjs";
 import { immutable, publish, flush } from "./publication.mjs";
@@ -29,6 +30,7 @@ export function allowedText(purpose, text) {
   );
   if (purpose === "checker_receipt") {
     const parsed = JSON.parse(text);
+    if (parsed.checker===numericalChecker) return checkNumericalArtifact(parsed);
     if (parsed.checker === "xeroth-atlas-kernel/1") {
       insist(validators.replayReceipt(parsed), "Invalid replay receipt");
       return;
