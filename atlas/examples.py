@@ -139,6 +139,7 @@ def formal_records(row, env, snapshot, field="Formalpedia", with_bytes=False):
                 author=sol["author"] or "Unknown",
                 url=sol["url"],
                 solution_sha256=sol["sha256"],
+                **({"exported_sha256": sol["exported_sha256"]} if "exported_sha256" in sol else {}),
             ),
             formal=formal,
             target=pin(r),

@@ -1277,6 +1277,32 @@
         }
       }
     },
+    "/api/v1/library/current": {
+      "get": {
+        "operationId": "searchCurrentFormalNames",
+        "summary": "Search the observed export by case-sensitive Lean name prefix",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pinned export and first 30 matches. A more flag indicates a longer prefix can narrow the results."
+          },
+          "503": {
+            "description": "The observed export has not finished indexing."
+          }
+        }
+      }
+    },
     "/api/v1/library/live": {
       "get": {
         "summary": "Read the exact theorem and credited solutions from the latest observed Formalpedia export",

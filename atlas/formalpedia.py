@@ -164,10 +164,12 @@ def add_item(db, row, env):
                     "author",
                     "created_at",
                     "url",
-                    "sha256", "exported_sha256",
-                ) if k in sol
+                    "sha256",
+                )
             }
         )
+        if "exported_sha256" in sol:
+            public["solutions"][-1]["exported_sha256"] = sol["exported_sha256"]
     atlas_id = identity(kind, "prove2me", rev, uid)
     data = zlib.compress(
         json.dumps(public, ensure_ascii=False, separators=(",", ":")).encode(), 1

@@ -109,6 +109,7 @@ export async function project(item, d, env, solutionId, requested) {
       author: sol.author || "Unknown",
       url: sol.url,
       solution_sha256: sol.sha256,
+      ...(sol.exported_sha256 ? { exported_sha256: sol.exported_sha256 } : {}),
     },
     target: pin(statement),
     method: "Prove2Me " + sol.proof_type,
