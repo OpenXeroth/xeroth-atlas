@@ -23,6 +23,14 @@
     "size": 46985,
     "source": "https://arxiv.org/src/2202.03555v3"
   },
+  "992a92c7dfd1ae0c9bb2303f9743ffe67b32496660f94d4e62bff42cb4a719d5": {
+    "archive_sha256": "84ea42e5a5fa061a7d2ab02a8fc6ab61710ccd339b4160c8d007d919009fb20e",
+    "file": "ms.tex",
+    "paper": "1807.06209v2",
+    "root": "71aceebe9cffc9bc1610d284d71dd528fd0b94b70d782eb140dd1197bfb255e2",
+    "size": 525387,
+    "source": "https://arxiv.org/src/1807.06209v2"
+  },
   "a9cc8b00a0c3a88c033ca0278d9dfa997dfab3aca2b9ab0193a647d78a9da32f": {
     "archive_sha256": "dc71586c1fd97c9e5dae862109f4ec3edd693c4b3cd71205cd3598c232b29984",
     "file": "main.tex",
@@ -30,5 +38,21 @@
     "root": "2a2468b361a541f2070218b59471a3accd2e8c59e50df814604a7bec0e2880d2",
     "size": 73166,
     "source": "https://arxiv.org/src/2301.08243v3"
+  },
+  "d524e853dc5f98bb482ee7289908b9640ee9e6ea38586c14c7c1ea0a5c0f5fdf": {
+    "archive_sha256": "2500348e730741b9a8eafcac0301f7e3f0b1c670f9e08ce62e6c45a36a64cf0a",
+    "file": "model_architecture.tex",
+    "paper": "1706.03762v5",
+    "root": "3950df4df6e6dd925d9314799368a14e6dc322711c7ecf5456af3d82763e9e55",
+    "size": 17109,
+    "source": "https://arxiv.org/src/1706.03762v5"
+  },
+  "da5281baf549caad349c796d51404537674acb72baec0ef9509c95748499b4c8": {
+    "archive_sha256": "2500348e730741b9a8eafcac0301f7e3f0b1c670f9e08ce62e6c45a36a64cf0a",
+    "file": "results.tex",
+    "paper": "1706.03762v5",
+    "root": "37eec8752670d9897fbf6903eca64e3278bbfed99c64abdf61f83fb02212a9ea",
+    "size": 11800,
+    "source": "https://arxiv.org/src/1706.03762v5"
   }
 }
