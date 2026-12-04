@@ -1,6 +1,7 @@
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
+import {confirmedErrorImpacts} from "./error-impact.mjs";
 import {scientificCorrectionPack,correctionsFor} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
 import {explanationPack} from "./record-explanation.mjs";
@@ -292,6 +293,12 @@ async function site(req, env, ctx) {
   if(p==="/api/v1/source-claims"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await listSourceClaims(env,new URL(req.url).searchParams));
+  }
+  if(p==="/api/v1/confirmed-error-impacts"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    const latest=(await cp()).archived,snapshot=sp.has("snapshot")?Number(sp.get("snapshot")):latest;
+    insist(Number.isSafeInteger(snapshot) && snapshot>=0 && snapshot<=latest,"Invalid error impact snapshot",422);
+    return json(await confirmedErrorImpacts(env,sp.get("record"),sp.get("revision"),snapshot,sp.get("after")));
   }
   if(p==="/api/v1/task-packs/scientific-correction" || p==="/api/v1/scientific-corrections"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);

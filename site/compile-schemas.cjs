@@ -29,3 +29,7 @@ for (const folder of ["benford-replay","g2-mathlib-replay"]) {
   challenges[receipt.challenge_sha256] = source.toString("utf8");
 }
 fs.writeFileSync(path.join(__dirname,".generated/lean-challenges.json"),JSON.stringify(challenges));
+
+const publicSQL = fs.readFileSync(path.join(__dirname, "../migrations/public.sql"), "utf8");
+const errorImpactSQL = publicSQL.match(/-- Confirmed error and dependency views begin\n([\s\S]+?)-- Confirmed error and dependency views end/)[1];
+fs.writeFileSync(path.join(__dirname, ".generated/error-impacts.json"), JSON.stringify(errorImpactSQL));

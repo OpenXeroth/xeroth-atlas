@@ -2,6 +2,7 @@ import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
+import {confirmedErrorImpacts} from "./error-impact.mjs";
 import {correctionsFor} from "./scientific-correction.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
 import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
@@ -251,6 +252,13 @@ export async function query(env, path, params) {
       if (imported) r = { ...imported, checkpoint: cp };
     }
     insist(r, "Unknown public record or revision", 404);
+    if(r?.record && (!sub || sub==="revisions" && rev || sub==="brief")){
+      r.confirmed_error_impacts=await confirmedErrorImpacts(env,r.record.id,r.record.revision,cp.archived);
+      if(r.confirmed_error_impacts.results.length){
+        const prev=r.support && r.support!=="no superseded premise recorded" ? r.support+". " : "";
+        r.support=prev+"Check the affected passage and any reliance on it against the confirmed error report.";
+      }
+    }
     if (!sub || sub === "revisions" || sub === "brief") {
       const live = await linkedReturn(env, r.record?.content?.formal);
       if (live) r.live_proof_return = live;

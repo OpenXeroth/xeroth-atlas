@@ -1,3 +1,4 @@
+import errorImpactsSQL from "./.generated/error-impacts.json" with {type:"json"};
 import { immutable } from "./publication.mjs";
 import { registerControl } from "./review-controls.mjs";
 import { appointField } from "./contribution-certificates.mjs";
@@ -11,7 +12,7 @@ const tables =
   );
 // Tables created on first use; included in snapshots once they exist.
 const optionalTables = ["account_email_identities","account_passkeys","contributor_agent_keys", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments","referee_draw_rosters","referee_draws","referee_draw_input","referee_pair_holds","referee_pair_certificate_audits","referee_pair_audit_findings", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds","review_recusals","certificate_claims","certificate_screenings","certificate_chain_jobs","milestone_proof_receipts","milestone_calculation_receipts","experiment_registrations","reviewed_proof_awards","mission_proof_openings","proved_statements","technical_returns","reviewed_proving_gaps","original_gap_parties","gap_refutations","recorded_source_claims","reproduced_claims","scientific_corrections","confirmed_error_reports","refuted_error_reports","record_explanations","recorded_reading_gaps"];
-const names = [...tables, "qualified_heads", ...optionalTables]
+const names = [...tables, "qualified_heads","confirmed_error_impacts", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");
 const objects =
@@ -35,6 +36,15 @@ export function executeBatch(storage, statements) {
 
 export class AtlasWriter extends DurableObject {
   exec(statements) {
+    if(!this.checkedErrorViews){
+      const db=this.ctx.storage.sql;
+      if(db.exec("SELECT 1 FROM sqlite_master WHERE name='revisions' AND type='table'").toArray().length){
+        if(!db.exec("SELECT 1 FROM sqlite_master WHERE name='confirmed_error_impacts' AND type='view'").toArray().length){
+          this.ctx.storage.transactionSync(()=>db.exec(errorImpactsSQL));
+        }
+        this.checkedErrorViews=true;
+      }
+    }
     return executeBatch(this.ctx.storage, statements);
   }
   snapshot() {
