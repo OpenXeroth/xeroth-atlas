@@ -1,3 +1,4 @@
+import {enableScienceDecisions,isStandaloneScience,settleScienceDecisions} from "./science-decision.mjs";
 import {recordPairAudit} from "./referee-draws.mjs";
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
@@ -735,8 +736,9 @@ export async function action(req, env, path, d, ctx) {
   }
   if (path === "assess") {
     insist(a.role !== "reviewer" || draft.owner !== a.id, "Cannot referee your own submission", 403);
+    const retryClosed=a.role==="reviewer" && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
     insist(
-      !["accepted", "closed", "withdrawn"].includes(draft.status),
+      retryClosed || !["accepted", "closed", "withdrawn"].includes(draft.status),
       "Already closed",
       409,
     );
@@ -830,12 +832,28 @@ export async function action(req, env, path, d, ctx) {
     });
     if (a.role === "reviewer") {
       await drawRounds(env, draft.id);
-      if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id))
-        return adjudicate(env,draft,a,JSON.parse(body),d.verdict);
+      if(retryClosed){
+        const key=[draft.id,draft.nonce,a.id];
+        const stored=await first(env,`SELECT commitment,body FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL
+          UNION ALL SELECT commitment,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL`,...key,...key);
+        insist(stored && stored.body===canonical({...JSON.parse(body),verdict:d.verdict}),"This revision already has its sealed decision",409);
+        return {data:{assessment:stored.commitment,status:draft.status}};
+      }
+      const proposal=JSON.parse(draft.proposal), automatic=isStandaloneScience(proposal);
+      if(automatic)await enableScienceDecisions(env);
+      if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id)){
+        const sealed=await adjudicate(env,draft,a,JSON.parse(body),d.verdict);
+        if(automatic)ctx.waitUntil(processScienceDecisions(env,ctx,draft.id));
+        return sealed;
+      }
       const fields=JSON.parse(body);
-      const source=readingReviewed(JSON.parse(draft.proposal),fields);
+      const source=readingReviewed(proposal,fields);
       const sealed=await sealReview(env,draft,a,fields,d.verdict,source);
-      if(claim || readingTest)ctx.waitUntil(publishReadingCredits(env,draft.id).then(()=>flush(env)));
+      if(automatic || claim || readingTest)ctx.waitUntil((async()=>{
+        if(automatic)await processScienceDecisions(env,ctx,draft.id);
+        if(claim || readingTest)await publishReadingCredits(env,draft.id);
+        await flush(env);
+      })());
       return sealed;
     }
     const aid = crypto.randomUUID();
@@ -861,6 +879,18 @@ export async function action(req, env, path, d, ctx) {
     return { data: { assessment: aid, status: "review" } };
   }
   insist(path === "decide" && a.role === "editor", "Editor role required", 403);
+  return decideDraft(env,draft,d,{name:a.credit,role:"editor"},ctx);
+}
+
+export async function processScienceDecisions(env,ctx,only=null){
+  return settleScienceDecisions(env,async(draft,verdict)=>{
+    const decision=verdict==="accept"?"accepted":"closed";
+    const reason=verdict==="accept"?"The assigned scientific review accepted this revision.":"The assigned scientific review rejected this revision.";
+    await decideDraft(env,draft,{decision,reason},{name:"Atlas review desk",role:"records the sealed verdict"},ctx);
+  },only);
+}
+
+async function decideDraft(env,draft,d,recorder,ctx){
   if (draft.status === "accepted")
     return { data: { publication: draft.publication, status: "accepted" } };
   insist(
@@ -1053,7 +1083,7 @@ export async function action(req, env, path, d, ctx) {
       (p) => [
         sql(
           env,
-          "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
+          "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN status IN ('received','screening','review') AND nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
           p, draft.nonce, draft.id, draft.nonce, assessment.id, reason, draft.id,
         ),
         ...award.write(p),
@@ -1181,7 +1211,7 @@ export async function action(req, env, path, d, ctx) {
       ...c,
       title: "Review of " + f.title,
       body: reason,
-      authors: [{ name: a.credit, role: "editor" }],
+      authors: [recorder],
       contributors: [{ name: reviewed.credit, role: "assessment" }],
       relations: [edge(investigation, "interprets", "scope of acceptance")],
       target: pin(investigation),
@@ -1230,7 +1260,7 @@ export async function action(req, env, path, d, ctx) {
     (p) => [
       sql(
         env,
-        "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
+        "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN status IN ('received','screening','review') AND nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
         p,
         draft.nonce,
         draft.id,
