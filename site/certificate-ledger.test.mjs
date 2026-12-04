@@ -55,17 +55,21 @@ test("one reservation binds the archived approval, signer, calldata, event and f
     "CREATE TABLE desk_accounts(id TEXT PRIMARY KEY);CREATE TABLE drafts(id TEXT PRIMARY KEY);CREATE TABLE revisions(id,revision,kind,body,seq);CREATE TABLE publications(id TEXT PRIMARY KEY,payload,seq,archived);INSERT INTO desk_accounts VALUES('author');INSERT INTO drafts VALUES('draft')",
   );
   await prepareCertificates(env);
+  assert.equal(
+    (await ledgerOperation(env, "recorder", "next", {})).status,
+    "idle",
+  );
   const contribution = "a".repeat(64),
     revision = "b".repeat(64),
     pub = "c".repeat(64);
-  async function add(kind, id, content) {
+  async function add(kind, id, content, seq=1) {
     const data = { id, kind, content };
     const r = { ...data, revision: await sha(canonical(data)) };
-    db.prepare("INSERT INTO revisions VALUES(?,?,?,?,1)").run(
+    db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?)").run(
       id,
       r.revision,
       kind,
-      JSON.stringify(r),
+      JSON.stringify(r),seq,
     );
     return r;
   }
@@ -119,12 +123,31 @@ test("one reservation binds the archived approval, signer, calldata, event and f
   await assert.rejects(publicAcceptance(env, contribution), {status:404});
   db.exec("UPDATE publications SET archived=1");
   assert.equal((await publicAcceptance(env, contribution)).bytes, receipt.bytes);
+  const old="1".repeat(64), oldPub="2".repeat(64);
+  const oldResult=await add("investigation","earlier",{...result.content,body:"Earlier accepted result"},0);
+  await add("review_decision","earlier-decision",{
+    target:{id:oldResult.id,revision:oldResult.revision},created_at:"2026-12-03",
+    referee_round:{revision,verdict:"accept",commitments:["d".repeat(64),"e".repeat(64)]},
+  },0);
+  db.prepare("INSERT INTO drafts VALUES(?)").run("older");
+  const oldEvent={certificate_contributions:[old]};
+  db.prepare("INSERT INTO publications VALUES(?,?,0,1)").run(oldPub,JSON.stringify(oldEvent));
+  db.prepare("INSERT INTO contribution_certificates VALUES(?,?,?,?,?,?,?,?,?)").run(
+    old,"author","older",revision,oldResult.id,oldResult.revision,oldPub,"Optics","test");
+  const [oldReceipt]=await releaseAcceptances(env,oldPub),oldPath="certificates/sha256/"+oldReceipt.digest+".json";
+  archive.set(oldPath,oldReceipt.bytes);
+  archive.set("releases/"+oldPub+"/manifest.json",JSON.stringify({release_id:oldPub,through_publication:0,event:oldEvent,
+    acceptances:[{contribution:old,sha256:oldReceipt.digest,path:oldPath}]}));
+  db.prepare(`INSERT INTO certificate_claims(id,contribution,account,manifest,origin,chain,contract,wallet,terms_hash,
+    legal_name,residence,deadline,status) VALUES('claim',?,'author',?,'https://example.test',84532,?,?,?,'Fixture','GB',unixepoch()+3600,'ready_to_mint')`)
+    .run(contribution,receipt.digest,contract,signer,revision);
   const jobs = await Promise.all(
     Array.from({ length: 3 }, () =>
       ledgerOperation(env, "recorder", "next", {}),
     ),
   );
   assert.equal(new Set(jobs.map((j) => j.job)).size, 1);
+  assert.equal(jobs[0].contribution,contribution);
   const job = jobs[0].job,
     hash = "0x" + "4".repeat(64),
     blockHash = "0x" + "5".repeat(64);
@@ -190,10 +213,6 @@ test("one reservation binds the archived approval, signer, calldata, event and f
   calls.eth_getTransactionByHash.from = signer;
   assert.equal((await finish()).status, "confirmed");
   assert.equal((await finish()).status, "confirmed");
-  assert.equal(
-    (await ledgerOperation(env, "recorder", "next", {})).status,
-    "idle",
-  );
   const register = await (
     await certificateRegister(
       new Request("https://test/api/v1/certificates"),
@@ -203,6 +222,7 @@ test("one reservation binds the archived approval, signer, calldata, event and f
   assert.equal(register.results[0].recorded_transaction, hash);
   assert.deepEqual(register.results[0].research_credit, ["Test"]);
   assert.equal(JSON.stringify(register).includes(signer), false);
+  assert.equal((await ledgerOperation(env,"recorder","next",{})).contribution,old);
   db.close();
 });
 
