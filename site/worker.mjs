@@ -1,6 +1,7 @@
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
 import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
 import {readMissionProposalPack} from "./desk.mjs";
+import {scientificCorrectionPack,correctionsFor} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
@@ -291,6 +292,13 @@ async function site(req, env, ctx) {
   if(p==="/api/v1/source-claims"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await listSourceClaims(env,new URL(req.url).searchParams));
+  }
+  if(p==="/api/v1/task-packs/scientific-correction" || p==="/api/v1/scientific-corrections"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    if(p.endsWith("/scientific-correction"))return json(await scientificCorrectionPack());
+    const latest=(await checkpoint(env)).archived, snapshot=sp.has("snapshot")?Number(sp.get("snapshot")):latest;
+    insist(Number.isSafeInteger(snapshot) && snapshot>=0 && snapshot<=latest,"Invalid correction snapshot",422);
+    return json(await correctionsFor(env,sp.get("record"),sp.get("revision"),snapshot,sp.get("before")));
   }
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/explanation" && ["GET","HEAD"].includes(req.method))return Response.json(await explanationPack());
@@ -1177,6 +1185,11 @@ async function site(req, env, ctx) {
             field("reading_search","Where you searched and what you found",true,old.reading_gap?.search||"",false)+
             field("reading_limit","What the available material leaves unresolved",true,old.reading_gap?.limit||"",false)+
             '<p>Attach a verified passage from the figure caption or symbol’s use below.</p></details>'+
+            (r?.content.error_report ? '<details'+(old.scientific_correction || sp.get("task_type")==="20"?' open':'')+'><summary>Correct the reported statement</summary><label><input type="radio" name="task_type" value="20"'+(old.scientific_correction || sp.get("task_type")==="20"?' checked':'')+'> Submit a corrected statement for fidelity review</label>'+
+              hidden("correction_pack",(await scientificCorrectionPack()).sha256)+hidden("correction_error_sha256",r.content.error_report.sha256)+
+              '<blockquote>'+esc(r.content.error_report.quote)+'</blockquote><p>'+esc(r.content.error_report.argument)+'</p>'+
+              link("/records/"+url(r.content.error_report.target.id)+"/revisions/"+r.content.error_report.target.revision,"Read the original revision")+
+              '<p>Give the full replacement in the finding, its derivation in the method, and its conditions in the limitations.</p></details>' : "")+
             (r ? '<details'+(old.error_report || sp.get("task_type")==="18"?' open':'')+'><summary>Report an error</summary><label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>'+
               hidden("error_pack",(await errorReportPack()).sha256)+(r.content.field?"":field("error_research_field","Research field",false,old.field||"",false))+
               '<label>Evidence<select name="error_kind">'+[["reasoned_argument","Reasoned argument"],["numerical_recheck","Reproduced incompatible calculation"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.kind===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1194,7 +1207,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !(r && ["18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1385,6 +1398,9 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
+                        field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
+                        field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+
                         '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
                         field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+

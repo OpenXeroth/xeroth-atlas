@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .scientific_correction import verify_correction
 from .error_report import verify_error_report
 from .explanation import verify_explanation
 from .printed_number import verify_reproduction
@@ -378,7 +379,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","explanation","error_report","scientific_correction"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -470,6 +471,10 @@ def restore(store, path, release=None):
                         target = {k:anchors[0][k] for k in ("id","revision")}
                         if proposal_pack != digest(canonical({**template,"target":target})) or acceptance.get("proposal_pack_sha256") != proposal_pack:
                             raise ValueError("Mission proposal pack differs from its original source or entitlement")
+                    if ("scientific_correction" in result) != ("correction_sha256" in acceptance) or ("scientific_correction" in result) != ("correction_reviews" in round_):
+                        raise ValueError("Correction is missing its acceptance or fidelity reports")
+                    if "scientific_correction" in result:
+                        verify_correction(db, result, round_, acceptance)
                     if bool("error_report" in result) != bool("error_report_sha256" in acceptance) or bool("error_report" in result) != bool("error_reviews" in round_):
                         raise ValueError("Error report is missing its acceptance or reviewed evidence")
                     if "error_report" in result:

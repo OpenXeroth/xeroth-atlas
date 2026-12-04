@@ -2,6 +2,7 @@ import {recordPairAudit} from "./referee-draws.mjs";
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
+import {prepareCorrection,correctionAward,correctionAssessment} from "./scientific-correction.mjs";
 import {prepareErrorReport,errorAssessment,errorAward,refutationStatement} from "./error-report.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
@@ -185,7 +186,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation || f.error_report));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -211,7 +212,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["18","30"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["18","20","30"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -239,7 +240,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","14","18","30"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","14","18","20","30"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="20")fields.scientific_correction=await prepareCorrection(env,d,target,fields);
   if(d.task_type==="18"){
     fields.field ||= words(d.error_research_field,"research field",120);
     fields.error_report=await prepareErrorReport(env,d,target,fields,a.id);
@@ -802,6 +804,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
       ...(a.role==="reviewer" && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
@@ -933,6 +936,15 @@ export async function action(req, env, path, d, ctx) {
     }
     round.proof_opening=opening;
   }
+  const writeCorrection=await correctionAward(env,f.scientific_correction);
+  if(f.scientific_correction){
+    insist(!d.disposition,"A correction must preserve the original disposition");
+    round.correction_reviews=evidenceReports.map((report,i)=>{
+      const test=report.correction_test;
+      insist(test?.sha256===f.scientific_correction.sha256 && test.verdict===report.verdict,"All reviewers must examine this corrected statement",409);
+      return {commitment:i<2?reports[i].commitment:senior.id,...test};
+    });
+  }
   const writeError=await errorAward(env,f.error_report);
   if(f.error_report){
     insist(!d.disposition,"A report publishes a separate finding and preserves the original question");
@@ -1063,6 +1075,7 @@ export async function action(req, env, path, d, ctx) {
         d.disposition === "answered" ? "answers" : "explores",
         "revision investigated",
       ),
+      ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...earlier.records.map((r) =>
         edge(r, "requires", "earlier result this evidence builds on"),
       ),
@@ -1092,6 +1105,7 @@ export async function action(req, env, path, d, ctx) {
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
+      ...(f.scientific_correction ? {scientific_correction:f.scientific_correction} : {}),
       ...(f.error_report ? {error_report:f.error_report} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
@@ -1207,6 +1221,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeCorrection ? [writeCorrection(p)] : []),
       ...(writeError ? [writeError(p)] : []),
       ...(writeExplanation ? [writeExplanation(p)] : []),
       ...(writeReproduction ? [writeReproduction(p)] : []),
