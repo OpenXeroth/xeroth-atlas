@@ -1,0 +1,10 @@
+{
+  "version": "atlas.source-claim-pack/1",
+  "task_type": 1,
+  "title": "Record one claim from a paper",
+  "inputs": ["Versioned original paper", "Exact passage receipt", "Paper definitions and stated conditions"],
+  "required": ["finding", "claim_conditions", "claim_definitions", "claim_units", "claim_regime", "source_passage", "claim_pack_sha256"],
+  "submission": {"task_type": "1", "preview": "/actions/preview", "confirm": "/actions/submit"},
+  "review": "Compare the claim and its scope to the paper. Check whether the statement repeats an existing claim or splits one assertion into several. Cite the passages and earlier records checked.",
+  "award": "One distinct accepted claim. A repeated claim earns no additional certificate."
+}

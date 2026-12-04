@@ -1,3 +1,4 @@
+import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { fisherExact } from "./fisher.mjs";
@@ -191,6 +192,15 @@ export async function mcp(req, env) {
         };
       },
     );
+  server.registerTool("list_recorded_source_claims",{description:"Read accepted source claims from an exact registered paper revision. Pass the returned cursor to read more.",
+    inputSchema:{paper:z.string().max(64),before:z.string().regex(/^[1-9][0-9]{0,13}$/).optional()},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async args=>{
+    const value=await listSourceClaims(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("get_source_claim_pack",{description:"Get the fixed inputs, evidence and review requirements for recording one scientific claim.",inputSchema:{},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
+    const value=await sourceClaimPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("list_source_passage_files",{
     description:"List the exact paper revisions, original file hashes and source roots admitted for passage verification.",inputSchema:{},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
