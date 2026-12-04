@@ -144,3 +144,6 @@ Atlas reads the current status directly from Stripe, verifies the account and at
 ### Paired editorial review
 
 When the desk has two eligible appointed referee accounts, it draws a pair at random for each open revision. The author, the machine reader and accounts that already assessed that revision are excluded. Each assigned account can retrieve the evidence and seal one accept or reject report. Before both commitments arrive the editor sees neither report. After reveal the editor can recompute each SHA-256 over the canonical JSON array containing draft ID, revision, salt and the full report. A split holds the decision for senior review. A revision without a pair can still receive an explicitly editorial decision. These appointments alone establish neither identity nor field qualification.
+
+
+The referee desk offers a ten-table qualification in checking pooled integer counts from rounded proportions. The account privately lodges the minimum count, maximum count and compatibility judgement together for each table. All three must agree with integer rounding bounds for the item to score. Nine correct tables qualify for this method. Failed attempts and their successors retain their own receipts. Qualification is independent of appointment and Stripe identity.
