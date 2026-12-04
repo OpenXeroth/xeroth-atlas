@@ -121,6 +121,11 @@ async function readMilestones(d) {
         fixed.worked_values=raw.split(",").map(Number);
         insist(fixed.worked_values.every(v=>Math.abs(v)<=1000000),"Worked values must be between −1,000,000 and 1,000,000");
       }
+      if (d[prefix+"_search_names"]) {
+        const names=String(d[prefix+"_search_names"]).trim().split(/[\s,]+/);
+        insist(names.length<=4 && names.every(n=>/^[A-Za-z_][A-Za-z_0-9.]{1,239}$/.test(n)),"Supply up to four Lean name prefixes for related prior proofs");
+        fixed.search_names=[...new Set(names)];
+      }
       fidelity=await sourceFidelity(d[prefix+"_fidelity"]);
     }
     out.push({
@@ -1004,6 +1009,7 @@ export function proposePage(a, anchor) {
               '<label>Fully qualified theorem name<input name="milestone'+n+'_theorem"></label>'+
               '<label>Environment<select name="milestone'+n+'_profile"><option value="standard">Lean standard library</option><option value="mathlib">Lean with Mathlib</option></select></label>'+
               '<label>Worked example values in binder order, separated by commas<input name="milestone'+n+'_values" maxlength="120"></label>'+
+              '<label>Other Lean names or prefixes to search for earlier proofs<input name="milestone'+n+'_search_names" maxlength="965"></label>'+
               '<label>Verified source passage for statement fidelity<textarea name="milestone'+n+'_fidelity" maxlength="20000"></textarea></label>'+
               '<label>Fixed Lean source, including imports and a theorem ending in by sorry<textarea name="milestone'+n+'_challenge" maxlength="16384"></textarea></label></details></fieldset>'
             );

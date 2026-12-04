@@ -566,6 +566,107 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
+                      "prior_search": {
+                        "type": "object",
+                        "properties": {
+                          "protocol": {
+                            "const": "atlas.prior-proof-search/1"
+                          },
+                          "snapshot": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{40}$"
+                          },
+                          "results": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {"enum":["exact","prefix"]},
+                                "query": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "more": {
+                                  "type": "boolean"
+                                },
+                                "matches": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "environment": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "status",
+                                      "environment"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "minItems": 0,
+                                  "maxItems": 30
+                                }
+                              },
+                              "required": [
+                                "query",
+                                "more",
+                                "matches"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "minItems": 1,
+                            "maxItems": 6
+                          },
+                          "native_proof": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "revision": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "revision"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "protocol",
+                          "snapshot",
+                          "results",
+                          "native_proof"
+                        ],
+                        "additionalProperties": false
+                      },
                       "worked_instance": {
                         "type": "object",
                         "additionalProperties": false,
@@ -811,6 +912,9 @@
               ],
               "additionalProperties": false
             },
+            "prior_search_confirmed": {
+              "type": "boolean"
+            },
             "fidelity_confirmed": {
               "type": "boolean"
             },
@@ -818,6 +922,11 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "declaration_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+                "prior_search_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
                 "mission": {
                   "type": "object",
                   "additionalProperties": false,
@@ -1316,6 +1425,15 @@
                   "formal_challenge": {
                     "type": "object",
                     "properties": {
+                      "search_names": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1,
+                        "maxItems": 4
+                      },
                       "worked_values": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "integer", "minimum": -1000000, "maximum": 1000000}},
                       "theorem": {
                         "type": "string",

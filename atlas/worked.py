@@ -183,6 +183,22 @@ def verify_prior(db, qualification, content, replay):
         challenge_sha256=item["formal_challenge"]["sha256"],
         worked_proof_sha256=check["worked_instance"]["receipt"]["solution_sha256"],
     )
+    if "prior_search" in check:
+        search = check["prior_search"]
+        names = [
+            item["formal_challenge"]["theorem"],
+            item["formal_challenge"]["theorem"].split(".")[-1],
+            *item["formal_challenge"].get("search_names", []),
+        ]
+        if (
+            not round_.get("prior_search_confirmed")
+            or search["native_proof"] is not None
+            or any(query["more"] for query in search["results"])
+            or [q["query"] for q in search["results"]] != list(dict.fromkeys(names))
+        ):
+            raise ValueError("Missing earlier proof comparison")
+        expected["declaration_sha256"] = check["blind_readback"]["declaration_sha256"]
+        expected["prior_search_sha256"] = digest(canonical(search))
     if (
         qualification != expected
         or opening["sha256"] != expected["opening_sha256"]

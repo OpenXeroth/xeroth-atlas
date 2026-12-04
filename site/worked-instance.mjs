@@ -1,3 +1,4 @@
+import {checkSearch,existingNativeProof} from "./existing-proof.mjs";
 import {canonical,first,hex,insist,sha} from "./record.mjs";
 import {checkSourcePassage} from "./source-passage.mjs";
 import {comparatorFor,fixedTheorem} from "./mission-theorem.mjs";
@@ -75,6 +76,9 @@ export async function priorQualification(env,proposal) {
       c.blind_readback?.status!=="read" || c.status!=="closure_unestablished" ||
       c.challenge_sha256!==item.formal_challenge.sha256 || c.fidelity_sha256!==item.source_fidelity.sha256 ||
       !round.fidelity_confirmed || await sha(canonical(opening.checks))!==opening.sha256) return null;
-  return {mission:p,opening_sha256:opening.sha256,challenge_sha256:c.challenge_sha256,source_sha256:c.fidelity_sha256,
+  if (!c.prior_search || !round.prior_search_confirmed) return null;
+  checkSearch(c.prior_search);
+  insist(!await existingNativeProof(env,c),"A checked proof already exists in the Atlas register. Link that decision.",409);
+  return {declaration_sha256:c.blind_readback.declaration_sha256,prior_search_sha256:await sha(canonical(c.prior_search)),mission:p,opening_sha256:opening.sha256,challenge_sha256:c.challenge_sha256,source_sha256:c.fidelity_sha256,
     worked_proof_sha256:c.worked_instance.receipt.solution_sha256};
 }

@@ -1,3 +1,4 @@
+import {technicalReturn} from "./technical-return.mjs";
 import {priorQualification} from "./worked-instance.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
@@ -685,6 +686,10 @@ export async function action(req, env, path, d, ctx) {
         if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
           insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
           comparison.fidelity_confirmed=true;
+          if (opening.checks.some(c=>c.prior_search)) {
+            insist(d.prior_search_confirmed==="yes","Compare the returned prior proofs before confirming this target",409);
+            comparison.prior_search_confirmed=true;
+          }
         }
       }
     }
@@ -737,7 +742,7 @@ export async function action(req, env, path, d, ctx) {
   insist(!control || d.decision!=="accepted","Training submission cannot be published",409);
   const reason = words(d.reason, "decision reason");
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
-    const updated = await sql(
+    const update = sql(
       env,
       "UPDATE drafts SET feedback=?,status=? WHERE id=? AND status=? AND nonce=?",
       reason,
@@ -745,7 +750,12 @@ export async function action(req, env, path, d, ctx) {
       draft.id,
       draft.status,
       draft.nonce,
-    ).run();
+    );
+    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft);
+    const updated=failure ? (await env.DB.batch([
+      sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
+        SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status),
+      update]))[1] : await update.run();
     insist(updated.meta.changes, "The submission changed", 409);
     return { data: { status: d.decision } };
   }
@@ -786,6 +796,12 @@ export async function action(req, env, path, d, ctx) {
       const matching=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
         AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.fidelity_confirmed')=1`,draft.id,draft.nonce);
       round.fidelity_confirmed=matching.n===2 || (adjudicated && matching.n===1 && JSON.parse(senior.body).readback_comparison?.fidelity_confirmed===true);
+    }
+    if (opening.checks.some(c=>c.prior_search)) {
+      const missing=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+        AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.prior_search_confirmed') IS NOT 1`,draft.id,draft.nonce);
+      insist(missing.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.prior_search_confirmed),"Prior proof candidates require a sealed comparison",409);
+      round.prior_search_confirmed=true;
     }
     round.proof_opening=opening;
   }
