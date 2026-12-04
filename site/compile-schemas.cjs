@@ -32,4 +32,9 @@ fs.writeFileSync(path.join(__dirname,".generated/lean-challenges.json"),JSON.str
 
 const publicSQL = fs.readFileSync(path.join(__dirname, "../migrations/public.sql"), "utf8");
 const errorImpactSQL = publicSQL.match(/-- Confirmed error and dependency views begin\n([\s\S]+?)-- Confirmed error and dependency views end/)[1];
-fs.writeFileSync(path.join(__dirname, ".generated/error-impacts.json"), JSON.stringify(errorImpactSQL));
+// The old backup writer retained qualified_heads by name. Keep it independently restorable
+// across mixed Worker versions and check that the two dependency definitions cannot drift.
+const impactBodies=[...errorImpactSQL.matchAll(/impacts\(id,revision,source_id,source_revision,report_id,report_revision,report_seq\) AS \(([\s\S]*?)\n\)\nSELECT/g)];
+if(impactBodies.length!==2 || impactBodies[0][1]!==impactBodies[1][1])throw Error("Error impact definitions differ");
+const statements=errorImpactSQL.split(";").map(s=>s.trim()).filter(Boolean);
+fs.writeFileSync(path.join(__dirname, ".generated/error-impacts.json"), JSON.stringify(statements));
