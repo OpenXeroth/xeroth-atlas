@@ -105,21 +105,21 @@ export const listing = (rows) =>
         .join("") +
       "</ul>"
     : "<p>No matching public records.</p>";
-export const field = (k, title, text = false, v = "") =>
+export const field = (k, title, text = false, v = "", required = true) =>
   '<label for="' +
   esc(k) +
   '">' +
   esc(title) +
   "</label>" +
   (text
-    ? '<textarea required id="' +
+    ? '<textarea'+(required ? ' required' : '')+' id="' +
       esc(k) +
       '" name="' +
       esc(k) +
       '">' +
       esc(v) +
       "</textarea>"
-    : '<input required id="' +
+    : '<input'+(required ? ' required' : '')+' id="' +
       esc(k) +
       '" name="' +
       esc(k) +
