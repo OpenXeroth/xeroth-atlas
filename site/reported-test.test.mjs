@@ -28,3 +28,14 @@ test("Two-sided t probabilities enclose both printed Welch degrees and statistic
   assert.throws(()=>reportedTest("f 1.5 23 1.23","<.05"));
   assert.throws(()=>reportedTest("t 1000.01 2.0","<.05"));
 });
+
+test("Finite near-zero statistics retain the printed interval and its scientific decision",()=>{
+  const r = reportedTest("r 1000 0.00000001","=.99999994");
+  assert.equal(r.conclusion,"incompatible");
+  // For df=2 the null distribution of Pearson r is uniform on [-1, 1].
+  const uniform = reportedTest("r 2 0.00000001","=.99999998");
+  assert.equal(uniform.conclusion,"indeterminate");
+  assert(Math.abs(uniform.probability_range[0]-(1-1.5e-8))<1e-15);
+  const t = reportedTest("t 1 0.00000001","=.99999999");
+  assert(Math.abs(t.probability_range[1]-(1-2*Math.atan(0.5e-8)/Math.PI))<1e-15);
+});

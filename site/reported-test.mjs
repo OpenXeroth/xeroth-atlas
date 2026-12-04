@@ -13,6 +13,13 @@ function decimal(raw) {
   return { value: Number(raw), half: 0.5 * 10 ** -places };
 }
 
+// Both beta coordinates are computed from the statistic to keep their precision.
+function betaTail(left,right,a,b) {
+  if (right <= left) return beta(right,b,a);
+  const lower = beta(left,a,b);
+  return lower <= 0.5 ? 1-lower : beta(left,a,b,true,true);
+}
+
 export function reportedTest(counts, reported) {
   if (typeof counts !== "string" || counts.length > 80 || typeof reported !== "string" || reported.length > 32)
     throw Error("Supply a short test expression and printed probability.");
@@ -33,12 +40,19 @@ export function reportedTest(counts, reported) {
   const high = Math.min(kind === "r" ? 1 : Infinity, center + stat.half);
   const tail = (x, tDegrees=df) => {
     if (kind === "z") return erfc(x / Math.SQRT2);
+    // Evaluate the smaller beta coordinate directly. Forming a coordinate near one
+    // first can erase a representable change in the reported probability.
     if (kind === "t") {
-      if(roundedDf && x<1)return 1-beta(x*x/(tDegrees+x*x),0.5,tDegrees/2);
-      return beta(tDegrees/(tDegrees+x*x),tDegrees/2,0.5);
+      const square = x*x, total = tDegrees+square;
+      return betaTail(square/total, tDegrees/total, 0.5, tDegrees/2);
     }
-    if (kind === "r") return beta(1 - x*x, df/2, 0.5);
-    if (kind === "f") return beta(df2 / (df2 + df*x), df2/2, df/2);
+    if (kind === "r") {
+      return betaTail(x*x, (1-x)*(1+x), 0.5, df/2);
+    }
+    if (kind === "f") {
+      const numerator = df*x, total = df2+numerator;
+      return betaTail(numerator/total, df2/total, df/2, df2/2);
+    }
     return gamma(x/2, df/2, true, true);
   };
   // At positive x the Student tail decreases with both x and df (Pinelis, arXiv:1101.3289).
