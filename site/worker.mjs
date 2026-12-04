@@ -1,3 +1,4 @@
+import { receiveProof } from "./proof-admission.mjs";
 import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
 import { certificateTransactions, ledgerOperation } from "./certificate-ledger.mjs";
@@ -179,6 +180,11 @@ async function site(req, env, ctx) {
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
+  if(p==="/internal/milestone-proof") {
+    insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Scientific writer unavailable",403);
+    await requireGoogleJob(req,env.MILESTONE_PROOF_GOOGLE_SUB,u.origin+p);
+    return json(await receiveProof(bindings(env),await req.json()));
+  }
   const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
   if (ledgerRoute) {
     insist(req.method === "POST" && env.NATIVE_STATE === "active", "Certificate ledger unavailable", 403);
@@ -1219,6 +1225,7 @@ async function site(req, env, ctx) {
                 "Inspect the exact research record",
               ) +
               dl(d.proposal) +
+              (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+pre(d.proof_replay) : "") +
               (d.round ? "<h3>Assigned referee verdicts</h3>" + dl(d.round) : "") +
               (d.assessment
                 ? "<h3>Retained assessment of this submission</h3>" +

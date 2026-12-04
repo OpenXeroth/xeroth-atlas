@@ -363,6 +363,7 @@ def restore(store, path, release=None):
                             or acceptance["referee_commitments"] != round_["commitments"]
                             or acceptance["senior_commitment"] != round_.get("senior_commitment")
                             or acceptance["supersedes"] != result["supersedes"] or acceptance["sources"] != result["sources"]
+                            or acceptance.get("kernel_replay") != round_.get("kernel_replay")
                             or acceptance["formal_environment"] != result.get("formal", {}).get("environment")
                             or acceptance["prior_work_sources"] != result.get("opportunity", {}).get("prior_work_search", {}).get("sources", [])
                             or acceptance["proofs"] != proofs):
