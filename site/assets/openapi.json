@@ -2034,6 +2034,30 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/reading-review": {
+      "get": {
+        "operationId": "getReadingReviewPack",
+        "parameters": [
+          {
+            "name": "task_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                3,
+                4
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The fixed task pack for this independent reading seat."
+          }
+        }
+      }
     }
   },
   "components": {
