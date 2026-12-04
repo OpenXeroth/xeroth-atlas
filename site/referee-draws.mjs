@@ -42,7 +42,7 @@ export async function privateDrawPage(env,account,params){
     const eligible=JSON.parse(members),selected=JSON.parse(picks);
     return {...draw,eligible,selected,selection_probability:{numerator:selected.length,denominator:eligible.length}};
   });
-  return {results,next:rows.length>limit?results.at(-1).id:null};
+  return {results,next:rows.length>limit?results.at(-1).id:null,reciprocal_check:env.REVIEW_PAIR_POLICY ? JSON.parse(env.REVIEW_PAIR_POLICY).version : null};
 }
 
 export async function pairHistory(env,author,reviewer,month){
@@ -134,6 +134,7 @@ export async function checkReciprocalPair(env,draft,reviewer){
     AND (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=d.draft AND revision=d.revision)=2
     ORDER BY d.id DESC LIMIT 1`,draft.id,draft.nonce,reviewer);
   if(!entry || entry.owner===reviewer)return;
+  if(!await first(env,"SELECT 1 FROM referee_draws WHERE owner=? AND drawn_at>=? LIMIT 1",reviewer,entry.month+"-01"))return;
   const [a,b]=[entry.owner,reviewer].sort();
   if(await first(env,"SELECT 1 FROM referee_pair_holds WHERE first=? AND second=?",a,b))return;
   const report=await pairStatistics(env,a,b,entry.month);
@@ -153,7 +154,9 @@ export async function recordPairAudit(env,editor,form){
   const [a,b]=[form.first,form.second].sort();
   insist(a && b && a!==b && editor.id!==a && editor.id!==b && hex(form.contribution),"Supply the flagged pair and its certificate",422);
   const entry=await first(env,`SELECT c.record,c.revision FROM referee_pair_certificate_audits t
-    JOIN contribution_certificates c ON c.contribution=t.contribution WHERE t.first=? AND t.second=? AND c.contribution=?`,a,b,form.contribution);
+    JOIN contribution_certificates c ON c.contribution=t.contribution WHERE t.first=? AND t.second=? AND c.contribution=?
+    AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=c.draft AND r.revision=c.draft_revision AND r.reviewer=?)
+    AND NOT EXISTS(SELECT 1 FROM senior_reviews r WHERE r.draft=c.draft AND r.revision=c.draft_revision AND r.reviewer=?)`,a,b,form.contribution,editor.id,editor.id);
   insist(entry && entry.revision===form.revision,"The certificate or audited scientific revision changed",409);
   insist(["supported","requires_correction"].includes(form.outcome),"Give the disposition of the scientific audit");
   const body=canonical({...entry,outcome:form.outcome,evidence:words(form.evidence,"scientific evidence independently inspected",3000)});

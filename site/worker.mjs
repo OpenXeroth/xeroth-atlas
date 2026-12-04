@@ -449,6 +449,7 @@ async function site(req, env, ctx) {
     const month=new Date().toISOString().slice(0,7);
     const pair=sp.has("first") ? await editorPairHistory(env,a,sp) : null;
     return page("Referee assignment history",heading("Referee assignment history")+
+      (history.reciprocal_check ? "" : "<p>The automatic reciprocal-pair check is awaiting operator configuration.</p>")+
       "<p>Each draw records who could take the open seats at that instant. Monthly comparisons exclude planted controls. A verdict enters the comparison after both referees seal their reports.</p>"+
       (pair ? pre(pair)+pair.certificate_audits.filter(x=>!x.disposition).map(x=>
         "<p>"+link("/records/"+url(x.record)+"/revisions/"+x.revision,"Inspect the scientific record")+
