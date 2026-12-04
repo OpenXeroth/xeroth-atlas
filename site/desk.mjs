@@ -671,8 +671,13 @@ export async function action(req, env, path, d, ctx) {
       "State the basis for an independent human assessment",
     );
     let comparison=null;
-    if (a.role==="reviewer" && d.verdict==="accept") {
-      const opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
+    if (a.role==="reviewer") {
+      let opening;
+      try {
+        opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
+      } catch (error) {
+        if (d.verdict!=="reject" || error.status!==409) throw error;
+      }
       if (needsComparison(opening?.checks)) {
         insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
         comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
@@ -767,7 +772,7 @@ export async function action(req, env, path, d, ctx) {
   if (opening) {
     if (needsComparison(opening.checks)) {
       const required=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments
-        WHERE draft=? AND revision=? AND commitment IS NOT NULL AND json_extract(body,'$.verdict')='accept'
+        WHERE draft=? AND revision=? AND commitment IS NOT NULL
         AND json_extract(body,'$.readback_comparison.opening_sha256') IS NOT ?`,draft.id,draft.nonce,opening.sha256);
       insist(required.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.opening_sha256===opening.sha256),
         "The sealed acceptance must compare this blinded reading with the source. Return the mission for a fresh revision.",409);
