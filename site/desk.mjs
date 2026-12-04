@@ -14,6 +14,7 @@ import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { openingForAcceptance } from "./proof-opening.mjs";
 import {printedNumber,reproductionAward} from "./printed-number.mjs";
+import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistered-experiment.mjs";
 import { requiredCalculation } from "./calculation-admission.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
@@ -276,6 +277,10 @@ async function prepared(env, d, a) {
     } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
     if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
+    if(!gap && milestone.evidence_kind==="experiment"){
+      insist(!d.task_type && !d.gap_outcome,"Submit an experiment on its own milestone");
+      fields.experiment=await experimentPlan(d,fields,pack);
+    }
     fields.milestone = {...milestone,pack};
   } else {
     insist(!d.gap_reason,"Gap evidence requires a mission milestone");
@@ -361,7 +366,7 @@ export async function action(req, env, path, d, ctx) {
     if (d.revise) {
       insist(prior, "Unknown draft", 404);
       if (path === "submit" && prior.nonce === preview)
-        return { data: { id: prior.id, status: prior.status } };
+        return { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } };
       insist(
         prior.status === "revision requested" &&
           prior.nonce === d.previous &&
@@ -382,6 +387,7 @@ export async function action(req, env, path, d, ctx) {
     await stage(env, a.id, files);
     const guard=a.agentKey ? " AND "+agentGrant : "";
     const grantArgs=a.agentKey ? [a.agentKey,a.id,d.target] : [];
+    const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if (prior) {
       const updated = await env.DB.batch([
         sql(
@@ -401,11 +407,12 @@ export async function action(req, env, path, d, ctx) {
           a.id,
           d.previous,...grantArgs,
         ),
+        ...registration,
       ]);
       insist(updated[1].meta.changes, "The submission changed", 409);
-      return { data: { id: prior.id, status: "received" } };
+      return { data: { id: prior.id, status: "received", ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } };
     }
-    await sql(
+    const insert=sql(
       env,
       "INSERT INTO drafts(id,owner,contact,nonce,proposal,status) SELECT ?,?,?,?,?,'received' WHERE 1"+guard+" ON CONFLICT(owner,nonce) DO NOTHING",
       id,
@@ -413,10 +420,12 @@ export async function action(req, env, path, d, ctx) {
       d.contact?.slice(0, 320) || "",
       preview,
       canonical(fields),...grantArgs,
-    ).run();
+    );
+    if(registration.length) await env.DB.batch([insert,...registration]);
+    else await insert.run();
     const created=await first(env,"SELECT id,status FROM drafts WHERE owner=? AND nonce=?"+guard,a.id,preview,...grantArgs);
     insist(created,"The research authorization changed before submission",403);
-    return {data:created};
+    return {data:{...created,...(fields.experiment ? await lodgingReceipt(env,created.id,preview) : {})}};
   }
   if (path === "unfollow") {
     await sql(
@@ -782,7 +791,7 @@ export async function action(req, env, path, d, ctx) {
     }
     const body = canonical({
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).printed_number ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
+      ...(a.role==="reviewer" && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
       ...(calculation ? {calculation_sha256:calculation.digest} : {}),
       ...(independence ? {independence} : {}),
       ...(readingTest ? {reading_gap_test:readingTest} : {}),
@@ -928,7 +937,7 @@ export async function action(req, env, path, d, ctx) {
     const stale=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
       AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.calculation_sha256') IS NOT ?`,draft.id,draft.nonce,calculation.digest);
     insist(!stale.n && (!adjudicated || JSON.parse(senior.body).calculation_sha256===calculation.digest),"An accepting reviewer must inspect the same calculation run",409);
-    if(f.printed_number){
+    if(f.printed_number || f.experiment){
       round.calculation_reviews=evidenceReports.map((report,i)=>({
         commitment:i<2?reports[i].commitment:senior.id,
         comparison:words(report.source_code_comparison,"independent code and original source comparison",2400)
@@ -1056,6 +1065,7 @@ export async function action(req, env, path, d, ctx) {
       limits: f.limits,
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
+      ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),

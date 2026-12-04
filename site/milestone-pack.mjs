@@ -10,7 +10,7 @@ const guidance = {
   literature_search: "List the queries, indexes, search dates, source versions and the closest prior result. State the limits of coverage.",
   argument: "State the assumptions and each inference needed to reach the conclusion. Identify the step that would fail if an assumption were removed.",
   dataset_reference: "Cite the external version, checksum if known, access conditions, relevant subset and measurement limitations. Keep the observations at the source.",
-  experiment: "Link the prediction dated before the experiment. Give the protocol, conditions, result and uncertainty, including unsuccessful runs.",
+  experiment: "Lodge the prediction, units, protocol, limitations and one deterministic Python program before Atlas runs it. Print one line of quantity, decimal value and unit separated by tabs. Atlas runs the program in two fresh containers and compares both observations with the prediction at its stated decimal precision. Either sign is eligible.",
   source_reading: "Quote the exact passage with its position in the named source version. Record conditions, definitions, units and regime.",
 };
 const obstacles = {
@@ -27,11 +27,11 @@ export async function milestonePack(target, milestoneID, kind) {
   insist(m && m.evidence.includes(kind) && Object.hasOwn(guidance,kind), "Unknown evidence kind for this milestone", 404);
   const proof=kind==="lean_proof";
   const pack = {
-    version:"atlas.milestone-pack/1", task_type:proof?10:25, target:pin(target), milestone:m.id, evidence_kind:kind,
+    version:"atlas.milestone-pack/1", task_type:proof?10:(kind==="experiment"?17:25), target:pin(target), milestone:m.id, evidence_kind:kind,
     title:m.title, task:m.task, completion_test:m.done_when, instructions:guidance[kind],
     sources:target.content.sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
     fixed_theorem:proof ? m.formal_challenge||null : null,
-    output_schema:{type:"object",required:["target","revision","milestone","evidence_kind","finding","method","limits","next","title","evidence","locator","assistance","pack_sha256"],
+    output_schema:{type:"object",required:["target","revision","milestone","evidence_kind","finding","method","limits","next","title","evidence","locator","assistance","pack_sha256",...(kind==="experiment"?["experiment_prediction","experiment_quantity","experiment_unit"]:[])],
       ...(proof ? {anyOf:Array.from({length:6},(_,i)=>({required:["attachment"+(i+1)+"_purpose","attachment"+(i+1)+"_text"],properties:{["attachment"+(i+1)+"_purpose"]:{const:"proof"},["attachment"+(i+1)+"_text"]:{type:"string",minLength:1}}}))}:{}),
       properties:{pack_sha256:{type:"string",pattern:"^[a-f0-9]{64}$"},target:{const:target.id},revision:{const:target.revision},milestone:{const:m.id},evidence_kind:{const:kind}}},
     checks:["Atlas matches the mission revision, milestone, evidence kind and task pack digest.",
