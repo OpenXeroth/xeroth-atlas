@@ -54,6 +54,27 @@ WITH RECURSIVE stale(id,revision) AS (
     UNION
     SELECT e.id,e.revision FROM relations e JOIN stale s ON e.target=s.id AND e.consumed=s.revision
     WHERE e.type NOT IN ('cites','related_to','supersedes','motivates','corrects','upstream_import')
+),
+impacts(id,revision,source_id,source_revision,report_id,report_revision,report_seq) AS (
+    SELECT e.target,e.consumed,e.target,e.consumed,r.id,r.revision,r.seq
+    FROM revisions r JOIN publications p ON p.seq=r.seq AND p.archived=1
+    JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type='explores'
+    WHERE r.kind='investigation' AND json_type(r.body,'$.content.error_report')='object'
+      AND e.target=json_extract(r.body,'$.content.error_report.target.id')
+      AND e.consumed=json_extract(r.body,'$.content.error_report.target.revision')
+      AND EXISTS(SELECT 1 FROM json_each(p.payload,'$.certificate_contributions'))
+      AND EXISTS(SELECT 1 FROM revisions decision WHERE decision.seq=r.seq AND decision.kind='review_decision'
+        AND json_extract(decision.body,'$.content.target.id')=r.id
+        AND json_extract(decision.body,'$.content.target.revision')=r.revision
+        AND json_extract(decision.body,'$.content.referee_round.verdict')='accept'
+        AND (SELECT COUNT(DISTINCT json_extract(j.value,'$.commitment'))
+             FROM json_each(decision.body,'$.content.referee_round.error_reviews') j
+             WHERE json_extract(j.value,'$.outcome')='confirmed'
+             AND json_extract(j.value,'$.sha256')=json_extract(r.body,'$.content.error_report.sha256'))=2)
+    UNION
+    SELECT e.id,e.revision,i.source_id,i.source_revision,i.report_id,i.report_revision,i.report_seq
+    FROM impacts i JOIN relations e ON e.target=i.id AND e.consumed=i.revision
+    WHERE e.type IN ('requires','uses_definition','defines','formalizes','reduces_to','supports','equivalent_to','proves','disproves')
 )
-SELECT * FROM stale UNION SELECT id,revision FROM confirmed_error_impacts;
+SELECT * FROM stale UNION SELECT id,revision FROM impacts;
 -- Confirmed error and dependency views end
