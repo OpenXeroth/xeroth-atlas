@@ -1,6 +1,6 @@
 # Xeroth Atlas
 
-Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Live theorem results](https://atlas.xeroth.ai/proof-returns)
+Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Historical theorem results](https://atlas.xeroth.ai/proof-returns)
 
 The [specification](docs/specification.md) rewards accepted work with research certificates: one unique token per accepted result, pointing to its public proof record. Xeroth will not pay contributors in a fungible token; [the regulatory position](docs/regulatory-position.md) explains why. [Paying researchers in Xeroth](docs/payments.md) documents the fungible token test deployment on Base Sepolia that runs today, which the certificates replace.
 

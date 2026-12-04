@@ -18,7 +18,7 @@ import {
   sha,
   pin,
 } from "./record.mjs";
-async function observedExport(env) {
+export async function observedExport(env) {
   const o = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get("feeds/formalpedia-export.json");
   if (o) {
     const view = await o.json();

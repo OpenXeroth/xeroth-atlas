@@ -242,8 +242,8 @@ export async function proofReturns(env, params, id) {
   const meta = {
     checked_at: feed.checked_at,
     aether_commit: feed.aether_commit,
-    overdue:
-      !feed.checked_at || Date.now() - Date.parse(feed.checked_at) > 7200000,
+    historical: true,
+    overdue: false,
   };
   if (!id && params.get("view") === "changes") {
     let changes = feed.changes;
@@ -436,13 +436,18 @@ export function returnPage(data, params) {
             esc(r.status_changed_at) +
             ")"
           : "") +
-        " on Prove2Me · checked " +
+        " in the historical Prove2Me record · observed " +
         esc(data.checked_at) +
         "</p><p>" +
         link("https://prove2.me/theorems/" + r.id, r.theorem) +
         "</p><p>Mathlib <code>" +
         esc(r.environment) +
-        "</code></p><h2>Source papers</h2><ul>" +
+        "</code></p>" +
+        (data.catalogue ? "<h2>Atlas catalogue</h2><p>" +
+          (data.catalogue.matched ? esc(data.catalogue.status) + " · " + data.catalogue.submissions.length + " exported submissions" :
+           data.catalogue.matched === false ? "Absent from this export" : "Index pending") +
+          " · export <code>" + esc(data.catalogue.snapshot) + "</code></p>" : "") +
+        "<h2>Source papers</h2><ul>" +
         r.papers
           .map(
             (p) =>
@@ -533,11 +538,11 @@ export function returnPage(data, params) {
   next.set("after", data.next);
   next.set("snapshot", data.checked_at);
   return page(
-    "Live proof returns",
-    heading("Live proof returns") +
-      "<p>Public theorem outcomes linked to papers, missions and proof records. " +
+    "Historical proof returns",
+    heading("Historical proof returns") +
+      "<p>Historical theorem outcomes linked to papers, missions and proof records. Submit new work through the " + link("/missions","Atlas mission desk") + ". " +
       (data.checked_at
-        ? "Last checked " +
+        ? "Last upstream observation " +
           esc(data.checked_at) +
           (data.overdue ? " · update overdue" : "")
         : "First update pending") +

@@ -146,3 +146,27 @@ test("Captain targets without a paper-map result remain discoverable at their re
     }),
   );
 });
+
+test("current catalogue matches both original identifiers and retains an absent historical target", async () => {
+  const { catalogueReturn } = await import("./current-formal-index.mjs");
+  const { gzipSync } = await import("node:zlib");
+  const { createHash } = await import("node:crypto");
+  const { returnPage } = await import("./proof-returns.mjs");
+  const snapshot="e".repeat(40), dir=row.environment.slice(0,7);
+  const indexed=[row.theorem,dir,row.id,"Proved","envs/statement.lean",
+    [["9c531e7b-8e0b-4b77-a70a-93c301ef1ff1","1".repeat(64),"2".repeat(64),"envs/solution.lean","ACCEPTED","proof","Contributor"]]];
+  const bytes=gzipSync(JSON.stringify(indexed)), digest=createHash("sha256").update(bytes).digest("hex");
+  const gen={snapshot,generated_at:row.changed_at,environments:[{dir,mathlib_rev:row.environment}]};
+  const env={ARCHIVE:{async get(key){return key.endsWith(snapshot)?
+    {json:async()=>({snapshot,parts:[digest],blocks:[[row.theorem,row.theorem,0,0,bytes.length,digest]]})}:
+    {arrayBuffer:async()=>bytes};}}};
+  const result=await catalogueReturn(env,gen,row);
+  assert.equal(result.submissions[0].original_sha256,indexed[5][0][1]);
+  assert.equal(result.submissions[0].exported_sha256,indexed[5][0][2]);
+  const missing=await catalogueReturn(env,gen,{...row,id:"another-target"});
+  assert.deepEqual(missing,{snapshot,matched:false});
+  assert.equal((await catalogueReturn(env,gen,{...row,environment:"0".repeat(40)})).matched,false);
+  const html=await returnPage({checked_at:row.changed_at,record:row,catalogue:missing},new URLSearchParams()).text();
+  assert.match(html,/Absent from this export/);
+  assert.match(html,/Proved/);
+});

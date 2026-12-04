@@ -43,7 +43,8 @@ import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
-import { query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
+import { catalogueReturn } from "./current-formal-index.mjs";
+import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { account, action } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { mcp } from "./mcp.mjs";
@@ -431,6 +432,15 @@ async function site(req, env, ctx) {
   if (returnsRoute) {
     const data = await proofReturns(env, sp, returnsRoute[2]);
     if (data.record) {
+      const generation = await observedExport(env);
+      if (generation) {
+        try {
+          data.catalogue = await catalogueReturn(env,generation,data.record);
+        } catch (e) {
+          if (e.status !== 503) throw e;
+          data.catalogue = {snapshot:generation.snapshot,matched:null,availability:"index_pending"};
+        }
+      }
       data.related_questions = await all(
         env,
         `WITH RECURSIVE users(id,revision) AS (
@@ -531,7 +541,7 @@ async function site(req, env, ctx) {
         link("/contribute?record=new", "Start an investigation") +
         "</p>" +
         "<h2>" +
-        link("/proof-returns", "Latest proof returns") +
+        link("/proof-returns", "Historical proof returns") +
         "</h2>" +
         returnList(
           await proofReturns(env, new URLSearchParams({ limit: "4" })),
@@ -609,7 +619,7 @@ async function site(req, env, ctx) {
           ? "<h2>" +
             link(
               "/proof-returns" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
-              "Live proof returns",
+              "Historical proof returns",
             ) +
             "</h2>" +
             returnList(
@@ -790,7 +800,7 @@ async function site(req, env, ctx) {
             "</p>"
           : "") +
         "<p>" +
-        link("/proof-returns", "Live proof results for papers") +
+        link("/proof-returns", "Historical proof results for papers") +
         "</p>" +
         listing(result.results) +
         (result.next ? link("?" + next, "Next library records") : ""),
