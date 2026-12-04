@@ -28,3 +28,29 @@ test("an accepted resolution keeps the first award and attributes a refutation o
   assert.deepEqual(db.prepare("SELECT reviewer FROM review_holds WHERE cleared_score IS NULL ORDER BY reviewer").all().map(r=>r.reviewer),["one","senior"]);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM publications").get().n,2);db.close();
 });
+
+test("a researcher can register a prospective experiment after the missing milestone input is supplied",async()=>{
+  const {action}=await import("./desk.mjs");
+  const {sha}=await import("./record.mjs");
+  const db=new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE desk_accounts(id,credit,role,key_hash,disabled);
+    CREATE TABLE revisions(id,revision,title,body,kind,seq); CREATE TABLE heads(id,revision);
+    CREATE TABLE relations(id,revision,target,consumed,type)`);
+  const env={DB:{prepare:query=>({bind:(...args)=>({first:()=>db.prepare(query).get(...args),all:()=>({results:db.prepare(query).all(...args)})})})}};
+  const key="a".repeat(64),revision="b".repeat(64),gapRevision="d".repeat(64);
+  db.prepare("INSERT INTO desk_accounts VALUES('researcher','Researcher','contributor',?,0)").run(await sha(key));
+  const target={id:"urn:xeroth-atlas:question:00000000-0000-4000-8000-000000000001",kind:"question",revision,content:{field:"Numerical analysis",provenance:{origin:"native_atlas",tool_version:"atlas"},sources:[],mission:{milestones:[{id:"m1",title:"Evaluate a step",task:"Evaluate from the published initial value.",done_when:"Rerun the registered program.",evidence:["experiment"]}]}}};
+  const gap="urn:xeroth-atlas:investigation:00000000-0000-4000-8000-000000000002";
+  db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?,1)").run(target.id,revision,"Mission",JSON.stringify(target),"question");
+  db.prepare("INSERT INTO heads VALUES(?,?)").run(target.id,revision);
+  db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?,2)").run(gap,gapRevision,"Missing initial value",JSON.stringify({content:{milestone:{id:"m1"},gap:{sha256:"e".repeat(64)}}}),"investigation");
+  db.prepare("INSERT INTO relations VALUES(?,?,?,?,'explores')").run(gap,gapRevision,target.id,revision);
+  const fields={target:target.id,revision,milestone:"m1",evidence_kind:"experiment",title:"First step",finding:"Forecast a result of six.",method:"Double the stated input three.",limits:"Exact integer operation.",next:"Repeat the operation.",evidence:"https://example.org/initial",locator:"Version 2, initial value",assistance:"Fixture",experiment_quantity:"value",experiment_unit:"1",experiment_prediction:"6",attachment1_purpose:"calculation",attachment1_text:"print('value', 2 * 3, '1', sep='\\t')\n"};
+  const req=new Request("https://atlas.test/actions/preview",{headers:{Authorization:"Bearer "+key}});
+  await assert.rejects(action(req,env,"preview",fields,{}),{status:409});
+  const {data}=await action(req,env,"preview",{...fields,gap_outcome:"supplied",gap_explanation:"Version two supplies the initial value three.",gap_evidence:fields.evidence},{});
+  assert.equal(data.public_fields.experiment.printed,"6");
+  assert.equal(data.public_fields.gap_resolution.gap.revision,gapRevision);
+  assert.deepEqual(data.public_fields.builds_on,[{id:gap,revision:gapRevision}]);
+  db.close();
+});

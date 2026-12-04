@@ -279,7 +279,7 @@ async function prepared(env, d, a) {
     if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
     if(!gap && milestone.evidence_kind==="experiment"){
-      insist(!d.task_type && !d.gap_outcome,"Submit an experiment on its own milestone");
+      insist(!d.task_type,"Submit the experiment on its own milestone");
       fields.experiment=await experimentPlan(d,fields,pack);
     }
     fields.milestone = {...milestone,pack};
