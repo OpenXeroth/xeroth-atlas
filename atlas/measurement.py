@@ -32,7 +32,7 @@ def verify_measurement(db, result, round_, manifest, records):
             or m["sha256"] != digest(canonical({k:v for k,v in m.items() if k != "sha256"}))
             or manifest.get("measurement_sha256") != m["sha256"]
             or not any(s["url"]==m["report"] and s["locator"]==m["locator"] for s in result["sources"])
-            or not any(e["type"]=="explores" and all(e[k]==target[k] for k in ("id","revision")) for e in result["relations"])):
+            or not {"explores","requires"} <= {e["type"] for e in result["relations"] if all(e[k]==target[k] for k in ("id","revision"))}):
         raise ValueError("Measurement result differs from its fixed inputs or acceptance")
     commitments = round_["commitments"] + ([round_["senior_commitment"]] if round_.get("senior_commitment") else [])
     reviews = round_["measurement_reviews"]

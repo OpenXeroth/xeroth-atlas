@@ -1088,6 +1088,7 @@ export async function action(req, env, path, d, ctx) {
         d.disposition === "answered" ? "answers" : "explores",
         "revision investigated",
       ),
+      ...(f.measurement ? [edge(t,"requires","prediction used for the measured comparison")] : []),
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...earlier.records.map((r) =>
         edge(r, "requires", "earlier result this evidence builds on"),
