@@ -50,8 +50,12 @@ async function reserve(env, role, chain, contract, mode) {
   }
   if (row) return row;
   const record = role === "recorder";
+  // A time-limited, screened claim needs an on-chain record before it can mint.
+  // Keep unclaimed acceptances in publication order after the outstanding signed claims.
   const source = record
-    ? ""
+    ? `LEFT JOIN certificate_claims waiting ON waiting.contribution=c.contribution
+       AND waiting.status='ready_to_mint' AND waiting.deadline>unixepoch()
+       AND waiting.chain=? AND waiting.contract=?`
     : `JOIN certificate_claims cl ON cl.contribution=c.contribution
     JOIN certificate_chain_jobs recorded ON recorded.contribution=c.contribution AND recorded.role='recorder'
       AND recorded.chain=cl.chain AND recorded.contract=cl.contract AND recorded.revision=cl.manifest
@@ -67,7 +71,8 @@ async function reserve(env, role, chain, contract, mode) {
     AND NOT EXISTS (SELECT 1 FROM certificate_chain_jobs j
       WHERE j.contribution=c.contribution AND j.role=? AND j.chain=? AND j.claim IS ${key})
     ${record ? "" : "AND cl.status='ready_to_mint' AND cl.deadline>unixepoch() AND cl.chain=? AND cl.contract=?"}
-    ORDER BY p.seq`,
+    ORDER BY ${record ? "waiting.deadline IS NULL,waiting.deadline," : "cl.deadline,"}p.seq,c.contribution`,
+    ...(record ? [chain,contract] : []),
     mode,
     role,
     chain,
