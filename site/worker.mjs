@@ -1,3 +1,4 @@
+import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import {missionGaps} from "./gap-resolution.mjs";
 import {gapFields,gapScriptIntegrity} from "./gap-return.mjs";
@@ -266,6 +267,10 @@ async function site(req, env, ctx) {
     return json(await cp());
   }
   if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
+  if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    return Response.json(p.endsWith("/reading-gap") ? await readingGapPack() : await listReadingGaps(env,new URL(req.url).searchParams));
+  }
   if(p==="/api/v1/source-claims"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await listSourceClaims(env,new URL(req.url).searchParams));
@@ -1088,13 +1093,22 @@ async function site(req, env, ctx) {
               false,
               old.locator || "",
             ) +
-            '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="checkbox" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
+            '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="radio" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
             hidden("claim_pack_sha256",(await sourceClaimPack()).sha256)+
             field("claim_conditions","Conditions stated by the paper",true,old.source_claim?.conditions||"")+
             field("claim_definitions","Definitions needed to interpret the claim",true,old.source_claim?.definitions||"")+
             field("claim_units","Units, including dimensionless quantities",false,old.source_claim?.units||"")+
             field("claim_regime","Range or regime where the claim applies",true,old.source_claim?.regime||"")+
             '<p>Attach the exact source passage below.</p></details>'+
+            '<details'+(old.reading_gap || sp.get("task_type")==="2"?' open':'')+'><summary>Record a reading gap</summary><label><input type="radio" name="task_type" value="2"'+(old.reading_gap || sp.get("task_type")==="2"?' checked':'')+'> Submit this finding as a gap in the paper reading</label>'+
+            hidden("reading_pack_sha256",(await readingGapPack()).sha256)+
+            '<label>Reason<select name="reading_gap_kind"><option value="">Choose a reason</option>'+[["figure_only","Value shown only in a figure"],["undefined_symbol","Undefined symbol"]].map(([k,t])=>'<option value="'+k+'"'+(old.reading_gap?.kind===k?' selected':'')+'>'+t+'</option>').join("")+'</select></label>'+
+            field("reading_item","Quantity or symbol",false,old.reading_gap?.item||"")+
+            field("reading_locator","Figure, panel or first use of the symbol",false,old.reading_gap?.locator||"")+
+            field("reading_search","Where you searched and what you found",true,old.reading_gap?.search||"")+
+            field("reading_limit","What the available material leaves unresolved",true,old.reading_gap?.limit||"")+
+            '<p>Attach a verified passage from the figure caption or symbol’s use below.</p></details>'+
+            '<label><input type="radio" name="task_type" value=""'+(!old.source_claim && !old.reading_gap && !["1","2"].includes(sp.get("task_type"))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"")+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review.</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1256,6 +1270,7 @@ async function site(req, env, ctx) {
                 "Inspect the exact research record",
               ) +
               dl(d.proposal) +
+              (d.proposal.reading_gap ? link("/api/v1/reading-gaps?paper="+url(d.proposal.reading_gap.paper),"Inspect earlier reading gaps for this paper") : "") +
               (d.proposal.source_claim ? link("/api/v1/source-claims?paper="+url(d.proposal.source_claim.paper),"Inspect previously accepted claims from this paper version") : "") +
               (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+pre(d.proof_opening) : "") +
               (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+pre(d.proof_replay) : "") +
@@ -1282,6 +1297,9 @@ async function site(req, env, ctx) {
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
+                      (a.role==="reviewer" && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
+                        field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+
+                        field("reading_prior_search","Which earlier reports did you check for the same gap?",true) : "")+
                       (a.role==="reviewer" && d.proposal.source_claim ? hidden("claim_sha256",d.proposal.source_claim.sha256)+
                         field("claim_comparison","Compare the single claim, conditions, units, definitions and regime against the source.",true)+
                         field("claim_prior_search","List earlier records checked. Does the claim repeat or split a previous assertion?",true) : "")+

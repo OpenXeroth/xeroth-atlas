@@ -1,3 +1,4 @@
+import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
 import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
@@ -192,6 +193,15 @@ export async function mcp(req, env) {
         };
       },
     );
+  server.registerTool("get_reading_gap_pack",{description:"Read the fixed task for a figure-only value or undefined symbol in a published paper.",inputSchema:{},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
+    const value=await readingGapPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("list_recorded_reading_gaps",{description:"List accepted reading gaps for an exact paper version.",
+    inputSchema:{paper:z.string().max(64),before:z.string().regex(/^[1-9][0-9]{0,13}$/).optional()},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async args=>{
+    const value=await listReadingGaps(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("list_recorded_source_claims",{description:"Read accepted source claims from an exact registered paper revision. Pass the returned cursor to read more.",
     inputSchema:{paper:z.string().max(64),before:z.string().regex(/^[1-9][0-9]{0,13}$/).optional()},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async args=>{
