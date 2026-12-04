@@ -20,6 +20,7 @@ PAPER = re.compile(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-z][a-z0-9.-]*/[0-9]{7})v[1-9][0-
 PACKED_LIMIT = 20_000_000
 TAR_LIMIT = 80_000_000
 FILE_LIMIT = 2_000_000
+SINGLE_PAYLOAD = "@source.tex"
 
 
 def read_source(paper, filenames):
@@ -45,6 +46,21 @@ def read_source(paper, filenames):
     if len(raw) > TAR_LIMIT:
         raise ValueError("Expanded source archive exceeds size limit")
     archive_digest = hashlib.sha256(packed).hexdigest()
+    def entry(name, data):
+        return {"paper": paper, "file": name, "archive_sha256": archive_digest,
+                "source": url, "size": len(data), "root": merkle_levels(data)[-1][0].hex()}
+
+    if not filenames or list(filenames) == [SINGLE_PAYLOAD]:
+        if raw.startswith(b"%PDF"):
+            raise ValueError("Publisher provides a PDF. This checker requires original TeX")
+        if len(raw) > FILE_LIMIT or b"\0" in raw:
+            raise ValueError("For a source archive, specify each exact TeX member path")
+        # arXiv also delivers a single LaTeX document without a tar member name.
+        # Comment lines cannot establish that the payload is a document.
+        lines = [line for line in raw.splitlines() if not line.lstrip().startswith(b"%")]
+        if not any(re.match(rb"\s*\\document(?:class|style)\s*[\[{]", line) for line in lines):
+            raise ValueError("Expected a standalone LaTeX document or named members of a source archive")
+        return {hashlib.sha256(raw).hexdigest(): entry(SINGLE_PAYLOAD, raw)}
     entries = {}
     wanted = set(filenames)
     seen = set()
@@ -65,10 +81,7 @@ def read_source(paper, filenames):
             digest = hashlib.sha256(data).hexdigest()
             if digest in entries:
                 raise ValueError("Identical file bytes have two different source locations")
-            entries[digest] = {
-                "paper": paper, "file": name, "archive_sha256": archive_digest,
-                "source": url, "size": len(data), "root": merkle_levels(data)[-1][0].hex(),
-            }
+            entries[digest] = entry(name, data)
     if wanted != seen:
         raise ValueError(f"Missing TeX source in publisher archive: {sorted(wanted - seen)}")
     return entries
@@ -90,8 +103,8 @@ def main():
     parser.add_argument("--add", metavar="PAPER", help="Register these files from a versioned arXiv source")
     parser.add_argument("files", nargs="*", help="Exact TeX member paths in the publisher archive")
     args = parser.parse_args()
-    if bool(args.add) != bool(args.files):
-        parser.error("Use --add PAPER with one or more exact TeX filenames, or omit arguments to verify the registry")
+    if args.files and not args.add:
+        parser.error("Supply --add PAPER before listing archive members")
     if args.add:
         added = read_source(args.add, args.files)
         directory = os.open(REGISTRY.parent, os.O_RDONLY)
@@ -111,7 +124,7 @@ def main():
                         Path(tmp.name).unlink(missing_ok=True)
         finally:
             os.close(directory)
-        print(f"Registered {len(set(args.files))} file(s) from {args.add}")
+        print(f"Registered {len(added)} file(s) from {args.add}")
         return
     original = json.loads(REGISTRY.read_bytes())
     by_paper = {}

@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import io
 import tarfile
 import unittest
@@ -35,6 +36,20 @@ class SourceRegistration(unittest.TestCase):
             merge_entries(found, {"a" * 64: entry})
         with self.publisher(archive.getvalue()), self.assertRaisesRegex(ValueError, "Missing"):
             read_source(self.paper, ["absent.tex"])
+
+    def test_unnamed_gzip_document_is_recoverable_at_its_original_digest(self):
+        plain = b"% LaTeX source\n\\documentclass{article}\n\\begin{document}A result.\\end{document}"
+        packed = gzip.compress(plain)
+        with self.publisher(packed):
+            found = read_source(self.paper, [])
+        entry = found[hashlib.sha256(plain).hexdigest()]
+        self.assertEqual(entry["archive_sha256"], hashlib.sha256(packed).hexdigest())
+        self.assertEqual(entry["file"], "@source.tex")
+        with self.publisher(packed):
+            self.assertEqual(read_source(self.paper, [entry["file"]]), found)
+        for invalid in (b"% \\documentclass{article}", b"ordinary text", plain+b"\0", b"%PDF-1.4"):
+            with self.subTest(invalid=invalid), self.publisher(gzip.compress(invalid)), self.assertRaises(ValueError):
+                read_source(self.paper, [])
 
     def test_only_exact_versions_and_tex_sources_can_be_registered(self):
         for paper, name in (("1807.06209", "main.tex"), (self.paper, "../main.tex")):

@@ -47,6 +47,14 @@
     "size": 73166,
     "source": "https://arxiv.org/src/2301.08243v3"
   },
+  "b2f9e1344cfde118c673a53fc393f0032cb2a5103cfb473cb2912679a60b671f": {
+    "archive_sha256": "ac542c14d04705902ad94a725da4ae6033d944b68b08872476e19e6d75baf519",
+    "file": "@source.tex",
+    "paper": "math/0211159v1",
+    "root": "332ee170dc6de2aa81f226427de49eb72b2722b605ba4c971e4e0e25f1979f0c",
+    "size": 107201,
+    "source": "https://arxiv.org/src/math/0211159v1"
+  },
   "d524e853dc5f98bb482ee7289908b9640ee9e6ea38586c14c7c1ea0a5c0f5fdf": {
     "archive_sha256": "2500348e730741b9a8eafcac0301f7e3f0b1c670f9e08ce62e6c45a36a64cf0a",
     "file": "model_architecture.tex",
