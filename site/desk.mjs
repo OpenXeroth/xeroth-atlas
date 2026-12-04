@@ -1,3 +1,4 @@
+import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
@@ -211,6 +212,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
+  const claim=await sourceClaim(d,fields);
+  if(claim) fields.source_claim=claim;
   const buildsOn = await recordPins(env, d.builds_on, "earlier Atlas result");
   if (buildsOn.length) fields.builds_on = buildsOn;
   const milestone = submittedMilestone(target, d);
@@ -714,6 +717,13 @@ export async function action(req, env, path, d, ctx) {
         }
       }
     }
+    const claim=JSON.parse(draft.proposal).source_claim;
+    let claimTest;
+    if (claim && a.role==="reviewer") {
+      insist(d.claim_sha256===claim.sha256,"Inspect the same fixed paper claim before sealing your review",409);
+      claimTest={sha256:claim.sha256,source_comparison:words(d.claim_comparison,"comparison with the reported source and regime",2400),
+        prior_search:words(d.claim_prior_search,"earlier or split claims checked and search outcome",2400)};
+    }
     const gap=JSON.parse(draft.proposal).gap;
     const resolution=JSON.parse(draft.proposal).gap_resolution;
     let resolutionTest;
@@ -727,6 +737,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const body = canonical({
+      ...(claimTest ? {claim_test:claimTest} : {}),
       ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
       ...(gapCheck ? {gap_check:gapCheck} : {}),
       ...(comparison ? {readback_comparison:comparison} : {}),
@@ -840,6 +851,8 @@ export async function action(req, env, path, d, ctx) {
     }
     round.proof_opening=opening;
   }
+  const writeClaim=f.source_claim ? await acceptSourceClaim(env,draft,f.source_claim,adjudicated?senior:null) : null;
+  if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
   if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
   const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
@@ -962,6 +975,7 @@ export async function action(req, env, path, d, ctx) {
       limits: f.limits,
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
+      ...(f.source_claim ? {source_claim:f.source_claim} : {}),
       ...(f.gap ? {gap:f.gap} : {}),
       ...(f.gap_resolution ? {gap_resolution:f.gap_resolution} : {}),
     },
@@ -1072,6 +1086,7 @@ export async function action(req, env, path, d, ctx) {
       ),
       ...award.write(p),
       ...strikeWrites(p),
+      ...(writeClaim ? [writeClaim(p)] : []),
     ],
     award.contribution,
   );

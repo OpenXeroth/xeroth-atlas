@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .source_claims import verify_claim
 from .gaps import verify_gap, verify_resolution
 from .worked import verify_worked, verify_prior
 from .records import (
@@ -373,6 +374,15 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
+                for result in (r for r in records if "source_claim" in r["content"]):
+                    pin = {"id": result["id"], "revision": result["revision"]}
+                    decisions = [r for r in records if r["kind"] == "review_decision" and r["content"]["target"] == pin]
+                    receipt = result["content"]["source_claim"]["receipt_sha256"]
+                    attachments = [a for a in result["content"]["artifacts"] if a["sha256"] == receipt and a["purpose"] == "checker_receipt"]
+                    if len(decisions) != 1 or len(attachments) != 1:
+                        raise ValueError("Paper claim lacks its unique decision or versioned passage")
+                    count = sum(parse(store.get(a["path"])).get("result") == pin for a in acceptances)
+                    verify_claim(db, result, decisions[0], parse(store.get(objectkey(receipt))), count)
                 for investigation in (r for r in records if "gap_resolution" in r["content"]):
                     pin={"id":investigation["id"],"revision":investigation["revision"]}
                     matches=[r for r in records if r["kind"]=="review_decision" and r["content"]["target"]==pin]
@@ -444,6 +454,7 @@ def restore(store, path, release=None):
                             or acceptance["referee_commitments"] != round_["commitments"]
                             or acceptance["senior_commitment"] != round_.get("senior_commitment")
                             or acceptance["supersedes"] != result["supersedes"] or acceptance["sources"] != result["sources"]
+                            or acceptance.get("source_claim_sha256") != round_.get("source_claim_sha256")
                             or acceptance.get("source_passage_sha256") != round_.get("source_passage_sha256")
                             or ("source_passage_sha256" in acceptance and not any(a["purpose"]=="checker_receipt" and
                                 a["sha256"]==acceptance["source_passage_sha256"] for a in result["artifacts"]))
