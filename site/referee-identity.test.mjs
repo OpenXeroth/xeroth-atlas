@@ -14,6 +14,7 @@ function fixture() {
   const facts={paid:false,verified:false,actor:"alice",mode:false,created:0,createdCheckouts:0};
   let attempt;
   const stripe=async(url,options)=>{
+    assert.equal(options.redirect,"manual");
     const path=new URL(url).pathname;
     if(options.method==="POST") {
       assert.ok(options.headers["Idempotency-Key"]);
