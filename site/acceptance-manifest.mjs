@@ -42,6 +42,7 @@ export async function acceptanceManifest(row) {
     ...(round.gap_return ? {gap_return:round.gap_return} : {}),
     ...(round.proof_opening ? {proof_opening:round.proof_opening} : {}),
     ...(round.prior_proof_qualification ? {prior_proof_qualification:round.prior_proof_qualification} : {}),
+    ...(content.mission?.proposal_pack_sha256 ? {proposal_pack_sha256:content.mission.proposal_pack_sha256} : {}),
     ...(content.explanation ? {explanation_sha256:content.explanation.sha256} : {}),
     ...(round.calculation_replay ? {calculation_replay:round.calculation_replay} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),

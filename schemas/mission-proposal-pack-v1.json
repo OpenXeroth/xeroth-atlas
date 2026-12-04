@@ -1,0 +1,91 @@
+{
+  "version": "atlas.mission-proposal-pack/1",
+  "task_type": 22,
+  "title": "Propose a research mission",
+  "instructions": "Bind the question to an exact Atlas record revision or a versioned source citation. Explain the opportunity and its limits. Search for existing work and retain the queries, sources, date, scope and result. Give each milestone a deliverable, evidence method and a test another researcher can apply.",
+  "milestone_fields": [
+    "title",
+    "task",
+    "evidence",
+    "done"
+  ],
+  "checks": [
+    "Atlas fixes the source revision and checks that the preview still matches at submission.",
+    "Prior work, usefulness, scope and milestone completion tests receive two independent field assessments. A split decision requires an eligible senior.",
+    "A proof target must meet its additional formal opening checks.",
+    "Publication earns the proposer one entitlement and counts towards the limit of five published missions per UTC month."
+  ],
+  "insufficient_evidence": "Describe missing evidence in the prior-work scope and the limits. Identify a first action that could obtain it. A returned proposal can be revised. An unpublished proposal earns no mission certificate.",
+  "preview": "/actions/mission-preview",
+  "submit": "/actions/mission-submit",
+  "milestones": "Supply two to ten milestones using milestoneN_title, milestoneN_task, milestoneN_evidence and milestoneN_done. Dependencies in milestoneN_after can refer to earlier or later numbered milestones. Every chain of prerequisites must end.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "target",
+      "field",
+      "title",
+      "question",
+      "opportunity_class",
+      "importance",
+      "known",
+      "classification_basis",
+      "prior_queries",
+      "prior_sources",
+      "prior_scope",
+      "prior_conclusion",
+      "first_action",
+      "distinguishing",
+      "prerequisites",
+      "resources",
+      "deliverable",
+      "review_criteria",
+      "limits",
+      "assistance"
+    ],
+    "oneOf": [
+      {
+        "properties": {
+          "target": {
+            "const": "new"
+          }
+        },
+        "required": [
+          "source",
+          "locator"
+        ]
+      },
+      {
+        "properties": {
+          "target": {
+            "pattern": "^urn:xeroth-atlas:"
+          }
+        },
+        "required": [
+          "revision"
+        ]
+      }
+    ],
+    "properties": {
+      "proposal_pack_sha256": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "revision": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "opportunity_class": {
+        "enum": [
+          "candidate_extension",
+          "documented_open_problem",
+          "computational_exploration",
+          "correspondence_question",
+          "formalization_gap",
+          "formal_target",
+          "coverage_gap"
+        ]
+      }
+    }
+  }
+}

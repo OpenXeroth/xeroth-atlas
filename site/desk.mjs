@@ -1,5 +1,6 @@
 import {readingGap,acceptReadingGap} from "./source-reading-gap.mjs";
 import {sourceClaim,acceptSourceClaim} from "./source-claim.mjs";
+import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
@@ -170,6 +171,16 @@ async function citedSource(source, locator) {
     },
   });
 }
+export async function readMissionProposalPack(env, {record,revision,source,locator}) {
+  if(!record && !revision && !source && !locator)return missionProposalPack();
+  if(source || locator){
+    insist(!record && !revision && source && locator,"Choose an Atlas revision or a versioned citation",422);
+    return missionProposalPack(pin(await citedSource(external(source),words(locator,"source version and locator",500))));
+  }
+  insist(record && /^[a-f0-9]{64}$/.test(revision),"Supply the record and exact revision",422);
+  return missionProposalPack(pin((await resolveTarget(env,record,revision)).record));
+}
+
 async function submissionTarget(env, f) {
   if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.explanation));
   const r = await citedSource(f.source, f.locator);

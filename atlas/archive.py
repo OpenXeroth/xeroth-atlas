@@ -459,6 +459,15 @@ def restore(store, path, release=None):
                     if opening is not None:
                         verify_proof_opening(opening, result["mission"]["milestones"])
                     calculation = round_.get("calculation_replay")
+                    proposal_pack = result.get("mission", {}).get("proposal_pack_sha256")
+                    if proposal_pack is not None or "proposal_pack_sha256" in acceptance:
+                        anchors = [e for e in result["relations"] if e["type"] == "explores" and e["role"] == "record the mission starts from"]
+                        if len(anchors) != 1:
+                            raise ValueError("Mission proposal has no unique source revision")
+                        template = parse((ROOT/"schemas"/"mission-proposal-pack-v1.json").read_bytes())
+                        target = {k:anchors[0][k] for k in ("id","revision")}
+                        if proposal_pack != digest(canonical({**template,"target":target})) or acceptance.get("proposal_pack_sha256") != proposal_pack:
+                            raise ValueError("Mission proposal pack differs from its original source or entitlement")
                     if "explanation" in result:
                         verify_explanation(db, result, round_, acceptance, records)
                     if "printed_number" in result:

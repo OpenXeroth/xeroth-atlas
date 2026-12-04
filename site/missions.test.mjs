@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { milestonesOf, missionBrief, submittedMilestone } from "./missions.mjs";
+import { readMilestones, milestonesOf, missionBrief, submittedMilestone } from "./missions.mjs";
 
 const opportunity = {
   importance: "Why",
@@ -92,4 +92,15 @@ test("the brief states every milestone with its completion test", () => {
   });
   assert.match(text, /### m1\. T \(open\)/);
   assert.match(text, /Done when: proof/);
+});
+
+test("a mission can reach every milestone even with forward references",async()=>{
+  const form={};
+  for(let i=1;i<=3;i++){
+    for(const [key,value] of Object.entries({title:"Stage "+i,task:"Inspect the source",evidence:"argument",done:"Evidence reviewed"}))form["milestone"+i+"_"+key]=value;
+  }
+  const graph={...form,milestone1_after:"3",milestone2_after:"1,3"};
+  assert.deepEqual((await readMilestones(graph)).map(m=>m.depends_on||[]),[["m3"],["m1","m3"],[]]);
+  await assert.rejects(readMilestones({...graph,milestone3_after:"2"}),/cycle/);
+  await assert.rejects(readMilestones({...form,milestone1_evidence:"constructor"}),/evidence kinds/);
 });
