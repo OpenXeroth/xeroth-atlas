@@ -2,6 +2,8 @@
 
 The public Worker reads the scientific record from SQLite and serves the R2 archive. The read-only MCP is at `/mcp`. Public API routes use `/api/v1`. The site shows both the accepted publication and the latest archived checkpoint. Read and restore require no account.
 
+The editorial browser at `/review-desk` shows up to 24 submissions per page. Its next link continues through the same account’s assignments. Authenticated readers of `/api/v1/desk/queue` follow the response’s `next` value as `after` until it is null. Each request accepts a `limit` of 1 to 50 and requires the original desk credential. The hosted scout, proposal advice and milestone jobs use this interface.
+
 ## Import public mathematics
 
 ```sh
@@ -76,13 +78,13 @@ The historical register at `/proof-returns` preserves the last direct Prove2Me o
 
 The upstream collector and its schedule have been retired. To verify all 1,415 archived rows, run `python3 scripts/sync_proof_returns.py`. A previously downloaded file can be checked offline with `--file`. The GCP workflow `atlas-case-refresh` first waits for the current Formalpedia name index, then runs the enrolled case job against Atlas's historical register, indexed submissions and retained kernel receipts. Its source is [refresh_case_proofs.yaml](../scripts/refresh_case_proofs.yaml). Each case publication records one export snapshot. A pending index leaves the previous evidence readable. It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
 
-## Aether research collections
+## Research collections
 
 The corpus publisher reads the entire published claim and result registers through Aether's dependency resolver. It includes withdrawn records, unresolved gaps, Captain missions and reviews, research studies, reference calculations and the scientific collections named in Aether's archive guide. The Aether1 baseline is commit `640d11edf4d9dd01c37ab347ce3a577c836dd107`. Unchanged historical files already represented by the current collection are stored once. A receipt carries its recorded verdict and contributor. An imported record carries no Atlas proof or review endorsement.
 
 Cloud Scheduler runs `atlas-corpus` at minutes 02 and 32 UTC in `aether-xeroth/europe-west1`. Its service account can read the private Git deploy key. The Worker verifies its signed Google identity against `CORPUS_GOOGLE_SUB`. Without `--publish` the job reconstructs the exact public snapshot, checks every compressed object hash, and compares the carried-forward desk catalogue and reviews. With `--publish` it refreshes both collections, using the current snapshot as a precondition for advancing the research pointer. Historical snapshots remain addressable.
 
-Read `/api/v1/aether`, then `/api/v1/aether/{slug}` and `?record={key}`. Both levels accept a snapshot, search terms and a pagination cursor. The collection accepts record type and withdrawal filters. Each item has a stable Atlas source identity. A contributor can submit an investigation or correction at that source revision. Acceptance includes the cited source in the portable scientific release. Executable attachments, experimental arrays and third-party proofs stay with their owning sources. The collection inventory records their paths and Git blob identities.
+Read `/api/v1/collections`, then `/api/v1/collections/{slug}` and `?record={key}`. Both levels accept a snapshot, search terms and a pagination cursor. The collection accepts record type and withdrawal filters. Each item has a stable Atlas source identity. A contributor can submit an investigation or correction at that source revision. Acceptance includes the cited source in the portable scientific release. Executable attachments, experimental arrays and third-party proofs stay with their owning sources. The collection inventory records their paths and Git blob identities.
 
 The public corpus reports when the collection publisher last checked the source head. An unchanged check updates one observation. A research account and its links can be read at a pinned snapshot. The historical proof panel shows its original observation time. Changes to a cited Aether source appear on investigations that consumed the older revision.
 
