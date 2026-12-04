@@ -31,7 +31,7 @@ export default {
     }
     if (path==="/account" || path==="/finance" || path.startsWith("/connect-wallet/"))
       return new Response("<!doctype html><html lang=en><meta charset=utf-8><title>Atlas payment test retired</title><main><h1>Atlas payment test retired</h1><p>"+notice+"</p><p><a href='https://atlas.xeroth.ai/certificates'>Research certificate register</a></p></main></html>",{status:410,headers:{...headers,"content-type":"text/html; charset=utf-8"}});
-    if (path.startsWith("/api/v1/finance/") || path==="/sepolia-finance.js" || !["GET","HEAD"].includes(req.method))
+    if (path.startsWith("/api/v1/finance/") || ["/sepolia-finance.js","/sepolia-wallet.mjs","/wallet-sign.js"].includes(path) || !["GET","HEAD"].includes(req.method))
       return Response.json({error:notice, successor:"https://atlas.xeroth.ai/certificates"},{status:410,headers});
     return atlas.fetch(req,env,ctx);
   },

@@ -1,3 +1,4 @@
+import { parseSanctions } from "./finance/screening.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { screenCertificate } from "./certificate-screening.mjs";
@@ -26,4 +27,13 @@ test("controlled screening only runs on the dedicated test Worker and test chain
   assert.equal((await screenCertificate(env,{legal_name:"Atlas Test Hold"},options)).clear,false);
   for(const override of [{ownerRehearsalScreening:"true"},{CERTIFICATE_CHAIN_ID:"8453"},{PREVIEW_KEY:""},{STRIPE_IDENTITY_MODE:"live"}])
     assert.equal((await screenCertificate({...env,...override},row,options)).clear,false);
+});
+
+test("the sanctions parser reads every name part and the non-Latin names", () => {
+  const people = Array.from({ length: 1100 }, (_, i) => `<Name><Name1>Person</Name1><Name6>N${i}</Name6></Name>`).join("");
+  const xml = `<Designations><DateGenerated>26/11/2026</DateGenerated><Designation><Names><Name><Name1>Ivan</Name1><Name2>S.</Name2><Name6>PETROV</Name6><NameType>Primary Name</NameType></Name></Names><NonLatinNames><NonLatinName><NameNonLatinScript>Иван Петров</NameNonLatinScript></NonLatinName></NonLatinNames></Designation>${people}</Designations>`;
+  const list = parseSanctions(xml);
+  assert.ok(list.names.includes("ivan s petrov"));
+  assert.ok(list.names.includes("иван петров"));
+  assert.equal(list.generated, "26/11/2026");
 });

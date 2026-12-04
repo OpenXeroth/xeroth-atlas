@@ -2,7 +2,7 @@
 
 Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Historical theorem results](https://atlas.xeroth.ai/proof-returns)
 
-Atlas records a certificate for each distinct accepted contribution. Contributors claim into a wallet they control. Read the [certificate and claim guide](docs/certificates.md), [specification](docs/specification.md) and [regulatory position](docs/regulatory-position.md).
+Atlas records a certificate for each distinct accepted contribution. The private owner installation exercises claims into a contributor-controlled wallet on Base Sepolia. Public mainnet issuance is awaiting owner acceptance and live screening. Read the [certificate and claim guide](docs/certificates.md), [specification](docs/specification.md) and [regulatory position](docs/regulatory-position.md).
 
 ## Run the record locally
 

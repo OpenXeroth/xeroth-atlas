@@ -1,8 +1,8 @@
 import { prepareCertificates } from "./contribution-certificates.mjs";
 import { recheckClaim } from "./certificate-screening.mjs";
-import { getAddress, TypedDataEncoder, hashMessage, ZeroAddress } from "ethers";
+import { getAddress, Interface, recoverAddress, TypedDataEncoder, hashMessage, ZeroAddress } from "ethers";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
-import { verifyWalletDigest } from "./finance/wallet-pair.mjs";
+import { rpc } from "./finance/chain.mjs";
 import { hex, insist, sql, first, sha, words } from "./record.mjs";
 
 export const claimTerms = "I am claiming a certificate for my accepted research contribution. It records accepted work and carries no rights in Xeroth, no right to tokens, cash or revenue, and no promise of value.";
@@ -47,6 +47,25 @@ function payload(row) {
     "Contributor terms SHA-256: "+row.terms_hash,"URI: "+row.origin,"Chain ID: "+row.chain,
     "Nonce: "+row.id,"Expiration Time: "+new Date(row.deadline*1000).toISOString()].join("\n");
   return {id:row.id,status:row.status,wallet:row.wallet,message,typed};
+}
+
+const contractWallet = new Interface(["function isValidSignature(bytes32,bytes) view returns(bytes4)"]);
+
+export async function verifyWalletDigest({chainId,rpcUrl},address,digest,signature) {
+  insist(typeof signature === "string" && signature.length <= 16386 &&
+    /^0x(?:[0-9a-f]{2})*$/i.test(signature),"The wallet did not supply a valid signature");
+  try {
+    if (recoverAddress(digest,signature) === address) return;
+  } catch {
+    // Contract wallets can use signatures that have no ECDSA recovery address.
+  }
+  insist([84532,8453].includes(chainId),"Unsupported network");
+  insist(BigInt(await rpc(rpcUrl,"eth_chainId",[])) === BigInt(chainId),"Wrong network");
+  const result=await rpc(rpcUrl,"eth_call",[
+    {to:address,data:contractWallet.encodeFunctionData("isValidSignature",[digest,signature])},"latest",
+  ]);
+  insist(typeof result === "string" && result.startsWith("0x1626ba7e"),
+    "The wallet signature did not match the selected address");
 }
 
 export async function claimAction(req,env,account,action,input) {
@@ -106,7 +125,7 @@ export async function claimAction(req,env,account,action,input) {
     return {id:row.id,status:row.status};
   insist(row.status==="prepared","This claim is no longer awaiting a signature",409);
   const data=payload(row);
-  const chain={...env,CHAIN_ID:row.chain,CHAIN_RPC:env.CERTIFICATE_RPC,XEROTH_TOKEN:null};
+  const chain={chainId:row.chain,rpcUrl:env.CERTIFICATE_RPC};
   await verifyWalletDigest(chain,row.wallet,hashMessage(data.message),input.wallet_signature);
   const types={Claim:data.typed.types.Claim};
   const mintDigest=TypedDataEncoder.hash(data.typed.domain,types,data.typed.message);
