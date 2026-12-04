@@ -212,7 +212,7 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  const claim=await sourceClaim(d,fields);
+  const claim=await sourceClaim(env,d,fields);
   if(claim) fields.source_claim=claim;
   const buildsOn = await recordPins(env, d.builds_on, "earlier Atlas result");
   if (buildsOn.length) fields.builds_on = buildsOn;

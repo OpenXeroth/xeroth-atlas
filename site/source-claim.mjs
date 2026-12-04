@@ -4,7 +4,7 @@ import {passageSources} from "./source-passage.mjs";
 export async function sourceClaimPack(){
   return {body:pack,sha256:await sha(canonical(pack))};
 }
-export async function sourceClaim(form,fields){
+export async function sourceClaim(env,form,fields){
   if(form.task_type!=="1")return null;
   insist(!form.milestone && fields.mode==="investigation","A source claim requires its own contribution",422);
   const receipt=fields.source_passage, paper=passageSources[receipt?.file_sha256]?.paper;
@@ -15,16 +15,22 @@ export async function sourceClaim(form,fields){
     conditions:words(form.claim_conditions,"conditions",2000),definitions:words(form.claim_definitions,"definitions",2000),
     units:words(form.claim_units,"units",500),regime:words(form.claim_regime,"regime of applicability",2000),
     file_sha256:receipt.file_sha256,offset:receipt.offset,quote:receipt.quote,receipt_sha256:fields.source_passage_sha256,pack_sha256:current.sha256};
+  const existing=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='recorded_source_claims'");
+  if(existing) insist(!await first(env,"SELECT 1 FROM recorded_source_claims WHERE identity=?",await claimIdentity(body)),
+    "This claim and scope already have an accepted record",409);
   return {...body,sha256:await sha(canonical(body))};
+}
+function claimIdentity(claim){
+  // Scope participates in identity. The same wording can specify different experimental conditions.
+  return sha(canonical([claim.paper,...["statement","conditions","definitions","units","regime"].map(
+    key=>claim[key].normalize("NFC").trim().replace(/\s+/gu," "))]));
 }
 export async function acceptSourceClaim(env,draft,claim,senior){
   const accepted=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments
     WHERE draft=? AND revision=? AND commitment IS NOT NULL
       AND json_extract(body,'$.claim_test.sha256')=?`,draft.id,draft.nonce,claim.sha256);
   insist(accepted.n===2 && (!senior || JSON.parse(senior.body).claim_test?.sha256===claim.sha256),"Two sealed reviews must address this claim and search for earlier or split claims",409);
-  // Scope participates in identity. The same wording can specify different experimental conditions.
-  const identity=await sha(canonical([claim.paper,...["statement","conditions","definitions","units","regime"].map(
-    key=>claim[key].normalize("NFC").trim().replace(/\s+/gu," "))]));
+  const identity=await claimIdentity(claim);
   await sql(env,`CREATE TABLE IF NOT EXISTS recorded_source_claims(
     identity TEXT PRIMARY KEY,paper TEXT NOT NULL,publication TEXT UNIQUE NOT NULL REFERENCES publications(id))`).run();
   await sql(env,"CREATE INDEX IF NOT EXISTS recorded_claims_by_paper ON recorded_source_claims(paper)").run();
