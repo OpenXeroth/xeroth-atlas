@@ -1,5 +1,5 @@
 import pack from "../schemas/measurement-pack-v1.json" with {type:"json"};
-import {bytes,canonical,external,first,insist,sha,sql,words} from "./record.mjs";
+import {all,bytes,canonical,external,first,insist,sha,sql,words} from "./record.mjs";
 import {esc,field,hidden} from "./views.mjs";
 
 export async function measurementPack() {
@@ -24,12 +24,13 @@ const checks = [
 const sourceFields = ["body","statement","scope","outcome","conclusion"];
 const ledger = "CREATE TABLE IF NOT EXISTS measurement_comparisons(identity TEXT PRIMARY KEY, publication TEXT UNIQUE NOT NULL REFERENCES publications(id))";
 
-export function intervalOutcome(prediction,low,high) {
-  const fixed = raw => {
+function fixed(raw) {
     insist(/^-?(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/.test(raw),"Use a decimal with up to eighteen places on either side of the point");
     const [whole,fraction=""] = raw.replace(/^-/,"").split(".");
     return BigInt(whole+fraction.padEnd(18,"0")) * (raw.startsWith("-") ? -1n : 1n);
-  };
+}
+
+export function intervalOutcome(prediction,low,high) {
   const p=fixed(prediction), l=fixed(low), h=fixed(high);
   insist(l<h,"Give an increasing measurement interval");
   return p<l || p>h ? "outside_reported_interval" : "inside_reported_interval";
@@ -53,8 +54,19 @@ export async function prepareMeasurement(env,d,target,fields) {
 }
 export async function measurementAward(env,spec) {
   if(!spec)return null;
-  const identity=await sha(canonical([spec.target,spec.field,spec.offset,spec.dataset,spec.version,spec.quantity.normalize("NFC").trim().toLowerCase()]));
+  const identityOf = m => sha(canonical([m.target,m.dataset,m.version,m.quantity.normalize("NFC").trim().toLowerCase(),fixed(m.prediction).toString()]));
+  const identity=await identityOf(spec);
   await sql(env,ledger).run();
+  // Private pilot receipts used the passage offset in their deduplication key.
+  // Re-key prior results for this revision from their immutable published content.
+  const prior=await all(env,`SELECT mc.identity,mc.publication,json_extract(r.body,'$.content.measurement') AS evidence
+    FROM relations dep JOIN revisions r ON r.id=dep.id AND r.revision=dep.revision
+    JOIN publications p ON p.seq=r.seq JOIN measurement_comparisons mc ON mc.publication=p.id
+    WHERE dep.target=? AND dep.consumed=? AND dep.type='explores' AND json_type(r.body,'$.content.measurement')='object'`,spec.target.id,spec.target.revision);
+  for(const row of prior){
+    const key=await identityOf(JSON.parse(row.evidence));
+    if(row.identity!==key)await sql(env,"UPDATE measurement_comparisons SET identity=? WHERE publication=? AND identity=?",key,row.publication,row.identity).run();
+  }
   insist(!await first(env,"SELECT 1 FROM measurement_comparisons WHERE identity=?",identity),"This measurement comparison already has an accepted contribution",409);
   return publication=>sql(env,"INSERT INTO measurement_comparisons VALUES(?,?)",identity,publication);
 }

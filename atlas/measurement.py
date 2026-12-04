@@ -40,7 +40,10 @@ def verify_measurement(db, result, round_, manifest, records):
             or sum(r["verdict"]=="accept" for r in reviews) != 2 or reviews[-1]["verdict"]!="accept"
             or any(r["sha256"]!=m["sha256"] or not all(r[k].strip() for k in ("provenance","comparison","independence")) for r in reviews)):
         raise ValueError("Missing independent measurement assessments")
-    identity = digest(canonical([target,m["field"],m["offset"],m["dataset"],m["version"],unicodedata.normalize("NFC",m["quantity"]).strip().lower()]))
+    # Construct the scaled integer without Decimal's default 28-digit arithmetic precision.
+    whole, _, fraction = m["prediction"].lstrip("-").partition(".")
+    scaled = int(whole + fraction.ljust(18,"0")) * (-1 if m["prediction"].startswith("-") else 1)
+    identity = digest(canonical([target,m["dataset"],m["version"],unicodedata.normalize("NFC",m["quantity"]).strip().lower(),str(scaled)]))
     db.execute("CREATE TEMP TABLE IF NOT EXISTS verified_measurements(identity TEXT PRIMARY KEY)")
     if db.execute("SELECT 1 FROM verified_measurements WHERE identity=?", (identity,)).fetchone():
         raise ValueError("Repeated award for the same comparison")
