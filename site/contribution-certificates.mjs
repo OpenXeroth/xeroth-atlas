@@ -1,0 +1,66 @@
+import { all, first, insist, sha, sql, words } from "./record.mjs";
+import { identitySchema } from "./referee-identity.mjs";
+
+const fields = `CREATE TABLE IF NOT EXISTS reviewer_fields(
+  reviewer TEXT NOT NULL REFERENCES desk_accounts(id), field TEXT NOT NULL COLLATE NOCASE,
+  mode TEXT NOT NULL, standing TEXT NOT NULL, appointed_at TEXT NOT NULL,
+  PRIMARY KEY(reviewer,field,mode))`;
+const awards = `CREATE TABLE IF NOT EXISTS contribution_certificates(
+  contribution TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES desk_accounts(id),
+  draft TEXT NOT NULL REFERENCES drafts(id), draft_revision TEXT NOT NULL,
+  record TEXT NOT NULL, revision TEXT NOT NULL, publication TEXT NOT NULL REFERENCES publications(id),
+  field TEXT NOT NULL, mode TEXT NOT NULL, UNIQUE(draft,draft_revision), UNIQUE(record,revision))`;
+
+function identityMode(env) {
+  return env.STRIPE_IDENTITY_MODE === "live" ? "live" :
+    env.STRIPE_IDENTITY_MODE === "test" && env.PREVIEW_KEY ? "test" : null;
+}
+export function prepareCertificates(env) {
+  return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, awards)]);
+}
+export async function appointField(env, data) {
+  const field = words(data.field, "field", 120), standing = words(data.standing, "field qualification evidence", 1500);
+  const mode = identityMode(env);
+  insist(mode,"Referee identity verification is closed",409);
+  await prepareCertificates(env);
+  await sql(env,`INSERT INTO reviewer_fields(reviewer,field,mode,standing,appointed_at)
+    SELECT a.id,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM desk_accounts a
+    JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
+    WHERE a.id=? AND a.role='reviewer' AND a.disabled=0 AND a.id<>?
+    ON CONFLICT(reviewer,field,mode) DO NOTHING`,field,mode,standing,mode,data.reviewer,env.MISSION_READER_ACCOUNT || "").run();
+  const appointment=await first(env,"SELECT field,standing,appointed_at FROM reviewer_fields WHERE reviewer=? AND field=? AND mode=?",data.reviewer,field,mode);
+  insist(appointment?.standing===standing,"No matching verified field appointment",409);
+  return appointment;
+}
+
+// The science writer calls this in its publication transaction. It owes one certificate
+// to the owner of this independently accepted submission, even without a connected wallet.
+export async function contributionAward(env,draft,record,round) {
+  const mode=identityMode(env);
+  if (!round || !mode || !record.content.field) return () => [];
+  await prepareCertificates(env);
+  const contribution=await sha("atlas:accepted-contribution:"+draft.id);
+  const field=record.content.field;
+  return publication=>[sql(env,`INSERT INTO contribution_certificates
+    SELECT ?,d.owner,d.id,d.nonce,?,?,?,?,? FROM drafts d
+    WHERE d.id=? AND d.nonce=? AND d.status='accepted' AND d.publication=?
+    AND (SELECT COUNT(*) FROM referee_assignments r
+      JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.field=? AND f.mode=?
+      JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
+      JOIN referee_identity i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
+      WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner
+        AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
+        AND json_extract(r.body,'$.basis')='independent_person')=2
+    AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
+      OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?
+        JOIN desk_accounts a ON a.id=s.reviewer AND a.role='reviewer' AND a.disabled=0
+        JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
+        WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
+          AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`,
+    contribution,record.id,record.revision,publication,field,mode,draft.id,draft.nonce,publication,field,mode,field,mode)];
+}
+export async function myCertificates(env,account) {
+  insist(account && account.role!=="mission_reader","Sign in to your contribution account",401);
+  await prepareCertificates(env);
+  return all(env,"SELECT contribution,record,revision,publication,field,mode FROM contribution_certificates WHERE account=? ORDER BY rowid DESC",account.id);
+}

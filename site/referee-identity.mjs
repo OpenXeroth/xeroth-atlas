@@ -15,7 +15,7 @@ export function refereeReturn() {
     '<form method="post" action="' + route + '"><button>Continue to referee desk</button></form>', 200, pageHeaders);
 }
 
-const schema = `CREATE TABLE IF NOT EXISTS referee_identity(
+export const identitySchema = `CREATE TABLE IF NOT EXISTS referee_identity(
   account TEXT NOT NULL REFERENCES desk_accounts(id), mode TEXT NOT NULL, attempt TEXT NOT NULL UNIQUE,
   checkout TEXT UNIQUE, session TEXT UNIQUE, verified_at TEXT, PRIMARY KEY(account,mode))`;
 
@@ -40,7 +40,7 @@ export async function refereeIdentity(req, env, account, request = fetch) {
   const returnUrl = new URL(route, env.NATIVE_ORIGIN);
   const fromStripe = new URL(refereeReturnPath, returnUrl).href;
   insist(returnUrl.protocol === "https:", "Invalid referee return origin", 503);
-  await sql(env,schema).run();
+  await sql(env,identitySchema).run();
   const load = () => first(env,"SELECT * FROM referee_identity WHERE account=? AND mode=?",account.id,mode);
   let row = await load();
   if (req.method === "GET") {

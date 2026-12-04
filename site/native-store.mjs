@@ -1,3 +1,4 @@
+import { appointField } from "./contribution-certificates.mjs";
 import { appointSenior } from "./senior-review.mjs";
 import { DurableObject } from "cloudflare:workers";
 import { canonical, sha, insist } from "./record.mjs";
@@ -7,7 +8,7 @@ const tables =
     " ",
   );
 // Tables created on first use; included in snapshots once they exist.
-const optionalTables = ["native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews"];
+const optionalTables = ["native_role_decisions", "mission_crew", "referee_identity", "referee_assignments", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates"];
 const names = [...tables, "qualified_heads", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");
@@ -187,6 +188,7 @@ export async function manage(req, env, operation) {
   }
   insist(env.NATIVE_STATE === "active", "Native store is not active", 409);
   if (operation === "backup") return obj.snapshot();
+  if (operation === "reviewer-field") return appointField(bindings(env),await req.json());
   if (operation === "senior-review") return appointSenior(bindings(env),await req.json());
   if (operation === "role") {
     const { account, role, reason } = await req.json();

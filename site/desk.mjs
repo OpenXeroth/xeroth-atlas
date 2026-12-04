@@ -1,3 +1,4 @@
+import { contributionAward } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
 import { drawRounds, sealReview } from "./referee-round.mjs";
 import { missionReader } from "./review-queue.mjs";
@@ -761,6 +762,7 @@ export async function action(req, env, path, d, ctx) {
       resolveTarget,
       round,
     );
+    const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
     const pid = await publish(
       env,
       [
@@ -775,6 +777,7 @@ export async function action(req, env, path, d, ctx) {
           "UPDATE drafts SET status='accepted',publication=?,feedback=CASE WHEN nonce=? AND (SELECT id FROM assessments WHERE draft=? AND proposal_sha=? ORDER BY rowid DESC LIMIT 1)=? THEN ? ELSE NULL END WHERE id=?",
           p, draft.nonce, draft.id, draft.nonce, assessment.id, reason, draft.id,
         ),
+        ...award(p),
       ],
     );
     ctx.waitUntil(flush(env));
@@ -917,6 +920,7 @@ export async function action(req, env, path, d, ctx) {
         round,
       )
     : null;
+  const award = await contributionAward(env,draft,investigation,base ? null : round);
   const pid = await publish(
     env,
     [
@@ -940,6 +944,7 @@ export async function action(req, env, path, d, ctx) {
         reason,
         draft.id,
       ),
+      ...award(p),
     ],
   );
   ctx.waitUntil(flush(env));

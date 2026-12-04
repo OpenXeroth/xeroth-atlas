@@ -1,3 +1,4 @@
+import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
 import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
@@ -370,6 +371,19 @@ async function site(req, env, ctx) {
   if (p === "/api/v1/desk/queue") {
     const a = await account(req, env);
     return json({ results: await reviewQueue(env, a) });
+  }
+  if (p === "/my-certificates") {
+    const a=await account(req,env);
+    if (!a) return page("Your certificates",heading("Your certificates")+login());
+    const rows=await myCertificates(env,a);
+    return page("Your certificates",heading("Your certificates")+
+      (rows.length ? rows.map(r => "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
+        dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Test environment":"Atlas"})+
+        link("/releases/"+r.publication+"/manifest.json","Publication receipt")+"</section>").join("") :
+        "<p>You have no accepted contributions with a certificate entitlement.</p>"),200,{"cache-control":"private,no-store"});
+  }
+  if (p === "/api/v1/desk/certificates") {
+    return json({results:await myCertificates(env,await account(req,env))});
   }
   if (p === "/api/v1/desk/mine") {
     // An account's own submissions with their current state and the reviewer's feedback, so an
@@ -1031,6 +1045,7 @@ async function site(req, env, ctx) {
               )
               .join("")
           : "") +
+        link("/my-certificates","Your certificates") +
         "<h2>Your submissions</h2>" +
         pending
           .map(

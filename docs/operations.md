@@ -163,3 +163,9 @@ The senior reviewer opens the normal review desk, reads each original report and
 From `site`, run `node finance/rehearse-certificates.mjs` using the existing Base Sepolia deployment and relay identities. It creates separate test wallets for recording, claiming and receiving the transfer. Its private transaction journal under the operator's existing test-network configuration permits exact signed-transaction replay after an interruption. Keep this journal outside the repository.
 
 The [public test receipts](../examples/certificate-sepolia.json) cover one synthetic result. It was recorded, claimed by signature, transferred and corrected. Its original issue revision remains visible after the correction. A repeated run read back the same receipts. The test uses test ether and gives no scientific credit. The native acceptance, eligibility screening and company signer custody still have to be qualified together before mainnet issuance.
+
+## Certificate entitlements on the native desk
+
+The storage operator can record a referee’s field qualification through `/internal/native/reviewer-field` with `reviewer`, `field` and the evidence in `standing`. This requires an active reviewer account with verified identity in this deployment’s mode. The same field and mode must match on both independent reports and on a senior adjudication when required.
+
+Accepting a native mission proposal or investigation records the submitter’s entitlement in the publication transaction when those conditions are met. Its private record binds the contribution, accepted revision, researcher’s account and public release. Researchers can inspect their own entitlements from the contributions desk under **Your certificates**. Repeating the decision returns the same publication. The acceptance transaction does not need a wallet.
