@@ -42,6 +42,7 @@ export async function questionReview(
   actor,
   fields,
   result = null,
+  round = null,
 ) {
   insist(question.kind === "question", "Choose a research question");
   const choices = result ? outcomeStates : selectionStates;
@@ -112,6 +113,7 @@ export async function questionReview(
         : "Editorial decision recorded through the Atlas review desk.",
     },
     target: pin(question),
+    ...(round ? {referee_round: round} : {}),
     reviewer: { name: actor.credit, role: "editor" },
     basis: fields.basis || "operator",
     inspected: [inspected],

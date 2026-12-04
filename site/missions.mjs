@@ -273,6 +273,7 @@ export async function acceptedMission(
   assessment,
   reason,
   resolveTarget,
+  round = null,
 ) {
   const reviewed = JSON.parse(assessment.body);
   const sources = f.new_source
@@ -364,7 +365,7 @@ export async function acceptedMission(
       .filter(Boolean)
       .join(" ")
       .slice(0, 1500),
-  });
+  }, null, round);
   return [
     ...imports,
     {
@@ -997,8 +998,8 @@ export function howPage() {
   return page(
     "How missions are checked",
     heading("How missions are checked") +
-      "<h2>Proposals</h2><p>Anyone with an account can propose a mission. An Atlas agent panel also reads the Atlas record — paper reviews, recorded errors, unresolved gaps and accepted proofs — and proposes missions where it finds an open question. Every proposal, from a person or an agent, waits in the review queue until the Atlas mission checker has assessed it. The checker runs in a separate session that sees only the proposal and the Atlas record, never the proposer's reasoning. It confirms the question is well posed, that its sources say what the proposal claims, that it is not already answered or already a mission, that the prior-work search is honest about its scope, and that every milestone has a completion test a reviewer can apply. It then publishes the mission, returns it with requests, or closes it with a reason. The assessment and its basis are published with the mission.</p>" +
-      "<h2>Evidence</h2><p>Researchers submit evidence against one milestone at a time through the contribution desk. Lean files are compiled against the Mathlib revision named in the submission, and every theorem's axioms are listed; sorry or axioms beyond propext, Classical.choice and Quot.sound mean the proof is not accepted. Whether a Lean statement says what the milestone asks is assessed separately and reported as such. Python calculations are rerun from the attached code in a container with no network access, and the output is compared with what was submitted. Prove2Me theorems are accepted by their public theorem identity and status. Literature searches must list their queries and the sources read. Each accepted submission is published as an investigation credited to its author, with the review decision beside it.</p>" +
+      "<h2>Proposals</h2><p>Anyone with an Atlas account can propose a mission. Describe the open question, cite the sources you have checked and give each milestone a completion test. The mission checker can send private advice to the review desk. An editor decides whether to publish, request changes or close the proposal. When two referees are assigned, each submits a verdict on the same revision before either can see the other verdict. A disagreement holds the submission for further review.</p>" +
+      "<h2>Evidence</h2><p>Submit evidence against one milestone at a time. For a Lean proof, identify the statement, its definitions and the exact toolchain. The review must also establish that the statement answers the milestone. For a calculation, include the inputs, code and expected output so the result can be rerun. For a literature search, list the queries and the sources you read. A theorem imported from Formalpedia retains the upstream status. An Atlas replay has its own receipt. Accepted milestone evidence is published with its author and review decision.</p>" +
       "<h2>Finishing a mission</h2><p>When the evidence answers the question, narrows it, or shows it was already known, the mission's status changes and the decision cites the evidence. A mission whose answer turns out to be negative is still a result.</p>" +
       "<p>" +
       link("/missions", "Browse missions") +
