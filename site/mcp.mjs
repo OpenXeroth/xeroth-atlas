@@ -1,3 +1,4 @@
+import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
@@ -190,6 +191,20 @@ export async function mcp(req, env) {
         };
       },
     );
+  server.registerTool("list_source_passage_files",{
+    description:"List the exact paper revisions, original file hashes and source roots admitted for passage verification.",inputSchema:{},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
+  },async()=>({content:[{type:"text",text:JSON.stringify(passageSources)}],structuredContent:passageSources}));
+  server.registerTool("verify_source_passage",{
+    description:"Verify the quoted UTF-8 bytes at an exact position in a registered original paper source.",
+    inputSchema:{receipt:z.object({checker:z.literal("atlas.source-passage/1"),file_sha256:z.string().length(64),offset:z.number().int().nonnegative(),quote:z.string().max(160),
+      chunks:z.array(z.object({data:z.string().max(32),siblings:z.array(z.string().length(64)).max(23)})).min(1).max(11)})},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
+  },async({receipt})=>{
+    const source=await checkSourcePassage(receipt);
+    const value={paper:source.paper,file:source.file,offset:receipt.offset,quote:receipt.quote,scope:"Exact source bytes at the stated offset"};
+    return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("get_milestone_task_pack",{
     description:"Read the instructions, fixed inputs, output schema and checks for a specific published mission revision and milestone.",
     inputSchema:{record:id,revision:z.string().regex(/^[a-f0-9]{64}$/),milestone:z.string().regex(/^m[1-9][0-9]?$/),evidence_kind:id},

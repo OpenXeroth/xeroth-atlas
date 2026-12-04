@@ -363,6 +363,9 @@ def restore(store, path, release=None):
                             or acceptance["referee_commitments"] != round_["commitments"]
                             or acceptance["senior_commitment"] != round_.get("senior_commitment")
                             or acceptance["supersedes"] != result["supersedes"] or acceptance["sources"] != result["sources"]
+                            or acceptance.get("source_passage_sha256") != round_.get("source_passage_sha256")
+                            or ("source_passage_sha256" in acceptance and not any(a["purpose"]=="checker_receipt" and
+                                a["sha256"]==acceptance["source_passage_sha256"] for a in result["artifacts"]))
                             or acceptance.get("numerical_receipt") != round_.get("numerical_receipt")
                             or ("numerical_receipt" in acceptance and not any(a["purpose"]=="checker_receipt" and
                                 a["sha256"]==acceptance["numerical_receipt"] for a in result["artifacts"]))
