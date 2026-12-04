@@ -10,7 +10,7 @@ from .formalpedia import RAW
 from .records import bundle, canonical, digest, pin, verify_artifact
 
 IMPORT = re.compile(r"^\s*import\s+([\w.]+(?:\s+[\w.]+)*)\s*$")
-MODULE = re.compile(r"(?:Theorems\.Thm_|Definitions\.Def_)[\w.]+")
+MODULE = re.compile(r"(?:Theorems\.(?:hex_[0-9a-f]{2}\.hex_[0-9a-f]{2}\.)?Thm_|Definitions\.(?:hex_[0-9a-f]{2}\.hex_[0-9a-f]{2}\.)?Def_)[\w.]+")
 
 
 def imports(text):
@@ -97,7 +97,7 @@ def main(args):
                 sol = candidates[0]
                 raw = take(RAW + "/" + snap + "/" + sol["path"])
                 header, _, source = raw.partition(b"\n\n")
-                if sol["url"].encode() not in header or digest(source) != sol["sha256"]:
+                if sol["url"].encode() not in header or digest(source) != sol.get("exported_sha256", sol["sha256"]):
                     raise ValueError("Changed submission")
                 if (
                     row["id"] == c["formal"]["theorem_id"]

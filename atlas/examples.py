@@ -157,7 +157,7 @@ def formal_records(row, env, snapshot, field="Formalpedia", with_bytes=False):
         if with_bytes:
             raw = take(url + sol["path"])
             header, _, source = raw.partition(b"\n\n")
-            if sol["url"].encode() not in header or digest(source) != sol["sha256"]:
+            if sol["url"].encode() not in header or digest(source) != sol.get("exported_sha256", sol["sha256"]):
                 raise ValueError("Submission bytes do not match the accepted source")
             files.append(raw)
             p["artifacts"] = [meta(raw, "proof", url + sol["path"], "Apache-2.0")]

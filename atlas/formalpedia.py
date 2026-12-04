@@ -104,10 +104,11 @@ def check_uuid(value):
     return value
 
 
-def formal_path(path, env, group):
+def formal_path(path, env, group, uid):
+    shard = f"hex_{uid[:2]}/hex_{uid[2:4]}/"
     if (
         not re.fullmatch(
-            r"envs/" + re.escape(env) + "/" + group + r"/[^/\\\x00]+\.lean", path
+            r"envs/" + re.escape(env) + "/" + group + "/(?:" + shard + r")?[^/\\\x00]+\.lean", path
         )
         or ".." in path
     ):
@@ -125,6 +126,7 @@ def add_item(db, row, env):
         row["statement_path"],
         tag,
         "Definitions" if kind == "definition" else "Theorems",
+        uid,
     )
     allowed = (
         "id",
@@ -144,9 +146,10 @@ def add_item(db, row, env):
     public["solutions"] = []
     for sol in row["solutions"]:
         check_uuid(sol["id"])
-        formal_path(sol["path"], tag, "Solutions")
+        formal_path(sol["path"], tag, "Solutions", uid)
         if (
             not re.fullmatch("[0-9a-f]{64}", sol["sha256"])
+            or not re.fullmatch("[0-9a-f]{64}", sol.get("exported_sha256", sol["sha256"]))
             or sol["url"] != "https://prove2.me/submissions/" + sol["id"]
         ):
             raise ValueError("Invalid proof identity")
@@ -161,8 +164,8 @@ def add_item(db, row, env):
                     "author",
                     "created_at",
                     "url",
-                    "sha256",
-                )
+                    "sha256", "exported_sha256",
+                ) if k in sol
             }
         )
     atlas_id = identity(kind, "prove2me", rev, uid)

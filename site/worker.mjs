@@ -39,7 +39,8 @@ import { reviewQueue } from "./review-queue.mjs";
 import { privateFile } from "./attachments.mjs";
 import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
-import { query, librarySearch, latestTheorems, checkpoint } from "./api.mjs";
+import { receiveFormalIndex } from "./current-formal-index.mjs";
+import { query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { account, action } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { mcp } from "./mcp.mjs";
@@ -194,6 +195,7 @@ async function site(req, env, ctx) {
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
   if (p === "/internal/proof-returns") return syncReturns(req, env);
   if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
+  if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
   if (p.startsWith("/internal/native/cases-"))
     return json(
       await caseOperation(req, env, p.slice("/internal/native/cases-".length)),
@@ -442,6 +444,7 @@ async function site(req, env, ctx) {
     }
     return returnsRoute[1] ? json(data) : returnPage(data, sp);
   }
+  if (p === "/api/v1/library/current") return json(await currentFormalSearch(env,sp));
   if (p === "/api/v1/library/live") return json(await latestTheorems(env, sp));
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
   if (p === "/cloud-collections" || p === "/api/v1/cloud-collections") {
@@ -689,6 +692,13 @@ async function site(req, env, ctx) {
       '<form><label>Exact Lean theorem name in the latest export<input name=theorem required value="' +
       esc(sp.get("theorem") || "") +
       '"></label><button>Find theorem</button></form>';
+    const prefixForm = '<form><label>Search the current export by Lean name prefix<input name=prefix required></label><button>Search current export</button></form>';
+    if (sp.has("prefix")) {
+      const result = await currentFormalSearch(env,new URLSearchParams({q:sp.get("prefix")}));
+      return page("Current formal library",heading("Current formal library") + prefixForm + "<p>Exported " + esc(result.generated_at) +
+        "</p><ul>" + result.results.map(r=>"<li>"+link("/library?theorem="+url(r.name)+"&environment="+r.environment,r.name)+" · "+esc(r.status)+"</li>").join("") +
+        "</ul>" + (result.more ? "<p>Showing 30 matches. Enter a longer prefix to narrow the search.</p>" : result.results.length===0 ? "<p>No matching Lean names in this export.</p>" : ""));
+    }
     if (sp.has("theorem")) {
       const live = await latestTheorems(env, sp);
       return page(
@@ -741,7 +751,7 @@ async function site(req, env, ctx) {
     return page(
       "Formalpedia",
       heading("Formalpedia") +
-        search +
+        prefixForm + search +
         (coverage.completed
           ? "<p>Search index from " +
             esc(coverage.completed.manifest.generated_at) +

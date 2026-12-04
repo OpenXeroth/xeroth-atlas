@@ -1,5 +1,6 @@
 import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
+import { formalNames } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
 import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
@@ -42,16 +43,24 @@ export async function latestTheorems(env, params) {
     "Use the full Mathlib revision",
     400,
   );
-  const results = await Promise.all(
-    gen.environments
-      .filter((e) => !mathlib || e.mathlib_rev === mathlib)
-      .map((e) => exportedTheorem(gen, e, name)),
-  );
+  // Current exports shard paths by UUID. The verified index maps a Lean name to the published files.
+  const items = await formalNames(env,gen.snapshot,name,true);
+  const results = await Promise.all(items.filter(r => !mathlib || gen.environments.some(e =>
+    e.dir === r[1] && e.mathlib_rev === mathlib)).map(r =>
+    exportedTheorem(gen,gen.environments.find(e => e.dir===r[1]),name,r[2],fetch,r)));
   return {
     snapshot: gen.snapshot,
     generated_at: gen.generated_at,
     results: results.filter(Boolean),
   };
+}
+export async function currentFormalSearch(env,params) {
+  const gen = await observedExport(env);
+  insist(gen,"No observed export",503);
+  const prefix = params.get("q");
+  const rows = await formalNames(env,gen.snapshot,prefix,false,31);
+  return {snapshot:gen.snapshot,generated_at:gen.generated_at,more:rows.length>30,
+    results:rows.slice(0,30).map(([name,dir,id,status]) => ({name,id,status,environment:gen.environments.find(e=>e.dir===dir).mathlib_rev}))};
 }
 export async function checkpoint(env) {
   const row = await first(
@@ -266,13 +275,14 @@ export async function query(env, path, params) {
           (e) => e.mathlib_rev === formal.environment.mathlib,
         );
         try {
+          const current = e && (await formalNames(env,gen.snapshot,formal.theorem_name,true)).find(row=>row[1]===e.dir && row[2]===formal.theorem_id);
           const observed =
-            e &&
+            current &&
             (await exportedTheorem(
               gen,
               e,
               formal.theorem_name,
-              formal.theorem_id,
+              formal.theorem_id,fetch,current,
             ));
           r.latest_export = observed || {
             snapshot: gen.snapshot,
