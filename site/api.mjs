@@ -80,6 +80,14 @@ export async function query(env, path, params) {
     .split("/")
     .filter(Boolean)
     .map(decodeURIComponent);
+  if(group==="confirmed-error-impacts" || group==="scientific-corrections"){
+    const snapshot=params.has("snapshot") ? Number(params.get("snapshot")) : cp.archived;
+    insist(Number.isSafeInteger(snapshot) && snapshot>=0 && snapshot<=cp.archived,"Invalid scientific lookup snapshot",422);
+    const record=params.get("record"), revision=params.get("revision");
+    return group==="confirmed-error-impacts"
+      ? confirmedErrorImpacts(env,record,revision,snapshot,params.get("after"))
+      : correctionsFor(env,record,revision,snapshot,params.get("before"));
+  }
   const n = Number(params.get("limit") || 24);
   insist(
     Number.isInteger(n) && n > 0 && n <= 100,
