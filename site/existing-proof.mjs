@@ -49,7 +49,10 @@ export async function proofSearch(env,check,extra=[],lookup=formalLookup){
     insist(/^[0-9a-f]{40}$/.test(reply.snapshot) && (!snapshot || snapshot===reply.snapshot) &&
       Array.isArray(reply.results) && reply.results.length<=30,"The Formalpedia export changed or is unavailable",503);
     snapshot=reply.snapshot;
-    results.push({query,more:reply.more,matches:reply.results.map(({id,name,status,environment})=>({id,name,status,environment}))});
+    const exact=query===check.theorem || query===check.theorem.split(".").at(-1);
+    const matches=exact ? reply.results.filter(m=>m.name===query) : reply.results;
+    // Exact names sort before every longer prefix. Extra prefix results do not truncate exact matches.
+    results.push({query,mode:exact?"exact":"prefix",more:reply.more && (!exact || matches.length===reply.results.length),matches:matches.map(({id,name,status,environment})=>({id,name,status,environment}))});
   }
   const native=await existingNativeProof(env,check);
   return {protocol:"atlas.prior-proof-search/1",snapshot,results,native_proof:native?{id:native.id,revision:native.revision}:null};

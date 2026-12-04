@@ -581,6 +581,7 @@
                             "items": {
                               "type": "object",
                               "properties": {
+                                "mode": {"enum":["exact","prefix"]},
                                 "query": {
                                   "type": "string",
                                   "minLength": 1
