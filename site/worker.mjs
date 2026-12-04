@@ -1,3 +1,4 @@
+import { submissionHistory } from "./submission-history.mjs";
 import {publishSeniorCredits,seniorReviewPack} from "./senior-service.mjs";
 import {errorReviewPack,publishErrorReviewCredits} from "./error-review-service.mjs";
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
@@ -554,18 +555,7 @@ async function site(req, env, ctx) {
     return json({results:await myCertificates(env,await account(req,env))});
   }
   if (p === "/api/v1/desk/mine") {
-    // An account's own submissions with their current state and the reviewer's feedback, so an
-    // agent can revise what it was asked to revise.
-    const a = await account(req, env);
-    insist(a, "Sign in to view your submissions", 401);
-    const rows = await all(
-      env,
-      "SELECT id,nonce,status,feedback,proposal,publication FROM drafts WHERE owner=? ORDER BY rowid DESC LIMIT 100",
-      a.id,
-    );
-    return json({
-      results: rows.map((r) => ({ ...r, proposal: JSON.parse(r.proposal) })),
-    });
+    return json(await submissionHistory(env, await account(req, env), sp.get("after"), Number(sp.get("limit") ?? 100)));
   }
   if (
     p.startsWith("/work") ||
@@ -1096,14 +1086,9 @@ async function site(req, env, ctx) {
       "SELECT r.id,r.title,r.kind,r.seq,EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=r.id AND q.revision=r.revision) AS needs_review FROM followers f JOIN heads h ON h.id=f.record JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE f.account=? ORDER BY r.seq DESC LIMIT 50",
       a.id,
     );
-    const pending = await all(
-      env,
-      `SELECT d.id,d.status,d.feedback,d.publication,p.archived,
-        (SELECT json_extract(r.body,'$.content.target.id') FROM revisions r WHERE r.seq=p.seq AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1) AS output,
-        (SELECT json_extract(r.body,'$.content.target.revision') FROM revisions r WHERE r.seq=p.seq AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1) AS output_revision
-        FROM drafts d LEFT JOIN publications p ON p.id=d.publication WHERE d.owner=? ORDER BY d.rowid DESC LIMIT 30`,
-      a.id,
-    );
+    const {results: pending, next: nextSubmission} = await submissionHistory(env, a, sp.get("submission_after"), 30, true);
+    const historyParams = new URLSearchParams(sp);
+    if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
       heading("Contribute a finding") + link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
@@ -1301,7 +1286,7 @@ async function site(req, env, ctx) {
               .join("")
           : "") +
         link("/my-certificates","Your certificates") +
-        "<h2>Your submissions</h2>" +
+        '<h2 id="submissions">Your submissions</h2>' +
         pending
           .map(
             (x) =>
@@ -1332,7 +1317,7 @@ async function site(req, env, ctx) {
                 ? form("withdraw", hidden("draft", x.id), "Withdraw")
                 : ""),
           )
-          .join(""),
+          .join("") + (nextSubmission ? link("/contribute?" + historyParams + "#submissions", "Older submissions") : ""),
       200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src '"+gapScriptIntegrity+"'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"},
     );
   }
