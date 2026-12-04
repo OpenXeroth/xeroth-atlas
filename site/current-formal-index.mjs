@@ -41,9 +41,10 @@ function compare(a,b) {
 
 export async function formalNames(env,snapshot,name,exact=false,limit=30) {
   insist(typeof name==="string" && name.length>0 && name.length<=300,"Supply a Lean name or prefix",400);
+  const archive = env.PUBLISHED_ARCHIVE || env.ARCHIVE;
   let m=cache.get(snapshot);
   if (!m) {
-    const obj=await env.ARCHIVE.get(manifestKey(snapshot));
+    const obj=await archive.get(manifestKey(snapshot));
     insist(obj,"Atlas is indexing the observed export. Try this search again when the index is available.",503);
     m=await obj.json();
     insist(m.snapshot===snapshot,"Index snapshot mismatch",503);
@@ -59,7 +60,7 @@ export async function formalNames(env,snapshot,name,exact=false,limit=30) {
   for(let i=lo;i<m.blocks.length;i++){
     const [first,,part,offset,length,hash]=m.blocks[i];
     if(compare(first,name)>0 && (exact || !first.startsWith(name)))break;
-    const obj=await env.ARCHIVE.get(partKey(m.parts[part]),{range:{offset,length}});
+    const obj=await archive.get(partKey(m.parts[part]),{range:{offset,length}});
     insist(obj,"Index part unavailable",503);
     const bytes=await obj.arrayBuffer();
     insist(bytes.byteLength===length && await sha(bytes)===hash,"Index block differs",503);

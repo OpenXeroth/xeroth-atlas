@@ -19,7 +19,7 @@ import {
   pin,
 } from "./record.mjs";
 async function observedExport(env) {
-  const o = await env.ARCHIVE.get("feeds/formalpedia-export.json");
+  const o = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get("feeds/formalpedia-export.json");
   if (o) {
     const view = await o.json();
     if (view.environments.every((e) => e.dir)) return view;
@@ -400,7 +400,7 @@ export async function query(env, path, params) {
   }
   if (group === "imports" && id === "formalpedia") {
     const run = await currentLibrary(env);
-    const exportObject = await env.ARCHIVE.get("feeds/formalpedia-export.json");
+    const exportObject = await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).get("feeds/formalpedia-export.json");
     const latest_export = exportObject ? await exportObject.json() : null;
     const scientific = await first(
       env,

@@ -16,8 +16,15 @@ export async function exportedSubmissions(
   // Hash only the original Lean bytes following the provenance header.
   for (let n = 1; n <= Math.min(indexed ? indexed.length : 100, 100); n++) {
     const entry = indexed?.[n-1];
-    const exported_file = prefix + (n === 1 ? "" : "_" + n) + ".lean";
-    if (entry) insist(decodeURIComponent(new URL(exported_file).pathname).endsWith("/" + entry[3]), "Indexed solution path differs",503);
+    let exported_file = prefix + (n === 1 ? "" : "_" + n) + ".lean";
+    if (entry) {
+      const directory = "envs/" + file[1] + "/Solutions/" + file[2];
+      const basename = entry[3].slice(directory.length);
+      insist(entry[3].startsWith(directory) && /^Sol_[^/\\?#]+\.lean$/u.test(basename) && !basename.includes(".."),
+        "Invalid indexed solution path", 503);
+      exported_file = "https://raw.githubusercontent.com/prove2me/formalpedia/" + snapshot + "/" +
+        entry[3].split("/").map(encodeURIComponent).join("/");
+    }
     const response = await read(exported_file, {
       signal: AbortSignal.timeout(15000),
     });
@@ -44,7 +51,7 @@ export async function exportedSubmissions(
     // A different theorem can have the same slug as a numbered solution.
     if (title !== "-- Prove2me | solution " + n + " for " + theorem) {
       insist(
-        n > 1 && /^-- Prove2me \| solution 1 for /.test(title),
+        !indexed && n > 1 && /^-- Prove2me \| solution 1 for /.test(title),
         "Solution target mismatch",
       );
       return {
@@ -57,12 +64,13 @@ export async function exportedSubmissions(
       "Invalid exported submission identity",
     );
     const exportedHash = await sha(bytes.subarray(boundary + 2));
-    if (entry) insist(entry[0]===id && entry[2]===exportedHash && entry[4]===status[1] && entry[5]===status[2], "Indexed solution differs from export",503);
+    const author = /^-- author\s*:[ \t]*(.*)$/m.exec(header)?.[1].trim() || null;
+    if (entry) insist(entry[0]===id && entry[2]===exportedHash && entry[4]===status[1] && entry[5]===status[2] && (entry[6] || null)===author, "Indexed solution differs from export",503);
     returned_submissions.push({
       id,
       url: "https://prove2.me/submissions/" + id,
       exported_file,
-      author: /^-- author\s*:[ \t]*(.*)$/m.exec(header)?.[1].trim() || null,
+      author,
       raw_status: status[1],
       proof_type: status[2],
       ...(entry ? {solution_sha256:entry[1]} : file[2] ? {} : {solution_sha256:exportedHash}),
@@ -117,6 +125,7 @@ export async function exportedTheorem(
   )
     { insist(!indexed, "Indexed target identity differs",503); return null; }
   insist(id && status, "Missing theorem provenance", 503);
+  if (indexed) insist(indexed[3] === status, "Indexed target status differs", 503);
   return {
     id,
     theorem: name,

@@ -96,7 +96,7 @@ export async function observe(env) {
       const status = header.match(/^-- status\s*:\s*(.+)$/m)?.[1].trim();
       const name = header.match(/^-- name\s*:\s*(.+)$/m)?.[1].trim();
       insist(
-        id === f.theorem_id && name === f.theorem_name && status,
+        id === f.theorem_id && name === f.theorem_name && status && (!current || current[3] === status),
         "Public identity mismatch",
       );
       const item = indexed

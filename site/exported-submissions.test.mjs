@@ -89,7 +89,7 @@ test("sharded exports preserve the submitted digest when imports were rewritten"
   const target = uid(1), submitted = "a".repeat(64), exported = await sha(proof);
   const dir="1234567", name="Example.x", root="envs/"+dir+"/";
   const statement=root+"Theorems/hex_01/hex_23/Thm_Example_x.lean";
-  const file=root+"Solutions/hex_01/hex_23/Sol_Example_x.lean";
+  const file=root+"Solutions/hex_01/hex_23/Sol_Example_x_renamed.lean";
   const row=[name,dir,target,"Proved",statement,[[uid(2),submitted,exported,file,"ACCEPTED","prove","Joël"]]];
   const read=async u=>{
     if(u.endsWith(statement)) return new Response("-- name : Example.x\n-- status : Proved\n-- url : https://prove2.me/theorems/"+target+"\n\nstatement");
