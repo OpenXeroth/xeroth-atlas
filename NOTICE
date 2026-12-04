@@ -18,5 +18,10 @@ for the formal statement and proof, with Thomas W. Judson named as the mathemati
 Formalpedia formal files are included under Apache-2.0, from snapshot
 627eb1723e317cb70e78faccd41396ac0f5287d4. Original headers and source URLs are retained.
 
+The historical mission source archive uses Formalpedia snapshot
+56ae7c9cef469beee29d6cfc67eb46dde2f185e6 under Apache-2.0. Exported files retain
+the original attribution and URLs. The per-submission index links the credited
+author to both the original bytes and the exported Lean file.
+
 DM Sans and Libre Caslon Display retain their accompanying SIL Open Font Licenses in
 site/assets. Software dependencies retain their respective licences.

@@ -281,12 +281,12 @@ export async function proofReturns(env, params, id) {
   }
   const q = (params.get("q") || "").toLowerCase().trim(),
     status = params.get("status"),
-    paper = params.get("paper");
+    paper = params.get("paper"), mission = params.get("mission");
   const offset = Number(params.get("after") || 0),
     limit = Number(params.get("limit") || 25);
   insist(
     q.length <= 160 &&
-      (!status || statuses.includes(status)) &&
+      (!status || statuses.includes(status)) && (!mission || uuid.test(mission)) &&
       Number.isSafeInteger(offset) &&
       offset >= 0 &&
       Number.isInteger(limit) &&
@@ -303,7 +303,7 @@ export async function proofReturns(env, params, id) {
   );
   const rows = feed.rows.filter(
     (r) =>
-      (!status || r.status === status) &&
+      (!status || r.status === status) && (!mission || r.missions?.includes(mission)) &&
       (!paper ||
         r.sources?.some((s) => s.group === paper) ||
         r.papers.some(
@@ -447,6 +447,8 @@ export function returnPage(data, params) {
           (data.catalogue.matched ? esc(data.catalogue.status) + " · " + data.catalogue.submissions.length + " exported submissions" :
            data.catalogue.matched === false ? "Absent from this export" : "Index pending") +
           " · export <code>" + esc(data.catalogue.snapshot) + "</code></p>" : "") +
+        (data.source_files ? "<p>" + link(data.source_files+"/statement.lean","Read the archived Lean statement") +
+          " · " + link(data.source_files,"Original proof files and attribution") + "</p>" : "") +
         "<h2>Source papers</h2><ul>" +
         r.papers
           .map(
@@ -484,7 +486,7 @@ export function returnPage(data, params) {
               .map(
                 (id) =>
                   "<li>" +
-                  link("https://prove2.me/missions/" + id, id) +
+                  link("/proof-returns?mission=" + id, "Atlas targets for mission " + id) +
                   "</li>",
               )
               .join("") +
@@ -539,7 +541,7 @@ export function returnPage(data, params) {
   next.set("snapshot", data.checked_at);
   return page(
     "Historical proof returns",
-    heading("Historical proof returns") +
+    heading(params.get("mission") ? "Historical mission targets" : "Historical proof returns") +
       "<p>Historical theorem outcomes linked to papers, missions and proof records. Submit new work through the " + link("/missions","Atlas mission desk") + ". " +
       (data.checked_at
         ? "Last upstream observation " +
@@ -548,7 +550,7 @@ export function returnPage(data, params) {
         : "First update pending") +
       ".</p>" +
       link("/proof-returns?view=changes", "Changes since the previous check") +
-      "<form><label>Search by theorem, paper or contributor<input name=q value='" +
+      "<form>" + (params.get("mission") ? '<input type="hidden" name="mission" value="' + esc(params.get("mission")) + '">' : "") + "<label>Search by theorem, paper or contributor<input name=q value='" +
       esc(params.get("q") || "") +
       "'></label><label>Status<select name=status><option value=''>All statuses</option>" +
       statuses

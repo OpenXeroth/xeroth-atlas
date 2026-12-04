@@ -1,3 +1,4 @@
+import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
@@ -427,11 +428,26 @@ async function site(req, env, ctx) {
       ? json(await corpus(env, sp, slug))
       : corpusPage(env, sp, slug);
   }
+  const sourcesRoute = /^\/api\/v1\/proof-sources\/([a-f0-9]{40})\/([a-f0-9-]{36})(?:\/(statement\.lean|submissions)\b(?:\/([a-f0-9-]{36})\/(original\.lean|exported\.lean))?)?$/.exec(p);
+  if (sourcesRoute) {
+    const [,snapshot,id,kind,submission,variant]=sourcesRoute;
+    insist((kind==="submissions")===Boolean(submission),"Unknown proof source path",404);
+    insist(req.method==="GET" || req.method==="HEAD","Use GET",405);
+    return proofSource(env,snapshot,id,kind,submission,variant);
+  }
   const returnsRoute =
     /^\/(api\/v1\/)?proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
   if (returnsRoute) {
     const data = await proofReturns(env, sp, returnsRoute[2]);
     if (data.record) {
+      if (env.PUBLISHED_ARCHIVE || env.REFERENCE_MODE==="upstream") {
+        try {
+          if(await sourceAvailable(env,data.record.id)) data.source_files=sourcePath(data.record.id);
+        } catch (err) {
+          if (err.status!==503) throw err;
+          data.source_files_status="archive unavailable";
+        }
+      }
       const generation = await observedExport(env);
       if (generation) {
         try {
