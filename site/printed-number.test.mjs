@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {matchesPrinted,comparePrintedOutput} from "./printed-number.mjs";
 import {sha,bytes} from "./record.mjs";
 test("Printed-number decisions derive from the whole output, exact unit and decimal precision",async()=>{
+  assert.ok(matchesPrinted(".050", ".05"));
   assert.ok(matchesPrinted("0.805","0.80"));
   assert.equal(matchesPrinted("0.8050000000000001","0.80"),false);
   assert.ok(matchesPrinted("-1.255e-8","-1.25e-8"));

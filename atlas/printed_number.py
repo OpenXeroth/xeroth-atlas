@@ -9,7 +9,7 @@ import re
 from .records import canonical, digest
 
 PACK = json.loads((Path(__file__).resolve().parents[1]/"schemas/printed-number-pack-v1.json").read_bytes())
-DECIMAL = re.compile(r"[+-]?[0-9]{1,18}(?:\.[0-9]{1,18})?(?:[eE][+-]?[0-9]{1,2})?")
+DECIMAL = re.compile(r"[+-]?(?:[0-9]{1,18}(?:\.[0-9]{1,18})?|\.[0-9]{1,18})(?:[eE][+-]?[0-9]{1,2})?")
 
 
 def verify_reproduction(db, content, execution):
@@ -23,7 +23,7 @@ def verify_reproduction(db, content, execution):
     observation = execution.get("comparison", {})
     actual = observation.get("value")
     printed = spec["printed"]
-    numbers = re.findall(r"(?<![\w.])[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])", claim["quote"], re.ASCII)
+    numbers = re.findall(r"(?<![\w.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?!\w|\.\d)", claim["quote"], re.ASCII)
     if (spec["pack_sha256"] != digest(canonical(PACK)) or spec["claim_sha256"] != claim["sha256"]
             or printed not in numbers or not DECIMAL.fullmatch(printed) or not isinstance(actual,str)
             or not DECIMAL.fullmatch(actual) or observation.get("outcome") != "matches"

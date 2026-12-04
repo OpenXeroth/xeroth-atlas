@@ -4,7 +4,7 @@ import {bytes,canonical,first,insist,sha,sql,words} from "./record.mjs";
 export async function printedNumberPack(){return {body:pack,sha256:await sha(canonical(pack))};}
 const acceptedTable = `CREATE TABLE IF NOT EXISTS reproduced_claims(
  claim TEXT PRIMARY KEY, revision TEXT NOT NULL, publication TEXT UNIQUE NOT NULL REFERENCES publications(id))`;
-const decimalPattern=/^([+-]?)(\d{1,18})(?:\.(\d{1,18}))?(?:[eE]([+-]?\d{1,2}))?$/;
+const decimalPattern=/^([+-]?)(?=\d|\.\d)(\d{0,18})(?:\.(\d{1,18}))?(?:[eE]([+-]?\d{1,2}))?$/;
 function decimal(raw){
   const m=typeof raw==="string" && decimalPattern.exec(raw);
   insist(m,"Use a decimal with at most 18 digits on either side of the point and a two-digit exponent");
@@ -27,7 +27,7 @@ export async function printedNumber(env,form,target,fields){
   const sources=fields.artifacts.filter(a=>a.purpose==="calculation");
   insist(sources.length===1 && fields.artifacts.every(a=>["calculation","explanation","checker_receipt"].includes(a.purpose)),"Attach one complete calculation program");
   const printed=form.printed_value;decimal(printed);
-  const unescapedNumbers=claim.quote.match(/(?<![\w.])[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])/g)||[];
+  const unescapedNumbers=claim.quote.match(/(?<![\w.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?!\w|\.\d)/g)||[];
   insist(unescapedNumbers.includes(printed),"The printed decimal must occur at its original precision in the accepted quotation");
   insist(target.content.sources.some(s=>s.url===fields.source),"Use the original version named by the accepted claim");
   const text=(raw,label)=>{const value=words(raw,label,100);insist(!/[\t\r\n]/.test(value),"Use a single-line "+label);return value;};
