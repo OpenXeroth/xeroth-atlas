@@ -988,6 +988,9 @@
           },
           "422": {
             "description": "Missing or invalid scientific fields"
+          },
+          "410": {
+            "description": "Creation through the historical captain interface has closed. Use native mission proposals."
           }
         }
       }
@@ -1255,7 +1258,7 @@
     },
     "/api/v1/proof-returns/{id}": {
       "get": {
-        "summary": "Live result, paper links and accepted submissions for an exact Prove2Me theorem",
+        "summary": "Read the archived theorem outcome, paper links and accepted submissions from the Atlas register",
         "parameters": [
           {
             "name": "id",
@@ -1725,6 +1728,213 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/scientific-correction": {
+      "get": {
+        "operationId": "readScientificCorrectionPack",
+        "summary": "Read the evidence and review requirements for a corrected statement",
+        "responses": {
+          "200": {
+            "description": "Versioned task requirements and the digest of their canonical JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/source-claim": {
+      "get": {
+        "operationId": "readSourceClaimPack",
+        "summary": "Read the evidence and review requirements for a paper claim",
+        "responses": {
+          "200": {
+            "description": "Versioned task requirements and the digest of their canonical JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/reading-gap": {
+      "get": {
+        "operationId": "readReadingGapPack",
+        "summary": "Read the evidence and review requirements for a reading gap",
+        "responses": {
+          "200": {
+            "description": "Versioned task requirements and the digest of their canonical JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/printed-number": {
+      "get": {
+        "operationId": "readPrintedNumberPack",
+        "summary": "Read the evidence and review requirements for a printed number reproduction",
+        "responses": {
+          "200": {
+            "description": "Versioned task requirements and the digest of their canonical JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/explanation": {
+      "get": {
+        "operationId": "readExplanationPack",
+        "summary": "Read the evidence and review requirements for a plain-English interpretation",
+        "responses": {
+          "200": {
+            "description": "Versioned task requirements and the digest of their canonical JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scientific-corrections": {
+      "get": {
+        "operationId": "readScientificCorrections",
+        "summary": "Read accepted corrections beside the exact original scientific revision",
+        "parameters": [
+          {
+            "name": "record",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Original Atlas record ID"
+          },
+          {
+            "name": "revision",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Original revision SHA-256"
+          },
+          {
+            "name": "snapshot",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Archived publication checkpoint returned with the first page"
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Use next_before from the preceding page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Corrected statements with their original passages, scopes, pinned reports and checkpoint"
+          },
+          "422": {
+            "description": "Invalid source revision, cursor or snapshot"
           }
         }
       }

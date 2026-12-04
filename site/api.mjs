@@ -2,6 +2,7 @@ import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
+import {correctionsFor} from "./scientific-correction.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
 import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
 import { currentLibrary, hostedReference } from "./reference.mjs";
@@ -202,6 +203,9 @@ export async function query(env, path, params) {
           ...source,
           checkpoint: cp,
         };
+    }
+    if(r?.record && (!sub || sub==="revisions" && rev)){
+      r.scientific_corrections=await correctionsFor(env,r.record.id,r.record.revision,cp.archived);
     }
     if (r?.corpus_url && !sub) {
       r.earlier_contributions = await all(

@@ -1,0 +1,9 @@
+{
+  "version": "atlas.scientific-correction/1",
+  "task_type": 20,
+  "title": "Write the corrected scientific statement beside the original",
+  "input": "An accepted Atlas error report, its exact source revision and the original disputed passage.",
+  "output": "Give the complete corrected statement in the finding, the derivation in the method and the conditions of validity in the limitations.",
+  "review": "Each referee checks the correction against the original passage and confirmed error, tests its derivation, and identifies any change to the original assumptions or scope.",
+  "publication": "Publish a separate, signed-off contribution linked to the original and the report. Preserve the original text."
+}

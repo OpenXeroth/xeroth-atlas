@@ -247,6 +247,9 @@ export function showRecord(v) {
           "Read the editorial decision",
         )
       : "") +
+    (v.scientific_corrections?.results.length ? "<h2>Reviewed corrections to this revision</h2>"+v.scientific_corrections.results.map(row=>"<blockquote>"+esc(row.correction.quote)+"</blockquote><p>"+esc(row.correction.statement)+"</p><p>"+esc(row.correction.scope)+"</p>"+link("/records/"+url(row.id)+"/revisions/"+row.revision,"Read the correction and its evidence")).join("")+
+      (v.scientific_corrections.next_before ? link("/api/v1/scientific-corrections?record="+url(r.id)+"&revision="+r.revision+"&snapshot="+v.scientific_corrections.checkpoint+"&before="+v.scientific_corrections.next_before,"Earlier corrections") : "") : "")+
+    (c.scientific_correction ? "<h2>Correction to the original statement</h2><blockquote>"+esc(c.scientific_correction.quote)+"</blockquote>"+link("/records/"+url(c.scientific_correction.original.id)+"/revisions/"+c.scientific_correction.original.revision,"Read the original and its corrections")+" · "+link("/records/"+url(c.scientific_correction.report.id)+"/revisions/"+c.scientific_correction.report.revision,"Read the confirmed error") : "")+
     (c.error_report ? "<h2>Confirmed error report</h2>"+link("/records/"+url(c.error_report.target.id)+"/revisions/"+c.error_report.target.revision,"Read the original revision")+"<blockquote>"+esc(c.error_report.quote)+"</blockquote><p>"+esc(c.error_report.statement)+"</p><p>"+esc(c.error_report.argument)+"</p>" : "")+
     (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
       link("/records/"+url(c.explanation.target.id)+"/revisions/"+c.explanation.target.revision,"Read the source revision")+
@@ -418,6 +421,7 @@ export function showRecord(v) {
     " · " +
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
+    (c.error_report ? link("/contribute?task_type=20&record="+url(r.id)+"&revision="+r.revision,"Write a corrected statement")+" · " : "")+
     link("/contribute?task_type=18&record="+url(r.id)+"&revision="+url(r.revision),"Report an error in this revision")+" · "+
     link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
     (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+
