@@ -2296,6 +2296,7 @@
                 "supersedes",
                 "licensing",
                 "field",
+                "error_report",
                 "reading_gap",
                 "source_claim",
                 "experiment",

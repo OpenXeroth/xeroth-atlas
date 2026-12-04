@@ -1,3 +1,4 @@
+import validators from "./.generated/validators.cjs";
 import { releaseAcceptances } from "./acceptance-manifest.mjs";
 import {
   canonical,
@@ -43,6 +44,7 @@ export async function publish(
   );
   const rows = [];
   for (const { r, base, status } of changes) {
+    insist(validators.record(r) && validators.status(status), "The record or its status fails the public archive schema",422);
     const content = canonical(r);
     insist(
       (await sha(
@@ -63,6 +65,7 @@ export async function publish(
       envelope_sha256: await sha(content),
     });
   }
+  insist(observations.every(obs=>validators.observation(obs)), "Invalid public observation",422);
   const event = {
     schema_version: "1.0",
     parent: head?.id ?? null,
