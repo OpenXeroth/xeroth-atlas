@@ -86,7 +86,7 @@ export async function mcp(req, env) {
       { theorem: z.string().min(1).max(300), environment: q },
       "library/live",
     ],
-    search_current_formal_names: [{q:z.string().min(1).max(300)}, "library/current"],
+    search_current_formal_names: [{q:z.string().min(1).max(300),allow_previous:z.literal("1").optional().describe("Search the last complete export while the newest one is indexing")}, "library/current"],
     search_formalpedia: [
       { q, after: z.string().optional(), snapshot: z.string().optional() },
       "library",
