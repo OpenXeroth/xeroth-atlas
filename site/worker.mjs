@@ -1,3 +1,4 @@
+import {linkedGitHub} from "./github-account.mjs";
 import {auditPack,currentAudit,publishAudits} from "./random-audit.mjs";
 import {challengePack,challengeSource} from "./scientific-challenge.mjs";
 import {myExchanges,responsePack,questionState} from "./author-response.mjs";
@@ -495,6 +496,7 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
+    if(name==="start-github-link" || name==="finish-github-link")return new Response(null,{status:303,headers:{location:"/account/github","cache-control":"private,no-store"}});
     if(name==="draw-scientific-audit" || name==="submit-scientific-audit"){
       if(name==="submit-scientific-audit")await flush(env);
       const location=name==="submit-scientific-audit"?"/records/"+url(data.record)+"/revisions/"+data.revision:"/scientific-audits"+(data.assignment?"":"?empty=1");
@@ -1197,6 +1199,21 @@ async function site(req, env, ctx) {
     const [, , id, h] = p.split("/");
     return privateFile(env, await account(req, env), id, h);
   }
+  if(["/account/github","/account/github/challenge.txt"].includes(p)){
+    insist(req.method==="GET","Use GET",405);
+    const a=await account(req,env),headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
+    if(!a)return page("GitHub account",login(env),401,headers);
+    const {linked,challenge}=await linkedGitHub(env,a);
+    if(p.endsWith(".txt")){
+      insist(challenge,"Request a fresh challenge",404);
+      return new Response(challenge.message,{headers:{...headers,"content-type":"text/plain; charset=utf-8","content-disposition":'attachment; filename="atlas-github-challenge.txt"'}});
+    }
+    const start=form("start-github-link",field("login","GitHub username"),"Request a challenge");
+    return page("GitHub account",heading("GitHub account")+(linked ? "<p>Linked to "+link("https://github.com/"+encodeURIComponent(linked.login),linked.login)+".</p>" :
+      (challenge ? "<p>Use an Ed25519 key registered on "+esc(challenge.login)+" to sign this file within 15 minutes. Keep your private key on your own computer.</p>"+
+        link("/account/github/challenge.txt","Download the challenge")+pre("ssh-keygen -Y sign -n atlas-github-account-v1 -f ~/.ssh/id_ed25519 atlas-github-challenge.txt")+
+        form("finish-github-link",'<label>Paste the contents of atlas-github-challenge.txt.sig<textarea name="signature" required></textarea></label>',"Verify GitHub account") : "")+start),200,headers);
+  }
   if (p === "/account/agents") return agentPage(env,await account(req,env));
   if (p === "/contribute") {
     const a = await account(req, env);
@@ -1260,7 +1277,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
+      heading("Contribute a finding") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +
