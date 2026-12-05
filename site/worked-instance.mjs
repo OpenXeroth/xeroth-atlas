@@ -13,7 +13,7 @@ export async function sourceFidelity(raw) {
   return {paper:match.paper,file:match.file,offset:receipt.offset,quote:receipt.quote,receipt,sha256:await sha(canonical(receipt))};
 }
 
-function workedSources(declaration,values) {
+function arithmeticInput(declaration,values) {
   let remaining=declaration.slice("theorem anonymous_target ".length);
   const variables=[],conditions=[];
   while (remaining.startsWith("(")) {
@@ -29,6 +29,13 @@ function workedSources(declaration,values) {
   }
   if (!remaining.startsWith(":") || !Array.isArray(values) || !values.length || values.length!==variables.length ||
       values.some((x,i)=>!Number.isSafeInteger(x)||Math.abs(x)>1000000||(variables[i].type==="Nat" && x<0))) return null;
+  return {variables,conditions,claim:remaining.slice(1).trim()};
+}
+
+function workedSources(declaration,values) {
+  const input=arithmeticInput(declaration,values);
+  if (!input) return null;
+  const {variables,conditions}=input;
   const binders=variables.map(v=>"("+v.name+" : "+v.type+")").join(" ");
   const header="import Std.Tactic\n\ntheorem AtlasWorked.assumptions : ∃ "+binders+", "+[...conditions,"True"].join(" ∧ ")+" := by\n";
   const witness="⟨"+[...values.map((x,i)=>"("+x+" : "+variables[i].type+")"),"by decide"].join(", ")+"⟩";
@@ -50,15 +57,52 @@ export async function checkedWorked(w,reading,values) {
     (values ? canonical(values)===canonical(w.values) : w.values.every(x=>x===2)),"Worked example changed a premise, input or automation check",409);
   const result={protocol:w.protocol,status:w.status,declaration_sha256:w.declaration_sha256,values:w.values,...expected,build:w.build,result_sha256:w.result_sha256};
   if (w.status==="verified") {
-    const r=w.receipt;
-    const comparator=await comparatorFor(await fixedTheorem("AtlasWorked.assumptions",w.challenge));
-    insist(r?.state==="checked" && r.theorem==="AtlasWorked.assumptions" && r.toolchain_image===standard.toolchain_image &&
-      r.challenge_sha256===await sha(w.challenge) && r.solution_sha256===await sha(w.solution) &&
-      hex(r.challenge_export_sha256) && hex(r.solution_export_sha256) && r.config_sha256===comparator.config_sha256 && (r.trusted_module_sha256??null)===null &&
-      canonical(r.kernels)===canonical(["Lean","Nanoda"]),"Missing two-kernel worked example",409);
-    result.receipt={state:r.state,theorem:r.theorem,kernels:r.kernels,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,challenge_export_sha256:r.challenge_export_sha256,solution_export_sha256:r.solution_export_sha256,config_sha256:r.config_sha256,trusted_module_sha256:null};
+    result.receipt=await checkedKernelReceipt(w,"AtlasWorked.assumptions");
   }
   return result;
+}
+
+async function checkedKernelReceipt(w,name) {
+  const r=w.receipt;
+  const comparator=await comparatorFor(await fixedTheorem(name,w.challenge));
+  insist(r?.state==="checked" && r.theorem===name && r.toolchain_image===standard.toolchain_image &&
+    r.challenge_sha256===await sha(w.challenge) && r.solution_sha256===await sha(w.solution) &&
+    hex(r.challenge_export_sha256) && hex(r.solution_export_sha256) && r.config_sha256===comparator.config_sha256 && (r.trusted_module_sha256??null)===null &&
+    canonical(r.kernels)===canonical(["Lean","Nanoda"]),"Missing two-kernel worked example",409);
+  return {state:r.state,theorem:r.theorem,kernels:r.kernels,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,challenge_export_sha256:r.challenge_export_sha256,solution_export_sha256:r.solution_export_sha256,config_sha256:r.config_sha256,trusted_module_sha256:null};
+}
+
+export function conclusionSources(declaration,values) {
+  const input=arithmeticInput(declaration,values);
+  if (!input) return null;
+  const replacements=new Map(input.variables.map(({name,type},i)=>[name,"("+values[i]+" : "+type+")"]));
+  if ([...input.conditions,input.claim].some(s=>(s.match(/\bv\d+\b/g)||[]).some(name=>!replacements.has(name)))) return null;
+  const atInput=s=>s.replace(/\bv\d+\b/g,name=>replacements.get(name));
+  const assumptions=[...input.conditions.map(atInput),"True"].join(" ∧ ");
+  const claim=atInput(input.claim);
+  const header="import Std.Tactic\n\ntheorem AtlasWorked.conclusion : ("+assumptions+") ∧ (("+claim+") ∨ ¬ ("+claim+")) := by\n";
+  return {challenge:header+"  sorry\n",holds:header+"  exact ⟨by decide, Or.inl (by decide)⟩\n",
+    refuted_at_input:header+"  exact ⟨by decide, Or.inr (by decide)⟩\n"};
+}
+
+export async function checkedConclusion(w,reading,values) {
+  insist(w?.protocol==="atlas.worked-conclusion/1" && reading?.status==="read" && Array.isArray(values),
+    "The conclusion check needs the submitted input and its original declaration",409);
+  const expected=conclusionSources(reading.declaration,values);
+  if (!expected) {
+    insist(w.status==="unsupported_values","Unsupported conclusion check",409);
+    return {protocol:w.protocol,status:w.status};
+  }
+  insist(["holds","refuted_at_input","not_established"].includes(w.status) && canonical(w.values)===canonical(values) &&
+    w.declaration_sha256===reading.declaration_sha256 && w.challenge===expected.challenge && hex(w.result_sha256) &&
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(w.build),"Conclusion evidence changed the claim, assumptions or input",409);
+  const result={protocol:w.protocol,status:w.status,values,declaration_sha256:w.declaration_sha256,challenge:w.challenge,build:w.build,result_sha256:w.result_sha256};
+  if (w.status==="not_established") {
+    insist(!w.receipt && !w.solution,"Unestablished conclusion cannot carry a proof",409);
+    return result;
+  }
+  insist(w.solution===expected[w.status],"Conclusion verdict differs from the proved branch",409);
+  return {...result,solution:w.solution,receipt:await checkedKernelReceipt(w,"AtlasWorked.conclusion")};
 }
 
 export async function priorQualification(env,proposal) {
@@ -73,7 +117,7 @@ export async function priorQualification(env,proposal) {
   const item=mission?.milestones.find(m=>m.id===proposal.milestone.id);
   const c=opening?.checks.find(x=>x.milestone===item?.id);
   if (!item?.source_fidelity || item.formal_challenge?.profile!=="standard" || c?.worked_instance?.status!=="verified" ||
-      c.blind_readback?.status!=="read" || c.status!=="closure_unestablished" ||
+      c.worked_conclusion?.status==="refuted_at_input" || c.blind_readback?.status!=="read" || c.status!=="closure_unestablished" ||
       c.challenge_sha256!==item.formal_challenge.sha256 || c.fidelity_sha256!==item.source_fidelity.sha256 ||
       !round.fidelity_confirmed || await sha(canonical(opening.checks))!==opening.sha256) return null;
   if (!c.prior_search || !round.prior_search_confirmed) return null;

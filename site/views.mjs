@@ -138,6 +138,16 @@ export const form = (path, content, label) =>
   "<p><button>" +
   esc(label) +
   "</button></p></form>";
+export function workedConclusions(checks) {
+  return (checks||[]).filter(c=>c.worked_conclusion).map(c=>{
+    const w=c.worked_conclusion;
+    const input=w.values?.join(", ");
+    const outcome=w.status==="refuted_at_input" ? "Lean and Nanoda verified the assumptions and a false conclusion at this input. This is a counterexample." :
+      w.status==="holds" ? "Lean and Nanoda verified the assumptions and the conclusion at this input. A universal proof is still required." :
+      "The checker could not determine the conclusion at this input.";
+    return "<p><strong>"+esc(c.theorem)+"</strong>"+(input ? " at ("+esc(input)+")" : "")+". "+outcome+"</p>";
+  }).join("");
+}
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -182,6 +192,7 @@ export function showRecord(v) {
     "<p class=line>" +
     mathText(c.body) +
     "</p>" +
+    workedConclusions(c.referee_round?.proof_opening?.checks) +
     (authors.length
       ? "<p>" +
         authors

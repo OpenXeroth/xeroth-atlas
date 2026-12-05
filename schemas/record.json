@@ -925,6 +925,139 @@
                         ],
                         "additionalProperties": false
                       },
+                      "worked_conclusion": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "declaration_sha256": {
+                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/declaration_sha256"
+                          },
+                          "values": {
+                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/values"
+                          },
+                          "challenge": {
+                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/challenge"
+                          },
+                          "solution": {
+                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/solution"
+                          },
+                          "build": {
+                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/build"
+                          },
+                          "result_sha256": {
+                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/result_sha256"
+                          },
+                          "protocol": {
+                            "const": "atlas.worked-conclusion/1"
+                          },
+                          "status": {
+                            "enum": [
+                              "unsupported_values",
+                              "not_established",
+                              "holds",
+                              "refuted_at_input"
+                            ]
+                          },
+                          "receipt": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "state": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/state"
+                              },
+                              "theorem": {
+                                "const": "AtlasWorked.conclusion"
+                              },
+                              "kernels": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/kernels"
+                              },
+                              "toolchain_image": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/toolchain_image"
+                              },
+                              "challenge_sha256": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/challenge_sha256"
+                              },
+                              "solution_sha256": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/solution_sha256"
+                              },
+                              "challenge_export_sha256": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/challenge_export_sha256"
+                              },
+                              "solution_export_sha256": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/solution_export_sha256"
+                              },
+                              "config_sha256": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/config_sha256"
+                              },
+                              "trusted_module_sha256": {
+                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/trusted_module_sha256"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "theorem",
+                              "kernels",
+                              "toolchain_image",
+                              "challenge_sha256",
+                              "solution_sha256",
+                              "challenge_export_sha256",
+                              "solution_export_sha256",
+                              "config_sha256",
+                              "trusted_module_sha256"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "protocol",
+                          "status"
+                        ],
+                        "oneOf": [
+                          {
+                            "properties": {
+                              "status": {
+                                "const": "unsupported_values"
+                              }
+                            },
+                            "maxProperties": 2
+                          },
+                          {
+                            "properties": {
+                              "status": {
+                                "const": "not_established"
+                              }
+                            },
+                            "required": [
+                              "declaration_sha256",
+                              "values",
+                              "challenge",
+                              "build",
+                              "result_sha256"
+                            ],
+                            "maxProperties": 7
+                          },
+                          {
+                            "properties": {
+                              "status": {
+                                "enum": [
+                                  "holds",
+                                  "refuted_at_input"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "declaration_sha256",
+                              "values",
+                              "challenge",
+                              "solution",
+                              "build",
+                              "result_sha256",
+                              "protocol",
+                              "status",
+                              "receipt"
+                            ]
+                          }
+                        ]
+                      },
                       "worked_instance": {
                         "type": "object",
                         "additionalProperties": false,
