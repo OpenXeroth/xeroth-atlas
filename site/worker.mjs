@@ -357,7 +357,7 @@ async function site(req, env, ctx) {
     await flush(env);
     return json(await cp());
   }
-  if (p==="/account/email" || p.startsWith("/account/email/")) return accountEmail(req,env);
+  if (p==="/account/invite" || p==="/account/email" || p.startsWith("/account/email/")) return accountEmail(req,env);
   if (p==="/account/passkeys" || p.startsWith("/account/passkeys/")) return passkeys(req,env,await account(req,env));
   if(p==="/api/v1/checks/publisher-passage")return admitPaper(req,env,await account(req,env));
   if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
