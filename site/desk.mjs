@@ -5,6 +5,7 @@ import {recordedDecision} from "./science-decision.mjs";
 import {prepareChallenge,checkChallenge,upholdChallenge} from "./scientific-challenge.mjs";
 import {askAuthor,answerAuthor,prepareResponse,compareResponse,responseAward} from "./author-response.mjs";
 import {prepareMetadata,metadataReview,metadataAward} from "./metadata-correction.mjs";
+import {prepareCalculator,acceptCalculator} from "./calculator-trial.mjs";
 import {preparePort,acceptPort} from "./contributor-proof-port.mjs";
 import {prepareDisproof,acceptDisproof} from "./target-disproof.mjs";
 import {drawBlindWork,submitBlindReading,selectedBlindReading} from "./blind-contributor.mjs";
@@ -205,7 +206,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.proof_port || f.author_response || f.metadata_correction || f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.calculator || f.proof_port || f.author_response || f.metadata_correction || f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -231,7 +232,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["5","11","13","16","18","20","21","23","30","33","35"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["5","11","13","16","18","20","21","23","30","33","35","40"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -259,7 +260,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","33","35"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","33","35","40"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="40")fields.calculator=await prepareCalculator(d,fields);
   if(d.task_type==="13")fields.proof_port=await preparePort(env,d,fields,target);
   if(d.task_type==="11")fields.target_disproof=await prepareDisproof(env,d,fields,target);
   if(d.task_type==="21")fields.author_response=await prepareResponse(env,a,d,fields);
@@ -1128,6 +1130,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     round.calculation_replay=calculation.receipt;
   }
   const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
+  if(f.calculator)round.calculator_trial=await acceptCalculator(env,draft,f.calculator);
   const writePort=f.proof_port ? await acceptPort(env,f.proof_port,proofReceipt) : null;
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;
@@ -1258,6 +1261,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
       ...(f.author_response ? {author_response:f.author_response} : {}),
       ...(f.metadata_correction ? {metadata_correction:f.metadata_correction} : {}),
+      ...(f.calculator ? {calculator:{...f.calculator,program_sha256:round.calculator_trial.program_sha256}} : {}),
       ...(f.proof_port ? {proof_port:f.proof_port} : {}),
       ...(f.target_disproof ? {target_disproof:f.target_disproof} : {}),
       ...(f.formal_statement ? {formal_statement:f.formal_statement} : {}),

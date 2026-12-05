@@ -16,6 +16,7 @@ from .random_audit import verify_audit
 from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
+from .calculator_trial import verify_calculator
 from .proof_port import remember_original, verify_port
 from .target_disproof import verify_disproof
 from .scientific_challenge import verify_challenge
@@ -403,7 +404,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -503,6 +504,10 @@ def restore(store, path, release=None):
                     opening = round_.get("proof_opening")
                     if round_.get("proof_award_status") == "qualified_before_opening":
                         remember_original(db,acceptance["result"],acceptance)
+                    if ("calculator" in result) != ("calculator_sha256" in acceptance) or ("calculator" in result) != ("calculator_trial" in round_) or ("calculator" in result) != ("calculator_trial" in acceptance):
+                        raise ValueError("Calculator submission, acceptance and hidden tests must agree")
+                    if "calculator" in result:
+                        verify_calculator(db,result,round_,acceptance)
                     if ("proof_port" in result) != ("proof_port_sha256" in acceptance):
                         raise ValueError("Proof port requires its own acceptance")
                     if "proof_port" in result:
