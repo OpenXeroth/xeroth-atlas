@@ -49,7 +49,7 @@ async function manuscript(stream, selected) {
   const names=[];let data;
   await parseTar(replay,{maxEntries:10000,maxTotalSize:32_000_000,maxEntrySize:32_000_000},async entry=>{
     const name=entry.name.replace(/^\.\//,"");
-    if(entry.type!=="file" || !sourceMember(name))return;
+    if(entry.header.type!=="file" || !sourceMember(name))return;
     names.push(name);
     if(selected ? name===selected : names.length===1) {
       insist(!data,"The source archive repeats the selected name");
