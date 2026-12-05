@@ -27,6 +27,14 @@ def verify_plan(db, question, round_):
             or old_check.get("worked_instance", {}).get("status") != "verified"
             or old_check.get("challenge_sha256") != old["formal_challenge"]["sha256"]):
         raise ValueError("Original formal target lacks its prior qualification")
+    proved = db.execute("""
+        SELECT 1 FROM revisions v JOIN json_each(v.body,'$.content.referee_round.kernel_replay.checks') proof
+        WHERE v.kind='review_decision' AND json_extract(v.body,'$.content.referee_round.verdict')='accept'
+          AND (json_extract(proof.value,'$.challenge_sha256')=? OR
+               json_extract(v.body,'$.content.referee_round.prior_proof_qualification.declaration_sha256')=?) LIMIT 1
+        """, (old_check["challenge_sha256"], old_check["blind_readback"]["declaration_sha256"])).fetchone()
+    if proved:
+        raise ValueError("The original statement was already proved before plan approval")
     steps = [{"milestone":m["id"], "theorem":m["formal_challenge"]["theorem"], "statement":m["formal_challenge"]["sha256"],
               "depends_on":m.get("depends_on", [])} for m in mission["milestones"]]
     if steps != plan["steps"] or digest(canonical({k:v for k,v in plan.items() if k!="sha256"})) != plan["sha256"]:
@@ -69,9 +77,25 @@ def verify_plan(db, question, round_):
 def verify_lemma(db, milestone, round_, acceptance):
     pack = milestone.get("pack", {}).get("body", {})
     claimed = round_.get("approved_lemma")
-    if not claimed and pack.get("task_type") != 12 and "approved_lemma" not in acceptance:
+    marked = claimed or "approved_lemma" in acceptance or "approved_plan" in pack or pack.get("task_type") == 12
+    if not marked and (pack.get("evidence_kind") != "lean_proof" or not pack.get("target")):
         return
-    question, decision = accepted_question(db, pack["target"])
+    target = pack["target"]
+    planned = db.execute("""
+        SELECT json_extract(body,'$.content.mission.proof_plan') FROM revisions
+        WHERE id=? AND revision=? AND kind='question'""", (target["id"], target["revision"])).fetchone()
+    if not planned or not planned[0]:
+        if marked:
+            raise ValueError("Claimed lemma has no approved plan")
+        return
+    registered = parse(planned[0])
+    if pack.get("approved_plan") != registered["sha256"] or pack.get("plan_root") != registered["root"]:
+        raise ValueError("Proof task omitted or changed its approved plan")
+    if milestone["id"] == registered["root"]:
+        if claimed or "approved_lemma" in acceptance or pack.get("task_type") != 10:
+            raise ValueError("Final target cannot receive the lemma award")
+        return
+    question, decision = accepted_question(db, target)
     plan = question["mission"]["proof_plan"]
     step = next(s for s in plan["steps"] if s["milestone"] == milestone["id"])
     expected = {"plan":pack["target"], "approval":plan["sha256"], "milestone":step["milestone"], "statement":step["statement"]}
