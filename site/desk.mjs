@@ -1,3 +1,4 @@
+import {milestoneDependencies} from "./milestone-dependencies.mjs";
 import {claimDocument} from "./document-credit.mjs";
 import {beginGitHub,finishGitHub} from "./github-account.mjs";
 import {drawAudit,submitAudit} from "./random-audit.mjs";
@@ -329,7 +330,8 @@ async function prepared(env, d, a) {
       insist(!d.task_type,"Submit the experiment on its own milestone");
       fields.experiment=await experimentPlan(d,fields,pack);
     }
-    fields.milestone = {...milestone,pack};
+    const prerequisites=gap ? [] : await milestoneDependencies(env,target,milestone.id);
+    fields.milestone = {...milestone,pack,...(prerequisites.length ? {prerequisites} : {})};
     if (!gap) fields.mission_referee_pack=1;
   } else {
     insist(!d.gap_reason,"Gap evidence requires a mission milestone");
@@ -1202,6 +1204,9 @@ async function writeDecision(env,draft,d,actor,ctx){
   }
   const time = now(),
     id = () => crypto.randomUUID();
+  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id) : [];
+  insist(canonical(prerequisites)===canonical(f.milestone?.prerequisites || []),
+    "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
   const earlier = await earlierResults(env, f.builds_on, resolveTarget);
   const decided = { ...status, review: reviewLabel(reviewed.basis) };
   const c = {
@@ -1230,7 +1235,8 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.replication ? [edge(t,"requires","original accepted measurement repeated independently")] : []),
       ...(f.measurement ? [edge(t,"requires","prediction used for the measured comparison")] : []),
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
-      ...earlier.records.map((r) =>
+      ...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
+      ...earlier.records.filter(r=>!prerequisites.some(p=>p.id===r.id && p.revision===r.revision)).map((r) =>
         edge(r, "requires", "earlier result this evidence builds on"),
       ),
     ],
