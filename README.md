@@ -4,6 +4,8 @@ Xeroth Atlas publishes scientific claims, their evidence, corrections and unreso
 
 Atlas records a certificate for each distinct accepted contribution. The private owner installation exercises claims into a contributor-controlled wallet on Base Sepolia. Public mainnet issuance is awaiting owner acceptance and live screening. Read the [certificate and claim guide](docs/certificates.md), [specification](docs/specification.md) and [regulatory position](docs/regulatory-position.md).
 
+The [5 December launch handoff](docs/launch-handoff.md) records the verified release, outstanding science and contribution tests, and the gates for public enrolment.
+
 ## Run the record locally
 
 Install Python 3.11 or newer and uv. Node 22 or newer runs the optional Worker. From a fresh checkout:
