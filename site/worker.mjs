@@ -496,6 +496,7 @@ async function site(req, env, ctx) {
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
     if(name==="draw-scientific-audit" || name==="submit-scientific-audit"){
+      if(name==="submit-scientific-audit")await flush(env);
       const location=name==="submit-scientific-audit"?"/records/"+url(data.record)+"/revisions/"+data.revision:"/scientific-audits"+(data.assignment?"":"?empty=1");
       return new Response(null,{status:303,headers:{location,"cache-control":"private,no-store"}});
     }

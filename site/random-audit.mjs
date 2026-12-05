@@ -43,10 +43,20 @@ async function auditOpinions(env,row){
   }
   return opinions.sort((a,b)=>a.commitment.localeCompare(b.commitment));
 }
+// Recheck a field appointment and holds whenever confidential evidence is opened or released.
+const eligibleAssignment=`EXISTS(
+  SELECT 1 FROM contribution_certificates c
+  JOIN referee_identity i ON i.account=random_audits.auditor AND i.mode=c.mode AND i.verified_at IS NOT NULL
+  JOIN reviewer_fields f ON f.reviewer=i.account AND f.mode=i.mode AND f.field=c.field
+  JOIN drafts d ON d.id=c.draft
+  WHERE c.contribution=random_audits.subject AND c.mode=? AND c.account<>i.account AND d.owner<>i.account
+  AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
+  AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=i.account AND h.cleared_score IS NULL))`;
 export async function currentAudit(env,a){
   reviewer(a);await prepare(env);
   const row=await first(env,subject+" WHERE b.auditor=? AND b.submitted IS NULL",a.id);
   if(!row)return {assignment:null};
+  insist(await first(env,"SELECT 1 FROM random_audits WHERE id=? AND "+eligibleAssignment,row.id,identityMode(env)),"The field appointment is unavailable",403);
   const accepted=await publicAcceptance(env,row.subject);
   return {assignment:{id:row.id,subject:row.subject,field:row.field,target:{id:row.record,revision:row.revision},manifest_sha256:accepted.digest,
     checkpoint:row.checkpoint,pool:row.pool,eligible:row.eligible,position:row.position},opinions:await auditOpinions(env,row)};
@@ -70,7 +80,7 @@ export async function drawAudit(env,a,d){
     JOIN referee_identity i ON i.account=? AND i.mode=c.mode AND i.verified_at IS NOT NULL
     JOIN reviewer_fields f ON f.reviewer=i.account AND f.mode=i.mode AND f.field=c.field
     JOIN drafts d ON d.id=c.draft
-    WHERE c.mode=? AND p.seq<=? AND c.account<>i.account AND d.owner<>i.account AND ${noPairHold("c.account","i.account")}
+    WHERE c.mode=? AND p.seq<=? AND c.account<>i.account AND d.owner<>i.account AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
     AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=i.account AND h.cleared_score IS NULL)
     AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL AND
       (r.revision=c.draft_revision OR r.commitment=c.draft_revision))
@@ -104,9 +114,7 @@ export async function submitAudit(env,a,d){
   const body=canonical(report),digest=await sha(body);
   if(!row.submitted){
     await sql(env,`UPDATE random_audits SET report=?,digest=?,submitted=? WHERE id=? AND auditor=? AND submitted IS NULL
-      AND EXISTS(SELECT 1 FROM reviewer_fields f JOIN referee_identity i ON i.account=f.reviewer AND i.mode=f.mode
-        WHERE f.reviewer=? AND f.field=? AND f.mode=? AND i.verified_at IS NOT NULL)
-      AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=? AND h.cleared_score IS NULL)`,body,digest,now(),row.id,a.id,a.id,row.field,row.mode,a.id).run();
+      AND ${eligibleAssignment}`,body,digest,now(),row.id,a.id,identityMode(env)).run();
   }
   const stored=await first(env,"SELECT digest FROM random_audits WHERE id=?",row.id);
   insist(stored.digest===digest,"The audit changed or the field appointment is unavailable",409);
