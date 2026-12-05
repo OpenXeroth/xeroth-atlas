@@ -387,7 +387,7 @@ async function site(req, env, ctx) {
       ["reading","assumptions","conclusion","limits"].map(k=>field(k,({reading:"Plain-English statement",assumptions:"Domain and assumptions",conclusion:"Conclusion",limits:"Limits"})[k],true)).join("")+
       '<label><input required type="checkbox" name="unseen" value="yes"> I have not seen the paper or its Atlas record for this task</label>'+
       '<label><select name="basis"><option value="independent_person">I read the declaration directly</option><option value="second_model">I used a model in a fresh session</option></select></label>'+
-      field("reviewer_models","Models used, one per line",false)+field("disclosure","Assistance and previous exposure",true)+hidden("independence","yes")+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading and assistance disclosure under CC BY 4.0</label>',"Submit reading")+
+      field("reviewer_models","Models used, one per line (for a model-assisted reading)",true,"",false)+field("disclosure","Assistance and previous exposure",true)+hidden("independence","yes")+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading and assistance disclosure under CC BY 4.0</label>',"Submit reading")+
       form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
       form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
   }
