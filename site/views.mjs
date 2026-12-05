@@ -1,3 +1,4 @@
+import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
 export const esc = (x) =>
   String(x ?? "").replace(
@@ -167,7 +168,7 @@ export function showRecord(v) {
     );
   }
   const r = v.record,
-    c = r.content,
+    c = v.metadata_corrections?.length ? correctedMetadata(r.content,v.metadata_corrections) : r.content,
     base = "/records/" + url(r.id),
     hist =
       base +
@@ -452,6 +453,10 @@ export function showRecord(v) {
       dl({assumptions:c.blind_contributor_reading.report.assumptions,conclusion:c.blind_contributor_reading.report.conclusion,limits:c.blind_contributor_reading.report.limits})+
       link("/records/"+url(c.blind_contributor_reading.review.id)+"/revisions/"+c.blind_contributor_reading.review.revision,"Open the fidelity assessment that used this reading") : "")+
     (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
+    (c.metadata_correction ? "<h2>Accepted metadata correction</h2>"+dl({field:c.metadata_correction.field,previous:c.metadata_correction.before,corrected:c.metadata_correction.value,evidence:c.metadata_correction.reason})+
+      link("/records/"+url(c.metadata_correction.target.id)+"/revisions/"+c.metadata_correction.target.revision,"Open the corrected record") : "")+
+    (v.metadata_corrections?.length ? "<h2>Reviewed changes to the displayed metadata</h2><ul>"+v.metadata_corrections.map(m=>"<li>"+esc(m.before)+" → "+esc(m.value)+" · "+link("/records/"+url(m.id)+"/revisions/"+m.revision,"Read the correction")+"</li>").join("")+"</ul>" : "")+
+    (v.recorded_publication ? "<details><summary>Correct metadata or attribution</summary><ul>"+metadataFields(c).map(m=>"<li>"+link("/contribute?"+new URLSearchParams({task_type:"35",record:r.id,revision:r.revision,metadata_field:m.field+"."+m.index}),m.label+" · "+m.value)+"</li>").join("")+"</ul></details>" : "")+
     "<h2>Revision and reuse</h2>" +
     link(hist, r.revision) +
     "<p>" +

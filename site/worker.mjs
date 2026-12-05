@@ -1,3 +1,4 @@
+import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
 import {disproofPack} from "./target-disproof.mjs";
 import {publishBlindReadings} from "./blind-reading-publication.mjs";
 import {blindContributorPack,blindWork} from "./blind-contributor.mjs";
@@ -393,6 +394,7 @@ async function site(req, env, ctx) {
       form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
       form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
   }
+  if(p==="/api/v1/task-packs/metadata-correction" && ["GET","HEAD"].includes(req.method))return json(await metadataPack());
   if(p==="/api/v1/task-packs/target-disproof" && ["GET","HEAD"].includes(req.method))return json(await disproofPack());
   if(p==="/api/v1/task-packs/formal-statement" && ["GET","HEAD"].includes(req.method))return json(await statementPack());
   if(p==="/api/v1/task-packs/fidelity-review" && ["GET","HEAD"].includes(req.method))return json(await missionReviewPack(7));
@@ -1175,6 +1177,14 @@ async function site(req, env, ctx) {
     const revision=old.target?.revision || sp.get("revision");
     insist(!revision || /^[0-9a-f]{64}$/.test(revision),"Invalid target revision");
     const r = id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
+    let metadata=null;
+    if(r && (old.metadata_correction || sp.get("task_type")==="35")){
+      const key=old.metadata_correction ? old.metadata_correction.field+"."+old.metadata_correction.index : sp.get("metadata_field")||"title.0";
+      const selected=metadataFields(r.content).find(m=>m.field+"."+m.index===key);
+      insist(selected,"Unknown metadata field",422);
+      const last=(await metadataFor(env,r,Number.MAX_SAFE_INTEGER)).find(m=>m.field===selected.field && m.index===selected.index);
+      metadata={...selected,key,value:last?.value??selected.value,previous:last?.revision||""};
+    }
     const statementSource=r?.content.source_claim && (sp.get("task_type")==="5" || old.formal_statement) ? r.content.source_claim : null;
     let attachedPassage=old.source_passage;
     if(statementSource && !attachedPassage) {
@@ -1322,6 +1332,10 @@ async function site(req, env, ctx) {
               '<p>In the finding above, use one paragraph per line. For each paragraph, give the source field and an exact extract on the corresponding line below. Separate the field and extract with |.</p>'+
               '<details><summary>Read the source revision</summary>'+pre(Object.fromEntries((await explanationPack()).body.fields.filter(key=>typeof r.content[key]==="string").map(key=>[key,r.content[key]])))+'</details>'+
               field("explanation_sources","Source field and extract for each paragraph",true,old.explanation?.anchors.map(a=>a.field+" | "+a.quote).join("\n")||"",false)+'</details>' : "")+
+            (metadata ? "<h2>Correct metadata or attribution</h2>"+'<label><input type="radio" name="task_type" value="35" checked> Correct '+esc(metadata.label)+'</label>'+
+              dl({current_value:metadata.value})+hidden("metadata_field",metadata.key)+hidden("metadata_before",metadata.value)+hidden("metadata_previous",metadata.previous)+hidden("metadata_pack",(await metadataPack()).sha256)+
+              field("metadata_evidence_sha256","SHA-256 of supporting evidence, if attaching multiple files",false,old.metadata_correction?.evidence_sha256||"",false)+
+              field("metadata_value","Corrected value",false,old.metadata_correction?.value||"",false)+field("metadata_reason","How does the cited primary source establish the correction?",true,old.metadata_correction?.reason||"",false) : "")+
             (r?.content?.formal_statement ? '<details'+(old.target_disproof || sp.get("task_type")==="11"?' open':'')+'><summary>Submit a counterexample</summary><label><input type="radio" name="task_type" value="11"'+(old.target_disproof || sp.get("task_type")==="11"?' checked':'')+'> Disprove this fixed statement</label>'+
               pre(r.content.formal_statement.target.formal_challenge.source)+link("/api/v1/task-packs/target-disproof","Read the disproof requirements")+
               hidden("disproof_pack_sha256",(await disproofPack()).sha256)+field("counterexample_values","Integer inputs in declaration order",false,old.target_disproof?.target.formal_challenge.worked_values.join(",")||"",false)+
@@ -1336,7 +1350,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!metadata && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1535,6 +1549,9 @@ async function site(req, env, ctx) {
                       (a.role==="reviewer" && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
                       (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
                       (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
+                      (a.role==="reviewer" && d.proposal.metadata_correction ? hidden("metadata_sha256",d.proposal.metadata_correction.sha256)+
+                        dl({field:d.proposal.metadata_correction.field,before:d.proposal.metadata_correction.before,proposed:d.proposal.metadata_correction.value})+
+                        field("metadata_comparison","Compare the current value and the proposed correction",true,"",false)+field("metadata_source_check","Identify the primary source evidence you checked",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
                         field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
                         field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
