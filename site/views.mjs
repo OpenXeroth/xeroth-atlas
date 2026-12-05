@@ -437,6 +437,7 @@ export function showRecord(v) {
       "sealed assessment":c.reading_review.assessment})+
       link(c.sources[0].url,"Open the reviewed paper")+" · "+
       link("/api/v1/task-packs/reading-review?task_type="+c.reading_review.task_type,"Read the referee instructions") : "")+
+    (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
     "<h2>Revision and reuse</h2>" +
     link(hist, r.revision) +
     "<p>" +
@@ -449,7 +450,6 @@ export function showRecord(v) {
     link("/contribute?task_type=16&record="+url(r.id)+"&revision="+url(r.revision),"Compare with independent measured data")+" · "+
     link("/contribute?task_type=18&record="+url(r.id)+"&revision="+url(r.revision),"Report an error in this revision")+" · "+
     link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
-    (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
     (r.content.source_claim ? link("/contribute?task_type=5&record="+url(r.id)+"&revision="+url(r.revision),"State this claim in Lean")+" · " : "")+
     (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+
     link("/contribute?record=" + url(r.id), "Contribute a finding") +
