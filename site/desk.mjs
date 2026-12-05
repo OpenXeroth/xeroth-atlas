@@ -1,4 +1,4 @@
-import {completedPlan} from "./plan-completion.mjs";
+import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
 import {claimDocument} from "./document-credit.mjs";
@@ -1355,6 +1355,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       );
     }
   }
+  if(round?.proof_award_status==="qualified_before_opening") round.plan_settlement_version=1;
   const decision = await make(
     "review_decision",
     "urn:xeroth-atlas:review_decision:" + id(),
@@ -1396,7 +1397,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     : null;
   const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
-  const finishedPlan=f.milestone && !f.gap && award.contribution ? await completedPlan(env,t,investigation,round,identityMode(env)) : null;
+  const finishedPlans=f.milestone && !f.gap && award.contribution ? await completedPlans(env,t,investigation,round,identityMode(env)) : [];
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
   await publish(
     env,
@@ -1405,7 +1406,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...earlier.imports.filter((x) => !imports.some((y) => y.r.id === x.r.id)),
       { r: investigation, base, status: decided },
       { r: decision, base: null, status: decided },
-      ...(finishedPlan ? [{r:finishedPlan.r,base:null,status:decided}] : []),
+      ...finishedPlans.map(plan=>({r:plan.r,base:null,status:decided})),
       ...(outcome ? [outcome] : []),
     ],
     [],
@@ -1423,7 +1424,7 @@ async function writeDecision(env,draft,d,actor,ctx){
         draft.id,
       ),
       ...award.write(p),
-      ...(finishedPlan ? [finishedPlan.write(p)] : []),
+      ...finishedPlans.map(plan=>plan.write(p)),
       ...strikeWrites(p),
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
@@ -1441,7 +1442,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(writeStatement ? [writeStatement(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
     ],
-    finishedPlan ? [award.contribution,finishedPlan.contribution] : award.contribution,
+    finishedPlans.length ? [award.contribution,...finishedPlans.map(plan=>plan.contribution)] : award.contribution,
   );
   ctx.waitUntil(flush(env));
   return {data:await recordedDecision(env,draft.id,draft.nonce)};

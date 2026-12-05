@@ -285,7 +285,7 @@ Each accepted task below earns its contributor one certificate, issued under the
 | 7 | Fidelity review (does the Lean say what the paper says?) | Submitted, whichever way it goes | None for a review that passes a planted fault |
 | 8 | Write a definition an accepted statement needs | The statement is accepted | Only if no equivalent exists in Formalpedia or Atlas |
 | **Proving** |  |  |  |
-| 9 | Plan a target as lemmas and milestones | The target is proved | Lemmas are approved by Xeroth, not the planner |
+| 9 | Plan a target as lemmas and milestones | The registered target is proved, including a solver submission on the original mission. Only separately accepted lemma proofs receive lemma credit. | Lemmas are approved by Xeroth, not the planner |
 | 10 | Prove a target | Both kernel checkers accept it | Target opened by Xeroth before work starts |
 | 11 | Disprove a target | A new fidelity review confirms the statement was the intended one |  |
 | 12 | Prove a lemma in an approved plan | Both kernel checkers accept it | Only lemmas in the plan earn a certificate |

@@ -37,19 +37,32 @@ export async function proposedProofPlan(env,anchor,milestones,form) {
   const body={target,target_milestone:original.id,root:root.id,opening_sha256:qualified.opening_sha256,
     steps:milestones.map(m=>({milestone:m.id,theorem:m.formal_challenge.theorem,statement:m.formal_challenge.sha256,
       depends_on:m.depends_on || []}))};
-  return {...body,sha256:await sha(canonical(body))};
+  const digest=await sha(canonical(body));
+  insist(!await first(env,`SELECT 1 FROM revisions WHERE kind='question' AND
+    json_extract(body,'$.content.mission.proof_plan.sha256')=? LIMIT 1`,digest),
+    "This plan is already registered",409);
+  return {...body,sha256:digest};
 }
 
 export async function guardPlanPublication(env){
+  await sql(env,`CREATE INDEX IF NOT EXISTS plans_by_original_target ON revisions(
+    json_extract(body,'$.content.mission.proof_plan.target.id'),json_extract(body,'$.content.mission.proof_plan.target.revision'),
+    json_extract(body,'$.content.mission.proof_plan.target_milestone')) WHERE kind='question' AND json_type(body,'$.content.mission.proof_plan')='object'`).run();
   // Recheck the signed target inside the same write transaction that publishes a plan.
-  await sql(env,`CREATE TRIGGER IF NOT EXISTS prospective_proof_plan BEFORE INSERT ON revisions
+  await sql(env,`CREATE TRIGGER IF NOT EXISTS prospective_distinct_proof_plan BEFORE INSERT ON revisions
     WHEN NEW.kind='question' AND json_type(NEW.body,'$.content.mission.proof_plan')='object'
-    BEGIN SELECT RAISE(ABORT,'An earlier proof submission already exists for this plan target') WHERE EXISTS(
+      AND NOT EXISTS(SELECT 1 FROM revisions q WHERE q.id=NEW.id AND q.kind='question'
+        AND json_extract(q.body,'$.content.mission.proof_plan.sha256')=json_extract(NEW.body,'$.content.mission.proof_plan.sha256'))
+    BEGIN SELECT RAISE(ABORT,'This plan is already registered') WHERE EXISTS(
+      SELECT 1 FROM revisions q WHERE q.kind='question' AND
+      json_extract(q.body,'$.content.mission.proof_plan.sha256')=json_extract(NEW.body,'$.content.mission.proof_plan.sha256'));
+    SELECT RAISE(ABORT,'An earlier proof submission already exists for this plan target') WHERE EXISTS(
       SELECT 1 FROM drafts d WHERE d.status IN ('received','review','screening','accepted')
         AND json_extract(d.proposal,'$.target.id')=json_extract(NEW.body,'$.content.mission.proof_plan.target.id')
         AND json_extract(d.proposal,'$.target.revision')=json_extract(NEW.body,'$.content.mission.proof_plan.target.revision')
         AND json_extract(d.proposal,'$.milestone.id')=json_extract(NEW.body,'$.content.mission.proof_plan.target_milestone')
         AND json_extract(d.proposal,'$.milestone.evidence_kind')='lean_proof' AND json_type(d.proposal,'$.gap') IS NULL); END`).run();
+  await sql(env,"DROP TRIGGER IF EXISTS prospective_proof_plan").run();
 }
 
 export function checkPlanApproval(plan,opening,round,actor,owner){

@@ -30,15 +30,18 @@ test("an editor and distinct prospective statements are required for plan approv
 
 test("a competing proof before plan publication prevents retroactive approval",async()=>{
  const db=new DatabaseSync(":memory:");
- db.exec("CREATE TABLE drafts(status,proposal); CREATE TABLE revisions(kind,body)");
+ db.exec("CREATE TABLE drafts(status,proposal); CREATE TABLE revisions(id,kind,body)");
  const env={DB:{prepare:q=>({bind:(...args)=>({run:()=>db.prepare(q).run(...args)})})}};
  await guardPlanPublication(env);
- const insert=db.prepare("INSERT INTO revisions VALUES('question',?)"),body=JSON.stringify({content:{mission:{proof_plan:plan}}});
+ const insert=db.prepare("INSERT INTO revisions VALUES(?,'question',?)"),body=JSON.stringify({content:{mission:{proof_plan:plan}}});
  const proof={target:pin,milestone:{id:"m7",evidence_kind:"lean_proof"}};
  db.prepare("INSERT INTO drafts VALUES('review',?)").run(JSON.stringify({...proof,gap:{reason:"missing_material"}}));
- insert.run(body);
+ insert.run("original-plan",body);
+ assert.throws(()=>insert.run("duplicate-plan",body),/already registered/);
  db.prepare("INSERT INTO drafts VALUES('review',?)").run(JSON.stringify(proof));
- assert.throws(()=>insert.run(body),/earlier proof submission/);
+ insert.run("original-plan",body);
+ const alternative=JSON.stringify({content:{mission:{proof_plan:{...plan,sha256:hex("3")}}}});
+ assert.throws(()=>insert.run("new-plan",alternative),/earlier proof submission/);
  db.close();
 });
 
