@@ -1,3 +1,4 @@
+import {prepareChallenge,checkChallenge,upholdChallenge} from "./scientific-challenge.mjs";
 import {askAuthor,answerAuthor,prepareResponse,compareResponse,responseAward} from "./author-response.mjs";
 import {prepareMetadata,metadataReview,metadataAward} from "./metadata-correction.mjs";
 import {prepareDisproof,acceptDisproof} from "./target-disproof.mjs";
@@ -225,7 +226,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["5","11","16","18","20","21","23","30","35"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["5","11","16","18","20","21","23","30","33","35"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -253,7 +254,7 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","11","14","16","18","20","21","23","30","35"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","14","16","18","20","21","23","30","33","35"].includes(d.task_type),"Unknown paper task",422);
   if(d.task_type==="11")fields.target_disproof=await prepareDisproof(env,d,fields,target);
   if(d.task_type==="21")fields.author_response=await prepareResponse(env,a,d,fields);
   if(d.task_type==="35")fields.metadata_correction=await prepareMetadata(env,d,fields,target);
@@ -269,9 +270,10 @@ async function prepared(env, d, a) {
     fields.measurement=await prepareMeasurement(env,d,target,fields);
   }
   if(d.task_type==="20")fields.scientific_correction=await prepareCorrection(env,d,target,fields);
-  if(d.task_type==="18"){
+  if(d.task_type==="18" || d.task_type==="33"){
     fields.field ||= words(d.error_research_field,"research field",120);
-    fields.error_report=await prepareErrorReport(env,d,target,fields,a.id);
+    fields.error_report=await prepareErrorReport(env,d,target,fields,a.id,d.task_type==="33");
+    if(d.task_type==="33")fields.scientific_challenge=await prepareChallenge(env,d,target,fields.error_report);
   }
   if(d.task_type==="23")fields.prior_work=await preparePriorWork(env,d,target,a.id);
   if(d.task_type==="30"){
@@ -431,7 +433,8 @@ export async function action(req, env, path, d, ctx) {
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
-    const errorGuard=fields.error_report ? " AND (SELECT COUNT(*) FROM refuted_error_reports WHERE owner=?)<2" : "";
+    const refusalTable=fields.scientific_challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
+    const errorGuard=fields.error_report ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
     const searchGuard=fields.prior_work ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
     const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
     const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
@@ -859,6 +862,7 @@ export async function action(req, env, path, d, ctx) {
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
       ...(a.role==="reviewer" && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
@@ -969,7 +973,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
     const updateIndex=actions.length;
     actions.push(update);
-    if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report));
+    if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report,Boolean(JSON.parse(draft.proposal).scientific_challenge)));
     const updated=(await env.DB.batch(actions))[updateIndex];
     insist(updated.meta.changes, "The submission changed", 409);
     return { data: { status: d.decision } };
@@ -1053,6 +1057,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       return {commitment:i<2?reports[i].commitment:senior.id,...test};
     });
   }
+  const writeChallenge=f.scientific_challenge ? await upholdChallenge(env,f.scientific_challenge,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]) : null;
   const writeError=await errorAward(env,f.error_report);
   if(f.error_report){
     insist(!d.disposition,"A report publishes a separate finding and preserves the original question");
@@ -1228,6 +1233,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
       ...(f.measurement ? {measurement:f.measurement} : {}),
       ...(f.scientific_correction ? {scientific_correction:f.scientific_correction} : {}),
+      ...(f.scientific_challenge ? {scientific_challenge:f.scientific_challenge} : {}),
       ...(f.error_report ? {error_report:f.error_report} : {}),
       ...(f.prior_work ? {prior_work:f.prior_work} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
@@ -1350,6 +1356,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...strikeWrites(p),
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
+      ...(writeChallenge ? [writeChallenge(p)] : []),
       ...(writeError ? [writeError(p)] : []),
       ...(writeSearch ? [writeSearch(p)] : []),
       ...(f.error_report?.prior_omission ? [omissionStatement(env,f.error_report.prior_omission,p)] : []),

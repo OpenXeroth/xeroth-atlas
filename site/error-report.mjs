@@ -7,10 +7,10 @@ export async function errorReportPack() {
 }
 
 const acceptedTable = "CREATE TABLE IF NOT EXISTS confirmed_error_reports(identity TEXT PRIMARY KEY, publication TEXT UNIQUE NOT NULL REFERENCES publications(id))";
-const refusalTable = "CREATE TABLE IF NOT EXISTS refuted_error_reports(owner TEXT NOT NULL, identity TEXT NOT NULL, draft TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(owner,identity))";
+const refusalTable = table => `CREATE TABLE IF NOT EXISTS ${table}(owner TEXT NOT NULL, identity TEXT NOT NULL, draft TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(owner,identity))`;
 const normalized = text => text.normalize("NFC").replace(/\s+/gu," ").trim();
 
-export async function prepareErrorReport(env,form,target,fields,owner) {
+export async function prepareErrorReport(env,form,target,fields,owner,challenge=false) {
   insist(form.target!=="new" && !form.milestone && fields.mode==="investigation","Choose an existing scientific revision and report the error separately");
   const contract=await errorReportPack();
   insist(form.error_pack===contract.sha256,"The error report requirements have changed",409);
@@ -29,9 +29,10 @@ export async function prepareErrorReport(env,form,target,fields,owner) {
   const body={...(missing ? {prior_omission:missing} : {}),target:fields.target,field,quote,offset:bytes(source.slice(0,at)).length,kind,statement,
     argument:words(form.error_argument,"reasoning that establishes the contradiction",6000),
     ...(kind==="numerical_recheck"?{numerical_receipt:fields.numerical_receipt}:{}),pack_sha256:contract.sha256,identity};
-  await sql(env,refusalTable).run();
-  const previous=await first(env,"SELECT COUNT(*) AS n FROM refuted_error_reports WHERE owner=?",owner);
-  insist(previous.n<2,"Two distinct reports were independently refuted. Further error reports are closed for this account.",403);
+  const table=challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
+  await sql(env,refusalTable(table)).run();
+  const previous=await first(env,`SELECT COUNT(*) AS n FROM ${table} WHERE owner=?`,owner);
+  insist(previous.n<2,challenge ? "Two distinct challenges were refuted. Further challenges are closed for this account." : "Two distinct reports were independently refuted. Further error reports are closed for this account.",403);
   await errorAward(env,body);
   return {...body,sha256:await sha(canonical(body))};
 }
@@ -53,10 +54,11 @@ export async function errorAward(env,spec) {
   return publication=>sql(env,"INSERT INTO confirmed_error_reports VALUES(?,?)",spec.identity,publication);
 }
 
-export function refutationStatement(env,draft,spec) {
+export function refutationStatement(env,draft,spec,challenge=false) {
+  const table=challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
   // A withdrawal, an editor's opinion, and a technical or unresolved return carry no strike.
   const opinion="json_extract(body,'$.error_test.outcome')='refuted' AND json_extract(body,'$.error_test.sha256')=?";
-  return sql(env,`INSERT OR IGNORE INTO refuted_error_reports(owner,identity,draft,revision)
+  return sql(env,`INSERT OR IGNORE INTO ${table}(owner,identity,draft,revision)
     SELECT owner,?,id,nonce FROM drafts WHERE id=? AND nonce=? AND status='closed'
     AND ((SELECT COUNT(*) FROM referee_assignments WHERE draft=drafts.id AND revision=drafts.nonce AND commitment IS NOT NULL AND ${opinion})=2
     OR ((SELECT COUNT(DISTINCT json_extract(body,'$.verdict')) FROM referee_assignments WHERE draft=drafts.id AND revision=drafts.nonce AND commitment IS NOT NULL)=2

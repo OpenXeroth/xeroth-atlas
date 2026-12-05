@@ -15,6 +15,7 @@ from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
 from .target_disproof import verify_disproof
+from .scientific_challenge import verify_challenge
 from .author_response import verify_response
 from .metadata_correction import verify_metadata
 from .referee_service import verify_referee_service
@@ -493,6 +494,10 @@ def restore(store, path, release=None):
                     opening = round_.get("proof_opening")
                     if ("formal_statement" in result) != ("formal_statement_sha256" in acceptance):
                         raise ValueError("Statement entitlement differs from its scientific record")
+                    if ("scientific_challenge" in result) != ("scientific_challenge_sha256" in acceptance) or ("scientific_challenge" in result) != ("challenge_reviews" in round_):
+                        raise ValueError("Challenge is missing its entitlement or review")
+                    if "scientific_challenge" in result:
+                        verify_challenge(db,result,round_,acceptance,store)
                     if ("author_response" in result) != ("author_response_sha256" in acceptance) or ("author_response" in result) != ("response_reviews" in round_):
                         raise ValueError("Exchange, entitlement and referees must agree")
                     if "author_response" in result:

@@ -1,3 +1,4 @@
+import {challengePack,challengeSource} from "./scientific-challenge.mjs";
 import {myExchanges,responsePack,questionState} from "./author-response.mjs";
 import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
 import {disproofPack} from "./target-disproof.mjs";
@@ -367,6 +368,7 @@ async function site(req, env, ctx) {
     if(p.endsWith("/scientific-correction"))return json(await scientificCorrectionPack());
     return json(await query(env,"scientific-corrections",sp));
   }
+  if(p==="/api/v1/task-packs/accepted-challenge" && ["GET","HEAD"].includes(req.method))return json(await challengePack());
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/senior-review" && ["GET","HEAD"].includes(req.method))return Response.json(await seniorReviewPack());
   if(p==="/api/v1/task-packs/prior-work" && ["GET","HEAD"].includes(req.method))return json(await priorWorkPack());
@@ -1202,6 +1204,8 @@ async function site(req, env, ctx) {
     const revision=old.target?.revision || sp.get("revision");
     insist(!revision || /^[0-9a-f]{64}$/.test(revision),"Invalid target revision");
     const r = id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
+    const challenge=r && (old.scientific_challenge || sp.get("task_type")==="33") ? await challengeSource(env,r) : null;
+    insist(sp.get("task_type")!=="33" || challenge,"Select a published and accepted contribution",409);
     let metadata=null;
     if(r && (old.metadata_correction || sp.get("task_type")==="35")){
       const key=old.metadata_correction ? old.metadata_correction.field+"."+old.metadata_correction.index : sp.get("metadata_field")||"title.0";
@@ -1336,7 +1340,11 @@ async function site(req, env, ctx) {
               '<blockquote>'+esc(r.content.error_report.quote)+'</blockquote><p>'+esc(r.content.error_report.argument)+'</p>'+
               link("/records/"+url(r.content.error_report.target.id)+"/revisions/"+r.content.error_report.target.revision,"Read the original revision")+
               '<p>Give the full replacement in the finding, its derivation in the method, and its conditions in the limitations.</p></details>' : "")+
-            (r ? '<details'+(old.error_report || sp.get("task_type")==="18"?' open':'')+'><summary>Report an error</summary><label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>'+
+            (r ? '<details'+(challenge || old.error_report || sp.get("task_type")==="18"?' open':'')+'><summary>'+ (challenge ? "Challenge the accepted result" : "Report an error")+'</summary>'+
+              (challenge ? '<label><input type="radio" name="task_type" value="33" checked> Submit a challenge to this acceptance</label>'+
+                link("/api/v1/certificates/"+challenge.contribution+"/manifest.json","Read the original acceptance")+hidden("challenged_acceptance",challenge.manifest_sha256)+
+                hidden("challenge_pack",(await challengePack()).sha256)+field("challenge_consequence","Which conclusions change if the objection is upheld?",true,old.scientific_challenge?.consequence||"",false) :
+                '<label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>')+
               hidden("error_pack",(await errorReportPack()).sha256)+(r.content.field?"":field("error_research_field","Research field",false,old.field||"",false))+
               '<label>Evidence<select name="error_kind">'+[["reasoned_argument","Reasoned argument"],["numerical_recheck","Reproduced incompatible calculation"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.kind===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
               '<label>Source field<select name="error_field">'+(await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>'<option'+(old.error_report?.field===k?' selected':'')+'>'+k+'</option>').join("")+'</select></label>'+
@@ -1378,7 +1386,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!metadata && !old.author_response && sp.get("task_type")!=="21" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1585,6 +1593,7 @@ async function site(req, env, ctx) {
                       (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
                         field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
                         field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
+                      (a.role==="reviewer" && d.proposal.scientific_challenge ? dl(d.proposal.scientific_challenge)+hidden("challenge_sha256",d.proposal.scientific_challenge.sha256)+field("challenge_review","Independently check the effect on the original conclusion",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+link("/api/v1/task-packs/error-review","Read the independent error referee instructions (task 19)") +
                         '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
                         field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+

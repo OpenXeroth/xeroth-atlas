@@ -1,0 +1,10 @@
+{
+  "version":"atlas.accepted-challenge/1",
+  "task_type":33,
+  "title":"Challenge a previously accepted result",
+  "requirements":[
+    "Identify the archived acceptance and the disputed passage in that exact work. Give a reproducible objection, the strongest alternative explanation and the conclusions affected.",
+    "Two assigned referees independent of the original decision must examine the objection. An upheld challenge earns the challenger one certificate and flags conclusions that depend on that revision.",
+    "Two distinct objections positively refuted by review end the account’s right to submit challenges. A withdrawal, duplicate or unresolved question does not count."
+  ]
+}
