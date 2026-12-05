@@ -1565,6 +1565,7 @@
                     "revision"
                   ]
                 },
+                "proof_port": {"type":"string","pattern":"^[a-f0-9]{64}$"},
                 "milestone": {
                   "type": "string"
                 },
@@ -1685,9 +1686,9 @@
                 "build",
                 "result_sha256",
                 "target",
-                "milestone",
                 "checks"
-              ]
+              ],
+              "oneOf":[{"required":["milestone"]},{"required":["proof_port"]}]
             },
             "revision": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "verdict": {"const":"accept"},
@@ -2473,6 +2474,7 @@
                 "random_audit",
                 "author_response",
                 "metadata_correction",
+                "proof_port",
                 "target_disproof",
                 "formal_statement",
                 "source_claim",

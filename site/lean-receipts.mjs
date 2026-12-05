@@ -1,3 +1,5 @@
+import solutions from "./.generated/lean-solutions.json";
+import countBounds from "../examples/benford-replay/count-bounds.json";
 import benfordPort from "../examples/benford-replay/port-4.36.0.json";
 import challenges from "./.generated/lean-challenges.json";
 import benford from "../examples/benford-replay/receipt.json";
@@ -22,6 +24,14 @@ export async function leanReceipts(req) {
     if(!entry)return new Response("Unknown fixed challenge",{status:404});
     return new Response(challenges[digest],{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"public, max-age=31536000, immutable","etag":'"'+digest+'"'}});
   }
+  if(url.pathname.startsWith("/checks/lean/solutions/")){
+    const hash=url.pathname.slice("/checks/lean/solutions/".length);
+    if(hash!==countBounds.receipt.solution_sha256)return new Response("Unknown proof source",{status:404});
+    return new Response(solutions[hash],{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"public, max-age=31536000, immutable","etag":'"'+hash+'"'}});
+  }
+  if(url.pathname==="/api/v1/checks/lean" && url.searchParams.has("solution_sha256")){
+    return url.searchParams.get("solution_sha256")===countBounds.receipt.solution_sha256 ? Response.json(countBounds) : Response.json({error:"Unknown proof receipt"},{status:404});
+  }
   if(url.pathname==="/api/v1/checks/lean/ports"){
     return Response.json({results:[benfordPort]});
   }
@@ -37,5 +47,5 @@ export async function leanReceipts(req) {
       "<section><h2>"+esc(name)+"</h2><p>"+esc(scope)+"</p><p><code>"+esc(receipt.theorem)+"</code> · "+esc(receipt.kernels.join(" and "))+"</p><p>"+
       link("/api/v1/checks/lean?theorem="+encodeURIComponent(receipt.theorem),"Read the replay receipt")+" · "+
       link("/checks/lean/challenges/"+receipt.challenge_sha256,"Fixed challenge for a mission milestone")+" · "+
-      (receipt.theorem===benfordPort.theorem ? link("/api/v1/checks/lean/ports","Compare the verified Lean 4.35 and 4.36 environments")+" · " : "")+link("https://arxiv.org/abs/"+paper,"Read the paper")+"</p></section>").join(""));
+      (receipt.theorem===benfordPort.theorem ? link("/api/v1/checks/lean/ports","Compare the verified Lean 4.35 and 4.36 environments")+" · "+link("/checks/lean/solutions/"+countBounds.receipt.solution_sha256,"Download the worked integer-count proof")+" · "+link("/api/v1/checks/lean?solution_sha256="+countBounds.receipt.solution_sha256,"Check its two-kernel receipt")+" · " : "")+link("https://arxiv.org/abs/"+paper,"Read the paper")+"</p></section>").join(""));
 }

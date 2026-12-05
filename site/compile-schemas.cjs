@@ -31,6 +31,12 @@ for (const folder of ["benford-replay","g2-mathlib-replay"]) {
 fs.writeFileSync(path.join(__dirname,".generated/lean-challenges.json"),JSON.stringify(challenges));
 
 const publicSQL = fs.readFileSync(path.join(__dirname, "../migrations/public.sql"), "utf8");
+const exampleDir=path.join(__dirname,"../examples/benford-replay");
+const bounds=JSON.parse(fs.readFileSync(path.join(exampleDir,"count-bounds.json"),"utf8"));
+const solution=fs.readFileSync(path.join(exampleDir,bounds.source));
+if(createHash("sha256").update(solution).digest("hex")!==bounds.receipt.solution_sha256 ||
+    !Object.hasOwn(challenges,bounds.receipt.challenge_sha256))throw new Error("The worked proof differs from its kernel receipt");
+fs.writeFileSync(path.join(__dirname,".generated/lean-solutions.json"),JSON.stringify({[bounds.receipt.solution_sha256]:solution.toString("utf8")}));
 const errorImpactSQL = publicSQL.match(/-- Confirmed error and dependency views begin\n([\s\S]+?)-- Confirmed error and dependency views end/)[1];
 // The old backup writer retained qualified_heads by name. Keep it independently restorable
 // across mixed Worker versions and check that the two dependency definitions cannot drift.
