@@ -1,0 +1,39 @@
+{
+  "schema": "atlas.proof-port/1",
+  "theorem": "Aether.Benford.incompatible_pooled_three",
+  "previous_toolchain": "leanprover/lean4:v4.35.0",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+  "release_archive_sha256": "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb",
+  "previous_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+  "previous_build": "projects/aether-xeroth/locations/europe-west1/builds/b2125f08-7d81-4ce6-87d0-5c93ebc95723",
+  "previous_solution_sha256": "f68688fb3c9409890c8ddd74bab758090e8cc0746fb2041d4cc9e0fc943ca49a",
+  "previous_challenge_sha256": "8b8b363a35514b2cecb0ee62f0c263bd117351d5086cac2ca67544ec3b88ba76",
+  "receipt": {
+    "state": "checked",
+    "theorem": "Aether.Benford.incompatible_pooled_three",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:eb09ad7d1b82f4c0a993f15d57b3f663d0f624fb808e92074fbd1010c1eac4ea",
+    "challenge_sha256": "8b8b363a35514b2cecb0ee62f0c263bd117351d5086cac2ca67544ec3b88ba76",
+    "solution_sha256": "f68688fb3c9409890c8ddd74bab758090e8cc0746fb2041d4cc9e0fc943ca49a",
+    "challenge_export_sha256": "79c75f498849f60d33f98e0a373a7212513b8bd1544783aac54a99a45ddca169",
+    "solution_export_sha256": "947052a091418318720cba2b4940e83ced6f7a85ba5c5bd99a2e0823225d477c",
+    "config_sha256": "08209fbc7543e5544078a3dd49da7aaab652033d67e1e5f24f758a7c83991cb0",
+    "trusted_module_sha256": null,
+    "kernels": [
+      "Lean",
+      "Nanoda"
+    ]
+  },
+  "build": "8077c1bb-60b7-4f76-b294-371a62fbb953",
+  "image_build": "c2d474b4-b117-4b7b-8367-3f29557f9291",
+  "controls": {
+    "weakened_statement": "refused",
+    "proof_hole": "refused"
+  },
+  "log_sha256": {
+    "accepted.log": "f01db8c94538b88b4bc4183b783745c250630cd9e091573ca0cadbb52b8f022c",
+    "weakened.log": "213badd0c0648780a239f71d23d6592a606288dc472ceced9a0584ac66b6baa3",
+    "hole.log": "2c64a8104aa2e1c7883c06c4c7599f513ee0e37a678b0c8f1ad125d22522e989",
+    "version.txt": "01f8629898949bce2261924a9749745e5434241a5957e710f418ad7aff6dc7a2"
+  }
+}

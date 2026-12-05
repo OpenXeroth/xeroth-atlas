@@ -35,7 +35,7 @@ export async function claimDocument(env,a,d){
   const lookup=()=>first(env,`SELECT c.contribution,c.record,c.revision FROM contribution_certificates c JOIN merged_document_awards doc
     ON doc.contribution=c.contribution WHERE c.account=? AND doc.github_id=? AND doc.pull=? AND doc.path=?`,a.id,linked.github_id,number,path);
   const prior=await lookup();if(prior)return prior;
-  const {evidence:e,digest,bytes}=await mergedDocument(number,path,linked.github_id);
+  const {evidence:e,digest,bytes}=await mergedDocument(env,number,path,linked.github_id);
   const month=e.merged_at.slice(0,7),usage=await first(env,"SELECT count(*) AS n FROM merged_document_awards WHERE github_id=? AND month=?",e.github_id,month);
   insist(usage.n<4,"Four documents merged in this calendar month have already earned credit",409);
   const id=await sha(canonical([schema,e.repository_id,e.github_id,e.path,e.blob]));

@@ -1687,6 +1687,7 @@
         }
       }
     },
+    "/api/v1/checks/lean/ports": {"get":{"summary":"Compare verified proof replays across Lean versions","responses":{"200":{"description":"Fixed input, old and new kernel receipts and negative controls"}}}},
     "/api/v1/checks/lean": {
       "get": {
         "summary": "Inspect native kernel replay receipts",

@@ -1,3 +1,4 @@
+import {publicGitHub} from "./public-github.mjs";
 import {canonical,enc,first,insist,sha,sql} from "./record.mjs";
 
 const namespace="atlas-github-account-v1";
@@ -45,11 +46,6 @@ async function prepare(env){
   await sql(env,`CREATE TABLE IF NOT EXISTS github_link_challenges(owner TEXT PRIMARY KEY REFERENCES desk_accounts(id),
     github_id INTEGER NOT NULL,login TEXT NOT NULL,message TEXT NOT NULL,expires INTEGER NOT NULL)`).run();
 }
-async function github(path){
-  const r=await fetch("https://api.github.com"+path,{headers:{"accept":"application/vnd.github+json","user-agent":"Xeroth Atlas contributor desk"},redirect:"manual",signal:AbortSignal.timeout(10000)});
-  insist(r.ok,r.status===404?"GitHub account not found":"GitHub could not verify this account. Try again later.",r.status===404?422:503);
-  return r.json();
-}
 function personal(a){insist(a?.id && !a.agentTarget,"Sign in with your personal Atlas account",403);}
 export async function linkedGitHub(env,a){
   personal(a);await prepare(env);
@@ -60,7 +56,7 @@ export async function linkedGitHub(env,a){
 export async function beginGitHub(env,a,d){
   personal(a);await prepare(env);
   insist(typeof d.login==="string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(d.login),"Enter your GitHub username");
-  const u=await github("/users/"+d.login);
+  const u=await publicGitHub(env,"/users/"+d.login);
   insist(Number.isSafeInteger(u.id) && u.id>0 && u.type==="User" && u.login.toLowerCase()===d.login.toLowerCase(),"Choose a personal GitHub account");
   const exists=await first(env,"SELECT owner FROM github_accounts WHERE github_id=? OR owner=?",u.id,a.id);
   insist(!exists,"This Atlas or GitHub account is already linked",409);
@@ -69,10 +65,10 @@ export async function beginGitHub(env,a,d){
     github_id=excluded.github_id,login=excluded.login,message=excluded.message,expires=excluded.expires`,a.id,u.id,u.login,message).run();
   return linkedGitHub(env,a);
 }
-async function registered(login,key){
+async function registered(env,login,key){
   for(const kind of ["ssh_signing_keys","keys"]){
     for(let page=1;;page++){
-      const keys=await github("/users/"+login+"/"+kind+"?per_page=100&page="+page);
+      const keys=await publicGitHub(env,"/users/"+login+"/"+kind+"?per_page=100&page="+page);
       if(keys.some(x=>x.key?.trim().split(/\s+/).slice(0,2).join(" ")===key))return true;
       if(keys.length<100)break;
     }
@@ -84,8 +80,8 @@ export async function finishGitHub(env,a,d){
   const row=await first(env,"SELECT * FROM github_link_challenges WHERE owner=? AND expires>unixepoch()",a.id);
   insist(row,"Request a fresh GitHub linking challenge",409);
   const key=await verifyGitHubSignature(d.signature,row.message);
-  insist(await registered(row.login,key),"This public key is not registered to the selected GitHub account",403);
-  const user=await github("/users/"+row.login);
+  insist(await registered(env,row.login,key),"This public key is not registered to the selected GitHub account",403);
+  const user=await publicGitHub(env,"/users/"+row.login);
   insist(user.id===row.github_id,"The GitHub account changed during verification",409);
   const digest=await sha(key);
   await env.DB.batch([sql(env,`INSERT OR IGNORE INTO github_accounts SELECT owner,github_id,login,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')

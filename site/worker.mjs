@@ -255,7 +255,7 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
-  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p === "/api/v1/checks/lean") return leanReceipts(req);
+  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports")) return leanReceipts(req);
   if (p === "/checks/reported-test" || p === "/api/v1/checks/reported-test") return reportedTestPage(req);
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
@@ -427,7 +427,7 @@ async function site(req, env, ctx) {
     if(!a && p==="/author-correspondence")return page("Author correspondence",login(env));
     insist(a && !a.agentTarget,"Sign in to read your correspondence",403);
     const data=await myExchanges(env,a,sp.get("before"));
-    const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
+    const headers={"cache-control":"private,no-store","referrer-policy":"same-origin"};
     if(p.startsWith("/api/"))return json(data,200,headers);
     const pin=sp.get("record"),revision=sp.get("revision");
     const state=pin && revision ? await questionState(env,a,pin,revision) : null;
@@ -1204,7 +1204,7 @@ async function site(req, env, ctx) {
   }
   if(["/account/github","/account/github/challenge.txt"].includes(p)){
     insist(req.method==="GET","Use GET",405);
-    const a=await account(req,env),headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
+    const a=await account(req,env),headers={"cache-control":"private,no-store","referrer-policy":"same-origin"};
     if(!a)return page("GitHub account",login(env),401,headers);
     const {linked,challenge}=await linkedGitHub(env,a);
     if(p.endsWith(".txt")){
