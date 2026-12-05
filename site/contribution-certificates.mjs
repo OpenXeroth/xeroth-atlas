@@ -74,14 +74,15 @@ export async function contributionAward(env,draft,record,round) {
       VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
       draft.id,publication,...args,publication,round.gap_return.sha256)]};
   }
-  if (round.proof_award_status && round.proof_award_status!=="qualified_before_opening") {
+  const hold=round.plan_approval ? "approved_plan_target_open" : round.proof_award_status;
+  if (hold && hold!=="qualified_before_opening") {
     // Recheck the same identities inside the publication transaction, including when no certificate is due.
     await sql(env,`CREATE TABLE IF NOT EXISTS reviewed_proof_awards(
       draft TEXT PRIMARY KEY REFERENCES drafts(id),publication TEXT NOT NULL REFERENCES publications(id),
       researcher TEXT NOT NULL REFERENCES desk_accounts(id),reason TEXT NOT NULL)`).run();
     return {qualified:true,contribution:null,write:publication=>[sql(env,`INSERT INTO reviewed_proof_awards
       (draft,publication,researcher,reason) VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
-      draft.id,publication,...args,publication,round.proof_award_status)]};
+      draft.id,publication,...args,publication,hold)]};
   }
   const declaration=round.prior_proof_qualification?.declaration_sha256;
   if (declaration) {

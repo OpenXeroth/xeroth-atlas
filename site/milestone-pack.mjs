@@ -26,8 +26,11 @@ export async function milestonePack(target, milestoneID, kind) {
   const m=milestonesOf(target).find(x=>x.id===milestoneID);
   insist(m && m.evidence.includes(kind) && Object.hasOwn(guidance,kind), "Unknown evidence kind for this milestone", 404);
   const proof=kind==="lean_proof";
+  const plan=proof && target.content.mission?.proof_plan;
+  const lemma=plan && m.id!==plan.root && plan.steps.some(s=>s.milestone===m.id && s.statement===m.formal_challenge?.sha256);
   const pack = {
-    version:"atlas.milestone-pack/1", task_type:proof?10:(kind==="experiment"?17:25), target:pin(target), milestone:m.id, evidence_kind:kind,
+    version:"atlas.milestone-pack/1", task_type:proof?(lemma?12:10):(kind==="experiment"?17:25), target:pin(target), milestone:m.id, evidence_kind:kind,
+    ...(plan ? {approved_plan:plan.sha256,plan_root:plan.root} : {}),
     title:m.title, task:m.task, completion_test:m.done_when, instructions:guidance[kind],
     sources:target.content.sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
     ...(m.depends_on?.length ? {prerequisite_policy:"accepted_revision"} : {}),

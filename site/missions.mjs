@@ -1,3 +1,4 @@
+import {proposedProofPlan} from "./proof-plan.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {sourceFidelity} from "./worked-instance.mjs";
 import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
@@ -238,9 +239,11 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     insist(anchor.content.sources.slice(0,6).some(s=>["abs","pdf","src"].some(kind=>
       s.url==="https://arxiv.org/"+kind+"/"+m.source_fidelity.paper)),"The verified passage must belong to the cited paper version");
   }
+  const plan=await proposedProofPlan(env,anchor,milestones,d);
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
   return {
     mode: "mission",
+    ...(plan ? {proof_plan:plan} : {}),
     proposal_pack_sha256:pack.sha256,
     mission_referee_pack:1,
     target: pin(anchor),
@@ -386,6 +389,7 @@ export async function acceptedMission(
       mission: {
         ...(f.proposal_pack_sha256 ? {proposal_pack_sha256:f.proposal_pack_sha256} : {}),
         milestones: f.milestones,
+        ...(f.proof_plan ? {proof_plan:f.proof_plan} : {}),
         proposed_by: f.proposed_by,
         origin: f.origin,
         ...(f.lens ? { lens: f.lens } : {}),
@@ -1031,6 +1035,7 @@ export async function proposePage(a, anchor) {
               '<label>Fixed Lean source, including imports and a theorem ending in by sorry<textarea name="milestone'+n+'_challenge" maxlength="16384"></textarea></label></details></fieldset>'
             );
           }).join("") +
+          '<details><summary>Plan a proof of an existing mission target</summary><p>Choose the existing mission as the source above. Copy its fixed target into the final milestone and give each new lemma a dependency path to that target. A separate editor and two referees must approve the plan before proving begins.</p><label>Milestone ID in the original mission<input name="plan_target" placeholder="m1"></label><label>Final milestone ID in this plan<input name="plan_root" placeholder="m2"></label></details>'+
           textField("deliverable", "What the finished mission produces") +
           textField("review_criteria", "How a reviewer should check the work") +
           textField("prerequisites", "Prerequisites", "one per line") +

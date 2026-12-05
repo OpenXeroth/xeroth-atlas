@@ -18,6 +18,7 @@ from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
 from .calculator_trial import verify_calculator
 from .milestone_dependencies import verify_prerequisites
+from .proof_plan import verify_plan, verify_lemma, verify_plan_completion
 from .proof_port import remember_original, verify_port
 from .target_disproof import verify_disproof
 from .scientific_challenge import verify_challenge
@@ -406,7 +407,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document","completed_proof_plan"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -424,6 +425,13 @@ def restore(store, path, release=None):
                         raise ValueError("Paper reading lacks its unique decision or versioned passage")
                     count = sum(parse(store.get(a["path"])).get("result") == pin for a in acceptances)
                     verify_reading(db, kind, result, decisions[0], parse(store.get(objectkey(receipt))), count)
+                for question in (r for r in records if r["content"].get("mission", {}).get("proof_plan")):
+                    approval = [r for r in records if r["kind"]=="review_decision" and r["content"]["target"]=={"id":question["id"], "revision":question["revision"]}]
+                    if len(approval) != 1 or any(parse(store.get(a["path"]))["result"]=={"id":question["id"], "revision":question["revision"]} for a in acceptances):
+                        raise ValueError("A prospective plan requires its own approval and no planner award at registration")
+                    round_ = approval[0]["content"]["referee_round"]
+                    verify_proof_opening(round_["proof_opening"], question["content"]["mission"]["milestones"])
+                    verify_plan(db, question, round_)
                 for investigation in (r for r in records if r["kind"] == "investigation" and "milestone" in r["content"]):
                     verify_prerequisites(db, investigation["content"])
                 for investigation in (r for r in records if "gap_resolution" in r["content"]):
@@ -451,6 +459,11 @@ def restore(store, path, release=None):
                     qualified = status == "qualified_before_opening"
                     if result is None or len(awards) != int(qualified):
                         raise ValueError("Proof decision has the wrong number of certificate records")
+                    task = (result or {}).get("content", {}).get("milestone", {}).get("pack", {}).get("body", {})
+                    if qualified and task.get("approved_plan") and task.get("plan_root") == task.get("milestone"):
+                        planners = [r for r in records if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
+                        if len(planners) != 1:
+                            raise ValueError("A completed approved plan requires the original planner's award")
                     if qualified:
                         verify_prior(db,review["prior_proof_qualification"],result["content"],review["kernel_replay"])
                     checks = review["kernel_replay"]["checks"]
@@ -483,7 +496,7 @@ def restore(store, path, release=None):
                         raise ValueError("Acceptance manifest differs from release")
                     by_pin = {(r["id"], r["revision"]): r["content"] for r in records}
                     result = by_pin[tuple(acceptance["result"][k] for k in ("id", "revision"))]
-                    services = [k for k in ("reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document") if k in result]
+                    services = [k for k in ("reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document","completed_proof_plan") if k in result]
                     # Every referee verifier matches the whole manifest against its own task pack.
                     if services or acceptance["schema"] != "atlas.acceptance/1":
                         if len(services) != 1:
@@ -492,6 +505,9 @@ def restore(store, path, release=None):
                         if service["kind"] != "investigation":
                             raise ValueError("Missing the referee service record")
                         verify = verify_reading_service if services[0] == "reading_review" else verify_referee_service
+                        if services[0]=="completed_proof_plan":
+                            verify_plan_completion(db, service, acceptance, m, records, store)
+                            continue
                         if services[0]=="merged_document":
                             verify_document(db,service,acceptance,m["release_id"],store)
                             continue
@@ -508,6 +524,7 @@ def restore(store, path, release=None):
                     opening = round_.get("proof_opening")
                     if round_.get("proof_award_status") == "qualified_before_opening":
                         remember_original(db,acceptance["result"],acceptance)
+                    verify_lemma(db, result.get("milestone", {}), round_, acceptance)
                     if ("calculator" in result) != ("calculator_sha256" in acceptance) or ("calculator" in result) != ("calculator_trial" in round_) or ("calculator" in result) != ("calculator_trial" in acceptance):
                         raise ValueError("Calculator submission, acceptance and hidden tests must agree")
                     if "calculator" in result:
