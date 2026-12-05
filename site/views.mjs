@@ -437,6 +437,9 @@ export function showRecord(v) {
       "sealed assessment":c.reading_review.assessment})+
       link(c.sources[0].url,"Open the reviewed paper")+" · "+
       link("/api/v1/task-packs/reading-review?task_type="+c.reading_review.task_type,"Read the referee instructions") : "")+
+    (c.blind_contributor_reading ? "<h2>Blind contributor reading</h2>"+pre(c.blind_contributor_reading.declaration)+
+      dl({assumptions:c.blind_contributor_reading.report.assumptions,conclusion:c.blind_contributor_reading.report.conclusion,limits:c.blind_contributor_reading.report.limits})+
+      link("/records/"+url(c.blind_contributor_reading.review.id)+"/revisions/"+c.blind_contributor_reading.review.revision,"Open the fidelity assessment that used this reading") : "")+
     (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
     "<h2>Revision and reuse</h2>" +
     link(hist, r.revision) +

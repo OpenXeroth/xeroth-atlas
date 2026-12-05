@@ -1,3 +1,4 @@
+import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { all, first, insist } from "./record.mjs";
 
@@ -92,5 +93,8 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       files: proposal.artifacts?.map(x => "/draft-files/" + row.id + "/" + x.sha256),
     };
   });
+  if(!machine){
+    for(const row of results)if(row.proposal.formal_statement)row.contributor_readings=await contributedReadings(env,row.id,row.nonce);
+  }
   return {results,next};
 }

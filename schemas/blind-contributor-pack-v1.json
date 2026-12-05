@@ -1,0 +1,8 @@
+{
+  "version": "atlas.blind-contributor-reading/1",
+  "task_type": 6,
+  "title": "Read an anonymous Lean declaration",
+  "inputs": "Only the anonymous Lean declaration and these instructions. Use a fresh session if you use a model. Declare the model and any previous exposure.",
+  "requirements": ["State the quantified domain, assumptions, conclusion and limits in plain English.", "Return the assignment if you recognise the source or lack the knowledge to read it."],
+  "award": "One certificate credits the contributor whose signed-in reading an independent fidelity referee used. The receipt links to that comparison."
+}

@@ -1,3 +1,4 @@
+import {blindContributorPack} from "./blind-contributor.mjs";
 import {statementPack} from "./formal-statement.mjs";
 import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {seniorReviewPack} from "./senior-service.mjs";
@@ -223,6 +224,7 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_scientific_correction_pack",{description:"Get the fixed requirements for submitting and reviewing a corrected scientific statement beside its original revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await scientificCorrectionPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_senior_review_pack",{description:"Get task 27 for independently resolving a split scientific review.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await seniorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  server.registerTool("get_blind_reading_pack",{description:"Read task 6 instructions for translating an anonymous Lean declaration.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>({content:[{type:"text",text:JSON.stringify(await blindContributorPack())}]}));
   server.registerTool("get_formal_statement_pack",{description:"Get task 5 requirements for stating an accepted claim in Lean.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await statementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
