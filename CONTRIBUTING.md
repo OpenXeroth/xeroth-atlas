@@ -25,3 +25,6 @@ A referee assigned a formal mission can record a task 7 fidelity assessment in t
 ## Linking a GitHub account
 
 In the contribution desk, open **Link your GitHub account**. Enter your own GitHub username. Download the challenge and sign it on your computer using an Ed25519 SSH key registered on that GitHub account. Paste the resulting OpenSSH signature into Atlas within 15 minutes. The page shows the exact command and filename. Atlas checks the signature, the public key GitHub lists and the stable numeric account ID. Your private key stays on your computer. Linking an account establishes its identity for later contribution claims.
+
+
+After linking your account, enter the merged pull request number and the path to your guide. Atlas checks the original commits, stores the merged text beside the attribution and shows the acceptance under **Your certificates**. A claim can cover a Markdown document under `docs/`, the root README or the contributor guide. For shared pull requests, each claim identifies the contributor's separately attributable document. Four documents per person can earn credit in a UTC merge month.

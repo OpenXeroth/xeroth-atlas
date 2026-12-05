@@ -149,6 +149,20 @@ def validate(r):
             raise ValueError("Evidence must link its exact target")
 
 
+def looks_tabular(text):
+    """Recognize consecutive delimited records instead of counting commas across unrelated paragraphs."""
+    count = width = 0
+    for line in text.splitlines():
+        # Commas inside a quoted CSV field do not introduce another column.
+        cells = re.findall(r'(?:^|,)(?:"(?:[^"]|"")*"|[^",]*)', line)
+        columns = len(cells) if line and len(line) <= 600 and "," in line else 0
+        count = count + 1 if columns >= 3 and columns == width else 1
+        width = columns
+        if columns >= 3 and count >= 4:
+            return True
+    return False
+
+
 def verify_artifact(meta, data):
     if len(data) != meta["bytes"] or digest(data) != meta["sha256"]:
         raise ValueError("Artifact digest mismatch")
@@ -194,7 +208,7 @@ def verify_artifact(meta, data):
     elif meta["purpose"] == "explanation":
         if (
             txt.lstrip().startswith("{")
-            or len(re.findall(r"(?m)^.{0,200},.{0,200},.{0,200}$", txt)) >= 4
+            or looks_tabular(txt)
         ):
             raise ValueError("Structured collections require external references")
     elif not re.search(

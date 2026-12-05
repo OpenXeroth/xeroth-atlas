@@ -38,7 +38,7 @@ export async function screenCertificate(env,row,{name=screenName,request=fetch,n
   if(env.CHAINALYSIS_SANCTIONS_KEY) {
     try {
       const res=await request("https://public.chainalysis.com/api/v1/address/"+row.wallet,{
-        redirect:"error",headers:{accept:"application/json","X-API-Key":env.CHAINALYSIS_SANCTIONS_KEY},
+        redirect:"manual",headers:{accept:"application/json","X-API-Key":env.CHAINALYSIS_SANCTIONS_KEY},
         signal:AbortSignal.timeout(8000)});
       if(res.ok && res.headers.get("content-type")?.includes("application/json")) {
         const body=await res.json();

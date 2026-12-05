@@ -1,3 +1,4 @@
+import {claimDocument} from "./document-credit.mjs";
 import {beginGitHub,finishGitHub} from "./github-account.mjs";
 import {drawAudit,submitAudit} from "./random-audit.mjs";
 import {recordedDecision} from "./science-decision.mjs";
@@ -376,6 +377,7 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if(path==="claim-document"){const data=await claimDocument(env,a,d);await flush(env);return {data};}
   if(path==="start-github-link")return {data:await beginGitHub(env,a,d)};
   if(path==="finish-github-link")return {data:await finishGitHub(env,a,d)};
   if(path==="draw-scientific-audit")return {data:await drawAudit(env,a,d)};

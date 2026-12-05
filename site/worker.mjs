@@ -1,3 +1,4 @@
+import {documentPack} from "./document-credit.mjs";
 import {linkedGitHub} from "./github-account.mjs";
 import {auditPack,currentAudit,publishAudits} from "./random-audit.mjs";
 import {challengePack,challengeSource} from "./scientific-challenge.mjs";
@@ -386,6 +387,7 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
+  if(p==="/api/v1/task-packs/merged-document" && ["GET","HEAD"].includes(req.method))return json(await documentPack());
   if(p==="/api/v1/task-packs/random-audit" && ["GET","HEAD"].includes(req.method))return json(await auditPack());
   if(["/scientific-audits","/api/v1/desk/random-audit"].includes(p)){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
@@ -496,6 +498,7 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
+    if(name==="claim-document")return new Response(null,{status:303,headers:{location:"/records/"+url(data.record)+"/revisions/"+data.revision,"cache-control":"private,no-store"}});
     if(name==="start-github-link" || name==="finish-github-link")return new Response(null,{status:303,headers:{location:"/account/github","cache-control":"private,no-store"}});
     if(name==="draw-scientific-audit" || name==="submit-scientific-audit"){
       if(name==="submit-scientific-audit")await flush(env);
@@ -1209,7 +1212,8 @@ async function site(req, env, ctx) {
       return new Response(challenge.message,{headers:{...headers,"content-type":"text/plain; charset=utf-8","content-disposition":'attachment; filename="atlas-github-challenge.txt"'}});
     }
     const start=form("start-github-link",field("login","GitHub username"),"Request a challenge");
-    return page("GitHub account",heading("GitHub account")+(linked ? "<p>Linked to "+link("https://github.com/"+encodeURIComponent(linked.login),linked.login)+".</p>" :
+    return page("GitHub account",heading("GitHub account")+(linked ? "<p>Linked to "+link("https://github.com/"+encodeURIComponent(linked.login),linked.login)+".</p>"+form("claim-document",field("pull","Merged Atlas pull request number")+field("path","Merged document path")+
+        '<label><input type="checkbox" name="licence" value="yes" required> Publish the attribution of my contribution and its merged documentation.</label>',"Claim merged documentation") :
       (challenge ? "<p>Use an Ed25519 key registered on "+esc(challenge.login)+" to sign this file within 15 minutes. Keep your private key on your own computer.</p>"+
         link("/account/github/challenge.txt","Download the challenge")+pre("ssh-keygen -Y sign -n atlas-github-account-v1 -f ~/.ssh/id_ed25519 atlas-github-challenge.txt")+
         form("finish-github-link",'<label>Paste the contents of atlas-github-challenge.txt.sig<textarea name="signature" required></textarea></label>',"Verify GitHub account") : "")+start),200,headers);

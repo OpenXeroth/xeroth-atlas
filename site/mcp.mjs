@@ -1,3 +1,4 @@
+import {documentPack} from "./document-credit.mjs";
 import {auditPack} from "./random-audit.mjs";
 import {challengePack} from "./scientific-challenge.mjs";
 import {responsePack} from "./author-response.mjs";
@@ -258,6 +259,9 @@ export async function mcp(req, env) {
     const value=await calculationReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_error_review_pack",{description:"Get task 19 for independently confirming or refuting a scientific error report.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  server.registerTool("get_merged_document_pack",{description:"Read the requirements for contributor credit on merged Atlas documentation.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await documentPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("get_random_audit_pack",{description:"Read how an independent referee audits a randomly selected accepted contribution.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await auditPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
