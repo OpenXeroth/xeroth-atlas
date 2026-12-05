@@ -17,6 +17,7 @@ from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
 from .calculator_trial import verify_calculator
+from .milestone_dependencies import verify_prerequisites
 from .proof_port import remember_original, verify_port
 from .target_disproof import verify_disproof
 from .scientific_challenge import verify_challenge
@@ -423,6 +424,8 @@ def restore(store, path, release=None):
                         raise ValueError("Paper reading lacks its unique decision or versioned passage")
                     count = sum(parse(store.get(a["path"])).get("result") == pin for a in acceptances)
                     verify_reading(db, kind, result, decisions[0], parse(store.get(objectkey(receipt))), count)
+                for investigation in (r for r in records if r["kind"] == "investigation" and "milestone" in r["content"]):
+                    verify_prerequisites(db, investigation["content"])
                 for investigation in (r for r in records if "gap_resolution" in r["content"]):
                     pin={"id":investigation["id"],"revision":investigation["revision"]}
                     matches=[r for r in records if r["kind"]=="review_decision" and r["content"]["target"]==pin]
