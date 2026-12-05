@@ -1,0 +1,11 @@
+{
+  "version": "atlas.target-disproof/1",
+  "task_type": 11,
+  "title": "Disprove a recorded arithmetic statement",
+  "requirements": [
+    "Choose the exact accepted formal statement and provide one integer value for each numerical variable in binder order.",
+    "Cite the origin of the counterexample and distinguish historical attribution from your contribution.",
+    "Lean and Nanoda must establish every assumption and the negation of the original conclusion at that input.",
+    "Two fresh assessments must compare the statement and counterexample with the source. One accepted disproof can earn credit for a given statement."
+  ]
+}

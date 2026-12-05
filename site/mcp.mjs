@@ -1,3 +1,4 @@
+import {disproofPack} from "./target-disproof.mjs";
 import {blindContributorPack} from "./blind-contributor.mjs";
 import {statementPack} from "./formal-statement.mjs";
 import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
@@ -226,6 +227,9 @@ export async function mcp(req, env) {
   server.registerTool("get_senior_review_pack",{description:"Get task 27 for independently resolving a split scientific review.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await seniorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_blind_reading_pack",{description:"Read task 6 instructions for translating an anonymous Lean declaration.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await blindContributorPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("get_target_disproof_pack",{description:"Get the requirements for disproving an accepted arithmetic statement.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await disproofPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_formal_statement_pack",{description:"Get task 5 requirements for stating an accepted claim in Lean.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await statementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

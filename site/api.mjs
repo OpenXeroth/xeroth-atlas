@@ -216,6 +216,12 @@ export async function query(env, path, params) {
     }
     if(r?.record && (!sub || sub==="revisions" && rev)){
       r.scientific_corrections=await correctionsFor(env,r.record.id,r.record.revision,cp.archived);
+      if(r.record.content.formal_statement)r.accepted_disproof=await first(env,`SELECT v.id,v.revision,v.title
+        FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
+        JOIN publications p ON p.seq=v.seq AND p.archived=1
+        WHERE e.target=? AND e.consumed=? AND v.seq<=? AND json_extract(v.body,'$.content.target_disproof.statement.id')=?
+        AND json_extract(v.body,'$.content.target_disproof.statement.revision')=? LIMIT 1`,
+        r.record.id,r.record.revision,cp.archived,r.record.id,r.record.revision) || null;
     }
     if (r?.corpus_url && !sub) {
       r.earlier_contributions = await all(

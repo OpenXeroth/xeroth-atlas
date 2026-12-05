@@ -14,6 +14,7 @@ from .anonymous_declaration import anonymous_declaration
 from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
+from .target_disproof import verify_disproof
 from .referee_service import verify_referee_service
 from .measurement import verify_measurement
 from .scientific_correction import verify_correction
@@ -490,10 +491,15 @@ def restore(store, path, release=None):
                     opening = round_.get("proof_opening")
                     if ("formal_statement" in result) != ("formal_statement_sha256" in acceptance):
                         raise ValueError("Statement entitlement differs from its scientific record")
+                    if ("target_disproof" in result) != ("disproof_sha256" in acceptance):
+                        raise ValueError("Disproof entitlement differs from the published result")
+                    if "target_disproof" in result:
+                        verify_disproof(db,result,round_,acceptance)
                     if "formal_statement" in result:
                         verify_statement(db, result, round_, acceptance)
                     if opening is not None:
-                        milestones = [result["formal_statement"]["target"]] if "formal_statement" in result else result["mission"]["milestones"]
+                        formal = result.get("formal_statement") or result.get("target_disproof")
+                        milestones = [formal["target"]] if formal else result["mission"]["milestones"]
                         verify_proof_opening(opening, milestones)
                         if "mission" in result and any(c.get("worked_conclusion", {}).get("status") == "refuted_at_input" for c in opening["checks"]):
                             raise ValueError("A refuted target cannot open for proof")
