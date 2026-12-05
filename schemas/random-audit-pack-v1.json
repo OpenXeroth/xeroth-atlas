@@ -1,0 +1,10 @@
+{
+  "version":"atlas.random-audit/1",
+  "task_type":34,
+  "title":"Audit a randomly assigned accepted contribution",
+  "requirements":[
+    "Atlas selects one archived acceptance in a field where you are a qualified referee. The original contributor and panel cannot draw their own decision. An existing assignment remains yours until you report.",
+    "Open the exact acceptance and record the independent check, source or artefact inspected, result and limits. Record a supported result, an issue requiring a challenge, or insufficient evidence. An audit does not itself reverse an acceptance.",
+    "One certificate is issued for one submitted audit of the assigned revision. At each draw one in five requests preferentially sample a previously published audit if eligible. Other requests sample the whole eligible set."
+  ]
+}

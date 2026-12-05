@@ -449,6 +449,9 @@ export function showRecord(v) {
       "sealed assessment":c.reading_review.assessment})+
       link(c.sources[0].url,"Open the reviewed paper")+" · "+
       link("/api/v1/task-packs/reading-review?task_type="+c.reading_review.task_type,"Read the referee instructions") : "")+
+    (c.random_audit ? "<h2>Independent scientific audit</h2>"+dl({result:c.random_audit.outcome,evidence:c.random_audit.evidence,check:c.random_audit.method,finding:c.random_audit.finding,limits:c.random_audit.limits})+
+      link("/records/"+url(c.random_audit.target.id)+"/revisions/"+c.random_audit.target.revision,"Open the audited record")+" · "+link("/api/v1/certificates/"+c.random_audit.subject+"/manifest.json","Read its acceptance")+
+      (c.random_audit.outcome==="challenge_warranted" ? " · "+link("/contribute?task_type=33&record="+url(c.random_audit.target.id)+"&revision="+c.random_audit.target.revision,"Challenge the original acceptance") : "") : "")+
     (c.blind_contributor_reading ? "<h2>Blind contributor reading</h2>"+pre(c.blind_contributor_reading.declaration)+
       dl({assumptions:c.blind_contributor_reading.report.assumptions,conclusion:c.blind_contributor_reading.report.conclusion,limits:c.blind_contributor_reading.report.limits})+
       link("/records/"+url(c.blind_contributor_reading.review.id)+"/revisions/"+c.blind_contributor_reading.review.revision,"Open the fidelity assessment that used this reading") : "")+

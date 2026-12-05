@@ -1,3 +1,4 @@
+import {auditPack,currentAudit,publishAudits} from "./random-audit.mjs";
 import {challengePack,challengeSource} from "./scientific-challenge.mjs";
 import {myExchanges,responsePack,questionState} from "./author-response.mjs";
 import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
@@ -342,6 +343,7 @@ async function site(req, env, ctx) {
     await publishCodeReviews(env);
     await publishMissionReviews(env);
     await publishBlindReadings(env);
+    await publishAudits(env);
     await publishErrorReviewCredits(env);
     await publishSeniorCredits(env);
     await flush(env);
@@ -383,6 +385,23 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
+  if(p==="/api/v1/task-packs/random-audit" && ["GET","HEAD"].includes(req.method))return json(await auditPack());
+  if(["/scientific-audits","/api/v1/desk/random-audit"].includes(p)){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    const a=await account(req,env);
+    if(!a && p==="/scientific-audits")return page("Scientific audits",login(env));
+    const data=await currentAudit(env,a),r=data.assignment,headers={"cache-control":"private,no-store"};
+    if(p.startsWith("/api/"))return json(data,200,headers);
+    return page("Scientific audits",heading("Scientific audits")+link("/api/v1/task-packs/random-audit","Read the audit requirements")+
+      (r ? "<p>"+link("/records/"+url(r.target.id)+"/revisions/"+r.target.revision,"Open the assigned revision")+" · "+
+        link("/api/v1/certificates/"+r.subject+"/manifest.json","Inspect its original acceptance")+"</p>"+
+        form("submit-scientific-audit",hidden("assignment",r.id)+hidden("subject",r.subject)+hidden("revision",r.target.revision)+hidden("manifest_sha256",r.manifest_sha256)+
+          field("audit_evidence","Exact evidence you inspected",true)+field("audit_method","Independent check you performed",true)+
+          '<label>Audit outcome<select name=outcome required><option value="">Choose the result</option><option value=supported>Supported within scope</option><option value=challenge_warranted>Challenge warranted</option><option value=insufficient_evidence>Insufficient evidence</option></select></label>'+
+          field("audit_finding","What did the check show?",true)+field("audit_limits","What remains uncertain?",true)+field("disclosure","Assistance and independence",true)+
+          '<label><input type=checkbox name=independent value=yes required> I did not participate in the original contribution or decision.</label><label><input type=checkbox name=licence value=yes required> Release this report under CC BY 4.0.</label>',"Submit audit") :
+        (sp.has("empty")?"<p>There are no eligible accepted items in your appointed fields.</p>":"")+form("draw-scientific-audit","","Draw an accepted item")),200,headers);
+  }
   if(p==="/api/v1/task-packs/blind-reading")return json(await blindContributorPack());
   if(p==="/api/v1/desk/blind-reading" || p==="/blind-reading"){
     const work=await blindWork(env,await account(req,env));
@@ -475,6 +494,10 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
+    if(name==="draw-scientific-audit" || name==="submit-scientific-audit"){
+      const location=name==="submit-scientific-audit"?"/records/"+url(data.record)+"/revisions/"+data.revision:"/scientific-audits"+(data.assignment?"":"?empty=1");
+      return new Response(null,{status:303,headers:{location,"cache-control":"private,no-store"}});
+    }
     if(["ask-record-author","answer-record-author"].includes(name))return new Response(null,{status:303,headers:{location:"/author-correspondence","cache-control":"private,no-store"}});
     if(name==="draw-blind-reading" || name==="submit-blind-reading"){
       const message=name==="draw-blind-reading" && !data.assignment ? "No eligible declaration is available." : data.digest ? "Your reading is sealed for comparison." : data.returned ? "Assignment returned." : "";
@@ -1499,7 +1522,7 @@ async function site(req, env, ctx) {
       return page(
         "Review desk",
         login(env) +
-          link("/author-correspondence","Your author correspondence")+"<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
+          (a.role==="reviewer" ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+"<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
     if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
@@ -1887,6 +1910,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishAudits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };
