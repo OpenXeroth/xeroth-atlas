@@ -1,4 +1,5 @@
 import {completedPlanManifest} from "./plan-completion.mjs";
+import {maintainerManifest} from "./maintainer-credit.mjs";
 import {documentManifest} from "./document-credit.mjs";
 import {auditManifest} from "./random-audit.mjs";
 import {blindReadingManifest} from "./blind-reading-publication.mjs";
@@ -24,8 +25,9 @@ async function checkedRecord(body) {
 }
 
 function serviceVerifier(content){
-  insist([content.completed_proof_plan,content.merged_document,content.random_audit,content.blind_contributor_reading,content.calculation_review,content.mission_review,content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
+  insist([content.maintainer_review,content.completed_proof_plan,content.merged_document,content.random_audit,content.blind_contributor_reading,content.calculation_review,content.mission_review,content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
   if(content.completed_proof_plan)return completedPlanManifest;
+  if(content.maintainer_review)return maintainerManifest;
   if(content.merged_document)return documentManifest;
   if(content.random_audit)return auditManifest;
   if(content.blind_contributor_reading)return blindReadingManifest;
