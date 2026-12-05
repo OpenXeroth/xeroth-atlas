@@ -139,7 +139,9 @@ export async function openingForAcceptance(env,draft,proposal) {
   const checks=JSON.parse(row.body);
   for (const check of checks) {
     insist(check.status!=="closed","Standard automation already proves "+check.theorem+". Revise this proposed proving milestone.",409);
-    if (check.status==="closure_unestablished") insist(hex(check.challenge_export_sha256),
+    if(check.reason==="challenge_not_elaborated") insist(false,"Lean could not compile the exact declaration "+check.theorem+". Revise its source.",409);
+    insist(check.status==="closure_unestablished","The automatic checker could not read the fixed declaration. Revise its statement.",409);
+    insist(hex(check.challenge_export_sha256),
       "The exact declaration needs a verified Lean export. A previously sealed comparison requires a fresh revision.",409);
     if (check.prior_search) {
       checkSearch(check.prior_search);
@@ -153,7 +155,6 @@ export async function openingForAcceptance(env,draft,proposal) {
     }
     insist(check.blind_readback?.status!=="unusable_response","A usable blinded statement reading is required",409);
     insist(!check.worked_instance || check.worked_instance.status==="verified","The proposed worked example did not establish simultaneous assumptions and bounded automation exhaustion. Revise the inputs.",409);
-    insist(check.status==="closure_unestablished","The automatic checker could not read the fixed declaration. Revise its statement.",409);
   }
   return {sha256:row.digest,checks};
 }
