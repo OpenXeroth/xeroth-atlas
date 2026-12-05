@@ -32,7 +32,19 @@ export async function acceptPort(env,port,receipt){
     check.config_sha256===port.config_sha256 && check.theorem===port.theorem &&
     canonical(check.kernels)===canonical(["Lean","Nanoda"]),"Acceptance requires a new two-kernel replay of the original statement",409);
   await sql(env,"CREATE TABLE IF NOT EXISTS accepted_proof_ports(subject TEXT PRIMARY KEY,publication TEXT UNIQUE NOT NULL REFERENCES publications(id))").run();
+  // Earlier private backups retained the accepted record but omitted the uniqueness table.
+  // Check those immutable revisions too, including when recovering a backup made by that release.
+  await sql(env,`CREATE INDEX IF NOT EXISTS proof_port_history ON revisions(
+    json_extract(body,'$.content.proof_port.previous_solution_sha256'),
+    json_extract(body,'$.content.proof_port.challenge_sha256'),
+    json_extract(body,'$.content.proof_port.toolchain_image'))
+    WHERE kind='investigation' AND json_type(body,'$.content.proof_port')='object'`).run();
+  const historical=await first(env,`SELECT 1 FROM revisions WHERE kind='investigation' AND json_type(body,'$.content.proof_port')='object'
+    AND json_extract(body,'$.content.proof_port.previous_solution_sha256')=?
+    AND json_extract(body,'$.content.proof_port.challenge_sha256')=?
+    AND json_extract(body,'$.content.proof_port.toolchain_image')=? LIMIT 1`,
+    port.previous_solution_sha256,port.challenge_sha256,port.toolchain_image);
   const subject=await sha(canonical([port.challenge_sha256,port.previous_solution_sha256,port.toolchain_image]));
-  insist(!await first(env,"SELECT 1 FROM accepted_proof_ports WHERE subject=?",subject),"This proof already has an accepted port to this environment",409);
+  insist(!historical && !await first(env,"SELECT 1 FROM accepted_proof_ports WHERE subject=?",subject),"This proof already has an accepted port to this environment",409);
   return publication=>sql(env,"INSERT INTO accepted_proof_ports VALUES(?,?)",subject,publication);
 }
