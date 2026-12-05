@@ -454,6 +454,8 @@ export function showRecord(v) {
       link("/records/"+url(c.blind_contributor_reading.review.id)+"/revisions/"+c.blind_contributor_reading.review.revision,"Open the fidelity assessment that used this reading") : "")+
     (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
     (v.author_responses?.length ? "<h2>Replies to this report</h2><ul>"+v.author_responses.map(x=>"<li>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+"</li>").join("")+"</ul>" : "")+
+    (v.accepted_contribution ? link("/contribute?task_type=33&record="+url(r.id)+"&revision="+r.revision,"Challenge this acceptance") : "")+
+    (c.scientific_challenge ? "<h2>Upheld challenge</h2>"+dl({consequence:c.scientific_challenge.consequence})+link("/api/v1/certificates/"+c.scientific_challenge.contribution+"/manifest.json","Read the challenged acceptance") : "")+
     (c.author_response ? "<h2>Published exchange with the author</h2>"+dl({question:c.author_response.question,respondent:c.author_response.respondent,reply:c.author_response.reply,permission:"The author released this wording and public credit."})+
       link("/records/"+url(c.author_response.report.id)+"/revisions/"+c.author_response.report.revision,"Open the confirmed report") : "")+
     (c.metadata_correction ? "<h2>Accepted metadata correction</h2>"+dl({field:c.metadata_correction.field,previous:c.metadata_correction.before,corrected:c.metadata_correction.value,evidence:c.metadata_correction.reason})+

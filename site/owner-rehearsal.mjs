@@ -1,4 +1,7 @@
 // Separate entry point for a private installation with disposable identities on Base Sepolia.
+import {bindings} from "./native-store.mjs";
+import {first,sha,sql} from "./record.mjs";
+import {prepareCertificates,appointField} from "./contribution-certificates.mjs";
 import atlas from "./worker.mjs";
 import { page, heading, link, esc } from "./views.mjs";
 export { AtlasWriter } from "./native-store.mjs";
@@ -8,6 +11,8 @@ const names = {
   reviewer1: "First referee",
   reviewer2: "Second referee",
   senior: "Senior referee",
+  audit1: "First appeal referee",
+  audit2: "Second appeal referee",
 };
 const enc = new TextEncoder();
 const cookieName = "__Host-atlas_rehearsal";
@@ -49,6 +54,25 @@ async function roleOf(req, env) {
     ? role
     : null;
 }
+async function appealCredential(env,role){
+  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",await key(env),enc.encode("owner appeal account:"+role))),
+    b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+async function appointTestAppeal(env,role,field){
+  const db=bindings(env);
+  const existing=await first(db,"SELECT field FROM reviewer_fields WHERE mode='test' AND field=? LIMIT 1",field);
+  if(!existing)return new Response("Choose an existing private referee field",{status:422});
+  const token=await appealCredential(env,role), hashed=await sha(token);
+  await prepareCertificates(db);
+  await sql(db,"INSERT OR IGNORE INTO desk_accounts(id,credit,role,key_hash) VALUES(?,?,'reviewer',?)",crypto.randomUUID(),names[role],hashed).run();
+  const a=await first(db,"SELECT id FROM desk_accounts WHERE key_hash=? AND role='reviewer' AND disabled=0",hashed);
+  if(!a)return new Response("Private appeal account unavailable",{status:409});
+  await sql(db,"INSERT OR IGNORE INTO referee_identity(account,mode,attempt,verified_at) VALUES(?,'test',?,CURRENT_TIMESTAMP)",a.id,crypto.randomUUID()).run();
+  await appointField(db,{reviewer:a.id,field:existing.field,standing:"Owner-only simulated appeal referee for this field"});
+  return choose(env,role);
+}
+
 async function choose(env, role) {
   const value = role + "." + Math.floor(Date.now() / 1000 + 8 * 3600);
   const signature = Array.from(
@@ -84,7 +108,7 @@ export default {
       env.NATIVE_ORIGIN !== u.origin
     )
       return new Response("Owner installation unavailable", { status: 503 });
-    // This entry point only exists on the five-account test installation.
+    // This entry point only exists on the private owner installation.
     env = { ...env, ownerRehearsalScreening: true };
     const role = await roleOf(req, env);
     if (u.pathname === desk + "/sign-in" && req.method === "POST") {
@@ -96,7 +120,8 @@ export default {
     if (u.pathname === desk + "/role" && req.method === "POST") {
       if (!role || req.headers.get("origin") !== u.origin)
         return new Response(null, { status: 403 });
-      const next = (await req.formData()).get("role");
+      const form=await req.formData(),next=form.get("role");
+      if(["audit1","audit2"].includes(next))return appointTestAppeal(env,next,form.get("field")||"Mathematical optics");
       return (Object.hasOwn(names, next) || next==="participant")
         ? choose(env, next)
         : new Response(null, { status: 400 });
@@ -121,9 +146,9 @@ export default {
         heading("Atlas owner test") +
           "<p>Current test account: <strong>" +
           esc(names[role] || "Participant sign-in") +
-          "</strong>. All five roles belong to this private rehearsal.</p>" +
+          "</strong>. All roles belong to this private rehearsal.</p>" +
           '<form method="post" action="/owner-test/role">' +
-          buttons + ' <button name="role" value="participant">Test participant sign-in</button>' +
+          '<label>Field for appeal referees<input name="field" value="Mathematical optics"></label>'+buttons + ' <button name="role" value="participant">Test participant sign-in</button>' +
           "</form><p>" +
           link("/contribute", "Contribution desk") + " · " + link("/account/passkeys","Passkeys") +
           " · " +
@@ -146,7 +171,7 @@ export default {
     const accounts = JSON.parse(env.OWNER_TEST_ACCOUNTS);
     const headers = new Headers(req.headers);
     headers.set("x-atlas-preview", env.PREVIEW_KEY);
-    if(role!=="participant") headers.set("authorization", "Bearer " + accounts[role]);
+    if(role!=="participant") headers.set("authorization", "Bearer " + (["audit1","audit2"].includes(role)?await appealCredential(env,role):accounts[role]));
     if (
       req.method !== "GET" &&
       req.method !== "HEAD" &&

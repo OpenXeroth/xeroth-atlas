@@ -1,3 +1,4 @@
+import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
 import {accrueCodeReview} from "./calculation-review.mjs";
 import {accrueMissionReview} from "./mission-review.mjs";
@@ -70,6 +71,7 @@ export async function drawRounds(env, draft = null) {
         JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
         JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=d.field
         WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner AND ${noPairHold("d.owner","a.id")}
+        AND ${independentChallengerReview}
         AND NOT EXISTS(SELECT 1 FROM author_exchanges x WHERE x.id=json_extract(d.proposal,'$.author_response.exchange') AND x.recipient=a.id)
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)

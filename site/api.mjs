@@ -216,6 +216,9 @@ export async function query(env, path, params) {
         };
     }
     if(r?.record && (!sub || sub==="revisions" && rev)){
+      if(r.recorded_publication && await first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'"))
+        r.accepted_contribution=(await first(env,`SELECT c.contribution FROM contribution_certificates c JOIN publications p ON p.id=c.publication
+          WHERE c.record=? AND c.revision=? AND p.archived=1 AND p.seq<=?`,r.record.id,r.record.revision,cp.archived))?.contribution || null;
       if(r.record.content.error_report)r.author_responses=await all(env,`SELECT v.id,v.revision,v.title
         FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1
         WHERE e.target=? AND e.consumed=? AND e.type='cites' AND v.seq<=?

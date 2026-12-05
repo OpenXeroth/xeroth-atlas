@@ -54,6 +54,7 @@ export async function acceptanceManifest(row) {
     supersedes:content.supersedes,
     ...(round.source_passage_sha256 ? {source_passage_sha256:round.source_passage_sha256} : {}),
     ...(round.reading_gap_sha256 ? {reading_gap_sha256:round.reading_gap_sha256} : {}),
+    ...(content.scientific_challenge ? {scientific_challenge_sha256:content.scientific_challenge.sha256} : {}),
     ...(content.author_response ? {author_response_sha256:content.author_response.sha256} : {}),
     ...(result.content.metadata_correction ? {metadata_correction_sha256:result.content.metadata_correction.sha256} : {}),
     ...(result.content.target_disproof ? {disproof_sha256:await sha(canonical(result.content.target_disproof))} : {}),

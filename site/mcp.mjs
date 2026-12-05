@@ -1,3 +1,4 @@
+import {challengePack} from "./scientific-challenge.mjs";
 import {responsePack} from "./author-response.mjs";
 import {metadataPack} from "./metadata-correction.mjs";
 import {disproofPack} from "./target-disproof.mjs";
@@ -256,6 +257,9 @@ export async function mcp(req, env) {
     const value=await calculationReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_error_review_pack",{description:"Get task 19 for independently confirming or refuting a scientific error report.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  server.registerTool("get_accepted_challenge_pack",{description:"Read the requirements for challenging a previously accepted result.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await challengePack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   server.registerTool("get_error_report_pack",{description:"Get the fixed requirements for submitting and reviewing an evidence-backed error in a fixed Atlas revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReportPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_reading_review_pack",{description:"Get the fixed independent reading referee pack for the first or second assigned seat.",inputSchema:{task_type:z.union([z.literal(3),z.literal(4)])},annotations:{readOnlyHint:true,idempotentHint:true}},async({task_type})=>{const value=await readingReviewPack(task_type);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_measurement_pack",{description:"Read the fixed requirements for comparing a prediction with independently measured data and a reported interval.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await measurementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});

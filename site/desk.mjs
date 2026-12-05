@@ -1,3 +1,5 @@
+import {recordedDecision} from "./science-decision.mjs";
+import {prepareChallenge,checkChallenge,upholdChallenge} from "./scientific-challenge.mjs";
 import {askAuthor,answerAuthor,prepareResponse,compareResponse,responseAward} from "./author-response.mjs";
 import {prepareMetadata,metadataReview,metadataAward} from "./metadata-correction.mjs";
 import {prepareDisproof,acceptDisproof} from "./target-disproof.mjs";
@@ -225,7 +227,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["5","11","16","18","20","21","23","30","35"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["5","11","16","18","20","21","23","30","33","35"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -253,7 +255,7 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","11","14","16","18","20","21","23","30","35"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","14","16","18","20","21","23","30","33","35"].includes(d.task_type),"Unknown paper task",422);
   if(d.task_type==="11")fields.target_disproof=await prepareDisproof(env,d,fields,target);
   if(d.task_type==="21")fields.author_response=await prepareResponse(env,a,d,fields);
   if(d.task_type==="35")fields.metadata_correction=await prepareMetadata(env,d,fields,target);
@@ -269,9 +271,10 @@ async function prepared(env, d, a) {
     fields.measurement=await prepareMeasurement(env,d,target,fields);
   }
   if(d.task_type==="20")fields.scientific_correction=await prepareCorrection(env,d,target,fields);
-  if(d.task_type==="18"){
+  if(d.task_type==="18" || d.task_type==="33"){
     fields.field ||= words(d.error_research_field,"research field",120);
-    fields.error_report=await prepareErrorReport(env,d,target,fields,a.id);
+    fields.error_report=await prepareErrorReport(env,d,target,fields,a.id,d.task_type==="33");
+    if(d.task_type==="33")fields.scientific_challenge=await prepareChallenge(env,d,target,fields.error_report);
   }
   if(d.task_type==="23")fields.prior_work=await preparePriorWork(env,d,target,a.id);
   if(d.task_type==="30"){
@@ -431,7 +434,8 @@ export async function action(req, env, path, d, ctx) {
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
-    const errorGuard=fields.error_report ? " AND (SELECT COUNT(*) FROM refuted_error_reports WHERE owner=?)<2" : "";
+    const refusalTable=fields.scientific_challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
+    const errorGuard=fields.error_report ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
     const searchGuard=fields.prior_work ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
     const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
     const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
@@ -859,6 +863,7 @@ export async function action(req, env, path, d, ctx) {
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
       ...(a.role==="reviewer" && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
@@ -930,20 +935,31 @@ export async function action(req, env, path, d, ctx) {
     return { data: { assessment: aid, status: "review" } };
   }
   insist(path === "decide" && a.role === "editor", "Editor role required", 403);
-  return decideDraft(env,draft,d,{name:a.credit,role:"editor"},ctx);
+  return decideDraft(env,draft,d,{id:a.id,credit:a.credit,role:"editor"},ctx);
 }
 
 export async function processScienceDecisions(env,ctx,only=null){
   return settleScienceDecisions(env,async(draft,verdict)=>{
     const decision=verdict==="accept"?"accepted":"closed";
     const reason=verdict==="accept"?"The assigned scientific review accepted this revision.":"The assigned scientific review rejected this revision.";
-    await decideDraft(env,draft,{decision,reason},{name:"Atlas review desk",role:"records the sealed verdict"},ctx);
+    await decideDraft(env,draft,{decision,reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only);
 }
 
-async function decideDraft(env,draft,d,recorder,ctx){
-  if (draft.status === "accepted")
-    return { data: { publication: draft.publication, status: "accepted" } };
+async function decideDraft(env,draft,d,actor,ctx){
+  if(draft.status==="accepted" || draft.status==="closed" && d.decision==="closed")
+    return {data:await recordedDecision(env,draft.id,draft.nonce)};
+  try{
+    return await writeDecision(env,draft,d,actor,ctx);
+  }catch(error){
+    // A matching automatic or editor decision can commit during the checks or the write.
+    const stored=await recordedDecision(env,draft.id,draft.nonce);
+    if(stored && stored.status===d.decision)return {data:stored};
+    throw error;
+  }
+}
+
+async function writeDecision(env,draft,d,actor,ctx){
   insist(
     !["closed", "withdrawn"].includes(draft.status),
     "Closed submission",
@@ -969,7 +985,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
     const updateIndex=actions.length;
     actions.push(update);
-    if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report));
+    if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report,Boolean(JSON.parse(draft.proposal).scientific_challenge)));
     const updated=(await env.DB.batch(actions))[updateIndex];
     insist(updated.meta.changes, "The submission changed", 409);
     return { data: { status: d.decision } };
@@ -1053,6 +1069,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       return {commitment:i<2?reports[i].commitment:senior.id,...test};
     });
   }
+  const writeChallenge=f.scientific_challenge ? await upholdChallenge(env,f.scientific_challenge,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]) : null;
   const writeError=await errorAward(env,f.error_report);
   if(f.error_report){
     insist(!d.disposition,"A report publishes a separate finding and preserves the original question");
@@ -1133,7 +1150,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       draft,
       f,
       t,
-      a,
+      actor,
       decidingAssessment,
       reason,
       resolveTarget,
@@ -1141,7 +1158,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
     );
     const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
     insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
-    const pid = await publish(
+    await publish(
       env,
       [
         ...imports,
@@ -1160,13 +1177,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       award.contribution,
     );
     ctx.waitUntil(flush(env));
-    return {
-      data: {
-        status: "accepted",
-        publication: pid,
-        record: pin(changes.find((c) => c.r.kind === "question").r),
-      },
-    };
+    return {data:await recordedDecision(env,draft.id,draft.nonce)};
   }
   const time = now(),
     id = () => crypto.randomUUID();
@@ -1228,6 +1239,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
       ...(f.measurement ? {measurement:f.measurement} : {}),
       ...(f.scientific_correction ? {scientific_correction:f.scientific_correction} : {}),
+      ...(f.scientific_challenge ? {scientific_challenge:f.scientific_challenge} : {}),
       ...(f.error_report ? {error_report:f.error_report} : {}),
       ...(f.prior_work ? {prior_work:f.prior_work} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
@@ -1288,7 +1300,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...c,
       title: "Review of " + f.title,
       body: reason,
-      authors: [recorder],
+      authors: [{name:actor.credit,role:actor.role}],
       contributors: [{ name: reviewed.credit, role: "assessment" }],
       relations: [edge(investigation, "interprets", "scope of acceptance")],
       target: pin(investigation),
@@ -1308,7 +1320,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
     ? await questionReview(
         env,
         t,
-        a,
+        actor,
         {
           ...d,
           previous: d.previous_question_review,
@@ -1323,7 +1335,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
   const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
-  const pid = await publish(
+  await publish(
     env,
     [
       ...imports,
@@ -1350,6 +1362,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...strikeWrites(p),
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
+      ...(writeChallenge ? [writeChallenge(p)] : []),
       ...(writeError ? [writeError(p)] : []),
       ...(writeSearch ? [writeSearch(p)] : []),
       ...(f.error_report?.prior_omission ? [omissionStatement(env,f.error_report.prior_omission,p)] : []),
@@ -1365,7 +1378,5 @@ async function decideDraft(env,draft,d,recorder,ctx){
     award.contribution,
   );
   ctx.waitUntil(flush(env));
-  return {
-    data: { status: "accepted", publication: pid, record: pin(investigation), ...(round.proof_award_status ? {proof_award_status:round.proof_award_status} : {}) },
-  };
+  return {data:await recordedDecision(env,draft.id,draft.nonce)};
 }

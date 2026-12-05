@@ -2283,6 +2283,16 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/accepted-challenge": {
+      "get": {
+        "summary": "Read the requirements for challenging an earlier accepted result",
+        "responses": {
+          "200": {
+            "description": "Read the requirements for challenging an earlier accepted result"
+          }
+        }
+      }
     }
   },
   "components": {
