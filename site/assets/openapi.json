@@ -2293,6 +2293,16 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/random-audit": {
+      "get": {
+        "summary": "Read the scientific audit and sampling requirements",
+        "responses": {
+          "200": {
+            "description": "Read the scientific audit and sampling requirements"
+          }
+        }
+      }
     }
   },
   "components": {

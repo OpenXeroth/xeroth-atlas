@@ -11,6 +11,7 @@ import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
 from .anonymous_declaration import anonymous_declaration
+from .random_audit import verify_audit
 from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
@@ -400,7 +401,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -475,7 +476,7 @@ def restore(store, path, release=None):
                         raise ValueError("Acceptance manifest differs from release")
                     by_pin = {(r["id"], r["revision"]): r["content"] for r in records}
                     result = by_pin[tuple(acceptance["result"][k] for k in ("id", "revision"))]
-                    services = [k for k in ("reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading") if k in result]
+                    services = [k for k in ("reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit") if k in result]
                     # Every referee verifier matches the whole manifest against its own task pack.
                     if services or acceptance["schema"] != "atlas.acceptance/1":
                         if len(services) != 1:
@@ -484,6 +485,9 @@ def restore(store, path, release=None):
                         if service["kind"] != "investigation":
                             raise ValueError("Missing the referee service record")
                         verify = verify_reading_service if services[0] == "reading_review" else verify_referee_service
+                        if services[0]=="random_audit":
+                            verify_audit(db,service,acceptance,m["release_id"],store)
+                            continue
                         if services[0]=="blind_contributor_reading":
                             verify=verify_blind_reading
                         verify(db,service,acceptance,m["release_id"])

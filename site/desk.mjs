@@ -1,3 +1,4 @@
+import {drawAudit,submitAudit} from "./random-audit.mjs";
 import {recordedDecision} from "./science-decision.mjs";
 import {prepareChallenge,checkChallenge,upholdChallenge} from "./scientific-challenge.mjs";
 import {askAuthor,answerAuthor,prepareResponse,compareResponse,responseAward} from "./author-response.mjs";
@@ -374,6 +375,8 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if(path==="draw-scientific-audit")return {data:await drawAudit(env,a,d)};
+  if(path==="submit-scientific-audit"){const data=await submitAudit(env,a,d);ctx.waitUntil(flush(env));return {data};}
   if(path==="ask-record-author")return {data:await askAuthor(env,a,d)};
   if(path==="answer-record-author")return {data:await answerAuthor(env,a,d)};
   if(path==="draw-blind-reading")return {data:await drawBlindWork(env,a)};
