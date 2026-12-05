@@ -1,6 +1,7 @@
 import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
+import {claimMaintainerReview} from "./maintainer-credit.mjs";
 import {claimDocument} from "./document-credit.mjs";
 import {beginGitHub,finishGitHub} from "./github-account.mjs";
 import {drawAudit,submitAudit} from "./random-audit.mjs";
@@ -389,6 +390,7 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if(path==="claim-maintainer-review"){const data=await claimMaintainerReview(env,a,d);await flush(env);return {data};}
   if(path==="claim-document"){const data=await claimDocument(env,a,d);await flush(env);return {data};}
   if(path==="start-github-link")return {data:await beginGitHub(env,a,d)};
   if(path==="finish-github-link")return {data:await finishGitHub(env,a,d)};

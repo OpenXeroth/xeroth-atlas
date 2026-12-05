@@ -478,6 +478,10 @@ export function showRecord(v) {
       "sealed assessment":c.reading_review.assessment})+
       link(c.sources[0].url,"Open the reviewed paper")+" · "+
       link("/api/v1/task-packs/reading-review?task_type="+c.reading_review.task_type,"Read the referee instructions") : "")+
+    (c.maintainer_review ? "<h2>Maintainer review</h2>"+link(c.provenance.locator,"Open the submitted GitHub review")+" · "+
+      link("https://github.com/OpenXeroth/xeroth-atlas/commit/"+c.maintainer_review.reviewed_commit,"Inspect the reviewed commit")+dl({submitted:c.maintainer_review.submitted_at,verdict:c.maintainer_review.state})+
+      (c.maintainer_review.written.body?pre(c.maintainer_review.written.body):"")+
+      c.maintainer_review.written.inline.map(comment=>"<h3>"+esc(comment.path)+(comment.original_line?" · line "+comment.original_line:"")+"</h3>"+pre(comment.body)).join("") : "")+
     (c.merged_document ? "<h2>Merged documentation</h2>"+link("https://github.com/OpenXeroth/xeroth-atlas/pull/"+c.merged_document.pull,"Open the merged pull request")+" · "+
       link("https://github.com/OpenXeroth/xeroth-atlas/blob/"+c.merged_document.merge+"/"+c.merged_document.path,"Read the merged document")+dl({github_account_id:c.merged_document.github_id,git_blob:c.merged_document.blob,sha256:c.merged_document.sha256}) : "")+
     (c.random_audit ? "<h2>Independent scientific audit</h2>"+dl({result:c.random_audit.outcome,evidence:c.random_audit.evidence,check:c.random_audit.method,finding:c.random_audit.finding,limits:c.random_audit.limits})+

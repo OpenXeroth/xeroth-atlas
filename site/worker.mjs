@@ -1,3 +1,4 @@
+import {inspectPullReview} from "./pull-review.mjs";
 import {documentPack} from "./document-credit.mjs";
 import {linkedGitHub} from "./github-account.mjs";
 import {auditPack,currentAudit,publishAudits} from "./random-audit.mjs";
@@ -506,7 +507,7 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
-    if(name==="claim-document")return new Response(null,{status:303,headers:{location:"/records/"+url(data.record)+"/revisions/"+data.revision,"cache-control":"private,no-store"}});
+    if(name==="claim-document" || name==="claim-maintainer-review")return new Response(null,{status:303,headers:{location:"/records/"+url(data.record)+"/revisions/"+data.revision,"cache-control":"private,no-store"}});
     if(name==="start-github-link" || name==="finish-github-link")return new Response(null,{status:303,headers:{location:"/account/github","cache-control":"private,no-store"}});
     if(name==="draw-scientific-audit" || name==="submit-scientific-audit"){
       if(name==="submit-scientific-audit")await flush(env);
@@ -1212,18 +1213,29 @@ async function site(req, env, ctx) {
     const [, , id, h] = p.split("/");
     return privateFile(env, await account(req, env), id, h);
   }
-  if(["/account/github","/account/github/challenge.txt"].includes(p)){
+  if(["/account/github","/account/github/review","/account/github/challenge.txt"].includes(p)){
     insist(req.method==="GET","Use GET",405);
     const a=await account(req,env),headers={"cache-control":"private,no-store","referrer-policy":"same-origin"};
     if(!a)return page("GitHub account",login(env),401,headers);
+    if(p.endsWith("/review")){
+      const {evidence,status}=await inspectPullReview(env,Number(sp.get("pull")),Number(sp.get("review")));
+      const labels={self_review:"The reviewer contributed to this pull request. It cannot earn maintainer-review credit.",
+        reviewed_commit_unavailable:"The reviewed commit could not be recovered from this pull request.",
+        unresolved_authorship:"The complete set of contributors could not be established.",
+        attributed:"The review and contributors are identifiable. A claim also checks the reviewer's linked account, appointment and related accounts."};
+      return page("Inspect a GitHub review",heading("Inspect a GitHub review")+"<p>"+esc(labels[status])+"</p>"+
+        link("https://github.com/OpenXeroth/xeroth-atlas/pull/"+evidence.pull+"#pullrequestreview-"+evidence.review,"Open the submitted GitHub review")+
+        dl({reviewed_commit:evidence.reviewed_commit,submitted:evidence.submitted_at,review:evidence.state}),200,headers);
+    }
     const {linked,challenge}=await linkedGitHub(env,a);
     if(p.endsWith(".txt")){
       insist(challenge,"Request a fresh challenge",404);
       return new Response(challenge.message,{headers:{...headers,"content-type":"text/plain; charset=utf-8","content-disposition":'attachment; filename="atlas-github-challenge.txt"'}});
     }
     const start=form("start-github-link",field("login","GitHub username"),"Request a challenge");
-    return page("GitHub account",heading("GitHub account")+(linked ? "<p>Linked to "+link("https://github.com/"+encodeURIComponent(linked.login),linked.login)+".</p>"+form("claim-document",field("pull","Merged Atlas pull request number")+field("path","Merged document path")+
-        '<label><input type="checkbox" name="licence" value="yes" required> Publish the attribution of my contribution and its merged documentation.</label>',"Claim merged documentation") :
+    return page("GitHub account",heading("GitHub account")+'<form method="get" action="/account/github/review">'+field("pull","Atlas pull request number")+field("review","GitHub review ID")+'<button>Inspect a submitted review</button></form>'+(linked ? "<p>Linked to "+link("https://github.com/"+encodeURIComponent(linked.login),linked.login)+".</p>"+form("claim-document",field("pull","Merged Atlas pull request number")+field("path","Merged document path")+
+        '<label><input type="checkbox" name="licence" value="yes" required> Publish the attribution of my contribution and its merged documentation.</label>',"Claim merged documentation")+form("claim-maintainer-review",field("pull","Atlas pull request number")+field("review","Submitted GitHub review ID")+
+        '<label><input type="checkbox" name="licence" value="yes" required> Publish my attribution and the text of my GitHub review and inline comments under CC BY 4.0.</label>',"Claim maintainer review") :
       (challenge ? "<p>Use an Ed25519 key registered on "+esc(challenge.login)+" to sign this file within 15 minutes. Keep your private key on your own computer.</p>"+
         link("/account/github/challenge.txt","Download the challenge")+pre("ssh-keygen -Y sign -n atlas-github-account-v1 -f ~/.ssh/id_ed25519 atlas-github-challenge.txt")+
         form("finish-github-link",'<label>Paste the contents of atlas-github-challenge.txt.sig<textarea name="signature" required></textarea></label>',"Verify GitHub account") : "")+start),200,headers);
