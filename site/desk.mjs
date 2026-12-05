@@ -250,7 +250,13 @@ async function prepared(env, d, a) {
     artifacts: files.map((f) => f.meta),
   };
   insist(!d.task_type || ["1","2","5","14","16","18","20","23","30"].includes(d.task_type),"Unknown paper task",422);
-  if(d.task_type==="5")fields.formal_statement=await formalStatement(d,fields,target);
+  if(d.task_type==="5"){
+    fields.formal_statement=await formalStatement(d,fields,target);
+    const recorded=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='recorded_source_claims'");
+    insist(recorded && await first(env,`SELECT 1 FROM revisions r JOIN publications p ON p.seq=r.seq
+      JOIN recorded_source_claims c ON c.publication=p.id WHERE r.id=? AND r.revision=? AND p.archived=1`,target.id,target.revision),
+      "The source claim needs its published acceptance before formalisation",409);
+  }
   if(d.task_type==="16"){
     fields.field ||= words(d.measure_research_field,"field for review",120);
     fields.measurement=await prepareMeasurement(env,d,target,fields);
