@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
+from .anonymous_declaration import anonymous_declaration
 from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
@@ -318,6 +319,14 @@ def verify_proof_opening(opening, milestones):
             raise ValueError("Blinded declaration or reading differs from its receipt")
         milestone = fixed[check["milestone"]]
         theorem = milestone.get("formal_challenge")
+        if reading:
+            if theorem:
+                source = theorem["source"]
+            else:
+                sources = (ROOT / "examples").glob("*-replay/Challenge.lean")
+                source = next((p.read_text() for p in sources if digest(p.read_bytes()) == check["challenge_sha256"]), None)
+            if anonymous_declaration(source, check["theorem"]) != reading["declaration"]:
+                raise ValueError("The blind reading differs from the original checked Lean declaration")
         if (check["status"] != "closure_unestablished" or milestone["id"] in observed
                 or (theorem and (theorem["sha256"] != check["challenge_sha256"]
                     or theorem["theorem"] != check["theorem"]
