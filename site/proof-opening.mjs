@@ -38,7 +38,7 @@ export async function proofOpeningQueue(env, after=0) {
     WHERE d.rowid>? AND d.status IN ('received','review','screening')
     AND (o.draft IS NULL OR (${needsExport} AND ${noAssessment}))
     AND (json_type(d.proposal,'$.formal_statement.target.formal_challenge')='object' OR
-      (json_extract(d.proposal,'$.mode')='mission' AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE json_type(m.value,'$.formal_challenge')='object')))
+      (json_extract(d.proposal,'$.mode')='mission' AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE (json_type(m.value,'$.formal_challenge')='object' OR instr(COALESCE(json_extract(m.value,'$.task'),'') || ' ' || COALESCE(json_extract(m.value,'$.done_when'),''),'https://atlas.xeroth.ai/checks/lean/challenges/')>0))))
     ORDER BY d.rowid LIMIT 17`,after);
   const items=[];
   for(const row of rows.slice(0,16)) {
@@ -50,7 +50,7 @@ export async function proofOpeningQueue(env, after=0) {
         if(target)milestones.push({id:m.id,task:"https://atlas.xeroth.ai/checks/lean/challenges/"+target.challenge_sha256});
       }
     }
-    items.push({id:row.id,nonce:row.nonce,proposal:{mode:"mission",milestones}});
+    if(milestones.length)items.push({id:row.id,nonce:row.nonce,proposal:{mode:"mission",milestones}});
   }
   return {items,next:rows.length>16?rows[15].cursor:null};
 }
