@@ -31,6 +31,10 @@ test("scientific reviews settle after agreement or a senior decision, with durab
  db.exec("UPDATE pending_science_decisions SET next_attempt=0");
  seal("split","senior","reject");await settle();await settle();
  assert.deepEqual(results,[["agree","accept"],["split","reject"]]);assert.equal(queued(),0);
+ for(const kind of ["metadata_correction","author_response","target_disproof","formal_statement"]){
+   draft(kind,{mode:"investigation",[kind]:{}});seal(kind,"a","accept");seal(kind,"b","accept");
+ }
+ assert.equal(queued(),4);await settle();assert.equal(queued(),0);
  db.close();
 });
 
