@@ -615,7 +615,7 @@ async function site(req, env, ctx) {
         const open=!r.proof_award_hold && ((r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
           (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453"));
         const fields=hidden("contribution",r.contribution);
-        return "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
+        return "<section><h2>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,r.title || "Read the accepted contribution")+"</h2>"+
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
           link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+
           link("/releases/"+r.publication+"/manifest.json","Publication receipt")+
