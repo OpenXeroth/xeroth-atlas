@@ -12,6 +12,12 @@ Dataset references may name an external archive, version, checksum, access condi
 
 The single-assessment desk and editor question decisions publish `editorially_reviewed`. A self-assessment publishes `self_reviewed`. Historical releases retain the review status originally declared, including `scientifically_reviewed`. The archived decision identifies the basis available at the time.
 
+## Direct references in checked Lean proofs
+
+A review decision can carry `direct_references` on each `referee_round.kernel_replay.checks` entry. Atlas reads the fixed theorem’s elaborated type from the challenge export and the submitted theorem’s proof term from the solution export. The enclosing receipt identifies both exports by SHA-256. `statement_definitions` lists direct references to Lean definitions. `proof_theorems` lists direct references to theorem declarations. An imported theorem used through an intermediate lemma appears on that lemma’s own proof.
+
+Each list includes up to 64 ordinary qualified names of up to 240 characters, in sorted order. The `omitted` count includes names outside those bounds and names requiring Lean escapes. A failed inspection records `status: unavailable`. Earlier receipts may lack the field. Scientific novelty, equivalence and contribution credit require separate evidence.
+
 ## Certificate acceptance manifests
 
 A certificate-bearing publication commits the contribution identifier in its event. The release indexes a canonical UTF-8 acceptance manifest by its SHA-256 under `certificates/sha256/`. The manifest pins the exact result and decision revisions, claim text hash, source locators and versions, proof-file hashes, recorded formal environment, original referee commitments and acceptance time. A missing formal environment is encoded as null. It carries no inference about a proof toolchain. The independent public restore verifies these fields against the scientific records and rejects changed or omitted manifests. Earlier publications retain their original release format.

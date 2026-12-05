@@ -81,13 +81,20 @@ done
 printf '{"challenge_module":"Challenge","solution_module":"Solution","theorem_names":["%s"],"definition_names":[],"permitted_axioms":["propext","Quot.sound","Classical.choice"],"external_kernels":{"nanoda":["/opt/lean/bin/nanoda_bin"]}}\n' "$target" > "$stage/config.json"
 # The judge reads only the two data exports. Docker enforces the isolation for
 # this process and both producers. No submitted Lean module runs in the judge.
-if timeout "$judge_time" docker run "${locked[@]}" \
-    --mount "type=bind,src=$stage/challenge.ndjson,dst=/challenge.ndjson,readonly" \
-    --mount "type=bind,src=$stage/solution.ndjson,dst=/solution.ndjson,readonly" \
+exports=(--mount "type=bind,src=$stage/challenge.ndjson,dst=/challenge.ndjson,readonly"
+         --mount "type=bind,src=$stage/solution.ndjson,dst=/solution.ndjson,readonly")
+if timeout "$judge_time" docker run "${locked[@]}" "${exports[@]}" \
     --mount "type=bind,src=$stage/config.json,dst=/config.json,readonly" \
     "$image" sh -ec 'cd /tmp; printf "name = \"atlas_replay\"\n" > lakefile.toml; lake update >&2; exec lake comparator --inadvisably-no-sandbox --config=/config.json --challenge-from-export=/challenge.ndjson --solution-from-export=/solution.ndjson' >&2; then
-  printf '{"state":"checked","theorem":"%s","toolchain_image":"%s","challenge_sha256":"%s","solution_sha256":"%s","challenge_export_sha256":"%s","solution_export_sha256":"%s","config_sha256":"%s","trusted_module_sha256":%s,"kernels":["Lean","Nanoda"]}\n' \
-    "$target" "$image" "$(hash "$stage/challenge.lean")" "$(hash "$stage/solution.lean")" "$(hash "$stage/challenge.ndjson")" "$(hash "$stage/solution.ndjson")" "$(hash "$stage/config.json")" "$support_hash"
+  inspector=$(cd "$(dirname "$0")" && pwd)/Dependencies.lean
+  if ! timeout "$judge_time" docker run "${locked[@]}" "${exports[@]}" \
+      --mount "type=bind,src=$inspector,dst=/Dependencies.lean,readonly" \
+      "$image" lean --run /Dependencies.lean "$target" /challenge.ndjson /solution.ndjson > "$stage/references.json"; then
+    # Preserve the independent proof verdict if supplementary inspection failed.
+    printf '%s\n' '{"schema":"atlas.direct-lean-references/1","status":"unavailable"}' > "$stage/references.json"
+  fi
+  printf '{"state":"checked","theorem":"%s","toolchain_image":"%s","challenge_sha256":"%s","solution_sha256":"%s","challenge_export_sha256":"%s","solution_export_sha256":"%s","config_sha256":"%s","trusted_module_sha256":%s,"kernels":["Lean","Nanoda"],"direct_references":%s}\n' \
+    "$target" "$image" "$(hash "$stage/challenge.lean")" "$(hash "$stage/solution.lean")" "$(hash "$stage/challenge.ndjson")" "$(hash "$stage/solution.ndjson")" "$(hash "$stage/config.json")" "$support_hash" "$(cat "$stage/references.json")"
 else
   exit "$?"
 fi

@@ -32,6 +32,13 @@ fs.writeFileSync(path.join(__dirname,".generated/lean-challenges.json"),JSON.str
 
 const publicSQL = fs.readFileSync(path.join(__dirname, "../migrations/public.sql"), "utf8");
 const exampleDir=path.join(__dirname,"../examples/benford-replay");
+const referenceRun=JSON.parse(fs.readFileSync(path.join(exampleDir,"direct-references.json"),"utf8"));
+const port=JSON.parse(fs.readFileSync(path.join(exampleDir,"port-4.36.0.json"),"utf8")).receipt;
+const rerun=referenceRun.results[0];
+if(rerun.verdict!=="verified" || rerun.receipt.direct_references?.schema!=="atlas.direct-lean-references/1" ||
+    !rerun.receipt.direct_references.proof_theorems || !rerun.receipt.direct_references.statement_definitions ||
+    ["theorem","toolchain_image","challenge_sha256","solution_sha256","challenge_export_sha256","solution_export_sha256","config_sha256"].some(key=>port[key]!==rerun.receipt[key]))
+  throw new Error("The direct reference replay differs from the checked Benford port");
 const bounds=JSON.parse(fs.readFileSync(path.join(exampleDir,"count-bounds.json"),"utf8"));
 const solution=fs.readFileSync(path.join(exampleDir,bounds.source));
 if(createHash("sha256").update(solution).digest("hex")!==bounds.receipt.solution_sha256 ||

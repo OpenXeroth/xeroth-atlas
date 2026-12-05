@@ -114,6 +114,14 @@ def validate(r):
             or re.search(r"(?m)^(?:\s*[-+\d.eE]+[,\t]){2,}\s*[-+\d.eE]+\s*$", body)
         ):
             raise ValueError("Put numerical collections in an external archive")
+    replay = r["content"].get("referee_round", {}).get("kernel_replay", {})
+    for receipt in replay.get("checks", []):
+        references = receipt.get("direct_references")
+        if references and references.get("status") != "unavailable":
+            for role in ("statement_definitions", "proof_theorems"):
+                names = references[role]["names"]
+                if names != sorted(names) or any(name.strip() != name for name in names):
+                    raise ValueError("Noncanonical direct Lean references")
     milestone = r["content"].get("milestone", {})
     if "pack" in milestone:
         snapshot = milestone["pack"]

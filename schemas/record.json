@@ -3,6 +3,17 @@
   "$id": "https://atlas.xeroth.ai/schemas/record.json",
   "type": "object",
   "additionalProperties": false,
+  "$defs": {
+    "directReferenceList": {
+      "type": "object",
+      "required": ["names", "omitted"],
+      "additionalProperties": false,
+      "properties": {
+        "names": {"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","maxLength":240,"pattern":"^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*$"}},
+        "omitted": {"type":"integer","minimum":0}
+      }
+    }
+  },
   "properties": {
     "schema_version": {
       "const": "1.0"
@@ -1585,6 +1596,20 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "direct_references": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {"required":["schema","statement_definitions","proof_theorems"],"not":{"required":["status"]}},
+                          {"required":["schema","status"],"maxProperties":2}
+                        ],
+                        "properties": {
+                          "schema": {"const":"atlas.direct-lean-references/1"},
+                          "status": {"const":"unavailable"},
+                          "statement_definitions": {"$ref":"#/$defs/directReferenceList"},
+                          "proof_theorems": {"$ref":"#/$defs/directReferenceList"}
+                        }
+                      },
                       "automation": {
                         "type": "object",
                         "additionalProperties": false,
