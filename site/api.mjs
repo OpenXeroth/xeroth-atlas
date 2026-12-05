@@ -37,7 +37,7 @@ export async function observedExport(env) {
   };
 }
 export async function latestTheorems(env, params) {
-  const {generation:gen,latest_observed,index_current}=await searchableExport(env,await observedExport(env));
+  const {generation:gen,latest_observed,index_current}=await searchableExport(env,await observedExport(env),params.get("allow_previous")==="1");
   const name = params.get("theorem"),
     mathlib = params.get("environment");
   insist(
@@ -58,7 +58,7 @@ export async function latestTheorems(env, params) {
   };
 }
 export async function currentFormalSearch(env,params) {
-  const {generation:gen,latest_observed,index_current}=await searchableExport(env,await observedExport(env));
+  const {generation:gen,latest_observed,index_current}=await searchableExport(env,await observedExport(env),params.get("allow_previous")==="1");
   const prefix = params.get("q");
   const rows = await formalNames(env,gen.snapshot,prefix,false,31);
   return {snapshot:gen.snapshot,latest_observed,index_current,generated_at:gen.generated_at,more:rows.length>30,

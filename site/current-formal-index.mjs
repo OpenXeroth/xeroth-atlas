@@ -39,11 +39,12 @@ export async function previousSearchableExport(archive, previous) {
   return previous.previous_indexed || null;
 }
 
-export async function searchableExport(env, observed) {
+export async function searchableExport(env, observed, allowPrevious=false) {
   insist(observed,"No observed export",503);
   const previous=observed.previous_indexed;
   const archive=env.PUBLISHED_ARCHIVE || env.ARCHIVE;
   if (previous && previous.snapshot!==observed.snapshot && !await archive.head(manifestKey(observed.snapshot))) {
+    insist(allowPrevious,"The newest observed catalogue is still indexing.",503);
     return {generation:previous,latest_observed:observed.snapshot,index_current:false};
   }
   return {generation:observed,latest_observed:observed.snapshot,index_current:true};
