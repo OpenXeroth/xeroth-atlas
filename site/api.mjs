@@ -1,7 +1,7 @@
 import {metadataFor} from "./metadata-correction.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
-import { formalNames } from "./current-formal-index.mjs";
+import { formalNames, searchableExport } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
 import {confirmedErrorImpacts} from "./error-impact.mjs";
 import {correctionsFor} from "./scientific-correction.mjs";
@@ -37,8 +37,7 @@ export async function observedExport(env) {
   };
 }
 export async function latestTheorems(env, params) {
-  const gen = await observedExport(env);
-  insist(gen, "No observed export", 503);
+  const {generation:gen,latest_observed,index_current}=await searchableExport(env,await observedExport(env));
   const name = params.get("theorem"),
     mathlib = params.get("environment");
   insist(
@@ -54,15 +53,15 @@ export async function latestTheorems(env, params) {
   return {
     snapshot: gen.snapshot,
     generated_at: gen.generated_at,
+    latest_observed,index_current,
     results: results.filter(Boolean),
   };
 }
 export async function currentFormalSearch(env,params) {
-  const gen = await observedExport(env);
-  insist(gen,"No observed export",503);
+  const {generation:gen,latest_observed,index_current}=await searchableExport(env,await observedExport(env));
   const prefix = params.get("q");
   const rows = await formalNames(env,gen.snapshot,prefix,false,31);
-  return {snapshot:gen.snapshot,generated_at:gen.generated_at,more:rows.length>30,
+  return {snapshot:gen.snapshot,latest_observed,index_current,generated_at:gen.generated_at,more:rows.length>30,
     results:rows.slice(0,30).map(([name,dir,id,status]) => ({name,id,status,environment:gen.environments.find(e=>e.dir===dir).mathlib_rev}))};
 }
 export async function checkpoint(env) {

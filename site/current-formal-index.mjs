@@ -29,6 +29,26 @@ export async function receiveFormalIndex(req,env,path) {
   return Response.json({stored:true});
 }
 
+// Keep one complete predecessor while a newly observed upstream export is indexing.
+export async function previousSearchableExport(archive, previous) {
+  if (!previous) return null;
+  if (await archive.head(manifestKey(previous.snapshot))) {
+    const {snapshot,generated_at,environments}=previous;
+    return {snapshot,generated_at,environments};
+  }
+  return previous.previous_indexed || null;
+}
+
+export async function searchableExport(env, observed) {
+  insist(observed,"No observed export",503);
+  const previous=observed.previous_indexed;
+  const archive=env.PUBLISHED_ARCHIVE || env.ARCHIVE;
+  if (previous && previous.snapshot!==observed.snapshot && !await archive.head(manifestKey(observed.snapshot))) {
+    return {generation:previous,latest_observed:observed.snapshot,index_current:false};
+  }
+  return {generation:observed,latest_observed:observed.snapshot,index_current:true};
+}
+
 function compare(a,b) {
   const left=a[Symbol.iterator](),right=b[Symbol.iterator]();
   for (;;) {

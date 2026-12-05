@@ -1071,7 +1071,7 @@ async function site(req, env, ctx) {
     const prefixForm = '<form><label>Search the current export by Lean name prefix<input name=prefix required></label><button>Search current export</button></form>';
     if (sp.has("prefix")) {
       const result = await currentFormalSearch(env,new URLSearchParams({q:sp.get("prefix")}));
-      return page("Current formal library",heading("Current formal library") + prefixForm + "<p>Exported " + esc(result.generated_at) +
+      return page("Current formal library",heading("Current formal library") + prefixForm + "<p>Exported " + esc(result.generated_at) + (result.index_current ? "" : " · A newer export is being indexed.") +
         "</p><ul>" + result.results.map(r=>"<li>"+link("/library?theorem="+url(r.name)+"&environment="+r.environment,r.name)+" · "+esc(r.status)+"</li>").join("") +
         "</ul>" + (result.more ? "<p>Showing 30 matches. Enter a longer prefix to narrow the search.</p>" : result.results.length===0 ? "<p>No matching Lean names in this export.</p>" : ""));
     }
@@ -1082,7 +1082,7 @@ async function site(req, env, ctx) {
         heading("Latest Formalpedia theorem") +
           search +
           "<p>Exported " +
-          esc(live.generated_at) +
+          esc(live.generated_at) + (live.index_current ? "" : " · A newer export is being indexed.") +
           "</p>" +
           (live.results.length
             ? live.results
