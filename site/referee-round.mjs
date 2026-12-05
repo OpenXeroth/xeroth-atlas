@@ -14,7 +14,7 @@ import { identityMode, prepareCertificates } from "./contribution-certificates.m
 import { prepareControls, scoreControls } from "./review-controls.mjs";
 import { seniorTable } from "./senior-review.mjs";
 
-const table = `CREATE TABLE IF NOT EXISTS referee_assignments (
+export const assignmentsTable = `CREATE TABLE IF NOT EXISTS referee_assignments (
   draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
   seat INTEGER NOT NULL CHECK(seat IN (0,1)), reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
   assigned_at TEXT NOT NULL, body TEXT, salt TEXT, commitment TEXT UNIQUE,
@@ -43,7 +43,7 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v4
 export async function prepareRounds(env) {
   await prepareControls(env);
   await sql(env,recusals).run();
-  await env.DB.batch([sql(env, table), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await prepareCertificates(env);
   await preparePairHolds(env);
   await prepareDraws(env);

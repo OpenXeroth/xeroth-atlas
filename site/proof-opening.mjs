@@ -1,3 +1,4 @@
+import {assignmentsTable} from "./referee-round.mjs";
 import {formalTargets} from "./formal-statement.mjs";
 import {proofSearch,checkSearch,existingNativeProof} from "./existing-proof.mjs";
 import {checkedWorked} from "./worked-instance.mjs";
@@ -8,6 +9,14 @@ import { all, canonical, first, hex, insist, sha, sql } from "./record.mjs";
 const table = `CREATE TABLE IF NOT EXISTS mission_proof_openings(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
   PRIMARY KEY(draft,revision))`;
+
+// A sealed comparison continues to point to its original opening digest.
+const needsExport = `EXISTS (SELECT 1 FROM json_each(o.body) c
+  WHERE json_extract(c.value,'$.status')='closure_unestablished'
+    AND json_type(c.value,'$.challenge_export_sha256') IS NULL)`;
+const noAssessment = `NOT EXISTS (SELECT 1 FROM referee_assignments a WHERE a.draft=d.id
+  AND a.revision=d.nonce AND a.commitment IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM assessments a WHERE a.draft=d.id AND a.proposal_sha=d.nonce)`;
 
 async function targets(proposal) {
   const expected = new Map();
@@ -23,9 +32,11 @@ async function targets(proposal) {
 export async function proofOpeningQueue(env, after=0) {
   insist(Number.isSafeInteger(after) && after>=0,"Invalid preflight cursor",400);
   await sql(env,table).run();
+  await sql(env,assignmentsTable).run();
   const rows=await all(env,`SELECT d.rowid AS cursor,d.id,d.nonce,d.proposal FROM drafts d
+    LEFT JOIN mission_proof_openings o ON o.draft=d.id AND o.revision=d.nonce
     WHERE d.rowid>? AND d.status IN ('received','review','screening')
-    AND NOT EXISTS(SELECT 1 FROM mission_proof_openings o WHERE o.draft=d.id AND o.revision=d.nonce)
+    AND (o.draft IS NULL OR (${needsExport} AND ${noAssessment}))
     AND (json_type(d.proposal,'$.formal_statement.target.formal_challenge')='object' OR
       (json_extract(d.proposal,'$.mode')='mission' AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE json_type(m.value,'$.formal_challenge')='object')))
     ORDER BY d.rowid LIMIT 17`,after);
@@ -63,7 +74,13 @@ export async function receiveOpening(env,data) {
     insist(["closed","closure_unestablished","unsupported_statement"].includes(row.status),"Invalid preflight status",409);
     const check={milestone:row.milestone,theorem:row.theorem,challenge_sha256:row.challenge_sha256,
       toolchain_image:row.toolchain_image,status:row.status};
-    if (row.status!=="unsupported_statement") {
+    if (row.status==="closure_unestablished") {
+      insist(hex(row.challenge_export_sha256) && (!target.challenge_export_sha256 || row.challenge_export_sha256===target.challenge_export_sha256),
+        "A successful export of the exact Lean declaration is required",409);
+      check.challenge_export_sha256=row.challenge_export_sha256;
+    }
+    if (row.status==="unsupported_statement" && row.reason==="challenge_not_elaborated") check.reason=row.reason;
+    if (row.status!=="unsupported_statement" || check.reason) {
       insist(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(row.build) && hex(row.result_sha256) && hex(row.candidate_sha256),
         "Missing preflight execution receipt",409);
       Object.assign(check,{build:row.build,result_sha256:row.result_sha256,candidate_sha256:row.candidate_sha256});
@@ -80,7 +97,7 @@ export async function receiveOpening(env,data) {
     if (check.worked_instance?.status==="verified" && check.fidelity_sha256) {
       const milestone=formalTargets(proposal).find(m=>m.id===row.milestone);
       const earlier=original.get(row.milestone);
-      if (!earlier) check.prior_search=await proofSearch(env,check,milestone.formal_challenge.search_names);
+      if (!earlier?.prior_search) check.prior_search=await proofSearch(env,check,milestone.formal_challenge.search_names);
       else if (earlier.prior_search) check.prior_search=earlier.prior_search;
     }
     if (row.status==="closed") {
@@ -101,6 +118,14 @@ export async function receiveOpening(env,data) {
   await sql(env,table).run();
   await sql(env,`INSERT INTO mission_proof_openings SELECT id,nonce,?,? FROM drafts
     WHERE id=? AND nonce=? AND status IN ('received','review','screening') ON CONFLICT DO NOTHING`,body,digest,data.draft,data.revision).run();
+  if (previous && previous.body!==body) {
+    await sql(env,assignmentsTable).run();
+    await sql(env,`UPDATE mission_proof_openings AS o SET body=?,digest=?
+      WHERE draft=? AND revision=? AND body=? AND ${needsExport}
+      AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=o.draft AND d.nonce=o.revision
+        AND d.status IN ('received','review','screening') AND ${noAssessment})`,
+      body,digest,data.draft,data.revision,previous.body).run();
+  }
   const stored=await first(env,"SELECT digest FROM mission_proof_openings WHERE draft=? AND revision=?",data.draft,data.revision);
   insist(stored?.digest===digest,"The preflight changed or the mission has closed",409);
   return {digest};
@@ -114,6 +139,8 @@ export async function openingForAcceptance(env,draft,proposal) {
   const checks=JSON.parse(row.body);
   for (const check of checks) {
     insist(check.status!=="closed","Standard automation already proves "+check.theorem+". Revise this proposed proving milestone.",409);
+    if (check.status==="closure_unestablished") insist(hex(check.challenge_export_sha256),
+      "The exact declaration needs a verified Lean export. A previously sealed comparison requires a fresh revision.",409);
     if (check.prior_search) {
       checkSearch(check.prior_search);
       insist(!await existingNativeProof(env,check),"Another researcher has since published a proof of this target. Link the accepted decision.",409);

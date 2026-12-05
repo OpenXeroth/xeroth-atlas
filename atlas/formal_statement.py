@@ -20,6 +20,7 @@ def verify_statement(db, result, review, acceptance):
     verify_passage(receipt)
     checks = review.get("proof_opening", {}).get("checks", [])
     if (len(checks) != 1 or checks[0]["milestone"] != "claim" or target["id"] != "claim"
+            or not checks[0].get("challenge_export_sha256")
             or not review.get("fidelity_confirmed") or not review.get("prior_search_confirmed")
             or checks[0].get("worked_instance", {}).get("status") != "verified"
             or checks[0].get("blind_readback", {}).get("status") != "read"

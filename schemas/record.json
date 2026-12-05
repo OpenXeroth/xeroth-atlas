@@ -1145,6 +1145,10 @@
                         "type": "string",
                         "pattern": "^[a-f0-9]{64}$"
                       },
+                      "challenge_export_sha256": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "candidate_sha256": {
                         "type": "string",
                         "pattern": "^[a-f0-9]{64}$"
