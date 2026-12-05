@@ -1,0 +1,16 @@
+{
+  "version": "atlas.calculator-trial/1",
+  "task_type": 40,
+  "title": "Build a calculator for rounded subgroup and pooled proportions",
+  "class_id": "rounded-pooled-counts/v1",
+  "casebook_sha256": "ea460d98d9c7560d66d7bdeb90fc72091623cbfc2aa07c27b79f534058638b61",
+  "count": 48,
+  "runtime_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:cfa73c42a0a0f75a2a9948afb52a960acf70e61ef2084879d795477f589a6fc1",
+  "contract": {
+    "entry": "One Python file under 1 MiB defining solve(case). Return a JSON-compatible result. Leave stdout to the checker.",
+    "case": "groups contains pairs [population, printed proportion string]. pooled is the printed pooled proportion. ties is up or either. Allow 2 to 100 nonempty groups, at most 100 million observations in total, and zero to six printed decimal places. Decimal trailing zeros specify the precision.",
+    "answer": "Return the inclusive [least, greatest] pooled integer count consistent with all rounded observations, or None for no solution.",
+    "example": {"groups":[[10,"0.2"],[10,"0.4"]],"pooled":"0.3","ties":"up","answer":[6,6]}
+  },
+  "acceptance": "Pass every hidden known-answer comparison in the registered environment. The assigned reviewers examine the program and its attribution. A second submission of the same program for this class receives no additional credit."
+}

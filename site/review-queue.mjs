@@ -6,7 +6,7 @@ const open = ["received", "screening", "review"];
 
 export function missionEvidence(draft) {
   return open.includes(draft.status) && !draft.proposal.gap &&
-    (draft.proposal.mode === "mission" || Boolean(draft.proposal.proof_port || draft.proposal.milestone || (draft.proposal.printed_number && !draft.proposal.code_review_version)));
+    (draft.proposal.mode === "mission" || Boolean(draft.proposal.calculator || draft.proposal.proof_port || draft.proposal.milestone || (draft.proposal.printed_number && !draft.proposal.code_review_version)));
 }
 
 export function missionReader(req, account, id) {
@@ -35,9 +35,11 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   const proofReceipt=proofs ? "(SELECT body FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");
   const calculation=calc ? "(SELECT json_object('digest',digest,'receipt',json(body),'excerpts',json(excerpts)) FROM milestone_calculation_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
+  const trials=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='calculator_trials'");
+  const trial=trials ? "(SELECT body FROM calculator_trials WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const openings=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_proof_openings'");
   const opening= openings ? "(SELECT json_object('digest',digest,'body',json(body)) FROM mission_proof_openings WHERE draft=d.id AND revision=d.nonce)" : "NULL";
-  const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,${proofReceipt} AS proof_replay,${calculation} AS calculation_replay,${opening} AS proof_opening,
+  const rows = await all(env, `SELECT d.id,d.nonce,d.status,d.proposal,${trial} AS calculator_trial,${proofReceipt} AS proof_replay,${calculation} AS calculation_replay,${opening} AS proof_opening,
       CASE WHEN ? THEN d.feedback END AS feedback,
       CASE WHEN ? THEN o.credit END AS owner_credit, CASE WHEN ? THEN o.role END AS owner_role,
       (SELECT json_group_array(json_object('verdict',json_extract(body,'$.verdict'),'commitment',commitment,
@@ -56,7 +58,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?) OR EXISTS (SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
-      AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.proof_port')='object' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
+      AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.calculator')='object' OR json_type(d.proposal,'$.proof_port')='object' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
       +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
@@ -64,6 +66,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   const next = rows.length > limit ? rows[limit-1].id : null;
   const results = rows.slice(0,limit).map(row => {
     const proposal = JSON.parse(row.proposal);
+    if(row.calculator_trial)row.calculator_trial=JSON.parse(row.calculator_trial);else delete row.calculator_trial;
     if(row.proof_opening){const opening=JSON.parse(row.proof_opening);row.proof_opening_sha=opening.digest;row.proof_opening=opening.body;}
     else delete row.proof_opening;
     if(row.calculation_replay)row.calculation_replay=JSON.parse(row.calculation_replay);
