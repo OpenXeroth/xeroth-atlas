@@ -1,3 +1,4 @@
+import {metadataFor} from "./metadata-correction.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames } from "./current-formal-index.mjs";
@@ -215,6 +216,7 @@ export async function query(env, path, params) {
         };
     }
     if(r?.record && (!sub || sub==="revisions" && rev)){
+      if(r.recorded_publication)r.metadata_corrections=await metadataFor(env,r.record,cp.archived);
       r.scientific_corrections=await correctionsFor(env,r.record.id,r.record.revision,cp.archived);
       if(r.record.content.formal_statement)r.accepted_disproof=await first(env,`SELECT v.id,v.revision,v.title
         FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision

@@ -1,0 +1,10 @@
+{
+  "version": "atlas.metadata-correction/1",
+  "task_type": 35,
+  "title": "Correct record metadata or attribution",
+  "requirements": [
+    "Identify the record revision, field and current displayed value. Give its replacement and the primary source that establishes it. Attach the verified publisher passage or the evidence file used.",
+    "Each assigned referee checks the identity of the record, the proposed value and the source. Accepted corrections remain linked to the original revision.",
+    "A later correction to the same field must identify the preceding accepted correction. Each contributor can earn at most fifty such certificates per UTC calendar month."
+  ]
+}
