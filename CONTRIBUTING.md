@@ -28,3 +28,5 @@ In the contribution desk, open **Link your GitHub account**. Enter your own GitH
 
 
 After linking your account, enter the merged pull request number and the path to your guide. Atlas checks the original commits, stores the merged text beside the attribution and shows the acceptance under **Your certificates**. A claim can cover a Markdown document under `docs/`, the root README or the contributor guide. For shared pull requests, each claim identifies the contributor's separately attributable document. Four documents per person can earn credit in a UTC merge month.
+
+Report vulnerabilities in the Atlas software through the [private security reporting route](SECURITY.md).
