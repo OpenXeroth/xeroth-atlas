@@ -135,7 +135,7 @@ function codeAssessmentFields(d) {
 }
 function fidelityFields(d,pack) {
   const checked=d.proof_opening.filter(c=>c.fidelity_sha256 && c.worked_instance?.status==="verified" && c.blind_readback?.status==="read");
-  if(!checked.length || d.round?.senior_assigned)return "";
+  if(!checked.length || d.round?.senior_assignment)return "";
   return '<fieldset><legend>Statement fidelity assessment</legend>'+link("/api/v1/task-packs/fidelity-review","Read the fidelity referee instructions")+
     hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone"><option value="">General mission review</option>'+
     checked.map(c=>'<option value="'+esc(c.milestone)+'">'+esc(c.theorem)+'</option>').join("")+'</select></label>'+
