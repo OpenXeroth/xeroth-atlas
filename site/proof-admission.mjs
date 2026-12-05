@@ -20,9 +20,9 @@ export async function receiveProof(env,data){
   const row=await first(env,"SELECT nonce,status,proposal FROM drafts WHERE id=?",data.draft);
   insist(row && row.nonce===data.revision,"Scientific draft revision changed",409);
   const f=JSON.parse(row.proposal);
-  insist(f.target && f.milestone,"Missing published mission milestone",409);
+  insist(f.target && (f.milestone || f.proof_port),"Missing published mission milestone",409);
   const prior=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",f.target.id,f.target.revision);
-  const template=prior && await challengeOf(JSON.parse(prior.body),f);
+  const template=f.proof_port || prior && await challengeOf(JSON.parse(prior.body),f);
 
   const files=filesOf(f);
   insist(files.length>0 && Array.isArray(data.results) && data.results.length===files.length &&
@@ -54,7 +54,7 @@ export async function receiveProof(env,data){
       trusted_module_sha256:r.trusted_module_sha256??null,kernels:["Lean","Nanoda"]};
   }));
   checks.sort((a,b)=>a.solution_sha256.localeCompare(b.solution_sha256));
-  const body=canonical({build:data.build,result_sha256:data.result_sha256,target:f.target,milestone:f.milestone.id,checks,
+  const body=canonical({build:data.build,result_sha256:data.result_sha256,target:f.target,...(f.proof_port ? {proof_port:f.proof_port.contribution} : {milestone:f.milestone.id}),checks,
     ...(failures.length ? {objections:failures.map(r=>({file:r.solution_sha256,verdict:r.verdict}))} : {})});
   const digest=await sha(body);
   await sql(env,table).run();

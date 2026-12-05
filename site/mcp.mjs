@@ -3,6 +3,7 @@ import {auditPack} from "./random-audit.mjs";
 import {challengePack} from "./scientific-challenge.mjs";
 import {responsePack} from "./author-response.mjs";
 import {metadataPack} from "./metadata-correction.mjs";
+import {portPack} from "./contributor-proof-port.mjs";
 import {disproofPack} from "./target-disproof.mjs";
 import {blindContributorPack} from "./blind-contributor.mjs";
 import {statementPack} from "./formal-statement.mjs";
@@ -238,6 +239,9 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_metadata_correction_pack",{description:"Get the requirements for correcting attribution and record metadata.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await metadataPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("get_proof_port_pack",{description:"Read the accepted-proof port requirements and supported environment.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await portPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_target_disproof_pack",{description:"Get the requirements for disproving an accepted arithmetic statement.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await disproofPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

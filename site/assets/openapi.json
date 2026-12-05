@@ -2265,6 +2265,7 @@
         }
       }
     },
+    "/api/v1/task-packs/proof-port": {"get":{"summary":"Get the accepted-proof port requirements","responses":{"200":{"description":"Task 13 requirements"}}}},
     "/api/v1/task-packs/target-disproof": {
       "get": {
         "summary": "Read the requirements for task 11",

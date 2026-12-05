@@ -4,6 +4,7 @@ import {auditPack,currentAudit,publishAudits} from "./random-audit.mjs";
 import {challengePack,challengeSource} from "./scientific-challenge.mjs";
 import {myExchanges,responsePack,questionState} from "./author-response.mjs";
 import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
+import {portPack} from "./contributor-proof-port.mjs";
 import {disproofPack} from "./target-disproof.mjs";
 import {publishBlindReadings} from "./blind-reading-publication.mjs";
 import {blindContributorPack,blindWork} from "./blind-contributor.mjs";
@@ -444,6 +445,7 @@ async function site(req, env, ctx) {
       (data.before?link("/author-correspondence?before="+data.before,"Earlier exchanges"):""),200,headers);
   }
   if(p==="/api/v1/task-packs/metadata-correction" && ["GET","HEAD"].includes(req.method))return json(await metadataPack());
+  if(p==="/api/v1/task-packs/proof-port" && ["GET","HEAD"].includes(req.method))return json(await portPack());
   if(p==="/api/v1/task-packs/target-disproof" && ["GET","HEAD"].includes(req.method))return json(await disproofPack());
   if(p==="/api/v1/task-packs/formal-statement" && ["GET","HEAD"].includes(req.method))return json(await statementPack());
   if(p==="/api/v1/task-packs/fidelity-review" && ["GET","HEAD"].includes(req.method))return json(await missionReviewPack(7));
@@ -1418,6 +1420,9 @@ async function site(req, env, ctx) {
               dl({current_value:metadata.value})+hidden("metadata_field",metadata.key)+hidden("metadata_before",metadata.value)+hidden("metadata_previous",metadata.previous)+hidden("metadata_pack",(await metadataPack()).sha256)+
               field("metadata_evidence_sha256","SHA-256 of supporting evidence, if attaching multiple files",false,old.metadata_correction?.evidence_sha256||"",false)+
               field("metadata_value","Corrected value",false,old.metadata_correction?.value||"",false)+field("metadata_reason","How does the cited primary source establish the correction?",true,old.metadata_correction?.reason||"",false) : "")+
+            (r?.content?.milestone?.pack?.body?.fixed_theorem?.profile==="standard" ? '<details'+(sp.get("task_type")==="13" || old.proof_port?' open':'')+'><summary>Port this proof to Lean 4.36.0</summary><label><input type="radio" name="task_type" value="13"'+(old.proof_port || sp.get("task_type")==="13"?' checked':'')+'> Submit a port of the earlier proof</label>'+
+              link("/api/v1/task-packs/proof-port","Read the proof port requirements")+hidden("port_pack_sha256",(await portPack()).sha256)+
+              '<label>Original proof<select name="original_proof_sha256">'+r.content.artifacts.filter(a=>a.purpose==="proof").map(a=>'<option value="'+esc(a.sha256)+'">'+esc(a.sha256)+'</option>').join('')+'</select></label><p>Attach your Lean source and describe the port under method. Credit the original proof author.</p></details>' : "")+
             (r?.content?.formal_statement ? '<details'+(old.target_disproof || sp.get("task_type")==="11"?' open':'')+'><summary>Submit a counterexample</summary><label><input type="radio" name="task_type" value="11"'+(old.target_disproof || sp.get("task_type")==="11"?' checked':'')+'> Disprove this fixed statement</label>'+
               pre(r.content.formal_statement.target.formal_challenge.source)+link("/api/v1/task-packs/target-disproof","Read the disproof requirements")+
               hidden("disproof_pack_sha256",(await disproofPack()).sha256)+field("counterexample_values","Integer inputs in declaration order",false,old.target_disproof?.target.formal_challenge.worked_values.join(",")||"",false)+
@@ -1432,7 +1437,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
