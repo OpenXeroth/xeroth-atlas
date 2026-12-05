@@ -1,3 +1,4 @@
+import {prepareExchanges} from "./author-response.mjs";
 import {accrueCodeReview} from "./calculation-review.mjs";
 import {accrueMissionReview} from "./mission-review.mjs";
 import {codeStore,missionStore,prepareServiceCredits} from "./review-service-store.mjs";
@@ -42,6 +43,7 @@ const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v4
 
 export async function prepareRounds(env) {
   await prepareControls(env);
+  await prepareExchanges(env);
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await prepareCertificates(env);
@@ -68,6 +70,7 @@ export async function drawRounds(env, draft = null) {
         JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
         JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=d.field
         WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner AND ${noPairHold("d.owner","a.id")}
+        AND NOT EXISTS(SELECT 1 FROM author_exchanges x WHERE x.id=json_extract(d.proposal,'$.author_response.exchange') AND x.recipient=a.id)
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce AND c.field<>f.field)

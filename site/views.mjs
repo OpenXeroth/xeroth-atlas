@@ -453,6 +453,9 @@ export function showRecord(v) {
       dl({assumptions:c.blind_contributor_reading.report.assumptions,conclusion:c.blind_contributor_reading.report.conclusion,limits:c.blind_contributor_reading.report.limits})+
       link("/records/"+url(c.blind_contributor_reading.review.id)+"/revisions/"+c.blind_contributor_reading.review.revision,"Open the fidelity assessment that used this reading") : "")+
     (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
+    (v.author_responses?.length ? "<h2>Replies to this report</h2><ul>"+v.author_responses.map(x=>"<li>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+"</li>").join("")+"</ul>" : "")+
+    (c.author_response ? "<h2>Published exchange with the author</h2>"+dl({question:c.author_response.question,respondent:c.author_response.respondent,reply:c.author_response.reply,permission:"The author released this wording and public credit."})+
+      link("/records/"+url(c.author_response.report.id)+"/revisions/"+c.author_response.report.revision,"Open the confirmed report") : "")+
     (c.metadata_correction ? "<h2>Accepted metadata correction</h2>"+dl({field:c.metadata_correction.field,previous:c.metadata_correction.before,corrected:c.metadata_correction.value,evidence:c.metadata_correction.reason})+
       link("/records/"+url(c.metadata_correction.target.id)+"/revisions/"+c.metadata_correction.target.revision,"Open the corrected record") : "")+
     (v.metadata_corrections?.length ? "<h2>Reviewed changes to the displayed metadata</h2><ul>"+v.metadata_corrections.map(m=>"<li>"+esc(m.before)+" → "+esc(m.value)+" · "+link("/records/"+url(m.id)+"/revisions/"+m.revision,"Read the correction")+"</li>").join("")+"</ul>" : "")+
@@ -464,6 +467,7 @@ export function showRecord(v) {
     " · " +
     link(hist.replace(/(\?|$)/, ".md$1"), "Markdown brief") +
     " · " +
+    (c.error_report ? link("/author-correspondence?record="+url(r.id)+"&revision="+r.revision,"Contact the original Atlas author")+" · " : "")+
     (c.error_report ? link("/contribute?task_type=20&record="+url(r.id)+"&revision="+r.revision,"Write a corrected statement")+" · " : "")+
     (c.measurement ? "<h2>Independent measurement</h2><p>"+esc(c.measurement.quantity)+" · "+esc(c.measurement.outcome.replaceAll("_"," "))+"</p><p>Prediction "+esc(c.measurement.prediction)+" · reported interval ["+esc(c.measurement.low)+", "+esc(c.measurement.high)+"] "+esc(c.measurement.unit)+"</p><p>"+esc(c.measurement.uncertainty)+"</p><p>"+esc(c.measurement.regime)+"</p>"+link(c.measurement.dataset,"External data, "+c.measurement.version)+" · "+link(c.measurement.report,"Published measurement")+"<p>"+esc(c.measurement.independence)+"</p>" : "")+
     link("/contribute?task_type=16&record="+url(r.id)+"&revision="+url(r.revision),"Compare with independent measured data")+" · "+

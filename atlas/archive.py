@@ -15,6 +15,7 @@ from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
 from .target_disproof import verify_disproof
+from .author_response import verify_response
 from .metadata_correction import verify_metadata
 from .referee_service import verify_referee_service
 from .measurement import verify_measurement
@@ -398,7 +399,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -492,6 +493,10 @@ def restore(store, path, release=None):
                     opening = round_.get("proof_opening")
                     if ("formal_statement" in result) != ("formal_statement_sha256" in acceptance):
                         raise ValueError("Statement entitlement differs from its scientific record")
+                    if ("author_response" in result) != ("author_response_sha256" in acceptance) or ("author_response" in result) != ("response_reviews" in round_):
+                        raise ValueError("Exchange, entitlement and referees must agree")
+                    if "author_response" in result:
+                        verify_response(db, result, round_, acceptance)
                     if ("metadata_correction" in result) != ("metadata_correction_sha256" in acceptance) or ("metadata_correction" in result)!=("metadata_reviews" in round_):
                         raise ValueError("Metadata correction is missing its review or entitlement")
                     if "metadata_correction" in result:
@@ -530,6 +535,8 @@ def restore(store, path, release=None):
                         raise ValueError("Error report is missing its acceptance or reviewed evidence")
                     if "error_report" in result:
                         verify_error_report(db, result, round_, acceptance, records, store)
+                        db.execute("CREATE TEMP TABLE IF NOT EXISTS confirmed_report_revisions(id TEXT,revision TEXT,PRIMARY KEY(id,revision))")
+                        db.execute("INSERT INTO confirmed_report_revisions VALUES(?,?)",(acceptance["result"]["id"],acceptance["result"]["revision"]))
                     if ("prior_work" in result)!=("prior_work_sha256" in acceptance):
                         raise ValueError("Prior-work evidence and manifest differ")
                     if "prior_work" in result:

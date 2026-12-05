@@ -1,3 +1,4 @@
+import {responsePack} from "./author-response.mjs";
 import {metadataPack} from "./metadata-correction.mjs";
 import {disproofPack} from "./target-disproof.mjs";
 import {blindContributorPack} from "./blind-contributor.mjs";
@@ -228,6 +229,9 @@ export async function mcp(req, env) {
   server.registerTool("get_senior_review_pack",{description:"Get task 27 for independently resolving a split scientific review.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await seniorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_blind_reading_pack",{description:"Read task 6 instructions for translating an anonymous Lean declaration.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await blindContributorPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("get_author_response_pack",{description:"Requirements for recording an authorised reply to a confirmed error.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await responsePack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_metadata_correction_pack",{description:"Get the requirements for correcting attribution and record metadata.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await metadataPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

@@ -1,3 +1,4 @@
+import {myExchanges,responsePack,questionState} from "./author-response.mjs";
 import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
 import {disproofPack} from "./target-disproof.mjs";
 import {publishBlindReadings} from "./blind-reading-publication.mjs";
@@ -394,6 +395,29 @@ async function site(req, env, ctx) {
       form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
       form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
   }
+  if(p==="/api/v1/task-packs/author-response" && ["GET","HEAD"].includes(req.method))return json(await responsePack());
+  if(["/author-correspondence","/api/v1/desk/author-correspondence"].includes(p)){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    const a=await account(req,env);
+    if(!a && p==="/author-correspondence")return page("Author correspondence",login(env));
+    insist(a && !a.agentTarget,"Sign in to read your correspondence",403);
+    const data=await myExchanges(env,a,sp.get("before"));
+    const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
+    if(p.startsWith("/api/"))return json(data,200,headers);
+    const pin=sp.get("record"),revision=sp.get("revision");
+    const state=pin && revision ? await questionState(env,a,pin,revision) : null;
+    return page("Author correspondence",heading("Author correspondence")+
+      (state==="author" ? "<p>You are the author of the original Atlas work. Questions addressed to you appear below.</p>" : state==="asked" ? "<p>You have already contacted the author about this report.</p>" : "")+
+      (state==="available" ? form("ask-record-author",hidden("target",pin)+hidden("revision",revision)+
+        field("question","Question for the original Atlas author",true)+
+        '<label><input type=checkbox name=share value=yes required> I agree to publication of this question if the author releases the reply.</label>',"Send question to the author’s Atlas inbox") : "")+
+      data.results.map(r=>"<article>"+link("/records/"+url(r.report)+"/revisions/"+r.revision,"Confirmed error report")+"<blockquote>"+esc(r.question)+"</blockquote>"+
+        (r.reply ? "<p>"+esc(r.reply)+"</p><p>"+(r.consent==="publish"?"Author permits publication":"Private response")+"</p>" : "<p>Awaiting the author’s reply.</p>")+
+        (r.can_reply && !r.reply ? form("answer-record-author",hidden("exchange",r.id)+field("reply","Your reply",true)+
+         '<label>Permission<select name=consent required><option value="">Choose who can read this</option><option value=private>Keep between the correspondents</option><option value=publish>Publish my exact reply and public credit with the question</option></select></label>',"Record reply") : "")+
+        (!r.can_reply && r.consent==="publish" && !r.publication ? link("/contribute?"+new URLSearchParams({task_type:"21",record:r.report,revision:r.revision,exchange:r.id}),"Submit this exchange for review") : "")+"</article>").join("")+
+      (data.before?link("/author-correspondence?before="+data.before,"Earlier exchanges"):""),200,headers);
+  }
   if(p==="/api/v1/task-packs/metadata-correction" && ["GET","HEAD"].includes(req.method))return json(await metadataPack());
   if(p==="/api/v1/task-packs/target-disproof" && ["GET","HEAD"].includes(req.method))return json(await disproofPack());
   if(p==="/api/v1/task-packs/formal-statement" && ["GET","HEAD"].includes(req.method))return json(await statementPack());
@@ -449,6 +473,7 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
+    if(["ask-record-author","answer-record-author"].includes(name))return new Response(null,{status:303,headers:{location:"/author-correspondence","cache-control":"private,no-store"}});
     if(name==="draw-blind-reading" || name==="submit-blind-reading"){
       const message=name==="draw-blind-reading" && !data.assignment ? "No eligible declaration is available." : data.digest ? "Your reading is sealed for comparison." : data.returned ? "Assignment returned." : "";
       if(!message)return new Response(null,{status:303,headers:{location:"/blind-reading","cache-control":"no-store"}});
@@ -1332,6 +1357,9 @@ async function site(req, env, ctx) {
               '<p>In the finding above, use one paragraph per line. For each paragraph, give the source field and an exact extract on the corresponding line below. Separate the field and extract with |.</p>'+
               '<details><summary>Read the source revision</summary>'+pre(Object.fromEntries((await explanationPack()).body.fields.filter(key=>typeof r.content[key]==="string").map(key=>[key,r.content[key]])))+'</details>'+
               field("explanation_sources","Source field and extract for each paragraph",true,old.explanation?.anchors.map(a=>a.field+" | "+a.quote).join("\n")||"",false)+'</details>' : "")+
+            (r?.content.error_report && (old.author_response || sp.get("task_type")==="21") ? '<label><input type="radio" name="task_type" value="21" checked> Record the author’s response</label>'+
+              hidden("exchange",old.author_response?.exchange||sp.get("exchange")||"")+hidden("response_pack",(await responsePack()).sha256)+
+              link("/author-correspondence","Read the exact question and authorised response") : "")+
             (metadata ? "<h2>Correct metadata or attribution</h2>"+'<label><input type="radio" name="task_type" value="35" checked> Correct '+esc(metadata.label)+'</label>'+
               dl({current_value:metadata.value})+hidden("metadata_field",metadata.key)+hidden("metadata_before",metadata.value)+hidden("metadata_previous",metadata.previous)+hidden("metadata_pack",(await metadataPack()).sha256)+
               field("metadata_evidence_sha256","SHA-256 of supporting evidence, if attaching multiple files",false,old.metadata_correction?.evidence_sha256||"",false)+
@@ -1350,7 +1378,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!metadata && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!metadata && !old.author_response && sp.get("task_type")!=="21" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1463,7 +1491,7 @@ async function site(req, env, ctx) {
       return page(
         "Review desk",
         login(env) +
-          "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
+          link("/author-correspondence","Your author correspondence")+"<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
     if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
@@ -1549,6 +1577,8 @@ async function site(req, env, ctx) {
                       (a.role==="reviewer" && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
                       (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
                       (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
+                      (a.role==="reviewer" && d.proposal.author_response ? hidden("response_sha256",d.proposal.author_response.sha256)+dl(d.proposal.author_response)+
+                        field("response_comparison","Check the wording, author’s recorded role and release permission",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.metadata_correction ? hidden("metadata_sha256",d.proposal.metadata_correction.sha256)+
                         dl({field:d.proposal.metadata_correction.field,before:d.proposal.metadata_correction.before,proposed:d.proposal.metadata_correction.value})+
                         field("metadata_comparison","Compare the current value and the proposed correction",true,"",false)+field("metadata_source_check","Identify the primary source evidence you checked",true,"",false) : "")+
