@@ -52,7 +52,8 @@ test("the public archive admits an investigation port and exactly one kind of re
   const kind=schema.allOf.find(rule=>rule.if?.properties?.kind?.const==="investigation");
   assert(kind.then.properties.content.propertyNames.enum.includes("proof_port"));
   const ajv=new Ajv({strict:false});formats(ajv);
-  const check=ajv.compile(schema.properties.content.properties.referee_round.properties.kernel_replay);
+  ajv.addSchema(schema);
+  const check=ajv.compile({$ref:schema.$id+"#/properties/content/properties/referee_round/properties/kernel_replay"});
   const {state,...receipt}=port.receipt;
   const replay={build:"00000000-0000-4000-a000-000000000000",target:{id:"earlier",revision:"b".repeat(64)},result_sha256:"e".repeat(64),checks:[receipt]};
   assert(check({...replay,proof_port:"a".repeat(64)}),JSON.stringify(check.errors));

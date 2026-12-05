@@ -149,6 +149,24 @@ export function workedConclusions(checks) {
     return "<p><strong>"+esc(c.theorem)+"</strong>"+(input ? " at ("+esc(input)+")" : "")+". "+outcome+"</p>";
   }).join("");
 }
+function proofReferences(checks = []) {
+  const rendered = checks.filter(check => check.direct_references).map(check => {
+    function names(group) {
+      const listed = group.names.map(name => "<code>" + esc(name) + "</code>").join(", ");
+      if (group.omitted) return (listed ? listed + ". " : "") + esc(group.omitted) + (group.omitted === 1 ? " further name omitted." : " further names omitted.");
+      return listed || "None";
+    }
+    if (check.direct_references.status === "unavailable") {
+      return "<h3>" + esc(check.theorem) + "</h3><p>The kernels checked the proof. Its direct references could not be read.</p>";
+    }
+    const {statement_definitions, proof_theorems} = check.direct_references;
+    return "<h3>" + esc(check.theorem) + "</h3><dl><dt>Definitions in the fixed statement</dt><dd>" +
+      names(statement_definitions) + "</dd><dt>Theorems used directly in the submitted proof</dt><dd>" +
+      names(proof_theorems) + "</dd></dl><p>Submitted proof SHA-256 <code>" + esc(check.solution_sha256) + "</code></p>";
+  });
+  return rendered.length ? "<h2>Direct Lean references</h2>" + rendered.join("") : "";
+}
+
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -194,6 +212,7 @@ export function showRecord(v) {
     mathText(c.body) +
     "</p>" +
     workedConclusions(c.referee_round?.proof_opening?.checks) +
+    proofReferences(c.referee_round?.kernel_replay?.checks) +
     (authors.length
       ? "<p>" +
         authors

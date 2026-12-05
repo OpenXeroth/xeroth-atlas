@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {receiveProof,requiredProof} from "./proof-admission.mjs";
+import {showRecord} from "./views.mjs";
 import receipt from "../examples/benford-replay/receipt.json" with {type:"json"};
 
 test("only the pinned mission, exact files and two expected kernels can clear a proof revision",async()=>{
@@ -17,6 +18,26 @@ test("only the pinned mission, exact files and two expected kernels can clear a 
  await assert.rejects(requiredProof(env,makeDraft("good"),f),{status:409});
  for(const change of [{solution_sha256:"0".repeat(64)},{challenge_sha256:"0".repeat(64)},{kernels:["Lean"]},{toolchain_image:"unversioned"}])
    await assert.rejects(receiveProof(env,{...payload,results:[{...receipt,...change}]}),{status:409});
+ const references = {schema:"atlas.direct-lean-references/1",
+   statement_definitions:{names:["Atlas.pairCount"],omitted:0},
+   proof_theorems:{names:["Atlas.marginal"],omitted:1}};
+ for (const invalid of [null, {...references,schema:"unknown"}, {...references,extra:true},
+   {...references,statement_definitions:{names:["b","a"],omitted:0}},
+   {...references,proof_theorems:{names:["a","a"],omitted:0}},
+   {...references,proof_theorems:{names:["a"],omitted:-1}}]) {
+   await assert.rejects(receiveProof(env,{...payload,results:[{...receipt,direct_references:invalid}]}),{status:409});
+ }
+ const newer = "newer";
+ db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(newer,nonce,JSON.stringify(f));
+ await receiveProof(env,{...payload,draft:newer,results:[{...receipt,direct_references:references}]});
+ const replay = await requiredProof(env,makeDraft(newer),f);
+ assert.deepEqual(replay.checks[0].direct_references,references);
+ const view = showRecord({observations:[],record:{id:target.id,revision:target.revision,kind:"review_decision",
+   content:{title:"Decision",body:"Checked",authors:[],contributors:[],relations:[],sources:[],artifacts:[],supersedes:[],
+     referee_round:{kernel_replay:replay}}}});
+ assert.match(view,/Definitions in the fixed statement[\s\S]*Atlas.pairCount/);
+ assert.match(view,/Theorems used directly in the submitted proof[\s\S]*Atlas.marginal/);
+ assert.match(view,/1 further name omitted/);
  assert.deepEqual(await receiveProof(env,payload),await receiveProof(env,payload));
  assert.equal((await requiredProof(env,makeDraft("good"),f)).checks[0].solution_sha256,receipt.solution_sha256);
  await assert.rejects(receiveProof(env,{...payload,result_sha256:"0".repeat(64)}),{status:409});

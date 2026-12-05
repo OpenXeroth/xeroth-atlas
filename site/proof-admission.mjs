@@ -15,6 +15,21 @@ const table=`CREATE TABLE IF NOT EXISTS milestone_proof_receipts(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
   PRIMARY KEY(draft,revision))`;
 const filesOf=f=>(f.artifacts||[]).filter(a=>a.purpose==="proof").map(a=>a.sha256).sort();
+function directReferences(value) {
+  if (value?.schema === "atlas.direct-lean-references/1" && value.status === "unavailable" &&
+      Object.keys(value).length === 2) return value;
+  const fields = ["proof_theorems", "schema", "statement_definitions"];
+  insist(value && canonical(Object.keys(value).sort()) === canonical(fields) &&
+    value.schema === "atlas.direct-lean-references/1", "Unknown Lean reference evidence", 409);
+  for (const group of [value.statement_definitions, value.proof_theorems]) {
+    insist(group && canonical(Object.keys(group).sort()) === canonical(["names", "omitted"]) &&
+      Number.isSafeInteger(group.omitted) && group.omitted >= 0 && Array.isArray(group.names) &&
+      group.names.length <= 64 && group.names.every((name, i, all) =>
+        typeof name === "string" && name.length <= 240 && /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(name) &&
+        name.trim() === name && (!i || all[i - 1] < name)), "Invalid direct Lean references", 409);
+  }
+  return value;
+}
 export async function receiveProof(env,data){
   insist(typeof data.draft==="string" && hex(data.revision),"Invalid draft revision");
   const row=await first(env,"SELECT nonce,status,proposal FROM drafts WHERE id=?",data.draft);
@@ -49,7 +64,8 @@ export async function receiveProof(env,data){
         Object.assign(automation,{source:a.source,solution_sha256:a.solution_sha256,solution_export_sha256:a.solution_export_sha256});
       }
     }
-    return {...(automation ? {automation} : {}),theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
+    return {...(Object.hasOwn(r,"direct_references") ? {direct_references:directReferences(r.direct_references)} : {}),
+      ...(automation ? {automation} : {}),theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
       solution_export_sha256:r.solution_export_sha256,challenge_export_sha256:r.challenge_export_sha256,config_sha256:r.config_sha256,
       trusted_module_sha256:r.trusted_module_sha256??null,kernels:["Lean","Nanoda"]};
   }));
