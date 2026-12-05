@@ -449,6 +449,8 @@ export function showRecord(v) {
       "sealed assessment":c.reading_review.assessment})+
       link(c.sources[0].url,"Open the reviewed paper")+" · "+
       link("/api/v1/task-packs/reading-review?task_type="+c.reading_review.task_type,"Read the referee instructions") : "")+
+    (c.merged_document ? "<h2>Merged documentation</h2>"+link("https://github.com/OpenXeroth/xeroth-atlas/pull/"+c.merged_document.pull,"Open the merged pull request")+" · "+
+      link("https://github.com/OpenXeroth/xeroth-atlas/blob/"+c.merged_document.merge+"/"+c.merged_document.path,"Read the merged document")+dl({github_account_id:c.merged_document.github_id,git_blob:c.merged_document.blob,sha256:c.merged_document.sha256}) : "")+
     (c.random_audit ? "<h2>Independent scientific audit</h2>"+dl({result:c.random_audit.outcome,evidence:c.random_audit.evidence,check:c.random_audit.method,finding:c.random_audit.finding,limits:c.random_audit.limits})+
       link("/records/"+url(c.random_audit.target.id)+"/revisions/"+c.random_audit.target.revision,"Open the audited record")+" · "+link("/api/v1/certificates/"+c.random_audit.subject+"/manifest.json","Read its acceptance")+
       (c.random_audit.outcome==="challenge_warranted" ? " · "+link("/contribute?task_type=33&record="+url(c.random_audit.target.id)+"&revision="+c.random_audit.target.revision,"Challenge the original acceptance") : "") : "")+

@@ -46,7 +46,7 @@ async function prepare(env){
     github_id INTEGER NOT NULL,login TEXT NOT NULL,message TEXT NOT NULL,expires INTEGER NOT NULL)`).run();
 }
 async function github(path){
-  const r=await fetch("https://api.github.com"+path,{headers:{"accept":"application/vnd.github+json","user-agent":"Xeroth Atlas contributor desk"},redirect:"error",signal:AbortSignal.timeout(10000)});
+  const r=await fetch("https://api.github.com"+path,{headers:{"accept":"application/vnd.github+json","user-agent":"Xeroth Atlas contributor desk"},redirect:"manual",signal:AbortSignal.timeout(10000)});
   insist(r.ok,r.status===404?"GitHub account not found":"GitHub could not verify this account. Try again later.",r.status===404?422:503);
   return r.json();
 }

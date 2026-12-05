@@ -2294,6 +2294,7 @@
         }
       }
     },
+    "/api/v1/task-packs/merged-document": {"get":{"summary":"Read the merged documentation credit requirements","responses":{"200":{"description":"Merged documentation requirements"}}}},
     "/api/v1/task-packs/random-audit": {
       "get": {
         "summary": "Read the scientific audit and sampling requirements",

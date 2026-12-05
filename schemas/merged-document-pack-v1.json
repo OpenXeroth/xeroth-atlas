@@ -1,0 +1,10 @@
+{
+  "version":"atlas.merged-document/1",
+  "task_type":41,
+  "title":"Claim a merged Atlas guide",
+  "requirements":[
+    "Link your personal Atlas account to your GitHub account, then supply the merged Atlas pull request number and document path.",
+    "Atlas verifies the merged documentation on main and the commits affecting the claimed file. Coauthored changes to the same file need separately established attribution. Distinct documents in a shared pull request can be credited separately.",
+    "The acceptance identifies the merged Git blob, the archived document and the contributing commits. The monthly limit is four documents per linked person, using the UTC month of merge."
+  ]
+}

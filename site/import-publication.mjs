@@ -58,7 +58,7 @@ export function allowedText(purpose, text) {
   else if (purpose === "explanation")
     insist(
       !/^\s*\{/.test(text) &&
-        !(text.match(/^.{0,200},.{0,200},.{0,200}$/gm)?.length >= 4),
+        !looksTabular(text),
       "Unsupported structured attachment",
     );
   else
@@ -136,4 +136,16 @@ export async function internalPublication(req, env) {
   );
   await flush(env);
   return { publication: id };
+}
+
+
+function looksTabular(text){
+  let run=0, previous=0;
+  for(const line of text.split(/\r?\n/)){
+    const columns=line.length<=600 && line.includes(",") ? [...line.matchAll(/(?:^|,)(?:"(?:[^"]|"")*"|[^",]*)/g)].length : 0;
+    run=columns>=3 && columns===previous ? run+1 : 1;
+    previous=columns;
+    if(columns>=3 && run>=4)return true;
+  }
+  return false;
 }
