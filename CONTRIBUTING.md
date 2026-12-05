@@ -20,3 +20,8 @@ To record one claim from a paper, select **Record one claim from a paper** on th
 When a value appears only in a figure or a symbol has no stated definition, record the limit on the reading. Identify the precise quantity or symbol, the source location, the material searched and what still cannot be inferred. Supply the original caption or passage receipt. Referees inspect the figure or repeat the definition search and compare earlier accepted gaps for that paper. [Record a reading gap](https://atlas.xeroth.ai/contribute?record=new&task_type=2) · [Task pack](https://atlas.xeroth.ai/api/v1/task-packs/reading-gap)
 
 A referee assigned a formal mission can record a task 7 fidelity assessment in the review desk. Select the checked theorem and compare the assumptions, quantifiers and conclusion with the original passage and the blind reading. Complete the mission checks and seal the verdict. The fidelity receipt identifies the declaration, passage and blind reading. A correct rejection can earn a service certificate. The submitter’s scientific decision is recorded separately.
+
+
+## Linking a GitHub account
+
+In the contribution desk, open **Link your GitHub account**. Enter your own GitHub username. Download the challenge and sign it on your computer using an Ed25519 SSH key registered on that GitHub account. Paste the resulting OpenSSH signature into Atlas within 15 minutes. The page shows the exact command and filename. Atlas checks the signature, the public key GitHub lists and the stable numeric account ID. Your private key stays on your computer. Linking an account establishes its identity for later contribution claims.

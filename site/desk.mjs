@@ -1,3 +1,4 @@
+import {beginGitHub,finishGitHub} from "./github-account.mjs";
 import {drawAudit,submitAudit} from "./random-audit.mjs";
 import {recordedDecision} from "./science-decision.mjs";
 import {prepareChallenge,checkChallenge,upholdChallenge} from "./scientific-challenge.mjs";
@@ -375,6 +376,8 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
+  if(path==="start-github-link")return {data:await beginGitHub(env,a,d)};
+  if(path==="finish-github-link")return {data:await finishGitHub(env,a,d)};
   if(path==="draw-scientific-audit")return {data:await drawAudit(env,a,d)};
   if(path==="submit-scientific-audit"){const data=await submitAudit(env,a,d);ctx.waitUntil(flush(env));return {data};}
   if(path==="ask-record-author")return {data:await askAuthor(env,a,d)};
