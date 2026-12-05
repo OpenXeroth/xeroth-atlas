@@ -4,6 +4,10 @@ The public Worker reads the scientific record from SQLite and serves the R2 arch
 
 The editorial browser at `/review-desk` shows up to 24 submissions per page. Its next link continues through the same account’s assignments. Authenticated readers of `/api/v1/desk/queue` follow the response’s `next` value as `after` until it is null. Each request accepts a `limit` of 1 to 50 and requires the original desk credential. The hosted scout, proposal advice and milestone jobs use this interface.
 
+## Publisher passage signing
+
+The contribution desk reads the Ed25519 signing identity from the Worker secret `PUBLISHER_SOURCE_KEY`. It contains a JSON object with `id` (SHA-256 of the SPKI public key) and `pkcs8` (base64 DER private key). Production key material is held in GCP Secret Manager under `atlas-publisher-source-signing-v1`. Recovery requires the matching public entry in `schemas/source-authorities.json`. Preserve older public keys when rotating so archived passages remain verifiable. The staging bucket holds the first accepted archive digest per version under `source-admission/versions/`.
+
 ## Import public mathematics
 
 ```sh
