@@ -14,6 +14,10 @@ def verify_metadata(db, result, review, acceptance):
     if not row:
         raise ValueError("The corrected original revision is missing")
     fields = json.loads(row[0])["content"]
+    limits = {"title": 180, "author": 240, "contributor": 240, "locator": 500}
+    if (m["field"] not in limits or type(m["index"]) is not int or m["index"] < 0
+            or not 0 < len(m["value"].encode("utf-16-le")) // 2 <= limits[m["field"]]):
+        raise ValueError("The selected field or its replacement is invalid")
     if m["field"] == "title":
         if m["index"] != 0:
             raise ValueError("A title has only one value")

@@ -23,16 +23,19 @@ export function metadataFields(content){
 
 export async function metadataFor(env,pin,checkpoint){
   // The public reader reads only the archived prefix, including on a recovered writer.
-  const rows=await all(env,`SELECT r.id,r.revision,json_extract(r.body,'$.content.metadata_correction') AS body
+  const rows=await all(env,`WITH corrections AS (
+    SELECT r.id,r.revision,r.seq,json_extract(r.body,'$.content.metadata_correction') AS body
     FROM relations e JOIN revisions r ON r.id=e.id AND r.revision=e.revision JOIN publications p ON p.seq=r.seq
     WHERE e.target=? AND e.consumed=? AND e.type='corrects' AND p.archived=1 AND r.seq<=?
-    AND json_type(r.body,'$.content.metadata_correction')='object' ORDER BY r.seq DESC`,pin.id,pin.revision,checkpoint);
-  const latest=new Map();
-  for(const row of rows){
-    const m=JSON.parse(row.body),key=m.field+"."+m.index;
-    if(!latest.has(key))latest.set(key,{id:row.id,revision:row.revision,field:m.field,index:m.index,before:m.before,value:m.value});
-  }
-  return [...latest.values()];
+    AND json_type(r.body,'$.content.metadata_correction')='object'
+  ), ranked AS (
+    SELECT *,row_number() OVER (PARTITION BY json_extract(body,'$.field'),json_extract(body,'$.index') ORDER BY seq DESC) AS rank
+    FROM corrections
+  ) SELECT id,revision,body FROM ranked WHERE rank=1 ORDER BY seq DESC`,pin.id,pin.revision,checkpoint);
+  return rows.map(row=>{
+    const {field,index,before,value}=JSON.parse(row.body);
+    return {id:row.id,revision:row.revision,field,index,before,value};
+  });
 }
 
 export function correctedMetadata(content,corrections){
