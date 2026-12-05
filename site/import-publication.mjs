@@ -31,7 +31,7 @@ export function allowedText(purpose, text) {
   );
   if (purpose === "checker_receipt") {
     const parsed = JSON.parse(text);
-    if (parsed.checker==="atlas.source-passage/1") return checkSourcePassage(parsed);
+    if (["atlas.source-passage/1","atlas.source-passage/2"].includes(parsed.checker)) return checkSourcePassage(parsed);
     if (parsed.checker===numericalChecker) return checkNumericalArtifact(parsed);
     if (parsed.checker === "xeroth-atlas-kernel/1") {
       insist(validators.replayReceipt(parsed), "Invalid replay receipt");

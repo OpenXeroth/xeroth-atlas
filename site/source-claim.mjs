@@ -1,6 +1,7 @@
 import {listPaperReadings} from "./paper-readings.mjs";
 import pack from "../schemas/source-claim-pack-v1.json" with {type:"json"};
 import {canonical,first,insist,sha,sql,words} from "./record.mjs";
+import {verifiedSource} from "./source-authority.mjs";
 import {passageSources} from "./source-passage.mjs";
 export async function sourceClaimPack(){
   return {body:pack,sha256:await sha(canonical(pack))};
@@ -8,7 +9,7 @@ export async function sourceClaimPack(){
 export async function sourceClaim(env,form,fields){
   if(form.task_type!=="1")return null;
   insist(!form.milestone && fields.mode==="investigation","A source claim requires its own contribution",422);
-  const receipt=fields.source_passage, paper=passageSources[receipt?.file_sha256]?.paper;
+  const receipt=fields.source_passage, paper=(receipt?.attestation ? await verifiedSource(receipt.attestation,receipt.file_sha256) : passageSources[receipt?.file_sha256])?.paper;
   insist(paper,"Attach an independently verified passage from the exact paper version",422);
   const current=await sourceClaimPack();
   insist(form.claim_pack_sha256===current.sha256,"Use the published claim task pack",409);

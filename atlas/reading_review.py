@@ -1,6 +1,7 @@
 """Verify the public service record. The salted private assessment is recoverable by the desk."""
 import json
 from pathlib import Path
+from .passages import verify_source_authority
 from .records import canonical, digest
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
@@ -11,7 +12,7 @@ SOURCES = json.loads((SCHEMAS / "source-passages.json").read_bytes())
 def verify_reading_service(db, record, manifest, release):
     c = record["content"]
     s = c["reading_review"]
-    source = SOURCES.get(s["file_sha256"])
+    source = verify_source_authority(s["attestation"],s["file_sha256"]) if "attestation" in s else SOURCES.get(s["file_sha256"])
     if (not source or source["paper"] != s["paper"] or s["offset"] + s["length"] > source["size"]
             or s["pack_sha256"] != digest(canonical({**TEMPLATE,"task_type":s["task_type"]}))
             or c["artifacts"] or c["relations"] or c["supersedes"]

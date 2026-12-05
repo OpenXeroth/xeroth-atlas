@@ -1,6 +1,7 @@
 import {listPaperReadings} from "./paper-readings.mjs";
 import pack from "../schemas/reading-gap-pack-v1.json" with {type:"json"};
 import {canonical,first,insist,sha,sql,words} from "./record.mjs";
+import {verifiedSource} from "./source-authority.mjs";
 import {passageSources} from "./source-passage.mjs";
 export async function readingGapPack(){return {body:pack,sha256:await sha(canonical(pack))};}
 const table="recorded_reading_gaps";
@@ -11,7 +12,7 @@ function identity(gap){
 export async function readingGap(env,form,fields){
   if(form.task_type!=="2")return null;
   insist(!form.milestone && fields.mode==="investigation","A paper-reading gap requires its own contribution",422);
-  const w=fields.source_passage,paper=passageSources[w?.file_sha256]?.paper;
+  const w=fields.source_passage,paper=(w?.attestation ? await verifiedSource(w.attestation,w.file_sha256) : passageSources[w?.file_sha256])?.paper;
   insist(paper,"Attach the exact caption or passage containing the symbol",422);
   const current=await readingGapPack();
   insist(form.reading_pack_sha256===current.sha256,"Use the fixed paper-reading gap pack",409);

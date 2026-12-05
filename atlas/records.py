@@ -161,7 +161,7 @@ def verify_artifact(meta, data):
         raise ValueError("Numerical collections belong in an external archive")
     if meta["purpose"] == "checker_receipt":
         receipt = parse(data)
-        if isinstance(receipt, dict) and receipt.get("checker") == "atlas.source-passage/1":
+        if isinstance(receipt, dict) and receipt.get("checker") in ("atlas.source-passage/1","atlas.source-passage/2"):
             from .passages import verify_passage
             verify_passage(receipt)
             return

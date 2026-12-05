@@ -1,3 +1,4 @@
+import {verifiedSource} from "./source-authority.mjs";
 import template from "../schemas/reading-review-pack-v1.json" with {type:"json"};
 import sources from "../schemas/source-passages.json" with {type:"json"};
 import {bytes,canonical,insist,pin,sha} from "./record.mjs";
@@ -14,8 +15,10 @@ export function readingReviewed(proposal,assessment) {
   const input=proposal.source_claim || proposal.reading_gap;
   if(!input)return null;
   const check=proposal.source_claim ? assessment.claim_test : assessment.reading_gap_test;
-  insist(check?.sha256===input.sha256 && sources[input.file_sha256]?.paper===input.paper,"The assessment must examine the exact reading",409);
-  return {paper:input.paper,file_sha256:input.file_sha256,offset:input.offset,length:bytes(input.quote).length,
+  const attestation=proposal.source_passage?.attestation;
+  const source=attestation?.source || sources[input.file_sha256];
+  insist(check?.sha256===input.sha256 && source?.paper===input.paper,"The assessment must examine the exact reading",409);
+  return {...(attestation?{attestation}:{}),paper:input.paper,file_sha256:input.file_sha256,offset:input.offset,length:bytes(input.quote).length,
     reading:proposal.source_claim?"claim":"gap",reading_sha256:input.sha256,field:proposal.field};
 }
 
@@ -29,7 +32,7 @@ async function readingService(row,assessment,src){
   const task=3+row.seat,pack=await readingReviewPack(task);
   const key=await sha(canonical(["atlas.reading-review-scope/1",row.reviewer,row.paper]));
   const service={...src,scope:key,task_type:task,pack_sha256:pack.sha256,assessment:row.commitment,submitted_at:row.granted_at};
-  const source=sources[src.file_sha256],contribution=await sha(canonical(["atlas.reading-review/1",row.commitment]));
+  const source=src.attestation ? await verifiedSource(src.attestation,src.file_sha256) : sources[src.file_sha256],contribution=await sha(canonical(["atlas.reading-review/1",row.commitment]));
   const href="https://arxiv.org/abs/"+src.paper;
   const content={title:"Source reading review of arXiv "+src.paper,
     body:"The assigned referee examined the "+(src.reading==="claim"?"source claim":"reported reading gap")+" and checked for earlier work on this paper. The assessment was sealed.",
@@ -44,7 +47,7 @@ async function readingService(row,assessment,src){
 
 export async function readingServiceManifest(row,record){
   const content=record.content,s=content.reading_review;
-  const source=s && sources[s.file_sha256];
+  const source=s?.attestation ? await verifiedSource(s.attestation,s.file_sha256) : s && sources[s.file_sha256];
   const citation=source && {url:"https://arxiv.org/abs/"+s.paper,version:s.paper,
     locator:source.file+" at UTF-8 byte "+s.offset+", length "+s.length,correspondence:"public source of the reviewed passage"};
   insist(source && Number.isSafeInteger(s.offset) && s.offset>=0 && Number.isSafeInteger(s.length) && s.length>0 &&
@@ -53,7 +56,7 @@ export async function readingServiceManifest(row,record){
     content.authors.length===1 && content.authors[0].role==="reading referee" &&
     !content.relations.length && !content.artifacts.length && !content.supersedes.length,"Invalid reading review source or attribution",503);
   insist(s && row.draft_revision===s.assessment && s.pack_sha256===(await readingReviewPack(s.task_type)).sha256 &&
-    sources[s.file_sha256]?.paper===s.paper && await sha(canonical(["atlas.reading-review/1",s.assessment]))===row.contribution,"Invalid reading service receipt",503);
+    source?.paper===s.paper && await sha(canonical(["atlas.reading-review/1",s.assessment]))===row.contribution,"Invalid reading service receipt",503);
   const manifest={schema:"atlas.reading-review/1",publication:row.publication,contribution:row.contribution,result:pin(record),
     service:s,sources:content.sources,proofs:[],claim_sha256:await sha(content.body)};
   const raw=canonical(manifest);

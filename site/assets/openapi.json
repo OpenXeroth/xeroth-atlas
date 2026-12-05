@@ -2159,6 +2159,60 @@
           }
         }
       }
+    },
+    "/api/v1/checks/publisher-passage": {
+      "post": {
+        "summary": "Verify a quotation in the original source of a versioned arXiv paper",
+        "security": [
+          {
+            "account": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "paper",
+                  "quote"
+                ],
+                "properties": {
+                  "paper": {
+                    "type": "string",
+                    "example": "1512.03385v1"
+                  },
+                  "file": {
+                    "type": "string",
+                    "description": "Relative TeX member when the archive contains several"
+                  },
+                  "quote": {
+                    "type": "string",
+                    "description": "Exact text up to 160 UTF-8 bytes"
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Byte offset for a repeated quotation"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed file identity and a portable Merkle inclusion proof for this quotation"
+          },
+          "403": {
+            "description": "Sign in to the contribution desk"
+          },
+          "422": {
+            "description": "Unsupported source or passage could not be located"
+          }
+        }
+      }
     }
   },
   "components": {

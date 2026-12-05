@@ -35,3 +35,32 @@ test("a crossing passage binds bytes, position, source and the final short block
     await assert.rejects(verifyPassage(registry, bad));
   await assert.rejects(makePassage(registry, file, "a"), /more than once/);
 });
+
+test("a signed ResNet passage binds the version, file identity and quotation", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const {checkSourcePassage} = await import("./source-passage.mjs");
+  const w=JSON.parse(await readFile(new URL("../tests/fixtures/publisher-resnet-passage.json",import.meta.url)));
+  assert.equal((await checkSourcePassage(w)).paper,"1512.03385v1");
+  const swapped=structuredClone(w);
+  swapped.attestation.source.paper="1512.03385v2";
+  swapped.attestation.source.source="https://arxiv.org/src/1512.03385v2";
+  await assert.rejects(checkSourcePassage(swapped));
+  await assert.rejects(checkSourcePassage({...w,offset:w.offset+1}));
+});
+
+test("the issuer refuses changed publisher bytes at the same version before signing", async () => {
+  const {fetchPassage} = await import("./admit-paper.mjs");
+  const input={paper:"1234.00001v1",quote:"A changed sentence."};
+  const original=new TextEncoder().encode("\\documentclass{article}\nA changed sentence.\n");
+  const store={
+    async put(key,digest,options) {
+      assert.equal(key,"source-admission/versions/1234.00001v1.sha256");
+      assert.equal(digest,H(original).toString("hex"));
+      assert.deepEqual(options.onlyIf,{etagDoesNotMatch:"*"});
+      return null;
+    },
+    async get() {return new Response("0".repeat(64));}
+  };
+  await assert.rejects(fetchPassage({STAGING:store},input,async()=>new Response(original)),
+    e=>e.status===409 && e.message.includes("archive has changed"));
+});

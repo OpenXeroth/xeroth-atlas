@@ -19,6 +19,7 @@ import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
 import {missionGaps} from "./gap-resolution.mjs";
 import {gapFields,gapScriptIntegrity} from "./gap-return.mjs";
 import {needsComparison} from "./blind-readback.mjs";
+import {admitPaper} from "./admit-paper.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { receiveOpening } from "./proof-opening.mjs";
@@ -325,6 +326,7 @@ async function site(req, env, ctx) {
   }
   if (p==="/account/email" || p.startsWith("/account/email/")) return accountEmail(req,env);
   if (p==="/account/passkeys" || p.startsWith("/account/passkeys/")) return passkeys(req,env,await account(req,env));
+  if(p==="/api/v1/checks/publisher-passage")return admitPaper(req,env,await account(req,env));
   if (p === "/checks/source-passage" || p === "/api/v1/checks/source-passage") return passageRoute(req);
   if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);

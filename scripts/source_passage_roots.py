@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 from urllib.request import Request, urlopen
 
-from atlas.passages import merkle_levels
+from atlas.passages import merkle_levels, verify_passage
 
 REGISTRY = Path(__file__).resolve().parents[1] / "schemas/source-passages.json"
 PAPER = re.compile(r"(?:[0-9]{4}\.[0-9]{4,5}|[a-z][a-z0-9.-]*/[0-9]{7})v[1-9][0-9]*")
@@ -100,11 +100,21 @@ def merge_entries(old, added):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--add", metavar="PAPER", help="Register these files from a versioned arXiv source")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--verify-receipt", type=Path, help="Check a receipt and independently reconstruct its file from the publisher")
+    action.add_argument("--add", metavar="PAPER", help="Register these files from a versioned arXiv source")
     parser.add_argument("files", nargs="*", help="Exact TeX member paths in the publisher archive")
     args = parser.parse_args()
     if args.files and not args.add:
         parser.error("Supply --add PAPER before listing archive members")
+    if args.verify_receipt:
+        receipt = json.loads(args.verify_receipt.read_bytes())
+        entry = verify_passage(receipt)
+        fetched = read_source(entry["paper"], [entry["file"]])
+        if fetched.get(receipt["file_sha256"]) != entry:
+            raise ValueError("Original publisher file differs from the passage receipt")
+        print(f"Verified {entry['paper']} {entry['file']} at byte {receipt['offset']}")
+        return
     if args.add:
         added = read_source(args.add, args.files)
         directory = os.open(REGISTRY.parent, os.O_RDONLY)
