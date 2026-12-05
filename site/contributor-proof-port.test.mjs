@@ -39,6 +39,9 @@ test("port credit requires the earlier qualified decision, the new proof attachm
   db.prepare("INSERT INTO publications VALUES('port',2,1)").run();
   await commit("port").run();
   await assert.rejects(acceptPort(env,proof_port,replay),/already has an accepted port/);
+  db.exec("DROP TABLE accepted_proof_ports");
+  db.prepare("INSERT INTO revisions VALUES('port-result','ported-rev',2,'investigation',?)").run(JSON.stringify({content:{proof_port}}));
+  await assert.rejects(acceptPort(env,proof_port,replay),/already has an accepted port/);
   db.close();
 });
 
