@@ -22,7 +22,7 @@ import {needsComparison} from "./blind-readback.mjs";
 import {admitPaper} from "./admit-paper.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
-import { receiveOpening } from "./proof-opening.mjs";
+import { proofOpeningQueue, receiveOpening } from "./proof-opening.mjs";
 import { receiveProof } from "./proof-admission.mjs";
 import { receiveCalculation, nextCodeReviewProgram } from "./calculation-admission.mjs";
 import { reportedTestPage } from "./reported-test.mjs";
@@ -245,9 +245,10 @@ async function site(req, env, ctx) {
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
-  if(p==="/internal/calculation-program" || p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
+  if(p==="/internal/mission-proof-queue" || p==="/internal/calculation-program" || p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
     insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Scientific writer unavailable",403);
     await requireGoogleJob(req,env.MILESTONE_PROOF_GOOGLE_SUB,u.origin+p);
+    if(p==="/internal/mission-proof-queue")return json(await proofOpeningQueue(bindings(env),(await req.json()).after));
     if(p==="/internal/calculation-program")return json(await nextCodeReviewProgram(bindings(env)));
     return json(await (p==="/internal/milestone-proof" ? receiveProof : p==="/internal/milestone-calculation" ? receiveCalculation : receiveOpening)(bindings(env),await req.json()));
   }
