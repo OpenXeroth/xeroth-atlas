@@ -167,6 +167,15 @@ function proofReferences(checks = []) {
   return rendered.length ? "<h2>Direct Lean references</h2>" + rendered.join("") : "";
 }
 
+function prerequisiteChecks(items = []) {
+  if (!items.length) return "";
+  return "<h2>Replayed proof prerequisites</h2><ul>" + items.map(item =>
+    "<li>" + link("/records/" + url(item.prerequisite.id) + "/revisions/" + item.prerequisite.revision, item.theorem) +
+    (item.status === "verified" ? " matched the earlier accepted statement in a separate two-kernel replay." :
+      " was named by the submitted proof. A separate replay did not establish a match.") +
+    " Submitted proof <code>" + esc(item.solution_sha256) + "</code>.</li>").join("") + "</ul>";
+}
+
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -213,6 +222,7 @@ export function showRecord(v) {
     "</p>" +
     workedConclusions(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
+    prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +
     (authors.length
       ? "<p>" +
         authors

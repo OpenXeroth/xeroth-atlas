@@ -11,6 +11,7 @@ import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
 from .anonymous_declaration import anonymous_declaration
+from .proof_prerequisites import verify_prerequisite_replays
 from .merged_document import verify_document
 from .random_audit import verify_audit
 from .blind_contributor import verify_blind_reading
@@ -450,6 +451,11 @@ def restore(store, path, release=None):
                 for record in records:
                     content = record["content"]
                     review = content.get("referee_round", {})
+                    replay = review.get("kernel_replay", {})
+                    if replay.get("prerequisite_replays"):
+                        reviewed = next(r for r in records if r["id"] == content["target"]["id"]
+                                        and r["revision"] == content["target"]["revision"])
+                        verify_prerequisite_replays(db, reviewed, replay)
                     status = review.get("proof_award_status")
                     if status is None:
                         continue
