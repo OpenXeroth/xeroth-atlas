@@ -12,6 +12,10 @@ def verify_disproof(db, result, review, acceptance):
     row = db.execute("SELECT body FROM revisions WHERE id=? AND revision=?", (pin["id"], pin["revision"])).fetchone()
     if not row or not any(e["id"] == pin["id"] and e["revision"] == pin["revision"] for e in result["relations"]):
         raise ValueError("Missing original formal statement")
+    registry = db.execute("SELECT 1 FROM sqlite_temp_master WHERE type='table' AND name='restored_statements'").fetchone()
+    if ("formal_statement" in result or "mission" in result or not registry or not db.execute(
+            "SELECT 1 FROM restored_statements WHERE id=? AND revision=?", (pin["id"], pin["revision"])).fetchone()):
+        raise ValueError("Counterexample must refer to a previously accepted statement revision")
     original = json.loads(row[0])["content"]["formal_statement"]["target"]
     target = data["target"]
     expected = {**original, "formal_challenge": {**original["formal_challenge"], "worked_values": target["formal_challenge"]["worked_values"]}}
