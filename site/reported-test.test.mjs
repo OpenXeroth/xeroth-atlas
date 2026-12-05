@@ -39,3 +39,22 @@ test("Finite near-zero statistics retain the printed interval and its scientific
   const t = reportedTest("t 1 0.00000001","=.99999999");
   assert(Math.abs(t.probability_range[1]-(1-2*Math.atan(0.5e-8)/Math.PI))<1e-15);
 });
+
+test("passages preserve exact printed digits, byte offsets, assumptions and ambiguity",async()=>{
+  const {reportedPassage,reportedTestPage}=await import("./reported-test.mjs");
+  const prefix="Résumé. ",quote="t(28) = 2.00, p < .05";
+  const a=reportedPassage(prefix+quote+".",true);
+  assert.equal(a.extraction.offset_utf8,new TextEncoder().encode(prefix).length);
+  assert.equal(a.extraction.quote,quote);assert.equal(a.check.conclusion,"incompatible");
+  assert.equal(reportedPassage(quote.replace("2.00","2.0"),true).check.conclusion,"compatible");
+  assert.equal(reportedPassage(quote).check,undefined);
+  for(const s of [quote+" one‑sided",quote+" (adjusted)",quote+" and z = 2, p < .05",quote+" × 10⁻³",quote+"/2","BF(2,56) = 1.203, p < .001","t(28) > 2.00, p < .05","t(10) = 1.1, n.s."]){
+    assert.equal(reportedPassage(s,true).check,undefined,s);
+  }
+  for(const [s,expect] of [["QBetween(1) = 14.59, p =\n.0001","=.0001"],["χ²(1) = 6.53, p ≤ .011","<=.011"]]){
+    assert.equal(reportedPassage(s,true).extraction.reported,expect);
+  }
+  const request=body=>new Request("https://example.test/api/v1/checks/reported-test",{method:"POST",body:JSON.stringify(body)});
+  assert.deepEqual(await (await reportedTestPage(request({counts:"t 28 2.00",reported:"<.05"}))).json(),a.check);
+  assert.equal((await reportedTestPage(request({passage:quote,counts:"z 3",reported:".1"}))).status,422);
+});

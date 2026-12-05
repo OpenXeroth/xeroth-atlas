@@ -25,7 +25,7 @@ import {replicationPack} from "./independent-replication.mjs";
 import {measurementPack} from "./measurement.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
-import { reportedTest } from "./reported-test.mjs";
+import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { cloud } from "./cloud-collections.mjs";
@@ -307,6 +307,13 @@ export async function mcp(req, env) {
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
   },async args=>{
     const value=await readMilestonePack(env,args);
+    return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
+  server.registerTool("read_reported_test_passage",{
+    description:"Transcribe one reported statistic with its original quote and UTF-8 offset. Calculate only when conventional, unadjusted tails are confirmed.",
+    inputSchema:{passage:z.string().min(1).max(8000),conventional_tails:z.boolean().optional()},annotations:{readOnlyHint:true,idempotentHint:true,openWorldHint:false}
+  },async({passage,conventional_tails})=>{
+    const value=reportedPassage(passage,conventional_tails===true);
     return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("check_reported_test",{
