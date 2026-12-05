@@ -1,0 +1,10 @@
+{
+  "version":"atlas.author-response/1",
+  "task_type":21,
+  "title":"Contact the author and record the reply",
+  "requirements":[
+    "Start with a confirmed error report and its original work. On Atlas the private question goes to the account that published that work.",
+    "The author chooses whether to release their exact reply and public credit. An unanswered question or a private reply earns no certificate.",
+    "The correspondent can submit the authorised exchange to the referees. Check its original record, exact wording and the role of the respondent. A reply can disagree with Atlas."
+  ]
+}
