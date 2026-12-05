@@ -1,3 +1,5 @@
+import {anonymousDeclaration} from "./anonymous-declaration.mjs";
+import catalogueSources from "./.generated/lean-challenges.json" with {type:"json"};
 import {assignmentsTable} from "./referee-round.mjs";
 import {formalTargets} from "./formal-statement.mjs";
 import {proofSearch,checkSearch,existingNativeProof} from "./existing-proof.mjs";
@@ -55,6 +57,13 @@ export async function proofOpeningQueue(env, after=0) {
   return {items,next:rows.length>16?rows[15].cursor:null};
 }
 
+function verifyOriginalReading(milestone,check) {
+  if(!check.blind_readback)return;
+  const source=milestone.formal_challenge?.source ?? catalogueSources[check.challenge_sha256];
+  insist(anonymousDeclaration(source,check.theorem)===check.blind_readback.declaration,
+    "The blinded reading differs from the exact original Lean declaration",409);
+}
+
 export async function receiveOpening(env,data) {
   insist(typeof data.draft==="string" && hex(data.revision) && Array.isArray(data.results),"Invalid mission revision or preflight");
   const draft=await first(env,"SELECT nonce,proposal FROM drafts WHERE id=?",data.draft);
@@ -88,6 +97,7 @@ export async function receiveOpening(env,data) {
     if (row.blind_readback) {
       insist(row.status==="closure_unestablished","A blinded reading requires an unresolved formal target",409);
       check.blind_readback=await checkedReadback(row.blind_readback);
+      verifyOriginalReading(formalTargets(proposal).find(m=>m.id===row.milestone),check);
     }
     if (row.worked_instance) {
       const milestone=formalTargets(proposal).find(m=>m.id===row.milestone);
@@ -148,6 +158,7 @@ export async function openingForAcceptance(env,draft,proposal) {
       insist(!await existingNativeProof(env,check),"Another researcher has since published a proof of this target. Link the accepted decision.",409);
     }
     const requested=formalTargets(proposal).find(m=>m.id===check.milestone);
+    verifyOriginalReading(requested,check);
     if (requested.source_fidelity || requested.formal_challenge?.worked_values) {
       insist(check.worked_instance?.status==="verified" && check.blind_readback?.status==="read" &&
         (!requested.source_fidelity || requested.source_fidelity.sha256===check.fidelity_sha256),

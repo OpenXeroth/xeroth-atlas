@@ -13,3 +13,14 @@ test("only an anonymous arithmetic declaration can carry a complete blind readin
   await assert.rejects(checkedReadback({...input,declaration:declaration.replaceAll("v1","paperName")}),/Invalid blinded/);
   await assert.rejects(checkedReadback({...input,report:{reading:"Only part of the result"}}),/Incomplete/);
 });
+
+test("renaming preserves domains, assumptions, argument order and the original conclusion",async()=>{
+  const {anonymousDeclaration}=await import("./anonymous-declaration.mjs");
+  const source="import Std.Tactic\nnamespace Test\ntheorem estimate (a b : Int) (h : a < b) : a + 2 ≤ b := by sorry\nend Test\n";
+  const expected="theorem anonymous_target (v1 v2 : Int) (v3 : v1 < v2) : v1 + 2 ≤ v2";
+  assert.equal(anonymousDeclaration(source,"Test.estimate"),expected);
+  for(const [before,after] of [["Int","Nat"],["a < b","a ≤ b"],["a + 2","b + 2"],["2 ≤","3 ≤"],["a b","b a"]])
+    assert.notEqual(anonymousDeclaration(source.replace(before,after),"Test.estimate"),expected);
+  assert.equal(anonymousDeclaration(source,"Unknown.estimate"),null);
+  assert.equal(anonymousDeclaration(source.replace("a + 2","missing + 2"),"Test.estimate"),null);
+});
