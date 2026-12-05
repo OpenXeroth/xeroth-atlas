@@ -843,6 +843,11 @@
                   "inspected"
                 ],
                 "properties": {
+                  "proof_replay_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Required for an accepting assessment of a new Lean milestone or port. Echo the digest of the checked proof returned in the assigned desk queue."
+                  },
                   "draft": {
                     "type": "string"
                   },

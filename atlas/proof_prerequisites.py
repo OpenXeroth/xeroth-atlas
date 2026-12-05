@@ -1,5 +1,5 @@
 """Recover direct proof dependencies against the earlier independently accepted targets."""
-from .records import parse
+from .records import canonical, digest, parse
 
 
 def verify_prerequisite_replays(db, result, replay):
@@ -33,3 +33,18 @@ def verify_prerequisite_replays(db, result, replay):
                        and c["challenge_sha256"] == fixed["sha256"] and c["theorem"] == fixed["theorem"]
                        and c["toolchain_image"] == primary["toolchain_image"] for c in earlier):
                 raise ValueError("Earlier prerequisite export differs")
+
+
+def verify_proof_reviews(content, review):
+    approvals = review.get("proof_reviews")
+    if content.get("proof_review_version") is None and approvals is None:
+        return
+    if content.get("proof_review_version") != 1 or not approvals or not review.get("kernel_replay"):
+        raise ValueError("Missing checked proof assessments")
+    seals = approvals["commitments"]
+    ordinary = review["commitments"]
+    senior = review.get("senior_commitment")
+    correct_seats = (seals == ordinary if not senior else
+                     len(seals) == 2 and seals[0] in ordinary and seals[1] == senior)
+    if not correct_seats or len(set(seals)) != 2 or approvals["receipt_sha256"] != digest(canonical(review["kernel_replay"])):
+        raise ValueError("Proof assessments differ from the archived kernel receipt or accepting panel")

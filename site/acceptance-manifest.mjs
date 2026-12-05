@@ -83,6 +83,7 @@ export async function acceptanceManifest(row) {
     ...(round.calculation_replay ? {calculation_replay:round.calculation_replay} : {}),
     ...(round.approved_lemma ? {approved_lemma:round.approved_lemma} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
+    ...(round.proof_reviews ? {proof_reviews:round.proof_reviews} : {}),
   };
   const bytes = canonical(manifest);
   return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof" && round.proof_award_status!=="qualified_before_opening"};

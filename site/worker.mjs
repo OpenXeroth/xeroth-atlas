@@ -135,6 +135,7 @@ import {
   hidden,
   form,
   workedConclusions,
+  prerequisiteChecks,
   showRecord,
 } from "./views.mjs";
 function codeAssessmentFields(d) {
@@ -1615,7 +1616,9 @@ async function site(req, env, ctx) {
               (d.proposal.source_claim ? link("/api/v1/source-claims?paper="+url(d.proposal.source_claim.paper),"Inspect previously accepted claims from this paper version") : "") +
               (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+workedConclusions(d.proof_opening)+pre(d.proof_opening) : "") +
               (d.calculation_replay ? "<h3>Isolated calculation output</h3>"+pre(d.calculation_replay) : "") +
-              (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+pre(d.proof_replay) : "") +
+              (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+prerequisiteChecks(d.proof_replay.prerequisite_replays)+
+                "<details><summary>Kernel receipt and checked files</summary>"+pre(d.proof_replay)+"</details>" :
+                d.proposal.proof_review_version ? "<p>Awaiting the two-kernel receipt. An accepting assessment requires the checked proof.</p>" : "") +
               (d.round ? "<h3>Assigned referee verdicts</h3>" + dl(d.round) : "") +
               (d.assessment
                 ? "<h3>Retained assessment of this submission</h3>" +
@@ -1668,6 +1671,7 @@ async function site(req, env, ctx) {
                         field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
                       (a.role==="reviewer" && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
+                      (a.role==="reviewer" && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
                       (a.role==="reviewer" && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
                       (a.role==="reviewer" && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
                         field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+

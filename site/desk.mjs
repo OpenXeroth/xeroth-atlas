@@ -43,7 +43,7 @@ import { openingForAcceptance } from "./proof-opening.mjs";
 import {printedNumber,reproductionAward} from "./printed-number.mjs";
 import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistered-experiment.mjs";
 import { requiredCalculation } from "./calculation-admission.mjs";
-import { requiredProof } from "./proof-admission.mjs";
+import { requiredProof, reviewedProofDigest } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward,identityMode } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
@@ -339,6 +339,8 @@ async function prepared(env, d, a) {
     insist(!d.gap_reason,"Gap evidence requires a mission milestone");
     insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
+  if (fields.proof_port || (!fields.gap && fields.milestone?.evidence_kind === "lean_proof"))
+    fields.proof_review_version = 1;
   return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {
@@ -811,6 +813,8 @@ export async function action(req, env, path, d, ctx) {
         (d.independence === "yes" && disclosure),
       "State the basis for an independent human assessment",
     );
+    const checkedProof = a.role === "reviewer" && d.verdict === "accept"
+      ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
     const calculation=a.role==="reviewer" && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
     if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
     const independence = a.role==="reviewer" ? independentReview(JSON.parse(draft.proposal),d) : null;
@@ -880,6 +884,7 @@ export async function action(req, env, path, d, ctx) {
     const planUse=rootPlan && a.role==="reviewer" && d.verdict==="accept" ? {
       approval:rootPlan,comparison:words(d.plan_use_comparison,"how the proved parent uses the accepted lemmas",2400)} : null;
     const body = canonical({
+      ...(checkedProof ? {proof_replay_sha256:checkedProof} : {}),
       ...(planUse ? {plan_use:planUse} : {}),
       ...(plan && a.role==="reviewer" ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
@@ -1153,6 +1158,14 @@ async function writeDecision(env,draft,d,actor,ctx){
   const writePort=f.proof_port ? await acceptPort(env,f.proof_port,proofReceipt) : null;
   if (proofReceipt) {
     round.kernel_replay=proofReceipt;
+    if (f.proof_review_version === 1) {
+      const digest = await sha(canonical(proofReceipt));
+      const seals = [...round.commitments, ...(adjudicated ? [senior.id] : [])];
+      const approvals = seals.filter((_, i) => evidenceReports[i].verdict === "accept");
+      insist(approvals.length === 2 && evidenceReports.every(r => r.verdict !== "accept" || r.proof_replay_sha256 === digest),
+        "Two accepting referees must seal assessments of this exact kernel receipt", 409);
+      round.proof_reviews = {receipt_sha256:digest, commitments:approvals};
+    }
     if (f.milestone?.evidence_kind==="lean_proof") {
       const automatic=proofReceipt.checks.some(check=>check.automation?.status==="closed");
       const qualification=!automatic && proofReceipt.checks.every(c=>c.automation?.status==="unestablished") ? await priorQualification(env,f) : null;
@@ -1309,6 +1322,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.metadata_correction ? {metadata_correction:f.metadata_correction} : {}),
       ...(f.calculator ? {calculator:{...f.calculator,program_sha256:round.calculator_trial.program_sha256}} : {}),
       ...(f.proof_port ? {proof_port:f.proof_port} : {}),
+      ...(f.proof_review_version ? {proof_review_version:f.proof_review_version} : {}),
       ...(f.target_disproof ? {target_disproof:f.target_disproof} : {}),
       ...(f.formal_statement ? {formal_statement:f.formal_statement} : {}),
       ...(f.source_claim ? {source_claim:f.source_claim} : {}),
