@@ -1,0 +1,23 @@
+steps:
+  - name: 'node:24-bookworm@sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc'
+    entrypoint: bash
+    env:
+      - 'ATLAS_TAG=${_TAG}'
+      - 'ATLAS_COMMIT=${_COMMIT}'
+      - 'ATLAS_BUILD_ID=$BUILD_ID'
+    args:
+      - -euc
+      - |
+        [[ "$$ATLAS_TAG" =~ ^atlas-prelaunch-[0-9a-f]{12}$ ]]
+        [[ "$$ATLAS_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+        git init --quiet atlas
+        cd atlas
+        git fetch --depth=1 https://github.com/OpenXeroth/xeroth-atlas.git "refs/tags/$$ATLAS_TAG"
+        git checkout --quiet --detach FETCH_HEAD
+        test "$$(git rev-parse HEAD)" = "$$ATLAS_COMMIT"
+        bash scripts/build-worker-release.sh
+artifacts:
+  objects:
+    location: 'gs://aether-xeroth-atlas-workload-history/tagged-releases/${_TAG}/$BUILD_ID/'
+    paths: ['release.tar.gz', 'release.sha256']
+timeout: 1200s
