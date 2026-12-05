@@ -1,3 +1,4 @@
+import fidelityPack from "../schemas/fidelity-review-pack-v1.json" with {type:"json"};
 import proposalPack from "../schemas/proposal-review-pack-v1.json" with {type:"json"};
 import milestonePack from "../schemas/milestone-review-pack-v1.json" with {type:"json"};
 import {canonical, insist, sha, words} from "./record.mjs";
@@ -5,13 +6,41 @@ import {accrueService, missionStore, publishServiceCredits, sealedServiceManifes
 
 export const missionTask = p => p.mode === "mission" && p.proposal_pack_sha256 ? 24 :
   p.milestone?.pack && !p.gap ? 26 : null;
-const packs = {24:proposalPack, 26:milestonePack};
+const packs = {7:fidelityPack, 24:proposalPack, 26:milestonePack};
 export async function missionReviewPack(task) {
   const body = packs[task];
   return {body, sha256:await sha(canonical(body))};
 }
 
-export async function missionReviewInput(p, d) {
+async function fidelityReviewInput(p, d, opening) {
+  const milestone=p.milestones?.find(m=>m.id===d.fidelity_milestone);
+  const check=opening?.checks.find(c=>c.milestone===d.fidelity_milestone);
+  const passage=milestone?.source_fidelity;
+  insist(p.mode==="mission" && passage && check?.blind_readback?.status==="read" &&
+    check.worked_instance?.status==="verified" && check.challenge_sha256===milestone.formal_challenge?.sha256 &&
+    check.fidelity_sha256===passage.sha256 && d.readback_sha256===opening.sha256,
+    "A fidelity assessment requires the exact checked declaration, source passage and blind reading",409);
+  const pack=(await missionReviewPack(7)).sha256;
+  insist(d.fidelity_pack===pack,"Read the current fidelity review instructions",409);
+  const reference={paper:passage.paper,passage_sha256:passage.sha256,challenge_sha256:check.challenge_sha256,
+    declaration_sha256:check.blind_readback.declaration_sha256,readback_sha256:await sha(canonical(check.blind_readback))};
+  const subject=await sha(canonical([fidelityPack.version,reference.paper,reference.passage_sha256,reference.declaration_sha256]));
+  const test={task_type:7,subject,pack,milestone:milestone.id,opening_sha256:opening.sha256,reference,
+    assumptions:words(d.fidelity_assumptions,"comparison of assumptions and quantifiers",2400),
+    conclusion:words(d.fidelity_conclusion,"comparison of conclusions and scope",2400),
+    comparison:words(d.source_comparison,"comparison with the blind reading",2400)};
+  return {test,source:{task_type:7,field:p.field,subject,pack,reference}};
+}
+
+export async function missionReviewInput(p, d, opening=null) {
+  const mission=await ordinaryMissionReview(p,d);
+  if(!d.fidelity_milestone)return mission;
+  const fidelity=await fidelityReviewInput(p,d,opening);
+  if(mission)fidelity.test.mission_assessment=mission.test;
+  return fidelity;
+}
+
+async function ordinaryMissionReview(p,d) {
   const task = missionTask(p);
   if (!task || (!p.mission_referee_pack && !d.review_milestone)) return null;
   const proposal = task === 24;
@@ -37,14 +66,21 @@ export const accrueMissionReview = (env,draft,referee,source,seal) =>
 const edges = s => s.target ? [{...s.target,type:"cites",role:"mission containing the reviewed milestone"}] : [];
 export const publishMissionReviews = (env,draft=null) => publishServiceCredits(env,missionStore,draft,(s,a)=>{
   const test=a.mission_review_test;
-  insist(test?.subject===s.subject && test.pack===s.pack && test.task_type===s.task_type &&
-    test.milestone && test.criterion && test.check && test.outcome && (s.task_type!==24 || test.prior_source && test.prior_query),
+  insist(test?.subject===s.subject && test.pack===s.pack && test.task_type===s.task_type && test.milestone,
     "Mission referee service differs from its sealed examination",503);
+  if(s.task_type===7) {
+    insist(canonical(test.reference)===canonical(s.reference) && test.assumptions && test.conclusion &&
+      test.comparison===a.readback_comparison?.source_comparison && test.opening_sha256===a.readback_comparison?.opening_sha256,
+      "Fidelity review differs from its sealed comparison",503);
+  } else {
+    insist(test.criterion && test.check && test.outcome && (s.task_type!==24 || test.prior_source && test.prior_query),
+      "The mission assessment is incomplete",503);
+  }
 },async(row,assessment,s)=>{
   const pack=await missionReviewPack(s.task_type);
   const service={task_type:s.task_type,scope:await sha(canonical([pack.body.version,row.reviewer,s.subject])),
-    field:row.field,assessment:row.commitment,submitted_at:row.granted_at,pack_sha256:pack.sha256,...(s.target?{target:s.target}:{})};
-  const content={title:pack.body.title,body:pack.body.receipt,authors:[{name:assessment.credit,role:"mission referee"}],contributors:[],
+    field:row.field,assessment:row.commitment,submitted_at:row.granted_at,pack_sha256:pack.sha256,...(s.target?{target:s.target}:{}),...(s.reference?{reference:s.reference}:{})};
+  const content={title:pack.body.title,body:pack.body.receipt,authors:[{name:assessment.credit,role:s.task_type===7?"statement fidelity referee":"mission referee"}],contributors:[],
     created_at:row.granted_at,sources:[],relations:edges(s),artifacts:[],supersedes:[],licensing:"CC-BY-4.0",field:row.field,
     provenance:{origin:"native_atlas",snapshot:row.commitment,locator:"Sealed mission assessment",tool_version:pack.body.version,
       assistance:"Recorded from the assigned referee's sealed assessment."},method:pack.body.requirements[0],
@@ -54,6 +90,6 @@ export const publishMissionReviews = (env,draft=null) => publishServiceCredits(e
 });
 export async function missionServiceManifest(row,record) {
   const s=record.content.mission_review;
-  insist(packs[s.task_type] && Boolean(s.target)===(s.task_type===26),"Invalid mission review scope",503);
-  return sealedServiceManifest(row,record,packs[s.task_type],s,"mission referee",edges(s));
+  insist(packs[s.task_type] && Boolean(s.target)===(s.task_type===26) && Boolean(s.reference)===(s.task_type===7),"Invalid mission review scope",503);
+  return sealedServiceManifest(row,record,packs[s.task_type],s,s.task_type===7?"statement fidelity referee":"mission referee",edges(s));
 }

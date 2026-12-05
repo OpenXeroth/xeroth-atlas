@@ -23,3 +23,23 @@ test("proposal and evidence referee services bind an actual milestone and pack",
   assert.equal(await missionReviewInput({...p,gap:{}},review),null);
   assert.notEqual((await missionReviewPack(24)).sha256,(await missionReviewPack(26)).sha256);
 });
+
+test("a fidelity service binds the source, the statement, the blind reading and the mission assessment",async()=>{
+  const p=structuredClone(input);
+  const milestone=p.milestones[0], hash="c".repeat(64);
+  milestone.source_fidelity={paper:"2002.05709v3",sha256:"a".repeat(64)};
+  milestone.formal_challenge={sha256:hash};
+  const opening={sha256:"b".repeat(64),checks:[{milestone:"m1",challenge_sha256:hash,
+    fidelity_sha256:milestone.source_fidelity.sha256,worked_instance:{status:"verified"},
+    blind_readback:{status:"read",declaration_sha256:"d".repeat(64)}}]};
+  const form={...review,fidelity_pack:(await missionReviewPack(7)).sha256,fidelity_milestone:"m1",
+    readback_sha256:opening.sha256,source_comparison:"The per-anchor count is preserved.",
+    fidelity_conclusion:"The count is directed for a fixed anchor.",fidelity_assumptions:"Each input has two views."};
+  const result=await missionReviewInput(p,form,opening);
+  assert.equal(result.test.task_type,7);
+  assert.equal(result.test.mission_assessment.task_type,24);
+  assert.equal(result.source.reference.challenge_sha256,hash);
+  for(const change of [{readback_sha256:"changed"},{fidelity_milestone:"m2"},{review_input_pack:"changed"},{fidelity_pack:"old"}])
+    await assert.rejects(missionReviewInput(p,{...form,...change},opening),{status:409});
+  await assert.rejects(missionReviewInput(p,{...form,fidelity_conclusion:""},opening),{status:422});
+});
