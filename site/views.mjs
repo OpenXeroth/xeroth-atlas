@@ -424,9 +424,10 @@ export function showRecord(v) {
     (c.calculation_review ? "<h2>Calculation referee receipt</h2>"+dl({task:15,program:c.calculation_review.program,"sealed assessment":c.calculation_review.assessment})+
       link("/records/"+url(c.calculation_review.target.id)+"/revisions/"+c.calculation_review.target.revision,"Read the examined source claim")+" · "+
       link("/api/v1/task-packs/calculation-review","Read the code referee instructions") : "")+
-    (c.mission_review ? "<h2>Mission referee receipt</h2>"+dl({task:c.mission_review.task_type,"sealed assessment":c.mission_review.assessment})+
+    (c.mission_review ? (c.mission_review.task_type===7 ? "<h2>Statement fidelity receipt</h2>" : "<h2>Mission referee receipt</h2>")+dl({task:c.mission_review.task_type,"sealed assessment":c.mission_review.assessment})+
+      (c.mission_review.reference ? link("https://arxiv.org/abs/"+c.mission_review.reference.paper,"Read the examined paper ("+c.mission_review.reference.paper+")")+dl({"source passage":c.mission_review.reference.passage_sha256,"fixed declaration":c.mission_review.reference.declaration_sha256,"blind reading":c.mission_review.reference.readback_sha256}) : "")+
       (c.mission_review.target ? link("/records/"+url(c.mission_review.target.id)+"/revisions/"+c.mission_review.target.revision,"Read the reviewed mission revision")+" · " : "")+
-      link("/api/v1/task-packs/"+(c.mission_review.task_type===24?"proposal":"milestone")+"-review","Read the mission referee instructions") : "")+
+      link("/api/v1/task-packs/"+({7:"fidelity",24:"proposal",26:"milestone"}[c.mission_review.task_type])+"-review","Read the mission referee instructions") : "")+
     (c.error_review ? "<h2>Error referee receipt</h2>"+dl({task:19,"sealed assessment":c.error_review.assessment})+
       link("/records/"+url(c.error_review.target.id)+"/revisions/"+c.error_review.target.revision,"Read the examined scientific revision")+" · "+
       link("/api/v1/task-packs/error-review","Read the error referee instructions") : "")+
