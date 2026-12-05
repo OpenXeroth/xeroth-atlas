@@ -15,6 +15,7 @@ export async function technicalReturn(env,draft,decision){
     const reason=kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded") || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.some(c=>c.status==="unsupported_statement" && c.reason==="challenge_not_elaborated" && c.build) ? "Lean could not compile the submitted fixed declaration" :
+      kind==="opening" && body.some(c=>c.worked_conclusion?.status==="refuted_at_input") ? "Lean and Nanoda verified that the proposed conclusion is false at the submitted input" :
       kind==="opening" && body.some(c=>c.status==="closed") ? "Standard automation independently proved the proposed target" :
       kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null;
     if(reason) return {reason,digest:row.digest};

@@ -336,6 +336,8 @@ def verify_proof_opening(opening, milestones):
                     "https://atlas.xeroth.ai/checks/lean/challenges/"+check["challenge_sha256"]
                     not in milestone["task"]+"\n"+milestone["done_when"])):
             raise ValueError("Mission opening differs from its proposed target")
+        if "worked_conclusion" in check and ("worked_instance" not in check or not theorem or "worked_values" not in theorem):
+            raise ValueError("A conclusion check requires the original submitted values and verified assumptions")
         if "worked_instance" in check:
             verify_worked(check,milestone)
         observed.add(milestone["id"])
@@ -493,6 +495,8 @@ def restore(store, path, release=None):
                     if opening is not None:
                         milestones = [result["formal_statement"]["target"]] if "formal_statement" in result else result["mission"]["milestones"]
                         verify_proof_opening(opening, milestones)
+                        if "mission" in result and any(c.get("worked_conclusion", {}).get("status") == "refuted_at_input" for c in opening["checks"]):
+                            raise ValueError("A refuted target cannot open for proof")
                     calculation = round_.get("calculation_replay")
                     proposal_pack = result.get("mission", {}).get("proposal_pack_sha256")
                     if proposal_pack is not None or "proposal_pack_sha256" in acceptance:

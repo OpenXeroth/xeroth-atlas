@@ -139,6 +139,8 @@ def verify_worked(check, item):
         or receipt["theorem"] != "AtlasWorked.assumptions"
     ):
         raise ValueError("Worked witness or its kernel receipt changed")
+    if "worked_conclusion" in check:
+        verify_conclusion(check["worked_conclusion"], w, variables, predicates, rest[1:].strip(), config)
     if "source_fidelity" in item:
         f = item["source_fidelity"]
         passage = f["receipt"]
@@ -150,6 +152,45 @@ def verify_worked(check, item):
             != (entry["paper"], entry["file"], passage["offset"], passage["quote"])
         ):
             raise ValueError("Original paper passage changed")
+
+
+def verify_conclusion(result, worked, variables, predicates, claim, config):
+    if result["protocol"] != "atlas.worked-conclusion/1":
+        raise ValueError("Unknown conclusion check protocol")
+    values = worked["values"]
+    literals = {name: f"({v} : {t})" for (name, t), v in zip(variables.items(), values)}
+
+    def at_input(expr):
+        return re.sub(r"\bv\d+\b", lambda m: literals[m[0]], expr)
+    try:
+        assumptions = " ∧ ".join([at_input(p) for p in predicates] + ["True"])
+        claim = at_input(claim)
+    except KeyError:
+        if result == {"protocol": "atlas.worked-conclusion/1", "status": "unsupported_values"}:
+            return
+        raise ValueError("The conclusion depends on an unsupported binder")
+    name = "AtlasWorked.conclusion"
+    header = f"import Std.Tactic\n\ntheorem {name} : ({assumptions}) ∧ (({claim}) ∨ ¬ ({claim})) := by\n"
+    if (result["status"] not in ("holds", "refuted_at_input", "not_established")
+            or result["declaration_sha256"] != worked["declaration_sha256"]
+            or result["values"] != values or result["challenge"] != header + "  sorry\n"):
+        raise ValueError("Changed conclusion, assumptions or worked input")
+    if result["status"] == "not_established":
+        if "solution" in result or "receipt" in result:
+            raise ValueError("Unestablished conclusion has a proof")
+        return
+    branch = "Or.inl" if result["status"] == "holds" else "Or.inr"
+    solution = header + "  exact ⟨by decide, " + branch + " (by decide)⟩\n"
+    policy = {**config, "theorem_names": [name]}
+    receipt = result["receipt"]
+    if (result["solution"] != solution or receipt["theorem"] != name
+            or receipt["state"] != "checked" or receipt["trusted_module_sha256"] is not None
+            or receipt["kernels"] != ["Lean", "Nanoda"] or receipt["toolchain_image"] != worked["receipt"]["toolchain_image"]
+            or receipt["challenge_sha256"] != digest(result["challenge"].encode())
+            or receipt["solution_sha256"] != digest(solution.encode())
+            or receipt["config_sha256"] != digest((json.dumps(policy, separators=(",", ":")) + "\n").encode())
+            or not all(re.fullmatch(r"[a-f0-9]{64}", receipt[k]) for k in ("solution_export_sha256", "challenge_export_sha256"))):
+        raise ValueError("Changed conclusion branch or two-kernel receipt")
 
 
 def verify_prior(db, qualification, content, replay):
@@ -175,6 +216,8 @@ def verify_prior(db, qualification, content, replay):
     )
     check = next(c for c in opening["checks"] if c["milestone"] == item["id"])
     verify_worked(check, item)
+    if check.get("worked_conclusion", {}).get("status") == "refuted_at_input":
+        raise ValueError("Refuted target cannot earn a proof")
     source = item["source_fidelity"]
     expected = dict(
         mission=pin,

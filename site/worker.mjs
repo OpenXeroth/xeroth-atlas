@@ -124,6 +124,7 @@ import {
   field,
   hidden,
   form,
+  workedConclusions,
   showRecord,
 } from "./views.mjs";
 function codeAssessmentFields(d) {
@@ -1495,7 +1496,7 @@ async function site(req, env, ctx) {
               dl(d.proposal) +
               (d.proposal.reading_gap ? link("/api/v1/reading-gaps?paper="+url(d.proposal.reading_gap.paper),"Inspect earlier reading gaps for this paper") : "") +
               (d.proposal.source_claim ? link("/api/v1/source-claims?paper="+url(d.proposal.source_claim.paper),"Inspect previously accepted claims from this paper version") : "") +
-              (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+pre(d.proof_opening) : "") +
+              (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+workedConclusions(d.proof_opening)+pre(d.proof_opening) : "") +
               (d.calculation_replay ? "<h3>Isolated calculation output</h3>"+pre(d.calculation_replay) : "") +
               (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+pre(d.proof_replay) : "") +
               (d.round ? "<h3>Assigned referee verdicts</h3>" + dl(d.round) : "") +

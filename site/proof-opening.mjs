@@ -3,7 +3,7 @@ import catalogueSources from "./.generated/lean-challenges.json" with {type:"jso
 import {assignmentsTable} from "./referee-round.mjs";
 import {formalTargets} from "./formal-statement.mjs";
 import {proofSearch,checkSearch,existingNativeProof} from "./existing-proof.mjs";
-import {checkedWorked} from "./worked-instance.mjs";
+import {checkedWorked,checkedConclusion} from "./worked-instance.mjs";
 import {checkedReadback} from "./blind-readback.mjs";
 import { challengeOf } from "./proof-admission.mjs";
 import { all, canonical, first, hex, insist, sha, sql } from "./record.mjs";
@@ -16,6 +16,13 @@ const table = `CREATE TABLE IF NOT EXISTS mission_proof_openings(
 const needsExport = `EXISTS (SELECT 1 FROM json_each(o.body) c
   WHERE json_extract(c.value,'$.status')='closure_unestablished'
     AND json_type(c.value,'$.challenge_export_sha256') IS NULL)`;
+const needsConclusion = `EXISTS (SELECT 1 FROM json_each(o.body) c
+  WHERE json_extract(c.value,'$.worked_instance.status')='verified'
+    AND json_type(c.value,'$.worked_conclusion') IS NULL AND (
+      json_type(d.proposal,'$.formal_statement.target.formal_challenge.worked_values')='array'
+      OR EXISTS (SELECT 1 FROM json_each(d.proposal,'$.milestones') m
+        WHERE json_extract(m.value,'$.id')=json_extract(c.value,'$.milestone')
+        AND json_type(m.value,'$.formal_challenge.worked_values')='array')))`;
 const noAssessment = `NOT EXISTS (SELECT 1 FROM referee_assignments a WHERE a.draft=d.id
   AND a.revision=d.nonce AND a.commitment IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM assessments a WHERE a.draft=d.id AND a.proposal_sha=d.nonce)`;
@@ -38,7 +45,7 @@ export async function proofOpeningQueue(env, after=0) {
   const rows=await all(env,`SELECT d.rowid AS cursor,d.id,d.nonce,d.proposal FROM drafts d
     LEFT JOIN mission_proof_openings o ON o.draft=d.id AND o.revision=d.nonce
     WHERE d.rowid>? AND d.status IN ('received','review','screening')
-    AND (o.draft IS NULL OR (${needsExport} AND ${noAssessment}))
+    AND (o.draft IS NULL OR ((${needsExport} OR ${needsConclusion}) AND ${noAssessment}))
     AND (json_type(d.proposal,'$.formal_statement.target.formal_challenge')='object' OR
       (json_extract(d.proposal,'$.mode')='mission' AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE (json_type(m.value,'$.formal_challenge')='object' OR instr(COALESCE(json_extract(m.value,'$.task'),'') || ' ' || COALESCE(json_extract(m.value,'$.done_when'),''),'https://atlas.xeroth.ai/checks/lean/challenges/')>0))))
     ORDER BY d.rowid LIMIT 17`,after);
@@ -104,6 +111,11 @@ export async function receiveOpening(env,data) {
       check.worked_instance=await checkedWorked(row.worked_instance,check.blind_readback,milestone.formal_challenge?.worked_values);
       if (milestone.source_fidelity) check.fidelity_sha256=milestone.source_fidelity.sha256;
     }
+    const values=formalTargets(proposal).find(m=>m.id===row.milestone)?.formal_challenge?.worked_values;
+    if (row.worked_conclusion || (values && check.worked_instance?.status==="verified")) {
+      insist(check.worked_instance?.status==="verified","Conclusion check requires verified assumptions",409);
+      check.worked_conclusion=await checkedConclusion(row.worked_conclusion,check.blind_readback,values);
+    }
     if (check.worked_instance?.status==="verified" && check.fidelity_sha256) {
       const milestone=formalTargets(proposal).find(m=>m.id===row.milestone);
       const earlier=original.get(row.milestone);
@@ -131,9 +143,9 @@ export async function receiveOpening(env,data) {
   if (previous && previous.body!==body) {
     await sql(env,assignmentsTable).run();
     await sql(env,`UPDATE mission_proof_openings AS o SET body=?,digest=?
-      WHERE draft=? AND revision=? AND body=? AND ${needsExport}
+      WHERE draft=? AND revision=? AND body=?
       AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=o.draft AND d.nonce=o.revision
-        AND d.status IN ('received','review','screening') AND ${noAssessment})`,
+        AND d.status IN ('received','review','screening') AND (${needsExport} OR ${needsConclusion}) AND ${noAssessment})`,
       body,digest,data.draft,data.revision,previous.body).run();
   }
   const stored=await first(env,"SELECT digest FROM mission_proof_openings WHERE draft=? AND revision=?",data.draft,data.revision);
@@ -159,6 +171,8 @@ export async function openingForAcceptance(env,draft,proposal) {
     }
     const requested=formalTargets(proposal).find(m=>m.id===check.milestone);
     verifyOriginalReading(requested,check);
+    if (requested.formal_challenge?.worked_values && check.worked_instance?.status==="verified")
+      insist(check.worked_conclusion,"The supplied input needs its conclusion check. An already sealed draft requires a fresh revision.",409);
     if (requested.source_fidelity || requested.formal_challenge?.worked_values) {
       insist(check.worked_instance?.status==="verified" && check.blind_readback?.status==="read" &&
         (!requested.source_fidelity || requested.source_fidelity.sha256===check.fidelity_sha256),

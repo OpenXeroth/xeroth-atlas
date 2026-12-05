@@ -989,8 +989,11 @@ async function decideDraft(env,draft,d,recorder,ctx){
   }
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   const f = JSON.parse(draft.proposal);
-  await checkMissionAwardLimits(env,draft,f);
   const opening = await openingForAcceptance(env,draft,f);
+  if (opening)
+    insist(f.mode!=="mission" || !opening.checks.some(c=>c.worked_conclusion?.status==="refuted_at_input"),
+      "A checked counterexample refutes this proposed proving milestone at the supplied input. Return it to the author.",409);
+  await checkMissionAwardLimits(env,draft,f);
   if (opening) {
     if (needsComparison(opening.checks)) {
       const required=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments
