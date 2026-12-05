@@ -1,3 +1,4 @@
+import {recordedDecision} from "./science-decision.mjs";
 import {prepareChallenge,checkChallenge,upholdChallenge} from "./scientific-challenge.mjs";
 import {askAuthor,answerAuthor,prepareResponse,compareResponse,responseAward} from "./author-response.mjs";
 import {prepareMetadata,metadataReview,metadataAward} from "./metadata-correction.mjs";
@@ -934,20 +935,31 @@ export async function action(req, env, path, d, ctx) {
     return { data: { assessment: aid, status: "review" } };
   }
   insist(path === "decide" && a.role === "editor", "Editor role required", 403);
-  return decideDraft(env,draft,d,{name:a.credit,role:"editor"},ctx);
+  return decideDraft(env,draft,d,{id:a.id,credit:a.credit,role:"editor"},ctx);
 }
 
 export async function processScienceDecisions(env,ctx,only=null){
   return settleScienceDecisions(env,async(draft,verdict)=>{
     const decision=verdict==="accept"?"accepted":"closed";
     const reason=verdict==="accept"?"The assigned scientific review accepted this revision.":"The assigned scientific review rejected this revision.";
-    await decideDraft(env,draft,{decision,reason},{name:"Atlas review desk",role:"records the sealed verdict"},ctx);
+    await decideDraft(env,draft,{decision,reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only);
 }
 
-async function decideDraft(env,draft,d,recorder,ctx){
-  if (draft.status === "accepted")
-    return { data: { publication: draft.publication, status: "accepted" } };
+async function decideDraft(env,draft,d,actor,ctx){
+  if(draft.status==="accepted" || draft.status==="closed" && d.decision==="closed")
+    return {data:await recordedDecision(env,draft.id,draft.nonce)};
+  try{
+    return await writeDecision(env,draft,d,actor,ctx);
+  }catch(error){
+    // A matching automatic or editor decision can commit during the checks or the write.
+    const stored=await recordedDecision(env,draft.id,draft.nonce);
+    if(stored && stored.status===d.decision)return {data:stored};
+    throw error;
+  }
+}
+
+async function writeDecision(env,draft,d,actor,ctx){
   insist(
     !["closed", "withdrawn"].includes(draft.status),
     "Closed submission",
@@ -1138,7 +1150,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       draft,
       f,
       t,
-      a,
+      actor,
       decidingAssessment,
       reason,
       resolveTarget,
@@ -1146,7 +1158,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
     );
     const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
     insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
-    const pid = await publish(
+    await publish(
       env,
       [
         ...imports,
@@ -1165,13 +1177,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       award.contribution,
     );
     ctx.waitUntil(flush(env));
-    return {
-      data: {
-        status: "accepted",
-        publication: pid,
-        record: pin(changes.find((c) => c.r.kind === "question").r),
-      },
-    };
+    return {data:await recordedDecision(env,draft.id,draft.nonce)};
   }
   const time = now(),
     id = () => crypto.randomUUID();
@@ -1294,7 +1300,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...c,
       title: "Review of " + f.title,
       body: reason,
-      authors: [recorder],
+      authors: [{name:actor.credit,role:actor.role}],
       contributors: [{ name: reviewed.credit, role: "assessment" }],
       relations: [edge(investigation, "interprets", "scope of acceptance")],
       target: pin(investigation),
@@ -1314,7 +1320,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
     ? await questionReview(
         env,
         t,
-        a,
+        actor,
         {
           ...d,
           previous: d.previous_question_review,
@@ -1329,7 +1335,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
   const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
-  const pid = await publish(
+  await publish(
     env,
     [
       ...imports,
@@ -1372,7 +1378,5 @@ async function decideDraft(env,draft,d,recorder,ctx){
     award.contribution,
   );
   ctx.waitUntil(flush(env));
-  return {
-    data: { status: "accepted", publication: pid, record: pin(investigation), ...(round.proof_award_status ? {proof_award_status:round.proof_award_status} : {}) },
-  };
+  return {data:await recordedDecision(env,draft.id,draft.nonce)};
 }

@@ -49,3 +49,20 @@ export async function settleScienceDecisions(env,decide,only=null){
     await sql(env,"DELETE FROM pending_science_decisions WHERE draft=? AND revision=?",...key).run();
   }
 }
+
+export async function recordedDecision(env,draft,revision){
+  const row=await first(env,`SELECT d.status,d.publication,r.id,r.revision,
+    json_extract(v.body,'$.content.referee_round.proof_award_status') AS proof_status
+    FROM drafts d LEFT JOIN publications p ON p.id=d.publication
+    LEFT JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
+      AND json_extract(v.body,'$.content.referee_round.revision')=d.nonce
+    LEFT JOIN revisions r ON r.seq=p.seq AND r.id=json_extract(v.body,'$.content.target.id')
+      AND r.revision=json_extract(v.body,'$.content.target.revision')
+    WHERE d.id=? AND d.nonce=? AND d.status IN ('accepted','closed')
+    ORDER BY (r.id IS NOT NULL) DESC,
+      (json_extract(v.status,'$.question_disposition') IS NULL) DESC LIMIT 1`,draft,revision);
+  if(!row)return null;
+  if(row.status==="closed")return {status:row.status};
+  return {status:row.status,publication:row.publication,...(row.id?{record:{id:row.id,revision:row.revision}}:{}),
+    ...(row.proof_status?{proof_award_status:row.proof_status}:{})};
+}

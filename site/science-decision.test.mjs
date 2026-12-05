@@ -33,3 +33,18 @@ test("scientific reviews settle after agreement or a senior decision, with durab
  assert.deepEqual(results,[["agree","accept"],["split","reject"]]);assert.equal(queued(),0);
  db.close();
 });
+
+test("overlapping decisions return the stored result and its exact revision",async()=>{
+ const {recordedDecision}=await import("./science-decision.mjs");
+ const db=new DatabaseSync(":memory:");
+ db.exec("CREATE TABLE drafts(id,nonce,status,publication);CREATE TABLE publications(seq,id);CREATE TABLE revisions(id,revision,kind,seq,body,status);");
+ const env={DB:{prepare:q=>({bind:(...a)=>({first:()=>db.prepare(q).get(...a)})})}};
+ db.exec("INSERT INTO drafts VALUES('draft','input','accepted','pub'),('other','input','closed',NULL);INSERT INTO publications VALUES(7,'pub')");
+ const insert=db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?,?)");
+ insert.run('committed','real-revision','investigation',7,'{}','{}');
+ insert.run('review','r1','review_decision',7,JSON.stringify({content:{target:{id:'committed',revision:'real-revision'},referee_round:{revision:'input',proof_award_status:'qualified_before_opening'}}}),'{}');
+ const expected={status:'accepted',publication:'pub',record:{id:'committed',revision:'real-revision'},proof_award_status:'qualified_before_opening'};
+ assert.deepEqual(await recordedDecision(env,'draft','input'),expected);
+ assert.deepEqual(await recordedDecision(env,'other','input'),{status:'closed'});
+ assert.equal(await recordedDecision(env,'draft','other revision'),null);db.close();
+});
