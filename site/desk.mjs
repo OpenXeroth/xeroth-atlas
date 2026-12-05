@@ -773,9 +773,8 @@ export async function action(req, env, path, d, ctx) {
     const calculation=a.role==="reviewer" && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
     if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
     const independence = a.role==="reviewer" ? independentReview(JSON.parse(draft.proposal),d) : null;
-    let comparison=null;
+    let comparison=null, opening;
     if (a.role==="reviewer") {
-      let opening;
       try {
         opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
       } catch (error) {
@@ -821,7 +820,7 @@ export async function action(req, env, path, d, ctx) {
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
     const codeInput = a.role==="reviewer" ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
-    const missionInput = a.role==="reviewer" ? await missionReviewInput(JSON.parse(draft.proposal), d) : null;
+    const missionInput = a.role==="reviewer" ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
     const body = canonical({
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
       ...(codeInput ? {code_review_test:codeInput.test} : {}),

@@ -11,7 +11,7 @@ SENIOR = json.loads((SCHEMAS / "senior-review-pack-v1.json").read_bytes())
 
 
 MISSION = {task:json.loads((SCHEMAS / (kind+"-review-pack-v1.json")).read_bytes())
-           for task,kind in [(24,"proposal"),(26,"milestone")]}
+           for task,kind in [(7,"fidelity"),(24,"proposal"),(26,"milestone")]}
 
 def verify_referee_service(db, record, manifest, release):
     c = record["content"]
@@ -21,7 +21,10 @@ def verify_referee_service(db, record, manifest, release):
     elif "mission_review" in c:
         service = c["mission_review"]
         pack, role = MISSION[service["task_type"]], "mission referee"
-        if ("target" in service) != (service["task_type"] == 26):
+        if service["task_type"] == 7:
+            role = "statement fidelity referee"
+        if (("target" in service) != (service["task_type"] == 26)
+                or ("reference" in service) != (service["task_type"] == 7)):
             raise ValueError("Wrong mission review scope")
         edges = [{**service["target"],"type":"cites","role":"mission containing the reviewed milestone"}] if "target" in service else []
     elif "senior_review" in c:

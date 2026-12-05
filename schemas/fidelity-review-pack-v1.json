@@ -1,0 +1,10 @@
+{
+  "version": "atlas.fidelity-review/1",
+  "task_type": 7,
+  "title": "Statement fidelity review",
+  "receipt": "The assigned referee compared a fixed Lean statement and its blind reading with a verified passage from the cited manuscript.",
+  "requirements": [
+    "Identify the assumptions, quantifiers and conclusion in the Lean declaration. Compare them with the original passage and the blind reading. Record any strengthening, weakening or missing condition.",
+    "Submit the comparison under your assigned account and seal your verdict. A completed comparison can earn one certificate for the referee on this claim and statement. A missed planted fault earns none."
+  ]
+}

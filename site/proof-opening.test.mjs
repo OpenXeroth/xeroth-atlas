@@ -27,3 +27,21 @@ test("an authenticated check is bound to every fixed milestone before the editor
   assert.equal(await openingForAcceptance(env,draft,{mode:"mission",milestones:[]}),null);
   db.close();
 });
+
+test("the kernel queue includes planted fixed statements and withholds the paper, accounts and expected verdict",async()=>{
+  const {proofOpeningQueue}=await import("./proof-opening.mjs");
+  const db=new DatabaseSync(":memory:");
+  const env={DB:{prepare(q){return {bind(...args){return {
+    all:()=>({results:db.prepare(q).all(...args)}),run:()=>db.prepare(q).run(...args)
+  }}}}}};
+  db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY,nonce TEXT,proposal TEXT,status TEXT); CREATE TABLE review_controls(revision TEXT,expected TEXT)");
+  const fixed={theorem:"Example.count",source:"theorem count : True := by sorry",profile:"standard",worked_values:[3]};
+  const proposal={mode:"mission",credit:"private author",milestones:[{id:"m1",formal_challenge:fixed,source_fidelity:{quote:"private passage"}}]};
+  db.prepare("INSERT INTO drafts VALUES(?,?,?,'review')").run("test","rev",JSON.stringify(proposal));
+  db.prepare("INSERT INTO review_controls VALUES(?,?)").run("rev","reject");
+  assert.deepEqual(await proofOpeningQueue(env),{items:[{id:"test",nonce:"rev",proposal:{mode:"mission",milestones:[{id:"m1",formal_challenge:fixed}]}}],next:null});
+  db.prepare("INSERT INTO mission_proof_openings VALUES(?,?,?,?)").run("test","rev","[]","hash");
+  assert.deepEqual(await proofOpeningQueue(env),{items:[],next:null});
+  await assert.rejects(proofOpeningQueue(env,-1),{status:400});
+  db.close();
+});

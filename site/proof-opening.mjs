@@ -2,7 +2,7 @@ import {proofSearch,checkSearch,existingNativeProof} from "./existing-proof.mjs"
 import {checkedWorked} from "./worked-instance.mjs";
 import {checkedReadback} from "./blind-readback.mjs";
 import { challengeOf } from "./proof-admission.mjs";
-import { canonical, first, hex, insist, sha, sql } from "./record.mjs";
+import { all, canonical, first, hex, insist, sha, sql } from "./record.mjs";
 
 const table = `CREATE TABLE IF NOT EXISTS mission_proof_openings(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
@@ -16,6 +16,31 @@ async function targets(proposal) {
     if (template) expected.set(milestone.id, template);
   }
   return expected;
+}
+
+// The proof runner only needs the immutable theorem and its numeric witness. Control
+// labels, researcher identities, paper passages and private referee opinions stay in the desk.
+export async function proofOpeningQueue(env, after=0) {
+  insist(Number.isSafeInteger(after) && after>=0,"Invalid preflight cursor",400);
+  await sql(env,table).run();
+  const rows=await all(env,`SELECT d.rowid AS cursor,d.id,d.nonce,d.proposal FROM drafts d
+    WHERE d.rowid>? AND d.status IN ('received','review','screening') AND json_extract(d.proposal,'$.mode')='mission'
+    AND NOT EXISTS(SELECT 1 FROM mission_proof_openings o WHERE o.draft=d.id AND o.revision=d.nonce)
+    AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE json_type(m.value,'$.formal_challenge')='object')
+    ORDER BY d.rowid LIMIT 17`,after);
+  const items=[];
+  for(const row of rows.slice(0,16)) {
+    const proposal=JSON.parse(row.proposal),milestones=[];
+    for(const m of proposal.milestones) {
+      if(m.formal_challenge)milestones.push({id:m.id,formal_challenge:m.formal_challenge});
+      else {
+        const target=await challengeOf({content:{mission:proposal}},{milestone:m});
+        if(target)milestones.push({id:m.id,task:"https://atlas.xeroth.ai/checks/lean/challenges/"+target.challenge_sha256});
+      }
+    }
+    items.push({id:row.id,nonce:row.nonce,proposal:{mode:"mission",milestones}});
+  }
+  return {items,next:rows.length>16?rows[15].cursor:null};
 }
 
 export async function receiveOpening(env,data) {

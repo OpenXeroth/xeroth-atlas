@@ -22,7 +22,7 @@ import {needsComparison} from "./blind-readback.mjs";
 import {admitPaper} from "./admit-paper.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
-import { receiveOpening } from "./proof-opening.mjs";
+import { proofOpeningQueue, receiveOpening } from "./proof-opening.mjs";
 import { receiveProof } from "./proof-admission.mjs";
 import { receiveCalculation, nextCodeReviewProgram } from "./calculation-admission.mjs";
 import { reportedTestPage } from "./reported-test.mjs";
@@ -133,6 +133,15 @@ function codeAssessmentFields(d) {
     field("code_changed_input","Changed input and units",true)+field("code_expected","Independently expected output",true)+
     field("code_observed","Observed output or source-level consequence",true);
 }
+function fidelityFields(d,pack) {
+  const checked=d.proof_opening.filter(c=>c.fidelity_sha256 && c.worked_instance?.status==="verified" && c.blind_readback?.status==="read");
+  if(!checked.length || d.round?.senior_assignment)return "";
+  return '<fieldset><legend>Statement fidelity assessment</legend>'+link("/api/v1/task-packs/fidelity-review","Read the fidelity referee instructions")+
+    hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone"><option value="">General mission review</option>'+
+    checked.map(c=>'<option value="'+esc(c.milestone)+'">'+esc(c.theorem)+'</option>').join("")+'</select></label>'+
+    field("fidelity_assumptions","Compare assumptions and quantifiers with the paper",true,"",false)+
+    field("fidelity_conclusion","Compare conclusions and identify any change of scope",true,"",false)+'</fieldset>';
+}
 function missionAssessmentFields(p) {
   const proposal=missionTask(p)===24;
   const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
@@ -236,9 +245,10 @@ async function site(req, env, ctx) {
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
-  if(p==="/internal/calculation-program" || p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
+  if(p==="/internal/mission-proof-queue" || p==="/internal/calculation-program" || p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
     insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Scientific writer unavailable",403);
     await requireGoogleJob(req,env.MILESTONE_PROOF_GOOGLE_SUB,u.origin+p);
+    if(p==="/internal/mission-proof-queue")return json(await proofOpeningQueue(bindings(env),(await req.json()).after));
     if(p==="/internal/calculation-program")return json(await nextCodeReviewProgram(bindings(env)));
     return json(await (p==="/internal/milestone-proof" ? receiveProof : p==="/internal/milestone-calculation" ? receiveCalculation : receiveOpening)(bindings(env),await req.json()));
   }
@@ -359,6 +369,7 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
+  if(p==="/api/v1/task-packs/fidelity-review" && ["GET","HEAD"].includes(req.method))return json(await missionReviewPack(7));
   if(p==="/api/v1/task-packs/calculation-review" && ["GET","HEAD"].includes(req.method))return json(await calculationReviewPack());
   if (["/api/v1/task-packs/proposal-review","/api/v1/task-packs/milestone-review"].includes(p) && ["GET","HEAD"].includes(req.method))
     return json(await missionReviewPack(p.endsWith("proposal-review") ? 24 : 26));
@@ -1419,6 +1430,7 @@ async function site(req, env, ctx) {
         });
       }
     }
+    const fidelityPack=await missionReviewPack(7);
     return page(
       "Review desk",
       heading("Review desk") +
@@ -1498,7 +1510,7 @@ async function site(req, env, ctx) {
                       (a.role==="reviewer" && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
                         field("gap_test","Record the result of your test. "+d.proposal.gap.review_test,true) : "")+
                       (a.role==="reviewer" && needsComparison(d.proof_opening)
-                        ? hidden("readback_sha256",d.proof_opening_sha)+(d.proof_opening.some(c=>c.prior_search) ?
+                        ? hidden("readback_sha256",d.proof_opening_sha)+fidelityFields(d,fidelityPack)+(d.proof_opening.some(c=>c.prior_search) ?
                           '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+(d.proof_opening.some(c=>c.fidelity_sha256)
                           ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
                         : "") +
