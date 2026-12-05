@@ -1,0 +1,10 @@
+{
+  "version": "atlas.formal-statement-pack/1",
+  "task_type": 5,
+  "title": "State a recorded claim in Lean",
+  "inputs": ["An accepted claim at its exact Atlas revision", "Its original passage receipt", "A fixed Lean declaration and a worked input for all variables"],
+  "required": ["statement_pack_sha256", "lean_theorem", "lean_source", "worked_values", "source_passage"],
+  "submission": {"task_type":"5","preview":"/actions/preview","confirm":"/actions/submit"},
+  "review": "Compare the declaration, blind reading, and checked example against the recorded claim and its original passage. Check assumptions, quantifiers and conclusion.",
+  "award": "One contribution for the first accepted statement of this claim and anonymous declaration. The submitted statement is credited separately from any proof."
+}

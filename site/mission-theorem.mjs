@@ -20,3 +20,11 @@ export async function comparatorFor(fixed) {
   return {theorem:fixed.theorem,toolchain_image:fixed.toolchain_image,challenge_sha256:fixed.sha256,
     config_sha256:await sha(JSON.stringify(config)+"\n"),trusted_module_sha256:null};
 }
+
+export function workedValues(input) {
+  const raw=String(input||"").trim();
+  insist(/^-?\d{1,7}(?:\s*,\s*-?\d{1,7}){0,11}$/.test(raw),"Supply at most twelve comma-separated whole numbers for the worked example");
+  const values=raw.split(",").map(Number);
+  insist(values.every(v=>Math.abs(v)<=1000000),"Worked values must be between −1,000,000 and 1,000,000");
+  return values;
+}
