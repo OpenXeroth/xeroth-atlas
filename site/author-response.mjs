@@ -29,6 +29,13 @@ async function confirmedAuthor(env,id,rev){
   return {recipient:row.recipient,credit:row.credit,error:JSON.parse(row.report)};
 }
 
+export async function questionState(env,a,id,revision){
+  const {recipient}=await confirmedAuthor(env,id,revision);
+  if(recipient===a.id)return "author";
+  const existing=await first(env,"SELECT 1 FROM author_exchanges WHERE sender=? AND report=? AND revision=?",a.id,id,revision);
+  return existing ? "asked" : "available";
+}
+
 export async function askAuthor(env,a,d){
   const {recipient,credit,error}=await confirmedAuthor(env,d.target,d.revision);
   insist(a.id!==recipient,"The original author cannot claim for contacting themselves",403);

@@ -1,4 +1,4 @@
-import {myExchanges,responsePack} from "./author-response.mjs";
+import {myExchanges,responsePack,questionState} from "./author-response.mjs";
 import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
 import {disproofPack} from "./target-disproof.mjs";
 import {publishBlindReadings} from "./blind-reading-publication.mjs";
@@ -405,8 +405,10 @@ async function site(req, env, ctx) {
     const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
     if(p.startsWith("/api/"))return json(data,200,headers);
     const pin=sp.get("record"),revision=sp.get("revision");
+    const state=pin && revision ? await questionState(env,a,pin,revision) : null;
     return page("Author correspondence",heading("Author correspondence")+
-      (pin && revision ? form("ask-record-author",hidden("target",pin)+hidden("revision",revision)+
+      (state==="author" ? "<p>You are the author of the original Atlas work. Questions addressed to you appear below.</p>" : state==="asked" ? "<p>You have already contacted the author about this report.</p>" : "")+
+      (state==="available" ? form("ask-record-author",hidden("target",pin)+hidden("revision",revision)+
         field("question","Question for the original Atlas author",true)+
         '<label><input type=checkbox name=share value=yes required> I agree to publication of this question if the author releases the reply.</label>',"Send question to the author’s Atlas inbox") : "")+
       data.results.map(r=>"<article>"+link("/records/"+url(r.report)+"/revisions/"+r.revision,"Confirmed error report")+"<blockquote>"+esc(r.question)+"</blockquote>"+
