@@ -7,6 +7,7 @@ export const returnGateTable=`CREATE TABLE IF NOT EXISTS technical_returns(
 // Sealed opinions and checker receipts are both retained. An editor can return work
 // when the exact revision failed its mechanical gate. This never permits acceptance.
 export async function technicalReturn(env,draft,decision){
+  const proposal=draft.proposal ? JSON.parse(draft.proposal) : {};
   for (const [table,kind] of [["milestone_proof_receipts","proof"],["milestone_calculation_receipts","calculation"],["mission_proof_openings","opening"]]){
     if (!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",table)) continue;
     const row=await first(env,"SELECT body,digest FROM "+table+" WHERE draft=? AND revision=?",draft.id,draft.nonce);
@@ -15,7 +16,8 @@ export async function technicalReturn(env,draft,decision){
     const reason=kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded") || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.some(c=>c.status==="unsupported_statement" && c.reason==="challenge_not_elaborated" && c.build) ? "Lean could not compile the submitted fixed declaration" :
-      kind==="opening" && body.some(c=>c.worked_conclusion?.status==="refuted_at_input") ? "Lean and Nanoda verified that the proposed conclusion is false at the submitted input" :
+      kind==="opening" && proposal.target_disproof && body.some(c=>c.worked_conclusion?.status==="holds") ? "At the supplied input the original conclusion holds, so it does not disprove the target" :
+      kind==="opening" && proposal.mode==="mission" && body.some(c=>c.worked_conclusion?.status==="refuted_at_input") ? "Lean and Nanoda verified that the proposed conclusion is false at the submitted input" :
       kind==="opening" && body.some(c=>c.status==="closed") ? "Standard automation independently proved the proposed target" :
       kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null;
     if(reason) return {reason,digest:row.digest};
