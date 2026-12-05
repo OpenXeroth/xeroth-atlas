@@ -22,7 +22,14 @@ const subject=`SELECT b.id,b.subject,b.checkpoint,b.pool,b.eligible,b.position,b
   c.draft,c.field,c.mode,c.record,c.revision,a.credit FROM random_audits b
   JOIN contribution_certificates c ON c.contribution=b.subject JOIN desk_accounts a ON a.id=b.auditor`;
 async function auditOpinions(env,row){
-  const base=await first(env,"SELECT draft,draft_revision FROM contribution_certificates WHERE contribution=?",row.subject);
+  // Follow only the immutable chain of this assignment when the selected item is itself an audit.
+  const base=await first(env,`WITH RECURSIVE lineage(subject) AS (
+    SELECT ? UNION SELECT json_extract(v.body,'$.content.random_audit.subject')
+    FROM lineage l JOIN contribution_certificates c ON c.contribution=l.subject
+    JOIN revisions v ON v.id=c.record AND v.revision=c.revision WHERE json_type(v.body,'$.content.random_audit.subject')='text'
+  ) SELECT c.draft,c.draft_revision FROM lineage l JOIN contribution_certificates c ON c.contribution=l.subject
+    JOIN revisions v ON v.id=c.record AND v.revision=c.revision WHERE json_type(v.body,'$.content.random_audit') IS NULL LIMIT 1`,row.subject);
+  if(!base)return [];
   const data=await all(env,`SELECT draft,revision,salt,body,commitment FROM referee_assignments WHERE draft=? AND commitment IS NOT NULL AND (revision=? OR commitment=?)
     UNION ALL SELECT draft,revision,salt,body,commitment FROM senior_reviews WHERE draft=? AND commitment IS NOT NULL AND (revision=? OR commitment=?)`,
     base.draft,base.draft_revision,base.draft_revision,base.draft,base.draft_revision,base.draft_revision);
