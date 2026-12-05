@@ -1,3 +1,4 @@
+import {formalTargets} from "./formal-statement.mjs";
 import {proofSearch,checkSearch,existingNativeProof} from "./existing-proof.mjs";
 import {checkedWorked} from "./worked-instance.mjs";
 import {checkedReadback} from "./blind-readback.mjs";
@@ -10,9 +11,8 @@ const table = `CREATE TABLE IF NOT EXISTS mission_proof_openings(
 
 async function targets(proposal) {
   const expected = new Map();
-  if (proposal.mode !== "mission") return expected;
-  for (const milestone of proposal.milestones || []) {
-    const template = await challengeOf({content:{mission:proposal}}, {milestone});
+  for (const milestone of formalTargets(proposal)) {
+    const template = await challengeOf({content:{mission:{milestones:[milestone]}}}, {milestone});
     if (template) expected.set(milestone.id, template);
   }
   return expected;
@@ -24,14 +24,15 @@ export async function proofOpeningQueue(env, after=0) {
   insist(Number.isSafeInteger(after) && after>=0,"Invalid preflight cursor",400);
   await sql(env,table).run();
   const rows=await all(env,`SELECT d.rowid AS cursor,d.id,d.nonce,d.proposal FROM drafts d
-    WHERE d.rowid>? AND d.status IN ('received','review','screening') AND json_extract(d.proposal,'$.mode')='mission'
+    WHERE d.rowid>? AND d.status IN ('received','review','screening')
     AND NOT EXISTS(SELECT 1 FROM mission_proof_openings o WHERE o.draft=d.id AND o.revision=d.nonce)
-    AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE json_type(m.value,'$.formal_challenge')='object')
+    AND (json_type(d.proposal,'$.formal_statement.target.formal_challenge')='object' OR
+      (json_extract(d.proposal,'$.mode')='mission' AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE json_type(m.value,'$.formal_challenge')='object')))
     ORDER BY d.rowid LIMIT 17`,after);
   const items=[];
   for(const row of rows.slice(0,16)) {
     const proposal=JSON.parse(row.proposal),milestones=[];
-    for(const m of proposal.milestones) {
+    for(const m of formalTargets(proposal)) {
       if(m.formal_challenge)milestones.push({id:m.id,formal_challenge:m.formal_challenge});
       else {
         const target=await challengeOf({content:{mission:proposal}},{milestone:m});
@@ -72,12 +73,12 @@ export async function receiveOpening(env,data) {
       check.blind_readback=await checkedReadback(row.blind_readback);
     }
     if (row.worked_instance) {
-      const milestone=proposal.milestones.find(m=>m.id===row.milestone);
+      const milestone=formalTargets(proposal).find(m=>m.id===row.milestone);
       check.worked_instance=await checkedWorked(row.worked_instance,check.blind_readback,milestone.formal_challenge?.worked_values);
       if (milestone.source_fidelity) check.fidelity_sha256=milestone.source_fidelity.sha256;
     }
     if (check.worked_instance?.status==="verified" && check.fidelity_sha256) {
-      const milestone=proposal.milestones.find(m=>m.id===row.milestone);
+      const milestone=formalTargets(proposal).find(m=>m.id===row.milestone);
       const earlier=original.get(row.milestone);
       if (!earlier) check.prior_search=await proofSearch(env,check,milestone.formal_challenge.search_names);
       else if (earlier.prior_search) check.prior_search=earlier.prior_search;
@@ -117,7 +118,7 @@ export async function openingForAcceptance(env,draft,proposal) {
       checkSearch(check.prior_search);
       insist(!await existingNativeProof(env,check),"Another researcher has since published a proof of this target. Link the accepted decision.",409);
     }
-    const requested=proposal.milestones.find(m=>m.id===check.milestone);
+    const requested=formalTargets(proposal).find(m=>m.id===check.milestone);
     if (requested.source_fidelity || requested.formal_challenge?.worked_values) {
       insist(check.worked_instance?.status==="verified" && check.blind_readback?.status==="read" &&
         (!requested.source_fidelity || requested.source_fidelity.sha256===check.fidelity_sha256),

@@ -1,6 +1,6 @@
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {sourceFidelity} from "./worked-instance.mjs";
-import { fixedTheorem } from "./mission-theorem.mjs";
+import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
 // Atlas missions. A mission is a published research question (record kind
 // "question") with milestones. Anyone signed in can propose one; the proposal
 // waits in the review queue until a reviewer, normally the Atlas mission
@@ -117,10 +117,7 @@ export async function readMilestones(d) {
       fixed=await fixedTheorem(theorem,source,d[prefix+"_profile"] || "standard");
       if (d[prefix+"_values"] || d[prefix+"_fidelity"]) insist(fixed.profile==="standard","Worked arithmetic and passage binding currently require the standard Lean profile");
       if (d[prefix+"_values"]) {
-        const raw=String(d[prefix+"_values"]).trim();
-        insist(/^-?\d{1,7}(?:\s*,\s*-?\d{1,7}){0,11}$/.test(raw),"Supply at most twelve comma-separated whole numbers for the worked example");
-        fixed.worked_values=raw.split(",").map(Number);
-        insist(fixed.worked_values.every(v=>Math.abs(v)<=1000000),"Worked values must be between −1,000,000 and 1,000,000");
+        fixed.worked_values=workedValues(d[prefix+"_values"]);
       }
       if (d[prefix+"_search_names"]) {
         const names=String(d[prefix+"_search_names"]).trim().split(/[\s,]+/);

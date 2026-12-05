@@ -1,3 +1,4 @@
+import {statementPack} from "./formal-statement.mjs";
 import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {seniorReviewPack} from "./senior-service.mjs";
 import {calculationReviewPack} from "./calculation-review.mjs";
@@ -222,6 +223,9 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_scientific_correction_pack",{description:"Get the fixed requirements for submitting and reviewing a corrected scientific statement beside its original revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await scientificCorrectionPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_senior_review_pack",{description:"Get task 27 for independently resolving a split scientific review.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await seniorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  server.registerTool("get_formal_statement_pack",{description:"Get task 5 requirements for stating an accepted claim in Lean.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await statementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  });
   for(const [task,name] of [[7,"fidelity"],[24,"proposal"],[26,"milestone"]])
     server.registerTool("get_"+name+"_review_pack",{description:"Read the fixed "+name+" referee instructions (task "+task+").",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
       const value=await missionReviewPack(task);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

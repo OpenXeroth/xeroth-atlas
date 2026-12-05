@@ -1,3 +1,4 @@
+import {formalStatement,acceptFormalStatement} from "./formal-statement.mjs";
 import {publishSeniorCredits} from "./senior-service.mjs";
 import {preparePriorWork,rerunPriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
 import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
@@ -194,7 +195,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -220,7 +221,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["16","18","20","23","30"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["5","16","18","20","23","30"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -248,7 +249,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","14","16","18","20","23","30"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","14","16","18","20","23","30"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="5")fields.formal_statement=await formalStatement(d,fields,target);
   if(d.task_type==="16"){
     fields.field ||= words(d.measure_research_field,"field for review",120);
     fields.measurement=await prepareMeasurement(env,d,target,fields);
@@ -996,6 +998,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
     }
     round.proof_opening=opening;
   }
+  const writeStatement=f.formal_statement ? await acceptFormalStatement(env,f.formal_statement,round) : null;
   const writeMeasurement=await measurementAward(env,f.measurement);
   if(f.measurement){
     insist(!d.disposition,"Publish the comparison beside its original prediction");
@@ -1189,6 +1192,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
+      ...(f.formal_statement ? {formal_statement:f.formal_statement} : {}),
       ...(f.source_claim ? {source_claim:f.source_claim} : {}),
       ...(f.gap ? {gap:f.gap} : {}),
       ...(f.gap_resolution ? {gap_resolution:f.gap_resolution} : {}),
@@ -1308,6 +1312,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(writeExplanation ? [writeExplanation(p)] : []),
       ...(writeReproduction ? [writeReproduction(p)] : []),
       ...(writeReading ? [writeReading(p)] : []),
+      ...(writeStatement ? [writeStatement(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
     ],
     award.contribution,

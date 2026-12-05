@@ -1,3 +1,4 @@
+import {statementPack} from "./formal-statement.mjs";
 import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {calculationReviewPack,publishCodeReviews} from "./calculation-review.mjs";
 import {missionTask,missionReviewPack,publishMissionReviews} from "./mission-review.mjs";
@@ -137,7 +138,7 @@ function fidelityFields(d,pack) {
   const checked=d.proof_opening.filter(c=>c.fidelity_sha256 && c.worked_instance?.status==="verified" && c.blind_readback?.status==="read");
   if(!checked.length || d.round?.senior_assignment)return "";
   return '<fieldset><legend>Statement fidelity assessment</legend>'+link("/api/v1/task-packs/fidelity-review","Read the fidelity referee instructions")+
-    hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone"><option value="">General mission review</option>'+
+    hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone">'+(d.proposal.formal_statement?'':'<option value="">General mission review</option>')+
     checked.map(c=>'<option value="'+esc(c.milestone)+'">'+esc(c.theorem)+'</option>').join("")+'</select></label>'+
     field("fidelity_assumptions","Compare assumptions and quantifiers with the paper",true,"",false)+
     field("fidelity_conclusion","Compare conclusions and identify any change of scope",true,"",false)+'</fieldset>';
@@ -369,6 +370,7 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
+  if(p==="/api/v1/task-packs/formal-statement" && ["GET","HEAD"].includes(req.method))return json(await statementPack());
   if(p==="/api/v1/task-packs/fidelity-review" && ["GET","HEAD"].includes(req.method))return json(await missionReviewPack(7));
   if(p==="/api/v1/task-packs/calculation-review" && ["GET","HEAD"].includes(req.method))return json(await calculationReviewPack());
   if (["/api/v1/task-packs/proposal-review","/api/v1/task-packs/milestone-review"].includes(p) && ["GET","HEAD"].includes(req.method))
@@ -1281,11 +1283,17 @@ async function site(req, env, ctx) {
               '<p>In the finding above, use one paragraph per line. For each paragraph, give the source field and an exact extract on the corresponding line below. Separate the field and extract with |.</p>'+
               '<details><summary>Read the source revision</summary>'+pre(Object.fromEntries((await explanationPack()).body.fields.filter(key=>typeof r.content[key]==="string").map(key=>[key,r.content[key]])))+'</details>'+
               field("explanation_sources","Source field and extract for each paragraph",true,old.explanation?.anchors.map(a=>a.field+" | "+a.quote).join("\n")||"",false)+'</details>' : "")+
+            (r?.content?.source_claim ? '<details'+(old.formal_statement || sp.get("task_type")==="5"?' open':'')+'><summary>State this claim in Lean</summary><label><input type="radio" name="task_type" value="5"'+(old.formal_statement || sp.get("task_type")==="5"?' checked':'')+'> Submit a formal statement</label>'+
+              link("/api/v1/task-packs/formal-statement","Read the statement instructions")+hidden("statement_pack_sha256",(await statementPack()).sha256)+
+              field("lean_theorem","Fully qualified theorem name",false,old.formal_statement?.target.formal_challenge.theorem||"",false)+
+              field("lean_source","Lean imports and exact theorem declaration",true,old.formal_statement?.target.formal_challenge.source||"",false)+
+              field("worked_values","Worked input for each variable, separated by commas",false,old.formal_statement?.target.formal_challenge.worked_values?.join(",")||"",false)+
+              '<p>Attach the passage receipt from this recorded claim below.</p></details>' : "")+
             (r?.content?.source_claim ? '<details'+(old.printed_number || sp.get("task_type")==="14"?' open':'')+'><summary>Reproduce a printed number</summary><label><input type="radio" name="task_type" value="14"'+(old.printed_number || sp.get("task_type")==="14"?' checked':'')+'> Submit a reproduction of this exact claim</label>'+
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (sp.get("task_type")==="14" && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,old.source_passage?JSON.stringify(old.source_passage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+

@@ -1,3 +1,4 @@
+import {formalTargets} from "./formal-statement.mjs";
 import fidelityPack from "../schemas/fidelity-review-pack-v1.json" with {type:"json"};
 import proposalPack from "../schemas/proposal-review-pack-v1.json" with {type:"json"};
 import milestonePack from "../schemas/milestone-review-pack-v1.json" with {type:"json"};
@@ -13,10 +14,10 @@ export async function missionReviewPack(task) {
 }
 
 async function fidelityReviewInput(p, d, opening) {
-  const milestone=p.milestones?.find(m=>m.id===d.fidelity_milestone);
+  const milestone=formalTargets(p).find(m=>m.id===d.fidelity_milestone);
   const check=opening?.checks.find(c=>c.milestone===d.fidelity_milestone);
   const passage=milestone?.source_fidelity;
-  insist(p.mode==="mission" && passage && check?.blind_readback?.status==="read" &&
+  insist((p.mode==="mission" || p.formal_statement) && passage && check?.blind_readback?.status==="read" &&
     check.worked_instance?.status==="verified" && check.challenge_sha256===milestone.formal_challenge?.sha256 &&
     check.fidelity_sha256===passage.sha256 && d.readback_sha256===opening.sha256,
     "A fidelity assessment requires the exact checked declaration, source passage and blind reading",409);
@@ -34,7 +35,10 @@ async function fidelityReviewInput(p, d, opening) {
 
 export async function missionReviewInput(p, d, opening=null) {
   const mission=await ordinaryMissionReview(p,d);
-  if(!d.fidelity_milestone)return mission;
+  if(!d.fidelity_milestone){
+    insist(!p.formal_statement || !opening || d.verdict==="reject","Compare the fixed statement with the paper claim before accepting it",409);
+    return mission;
+  }
   const fidelity=await fidelityReviewInput(p,d,opening);
   if(mission)fidelity.test.mission_assessment=mission.test;
   return fidelity;

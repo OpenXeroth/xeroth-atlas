@@ -11,6 +11,7 @@ import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
 from .reading_review import verify_reading_service
+from .formal_statement import verify_statement
 from .referee_service import verify_referee_service
 from .measurement import verify_measurement
 from .scientific_correction import verify_correction
@@ -473,8 +474,13 @@ def restore(store, path, release=None):
                     round_ = decision["referee_round"]
                     proofs = [{"sha256": a["sha256"], "bytes": a["bytes"]} for a in result["artifacts"] if a["purpose"] == "proof"]
                     opening = round_.get("proof_opening")
+                    if ("formal_statement" in result) != ("formal_statement_sha256" in acceptance):
+                        raise ValueError("Statement entitlement differs from its scientific record")
+                    if "formal_statement" in result:
+                        verify_statement(db, result, round_, acceptance)
                     if opening is not None:
-                        verify_proof_opening(opening, result["mission"]["milestones"])
+                        milestones = [result["formal_statement"]["target"]] if "formal_statement" in result else result["mission"]["milestones"]
+                        verify_proof_opening(opening, milestones)
                     calculation = round_.get("calculation_replay")
                     proposal_pack = result.get("mission", {}).get("proposal_pack_sha256")
                     if proposal_pack is not None or "proposal_pack_sha256" in acceptance:
