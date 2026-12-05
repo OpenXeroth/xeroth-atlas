@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@noble/hashes": "2.4.0",
+    "@remix-run/tar-parser": "1.0.1",
     "@simplewebauthn/server": "14.1.0",
     "@stdlib/math-base-special-betainc": "0.2.3",
     "@stdlib/math-base-special-erfc": "0.2.5",

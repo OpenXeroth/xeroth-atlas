@@ -27,7 +27,33 @@ def merkle_levels(raw):
     return layers
 
 
+def verify_source_authority(attestation, file_sha256):
+    from base64 import b64decode
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+    from .records import canonical
+    keys = json.loads((Path(__file__).resolve().parents[1]/"schemas/source-authorities.json").read_bytes())
+    try:
+        a = dict(attestation)
+        signature = b64decode(a.pop("signature"), validate=True)
+        public = load_der_public_key(b64decode(keys[a["key"]], validate=True))
+        public.verify(signature,canonical(a))
+        source = a["source"]
+        if (a["protocol"] != "atlas.publisher-file/1" or a["file_sha256"] != file_sha256
+                or source["source"] != "https://arxiv.org/src/"+source["paper"]
+                or type(source["size"]) is not int or not 0 < source["size"] <= 2_000_000):
+            raise ValueError("Invalid publisher file")
+        return source
+    except (KeyError, TypeError, ValueError, InvalidSignature) as error:
+        raise ValueError("Publisher attestation did not verify") from error
+
+
 def verify_passage(w):
+    attested = None
+    if isinstance(w, dict) and w.get("checker") == "atlas.source-passage/2":
+        w = dict(w)
+        attested = verify_source_authority(w.pop("attestation",None), w.get("file_sha256"))
+        w["checker"] = "atlas.source-passage/1"
     if (
         not isinstance(w, dict)
         or set(w) != {"checker", "file_sha256", "offset", "quote", "chunks"}
@@ -39,7 +65,7 @@ def verify_passage(w):
             Path(__file__).resolve().parents[1] / "schemas/source-passages.json"
         ).read_bytes()
     )
-    entry = (
+    entry = attested or (
         registry.get(w["file_sha256"]) if isinstance(w["file_sha256"], str) else None
     )
     start, quote = w["offset"], w["quote"]

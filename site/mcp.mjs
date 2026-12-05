@@ -251,7 +251,7 @@ export async function mcp(req, env) {
   },async()=>({content:[{type:"text",text:JSON.stringify(passageSources)}],structuredContent:passageSources}));
   server.registerTool("verify_source_passage",{
     description:"Verify the quoted UTF-8 bytes at an exact position in a registered original paper source.",
-    inputSchema:{receipt:z.object({checker:z.literal("atlas.source-passage/1"),file_sha256:z.string().length(64),offset:z.number().int().nonnegative(),quote:z.string().max(160),
+    inputSchema:{receipt:z.object({checker:z.enum(["atlas.source-passage/1","atlas.source-passage/2"]),attestation:z.record(z.string(),z.unknown()).optional(),file_sha256:z.string().length(64),offset:z.number().int().nonnegative(),quote:z.string().max(160),
       chunks:z.array(z.object({data:z.string().max(32),siblings:z.array(z.string().length(64)).max(23)})).min(1).max(11)})},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}
   },async({receipt})=>{

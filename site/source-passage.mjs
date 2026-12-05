@@ -1,3 +1,4 @@
+import {verifiedSource} from "./source-authority.mjs";
 import registry from "../schemas/source-passages.json" with { type: "json" };
 import { verifyPassage } from "./assets/source-checks/passage.mjs";
 import { bytes, canonical, insist, sha } from "./record.mjs";
@@ -5,6 +6,11 @@ import { esc, heading, link, page } from "./views.mjs";
 export const passageSources = registry;
 export async function checkSourcePassage(receipt) {
   try {
+    if(receipt?.checker==="atlas.source-passage/2") {
+      const {attestation,...witness}=receipt;
+      const entry=await verifiedSource(attestation,witness.file_sha256);
+      return await verifyPassage({[witness.file_sha256]:entry},{...witness,checker:"atlas.source-passage/1"});
+    }
     return await verifyPassage(registry, receipt);
   } catch (e) {
     insist(false, e.message);
@@ -55,6 +61,7 @@ export async function passageRoute(req) {
     return page(
       "Verify a source passage",
       heading("Verify a source passage") +
+        '<form id="publisher"><h2>Check a versioned arXiv paper</h2><label>arXiv identifier, including version<input name="paper" required placeholder="2401.01234v1" maxlength="64"></label><label>TeX member if the archive has several files<input name="file" maxlength="250"></label><label>Exact quotation, up to 160 UTF-8 bytes<textarea name="quote" required></textarea></label><label>Byte offset if the quotation repeats<input name="offset" type="number" min="0"></label><button>Check against the publisher</button></form><p id="publisher-status" role="status"></p><label>Publisher passage receipt<textarea id="publisher-receipt" readonly rows="6"></textarea></label><h2>Check a file from the registered collection</h2>'+
         "<p>Choose an original TeX file and enter the exact words. Your browser checks the file against the registered author archive and builds a short receipt. Atlas can verify the quoted bytes and their position from that receipt.</p><ul>" +
         Object.values(registry)
           .map(

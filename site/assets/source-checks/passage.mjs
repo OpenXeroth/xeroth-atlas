@@ -98,6 +98,34 @@ export async function makePassage(registry, raw, quote, offset) {
     entry && raw.length === entry.size,
     "Select an exact registered TeX file from its versioned author archive",
   );
+  offset = locatePassage(raw, quote, offset);
+  let layer = [];
+  for (let i = 0; i < raw.length; i += width)
+    layer.push(leaf(raw.subarray(i, i + width)));
+  layer = await Promise.all(layer);
+  const layers = [layer];
+  while (layer.length > 1) {
+    const next = [];
+    for (let i = 0; i < layer.length; i += 2)
+      next.push(join(layer[i], layer[i + 1] || layer[i]));
+    layer = await Promise.all(next);
+    layers.push(layer);
+  }
+  check(
+    hex(layer[0]) === entry.root,
+    "The source tree differs from the registered root",
+  );
+  const chunks = passageChunks(raw, layers, offset, enc.encode(quote).length);
+  return {
+    checker: "atlas.source-passage/1",
+    file_sha256: file,
+    offset,
+    quote,
+    chunks,
+  };
+}
+
+export function locatePassage(raw, quote, offset) {
   const pattern = enc.encode(quote);
   check(
     pattern.length > 0 && pattern.length <= 160 && quote.trim(),
@@ -122,32 +150,20 @@ export async function makePassage(registry, raw, quote, offset) {
       pattern.every((b, j) => raw[offset + j] === b),
     "The exact passage is absent at the selected location",
   );
-  let layer = [];
-  for (let i = 0; i < raw.length; i += width)
-    layer.push(leaf(raw.subarray(i, i + width)));
-  layer = await Promise.all(layer);
-  const layers = [layer];
-  while (layer.length > 1) {
-    const next = [];
-    for (let i = 0; i < layer.length; i += 2)
-      next.push(join(layer[i], layer[i + 1] || layer[i]));
-    layer = await Promise.all(next);
-    layers.push(layer);
-  }
-  check(
-    hex(layer[0]) === entry.root,
-    "The source tree differs from the registered root",
-  );
+  return offset;
+}
+
+export function passageChunks(raw, layers, offset, length) {
   const chunks = [];
   for (
     let i = Math.floor(offset / width);
-    i <= Math.floor((offset + pattern.length - 1) / width);
+    i <= Math.floor((offset + length - 1) / width);
     i++
   ) {
     let at = i;
     const siblings = [];
     for (const nodes of layers.slice(0, -1)) {
-      siblings.push(hex(nodes[at ^ 1] || nodes[at]));
+      siblings.push(hex(nodes.at((at ^ 1) < nodes.length ? (at ^ 1) : at)));
       at = Math.floor(at / 2);
     }
     chunks.push({
@@ -155,11 +171,5 @@ export async function makePassage(registry, raw, quote, offset) {
       siblings,
     });
   }
-  return {
-    checker: "atlas.source-passage/1",
-    file_sha256: file,
-    offset,
-    quote,
-    chunks,
-  };
+  return chunks;
 }
