@@ -1,7 +1,7 @@
 import {parseTar} from "@remix-run/tar-parser";
 import {sha256} from "@noble/hashes/sha2.js";
 import {bytesToHex} from "@noble/hashes/utils.js";
-import {Failure, fields, insist, sha} from "./record.mjs";
+import {Failure, fields, insist, sha, sql} from "./record.mjs";
 import {attestSource, sourceMember, versionedPaper} from "./source-authority.mjs";
 import {locatePassage, passageChunks} from "./assets/source-checks/passage.mjs";
 import registry from "../schemas/source-passages.json" with {type:"json"};
@@ -76,6 +76,23 @@ function tree(data) {
     }
   }
 }
+export async function pinArchive(env,paper,archive) {
+  const key="source-admission/versions/"+paper+".sha256";
+  const old=await env.STAGING.get(key);
+  const changed="Publisher archive has changed at this version";
+  if(old)insist(await old.text()===archive,changed,409);
+  const [,,selected]=await env.DB.batch([
+    sql(env,"CREATE TABLE IF NOT EXISTS publisher_source_versions(paper TEXT PRIMARY KEY,archive_sha256 TEXT NOT NULL)"),
+    sql(env,"INSERT INTO publisher_source_versions(paper,archive_sha256) VALUES(?,?) ON CONFLICT(paper) DO NOTHING",paper,archive),
+    sql(env,"SELECT archive_sha256 FROM publisher_source_versions WHERE paper=?",paper),
+  ]);
+  insist(selected.results[0]?.archive_sha256===archive,changed,409);
+  // Keep old installations interoperable while they roll forward or roll back.
+  if(!old && !await env.STAGING.put(key,archive,{onlyIf:{etagDoesNotMatch:"*"}})){
+    insist(await (await env.STAGING.get(key))?.text()===archive,changed,409);
+  }
+}
+
 export async function fetchPassage(env,input,fetcher=fetch) {
   const {paper,quote}=input,selected=input.file||"";
   insist(typeof paper==="string" && paper.length<=64 && versionedPaper.test(paper),"Supply the arXiv identifier including its version");
@@ -108,9 +125,7 @@ export async function fetchPassage(env,input,fetcher=fetch) {
   const levels=tree(data),root=bytesToHex(levels.at(-1).at(0));
   const known=Object.values(registry).find(x=>x.paper===paper);
   insist(!known || known.archive_sha256===archive,"Publisher bytes differ from the registered version",409);
-  const pin="source-admission/versions/"+paper+".sha256";
-  const saved=await env.STAGING.put(pin,archive,{onlyIf:{etagDoesNotMatch:"*"}});
-  if(!saved)insist(await (await env.STAGING.get(pin))?.text()===archive,"Publisher archive has changed at this version",409);
+  await pinArchive(env,paper,archive);
   const meta={paper,file:name,source,archive_sha256:archive,size:data.length,root};
   const attestation=await attestSource(env.PUBLISHER_SOURCE_KEY,file,meta);
   return {checker:"atlas.source-passage/2",attestation,file_sha256:file,offset:at,quote,

@@ -52,15 +52,33 @@ test("the issuer refuses changed publisher bytes at the same version before sign
   const {fetchPassage} = await import("./admit-paper.mjs");
   const input={paper:"1234.00001v1",quote:"A changed sentence."};
   const original=new TextEncoder().encode("\\documentclass{article}\nA changed sentence.\n");
-  const store={
-    async put(key,digest,options) {
-      assert.equal(key,"source-admission/versions/1234.00001v1.sha256");
-      assert.equal(digest,H(original).toString("hex"));
-      assert.deepEqual(options.onlyIf,{etagDoesNotMatch:"*"});
-      return null;
-    },
-    async get() {return new Response("0".repeat(64));}
-  };
+  const store={async get() {return new Response("0".repeat(64));}};
   await assert.rejects(fetchPassage({STAGING:store},input,async()=>new Response(original)),
     e=>e.status===409 && e.message.includes("archive has changed"));
+});
+
+
+test("a recovered writer rejects changed publisher bytes with an empty staging bucket",async()=>{
+  const {DatabaseSync}=await import("node:sqlite");
+  const {pinArchive}=await import("./admit-paper.mjs");
+  const writer=()=>new DatabaseSync(":memory:");
+  const bucket=()=>{
+    const objects=new Map();
+    return {get:key=>objects.has(key)?new Response(objects.get(key)):null,
+      put(key,value){if(objects.has(key))return null;objects.set(key,value);return {};},objects};
+  };
+  const bind=(db,staging)=>({STAGING:staging,DB:{prepare:q=>({bind:(...a)=>({q,a})}),
+    batch:statements=>statements.map(({q,a})=>({results:db.prepare(q).all(...a)}))}});
+  const db=writer(),store=bucket(),paper="1234.00001v1",hash="a".repeat(64);
+  await pinArchive(bind(db,store),paper,hash);
+  const restored=writer();
+  restored.exec(db.prepare("SELECT sql FROM sqlite_master WHERE name='publisher_source_versions'").get().sql);
+  const row=db.prepare("SELECT * FROM publisher_source_versions").get();
+  restored.prepare("INSERT INTO publisher_source_versions VALUES(?,?)").run(row.paper,row.archive_sha256);
+  const empty=bucket();
+  await assert.rejects(pinArchive(bind(restored,empty),paper,"b".repeat(64)),{status:409});
+  assert.equal(empty.objects.size,0);
+  await pinArchive(bind(restored,empty),paper,hash);
+  assert.equal(empty.objects.get("source-admission/versions/"+paper+".sha256"),hash);
+  db.close();restored.close();
 });
