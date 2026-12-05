@@ -35,6 +35,7 @@ export async function milestonePack(target, milestoneID, kind) {
       ...(proof ? {anyOf:Array.from({length:6},(_,i)=>({required:["attachment"+(i+1)+"_purpose","attachment"+(i+1)+"_text"],properties:{["attachment"+(i+1)+"_purpose"]:{const:"proof"},["attachment"+(i+1)+"_text"]:{type:"string",minLength:1}}}))}:{}),
       properties:{pack_sha256:{type:"string",pattern:"^[a-f0-9]{64}$"},target:{const:target.id},revision:{const:target.revision},milestone:{const:m.id},evidence_kind:{const:kind}}},
     checks:["Atlas matches the mission revision, milestone, evidence kind and task pack digest.",
+      ...(m.depends_on?.length ? ["The signed preview pins each prerequisite’s archived accepted completion on this exact mission revision. An obstacle report leaves its milestone open."] : []),
       ...(proof?["An authenticated executor compares the submitted proof against the published target with Lean and Nanoda. Both must pass."]:[]),
       "Two assigned field-qualified reviewers seal their reports. A disagreement requires senior adjudication.",
       "The first accepted completion occupies this milestone."],
