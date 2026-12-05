@@ -18,7 +18,7 @@ from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
 from .calculator_trial import verify_calculator
 from .milestone_dependencies import verify_prerequisites
-from .proof_plan import verify_plan, verify_lemma, verify_plan_completion
+from .proof_plan import verify_plan, verify_lemma, verify_plan_completion, outstanding_plans
 from .proof_port import remember_original, verify_port
 from .target_disproof import verify_disproof
 from .scientific_challenge import verify_challenge
@@ -460,7 +460,13 @@ def restore(store, path, release=None):
                     if result is None or len(awards) != int(qualified):
                         raise ValueError("Proof decision has the wrong number of certificate records")
                     task = (result or {}).get("content", {}).get("milestone", {}).get("pack", {}).get("body", {})
-                    if qualified and task.get("approved_plan") and task.get("plan_root") == task.get("milestone"):
+                    if qualified and review.get("plan_settlement_version") == 1:
+                        credited = [r["content"]["completed_proof_plan"]["plan"] for r in records
+                                    if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
+                        pins = {(c["id"], c["revision"]) for c in credited}
+                        if len(pins) != len(credited) or pins != outstanding_plans(db, task):
+                            raise ValueError("The proof release must settle all eligible earlier plans exactly once")
+                    elif qualified and task.get("approved_plan") and task.get("plan_root") == task.get("milestone"):
                         planners = [r for r in records if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
                         if len(planners) != 1:
                             raise ValueError("A completed approved plan requires the original planner's award")

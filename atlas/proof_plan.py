@@ -131,10 +131,23 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
     step = roots[0]["content"]["milestone"]
     pack = step["pack"]["body"]
     root_statement = next(s["statement"] for s in plan["steps"] if s["milestone"] == plan["root"])
+    direct = work.get("basis") == "original_target"
+    if direct:
+        source, _ = accepted_question(db, pack["target"])
+        sibling = source["mission"].get("proof_plan")
+        if pack["target"] == work["plan"] or final.get("plan_settlement_version") != 1:
+            raise ValueError("Direct settlement needs a different solver mission and a recorded policy")
+        coordinate = (pack["target"], step["id"])
+        if sibling and step["id"] == sibling["root"]:
+            coordinate = (sibling["target"], sibling["target_milestone"])
+        if coordinate != (plan["target"], plan["target_milestone"]) or work["lemmas"] or work["comparisons"]:
+            raise ValueError("Direct settlement must prove the original target without claiming separate lemma work")
+    elif (step["id"] != plan["root"] or pack["task_type"] != 10 or pack["target"] != work["plan"]
+            or pack.get("approved_plan") != plan["sha256"]):
+        raise ValueError("The solver used a different plan")
     if (plan["sha256"] != approval["plan_approval"]["sha256"] or work["plan_revision"] != approval["revision"]
             or work["approval"] != plan["sha256"] or work["target"] != plan["target"]
-            or step["id"] != work["root_milestone"] or step["id"] != plan["root"] or pack["task_type"] != 10
-            or pack["target"] != work["plan"] or pack["approved_plan"] != plan["sha256"]
+            or work["root_milestone"] != plan["root"]
             or pack["fixed_theorem"]["sha256"] != root_statement or final.get("verdict") != "accept"
             or final.get("proof_award_status") != "qualified_before_opening" or not final["kernel_replay"]["checks"]
             or root_awards[0]["schema"] != "atlas.acceptance/1" or root_awards[0]["kernel_replay"] != final["kernel_replay"]):
@@ -144,13 +157,13 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
             raise ValueError("Planner award refers to different sealed assessments")
     seals = final["commitments"] + ([final["senior_commitment"]] if final.get("senior_commitment") else [])
     compared = [v["commitment"] for v in work["comparisons"]]
-    if (len(compared) != 2 or len(set(compared)) != 2 or not set(compared).issubset(seals)
+    if not direct and (len(compared) != 2 or len(set(compared)) != 2 or not set(compared).issubset(seals)
             or seals[-1] not in compared or any(not v["comparison"].strip() for v in work["comparisons"])
             or final.get("plan_use") != {"approval":plan["sha256"], "comparisons":work["comparisons"]}):
         raise ValueError("Missing sealed explanations of how the approved plan was completed")
 
     members = [s for s in plan["steps"] if s["milestone"] != plan["root"]]
-    for member, lemma in zip(members, work["lemmas"], strict=True):
+    for member, lemma in zip([] if direct else members, work["lemmas"], strict=True):
         row = db.execute("""
             SELECT r.body,v.body,p.id FROM revisions r JOIN publications p ON p.seq=r.seq
             JOIN revisions v ON v.seq=r.seq AND v.kind='review_decision'
@@ -177,3 +190,28 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
             or content["authors"] != [{"name":question["mission"]["proposed_by"]["name"],"role":"proof planner"}]
             or manifest != expected or root_awards[0]["contribution"] == contribution):
         raise ValueError("Planner attribution, source or acceptance differs from the approved plan")
+
+
+def outstanding_plans(db, task):
+    """Find previously approved, as yet uncredited plans for this exact target."""
+    original = task["target"]
+    milestone = task["milestone"]
+    row = db.execute("SELECT body FROM revisions WHERE id=? AND revision=?", (original["id"], original["revision"])).fetchone()
+    own = parse(row[0])["content"].get("mission", {}).get("proof_plan") if row else None
+    if own and milestone == own["root"]:
+        original, milestone = own["target"], own["target_milestone"]
+    rows = db.execute("""
+        SELECT q.id,q.revision FROM revisions q
+        JOIN revisions v ON v.seq=q.seq AND v.kind='review_decision'
+          AND json_extract(v.body,'$.content.target.id')=q.id
+          AND json_extract(v.body,'$.content.target.revision')=q.revision
+        WHERE q.kind='question' AND json_extract(v.body,'$.content.referee_round.verdict')='accept'
+          AND json_type(v.body,'$.content.referee_round.plan_approval')='object'
+          AND json_extract(q.body,'$.content.mission.proof_plan.target.id')=?
+          AND json_extract(q.body,'$.content.mission.proof_plan.target.revision')=?
+          AND json_extract(q.body,'$.content.mission.proof_plan.target_milestone')=?
+          AND NOT EXISTS(SELECT 1 FROM revisions c WHERE c.kind='investigation'
+            AND json_extract(c.body,'$.content.completed_proof_plan.plan.id')=q.id
+            AND json_extract(c.body,'$.content.completed_proof_plan.plan.revision')=q.revision)
+        """, (original["id"], original["revision"], milestone))
+    return {(row[0], row[1]) for row in rows}
