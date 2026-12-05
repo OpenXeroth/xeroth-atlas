@@ -1,3 +1,5 @@
+import {completedPlan} from "./plan-completion.mjs";
+import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
 import {claimDocument} from "./document-credit.mjs";
 import {beginGitHub,finishGitHub} from "./github-account.mjs";
@@ -43,7 +45,7 @@ import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistere
 import { requiredCalculation } from "./calculation-admission.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
-import { contributionAward } from "./contribution-certificates.mjs";
+import { contributionAward,identityMode } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
 import { recuse } from "./review-recusal.mjs";
 import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
@@ -871,7 +873,15 @@ export async function action(req, env, path, d, ctx) {
       const receipt=await selectedBlindReading(env,draft,a.id,d.contributor_reading,opening.checks.find(c=>c.milestone===missionInput.test.milestone));
       missionInput.test.reference.contributor_reading_sha256=receipt;
     }
+    const plan=JSON.parse(draft.proposal).proof_plan;
+    if (plan && a.role==="reviewer") insist(d.plan_sha256===plan.sha256,"Review the exact plan decomposition",409);
+    const step=JSON.parse(draft.proposal).milestone;
+    const rootPlan=step?.pack?.body.plan_root===step?.id && step?.pack?.body.approved_plan;
+    const planUse=rootPlan && a.role==="reviewer" && d.verdict==="accept" ? {
+      approval:rootPlan,comparison:words(d.plan_use_comparison,"how the proved parent uses the accepted lemmas",2400)} : null;
     const body = canonical({
+      ...(planUse ? {plan_use:planUse} : {}),
+      ...(plan && a.role==="reviewer" ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
       ...(codeInput ? {code_review_test:codeInput.test} : {}),
       ...(missionInput ? {mission_review_test:missionInput.test} : {}),
@@ -1147,12 +1157,25 @@ async function writeDecision(env,draft,d,actor,ctx){
       const automatic=proofReceipt.checks.some(check=>check.automation?.status==="closed");
       const qualification=!automatic && proofReceipt.checks.every(c=>c.automation?.status==="unestablished") ? await priorQualification(env,f) : null;
       if (qualification) round.prior_proof_qualification=qualification;
+      if (f.milestone.pack?.body.task_type===12) round.approved_lemma=await publishedLemma(env,f.milestone.pack.body);
       round.proof_award_status=automatic ? "closed_by_standard_automation" :
         qualification ? "qualified_before_opening" : "awaiting_statement_qualification";
     }
   }
   if (f.source_passage_sha256) round.source_passage_sha256=f.source_passage_sha256;
   if (f.numerical_receipt) round.numerical_receipt=f.numerical_receipt;
+  const pack=f.milestone?.pack?.body;
+  if (pack?.approved_plan && pack.milestone===pack.plan_root && round.proof_award_status==="qualified_before_opening") {
+    const seals=[...round.commitments,...(adjudicated ? [senior.id] : [])];
+    const comparisons=evidenceReports.flatMap((report,i)=>{
+      if (report.verdict!=="accept") return [];
+      insist(report.plan_use?.approval===pack.approved_plan && report.plan_use.comparison,
+        "Each accepting referee must explain how the final proof uses the approved lemmas",409);
+      return [{commitment:seals[i],comparison:report.plan_use.comparison}];
+    });
+    insist(comparisons.length===2,"Two accepting proof comparisons are required",409);
+    round.plan_use={approval:pack.approved_plan,comparisons};
+  }
   const decidingAssessment = adjudicated ? senior : await first(env,
     "SELECT id,body,reviewer FROM assessments WHERE id=? AND draft=? AND proposal_sha=?",
     reports[1].commitment,draft.id,draft.nonce);
@@ -1168,6 +1191,14 @@ async function writeDecision(env,draft,d,actor,ctx){
   );
   const { record: t, imports } = await submissionTarget(env, f);
   if (f.mode === "mission") {
+    if(f.proof_plan){
+      const plan=await proposedProofPlan(env,t,f.milestones,{plan_target:f.proof_plan.target_milestone,plan_root:f.proof_plan.root});
+      insist(canonical(plan)===canonical(f.proof_plan),"The plan or original qualification changed",409);
+      checkPlanApproval(plan,opening,round,actor,draft.owner);
+      await guardPlanPublication(env);
+      insist(evidenceReports.every(r=>r.plan_assessment?.sha256===plan.sha256),"Every referee must examine the approved graph",409);
+      round.plan_approval={sha256:plan.sha256,opening_sha256:opening.sha256,assessments:evidenceReports.map(r=>r.plan_assessment.comparison)};
+    }
     const changes = await acceptedMission(
       env,
       draft,
@@ -1365,6 +1396,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     : null;
   const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
+  const finishedPlan=f.milestone && !f.gap && award.contribution ? await completedPlan(env,t,investigation,round,identityMode(env)) : null;
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
   await publish(
     env,
@@ -1373,6 +1405,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...earlier.imports.filter((x) => !imports.some((y) => y.r.id === x.r.id)),
       { r: investigation, base, status: decided },
       { r: decision, base: null, status: decided },
+      ...(finishedPlan ? [{r:finishedPlan.r,base:null,status:decided}] : []),
       ...(outcome ? [outcome] : []),
     ],
     [],
@@ -1390,6 +1423,7 @@ async function writeDecision(env,draft,d,actor,ctx){
         draft.id,
       ),
       ...award.write(p),
+      ...(finishedPlan ? [finishedPlan.write(p)] : []),
       ...strikeWrites(p),
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
@@ -1407,7 +1441,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(writeStatement ? [writeStatement(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
     ],
-    award.contribution,
+    finishedPlan ? [award.contribution,finishedPlan.contribution] : award.contribution,
   );
   ctx.waitUntil(flush(env));
   return {data:await recordedDecision(env,draft.id,draft.nonce)};

@@ -1,3 +1,4 @@
+import {completedPlanManifest} from "./plan-completion.mjs";
 import {documentManifest} from "./document-credit.mjs";
 import {auditManifest} from "./random-audit.mjs";
 import {blindReadingManifest} from "./blind-reading-publication.mjs";
@@ -23,7 +24,8 @@ async function checkedRecord(body) {
 }
 
 function serviceVerifier(content){
-  insist([content.merged_document,content.random_audit,content.blind_contributor_reading,content.calculation_review,content.mission_review,content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
+  insist([content.completed_proof_plan,content.merged_document,content.random_audit,content.blind_contributor_reading,content.calculation_review,content.mission_review,content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
+  if(content.completed_proof_plan)return completedPlanManifest;
   if(content.merged_document)return documentManifest;
   if(content.random_audit)return auditManifest;
   if(content.blind_contributor_reading)return blindReadingManifest;
@@ -79,6 +81,7 @@ export async function acceptanceManifest(row) {
     ...(content.prior_work ? {prior_work_sha256:content.prior_work.sha256} : {}),
     ...(content.explanation ? {explanation_sha256:content.explanation.sha256} : {}),
     ...(round.calculation_replay ? {calculation_replay:round.calculation_replay} : {}),
+    ...(round.approved_lemma ? {approved_lemma:round.approved_lemma} : {}),
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
   };
   const bytes = canonical(manifest);

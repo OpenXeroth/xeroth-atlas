@@ -72,12 +72,16 @@ export async function publish(
     });
   }
   insist(observations.every(obs=>validators.observation(obs)), "Invalid public observation",422);
+  if (Array.isArray(contribution)) {
+    insist(contribution.length>0 && contribution.every(hex) && new Set(contribution).size===contribution.length,
+      "Each accepted contribution must have its own fingerprint",422);
+  }
   const event = {
     schema_version: "1.0",
     parent: head?.id ?? null,
     software_commit: env.SOFTWARE_COMMIT,
     request,
-    ...(contribution ? {certificate_contributions:[contribution]} : {}),
+    ...(contribution ? {certificate_contributions:(Array.isArray(contribution) ? [...contribution].sort() : [contribution])} : {}),
     changes: rows,
     observations,
   };
