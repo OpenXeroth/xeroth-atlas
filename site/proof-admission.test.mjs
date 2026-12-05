@@ -60,3 +60,28 @@ test("mission-defined targets pin exact source, qualified name and installed pro
   await assert.rejects(comparatorFor({...fixed,toolchain_image:"untrusted"}),{status:409});
   await assert.rejects(fixedTheorem("a bad name",source,"standard"));
 });
+
+test("a named prerequisite needs its own replay against the earlier accepted export",async()=>{
+  const {prerequisiteReplays}=await import("./proof-prerequisites.mjs");
+  const pin={id:"earlier",revision:"a".repeat(64),milestone:"m1"};
+  const fixed={theorem:"Atlas.lemma",sha256:"b".repeat(64),toolchain_image:"pinned"};
+  const earlier={theorem:fixed.theorem,challenge_sha256:fixed.sha256,toolchain_image:"pinned",challenge_export_sha256:"c".repeat(64)};
+  const env={DB:{prepare:()=>({bind:()=>({first:()=>({
+    record:JSON.stringify({content:{milestone:{id:"m1",pack:{body:{fixed_theorem:fixed}}}}}),
+    decision:JSON.stringify({content:{referee_round:{kernel_replay:{checks:[earlier]}}}})
+  })})})}};
+  const proposal={milestone:{prerequisites:[pin]}};
+  const proof={solution_sha256:"d".repeat(64),toolchain_image:"pinned",direct_references:{proof_theorems:{names:["Atlas.lemma"]}}};
+  const base={prerequisite:pin,theorem:fixed.theorem,solution_sha256:proof.solution_sha256,challenge_sha256:fixed.sha256,
+    build:"00000000-0000-4000-a000-000000000000",result_sha256:"e".repeat(64)};
+  const positive={...base,status:"verified",challenge_export_sha256:earlier.challenge_export_sha256,solution_export_sha256:"f".repeat(64)};
+  const negative={...base,status:"unestablished"};
+  const check=items=>prerequisiteReplays(env,proposal,[proof],items);
+  assert.deepEqual(await check([positive]),[positive]);
+  assert.deepEqual(await check([negative]),[negative]);
+  for(const altered of [{...negative,status:"verified"},{...positive,challenge_export_sha256:"0".repeat(64)},
+    {...positive,solution_sha256:"0".repeat(64)},{...positive,prerequisite:{...pin,revision:"0".repeat(64)}}]){
+    await assert.rejects(check([altered]),{status:409});
+  }
+  assert.deepEqual(await check(undefined),[]);
+});

@@ -1,3 +1,4 @@
+import {prerequisiteReplays} from "./proof-prerequisites.mjs";
 import { comparatorFor } from "./mission-theorem.mjs";
 import benford from "../examples/benford-replay/receipt.json" with {type:"json"};
 import heavyLimit from "../examples/g2-mathlib-replay/receipt.json" with {type:"json"};
@@ -70,7 +71,8 @@ export async function receiveProof(env,data){
       trusted_module_sha256:r.trusted_module_sha256??null,kernels:["Lean","Nanoda"]};
   }));
   checks.sort((a,b)=>a.solution_sha256.localeCompare(b.solution_sha256));
-  const body=canonical({build:data.build,result_sha256:data.result_sha256,target:f.target,...(f.proof_port ? {proof_port:f.proof_port.contribution} : {milestone:f.milestone.id}),checks,
+  const comparisons=await prerequisiteReplays(env,f,checks,data.prerequisite_replays);
+  const body=canonical({...(comparisons.length ? {prerequisite_replays:comparisons} : {}),build:data.build,result_sha256:data.result_sha256,target:f.target,...(f.proof_port ? {proof_port:f.proof_port.contribution} : {milestone:f.milestone.id}),checks,
     ...(failures.length ? {objections:failures.map(r=>({file:r.solution_sha256,verdict:r.verdict}))} : {})});
   const digest=await sha(body);
   await sql(env,table).run();
