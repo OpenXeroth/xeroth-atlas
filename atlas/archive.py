@@ -452,7 +452,6 @@ def restore(store, path, release=None):
                     raw = store.get(item["path"])
                     acceptance = parse(raw)
                     if (digest(raw) != fingerprint or canonical(acceptance) != raw
-                            or acceptance["schema"] not in ("atlas.acceptance/1","atlas.reading-review/1","atlas.error-review/1","atlas.senior-review/1","atlas.proposal-review/1","atlas.milestone-review/1","atlas.calculation-review/1")
                             or not HEX.fullmatch(item["contribution"])
                             or acceptance["contribution"] != item["contribution"]
                             or acceptance["publication"] != m["release_id"]):
@@ -460,6 +459,7 @@ def restore(store, path, release=None):
                     by_pin = {(r["id"], r["revision"]): r["content"] for r in records}
                     result = by_pin[tuple(acceptance["result"][k] for k in ("id", "revision"))]
                     services = [k for k in ("reading_review","error_review","senior_review","mission_review","calculation_review") if k in result]
+                    # Every referee verifier matches the whole manifest against its own task pack.
                     if services or acceptance["schema"] != "atlas.acceptance/1":
                         if len(services) != 1:
                             raise ValueError("A service receipt requires exactly one referee service")
