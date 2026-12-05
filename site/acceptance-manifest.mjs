@@ -1,3 +1,4 @@
+import {blindReadingManifest} from "./blind-reading-publication.mjs";
 import {codeServiceManifest} from "./calculation-review.mjs";
 import {missionServiceManifest} from "./mission-review.mjs";
 import {seniorServiceManifest} from "./senior-service.mjs";
@@ -20,7 +21,8 @@ async function checkedRecord(body) {
 }
 
 function serviceVerifier(content){
-  insist([content.calculation_review,content.mission_review,content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
+  insist([content.blind_contributor_reading,content.calculation_review,content.mission_review,content.senior_review,content.error_review,content.reading_review].filter(Boolean).length<=1,"A certificate can identify only one referee service",503);
+  if(content.blind_contributor_reading)return blindReadingManifest;
   if(content.calculation_review)return codeServiceManifest;
   if(content.mission_review)return missionServiceManifest;
   if(content.senior_review)return seniorServiceManifest;

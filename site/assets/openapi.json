@@ -2214,13 +2214,42 @@
         }
       }
     },
-    "/api/v1/task-packs/formal-statement": {"get":{"summary":"Task 5 requirements for stating a recorded claim in Lean","responses":{"200":{"description":"Statement task instructions and SHA-256"}}}},
+    "/api/v1/task-packs/formal-statement": {
+      "get": {
+        "summary": "Task 5 requirements for stating a recorded claim in Lean",
+        "responses": {
+          "200": {
+            "description": "Statement task instructions and SHA-256"
+          }
+        }
+      }
+    },
     "/api/v1/task-packs/fidelity-review": {
       "get": {
         "summary": "Requirements for comparing a fixed Lean declaration and its blinded reading with a verified original passage",
         "responses": {
           "200": {
             "description": "Task 7 instructions and SHA-256"
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/blind-reading": {
+      "get": {
+        "summary": "Read the instructions for task 6",
+        "responses": {
+          "200": {
+            "description": "Read the instructions for task 6"
+          }
+        }
+      }
+    },
+    "/api/v1/desk/blind-reading": {
+      "get": {
+        "summary": "Read your anonymous Lean assignment",
+        "responses": {
+          "200": {
+            "description": "Read your anonymous Lean assignment"
           }
         }
       }

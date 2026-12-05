@@ -1,3 +1,5 @@
+import {publishBlindReadings} from "./blind-reading-publication.mjs";
+import {blindContributorPack,blindWork} from "./blind-contributor.mjs";
 import {statementPack} from "./formal-statement.mjs";
 import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {calculationReviewPack,publishCodeReviews} from "./calculation-review.mjs";
@@ -141,6 +143,9 @@ function fidelityFields(d,pack) {
   return '<fieldset><legend>Statement fidelity assessment</legend>'+link("/api/v1/task-packs/fidelity-review","Read the fidelity referee instructions")+
     hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone">'+(d.proposal.formal_statement?'':'<option value="">General mission review</option>')+
     checked.map(c=>'<option value="'+esc(c.milestone)+'">'+esc(c.theorem)+'</option>').join("")+'</select></label>'+
+    (d.contributor_readings?.length ? d.contributor_readings.map(r=>'<details><summary>Contributor translation</summary>'+dl({reading:r.report.reading,assumptions:r.report.assumptions,conclusion:r.report.conclusion,limits:r.report.limits})+
+      '<label><input type="radio" name="contributor_reading" value="'+esc(r.digest)+'"> I used this contributor’s translation in my comparison</label></details>').join("")+
+      '<label><input type="checkbox" name="reading_faithful" value="yes"> The selected translation faithfully describes the Lean statement</label>' : '')+
     field("fidelity_assumptions","Compare assumptions and quantifiers with the paper",true,"",false)+
     field("fidelity_conclusion","Compare conclusions and identify any change of scope",true,"",false)+'</fieldset>';
 }
@@ -331,6 +336,7 @@ async function site(req, env, ctx) {
     await publishReadingCredits(env);
     await publishCodeReviews(env);
     await publishMissionReviews(env);
+    await publishBlindReadings(env);
     await publishErrorReviewCredits(env);
     await publishSeniorCredits(env);
     await flush(env);
@@ -371,6 +377,20 @@ async function site(req, env, ctx) {
   }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
+  if(p==="/api/v1/task-packs/blind-reading")return json(await blindContributorPack());
+  if(p==="/api/v1/desk/blind-reading" || p==="/blind-reading"){
+    const work=await blindWork(env,await account(req,env));
+    if(p.startsWith("/api/"))return json(work);
+    const a=work.assignment;
+    return page("Blind reading",heading("Blind reading")+link("/api/v1/task-packs/blind-reading","Read the task instructions")+
+      (a?pre(a.declaration)+form("submit-blind-reading",hidden("token",a.token)+hidden("declaration_sha",a.declaration_sha)+
+      ["reading","assumptions","conclusion","limits"].map(k=>field(k,({reading:"Plain-English statement",assumptions:"Domain and assumptions",conclusion:"Conclusion",limits:"Limits"})[k],true)).join("")+
+      '<label><input required type="checkbox" name="unseen" value="yes"> I have not seen the paper or its Atlas record for this task</label>'+
+      '<label><select name="basis"><option value="independent_person">I read the declaration directly</option><option value="second_model">I used a model in a fresh session</option></select></label>'+
+      field("reviewer_models","Models used, one per line (for a model-assisted reading)",true,"",false)+field("disclosure","Assistance and previous exposure",true)+hidden("independence","yes")+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading and assistance disclosure under CC BY 4.0</label>',"Submit reading")+
+      form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
+      form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
+  }
   if(p==="/api/v1/task-packs/formal-statement" && ["GET","HEAD"].includes(req.method))return json(await statementPack());
   if(p==="/api/v1/task-packs/fidelity-review" && ["GET","HEAD"].includes(req.method))return json(await missionReviewPack(7));
   if(p==="/api/v1/task-packs/calculation-review" && ["GET","HEAD"].includes(req.method))return json(await calculationReviewPack());
@@ -424,6 +444,11 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
+    if(name==="draw-blind-reading" || name==="submit-blind-reading"){
+      const message=name==="draw-blind-reading" && !data.assignment ? "No eligible declaration is available." : data.digest ? "Your reading is sealed for comparison." : data.returned ? "Assignment returned." : "";
+      if(!message)return new Response(null,{status:303,headers:{location:"/blind-reading","cache-control":"no-store"}});
+      return page("Blind reading",heading("Blind reading")+"<p>"+esc(message)+"</p>"+link("/blind-reading","Return to blind readings"),200,headers);
+    }
     if (name === "preview" || name === "mission-preview") {
       const confirm =
         Object.entries(d)
@@ -590,7 +615,7 @@ async function site(req, env, ctx) {
         const open=!r.proof_award_hold && ((r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
           (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453"));
         const fields=hidden("contribution",r.contribution);
-        return "<section>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,"Read the accepted contribution")+
+        return "<section><h2>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,r.title || "Read the accepted contribution")+"</h2>"+
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
           link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+
           link("/releases/"+r.publication+"/manifest.json","Publication receipt")+
@@ -1168,7 +1193,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
+      heading("Contribute a finding") + (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +
@@ -1799,6 +1824,6 @@ export default {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
+    ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };
