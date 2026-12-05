@@ -1,0 +1,12 @@
+{
+  "version": "atlas.independent-replication/1",
+  "task_type": 32,
+  "scope": "Independent repetition of a registered scalar measurement comparison with newly collected or independently analysed observations.",
+  "requirements": [
+    "Choose an accepted Atlas measurement. Keep the original prediction, physical quantity, units and regime fixed.",
+    "Identify your contribution and any overlap with the original investigators. Supply a permanent, versioned data release, the SHA-256 of the data file, the sampling method, analysis and uncertainty.",
+    "Use independent observations. A second reading of the same release or an interval copied from the first report is insufficient. Explain shared instruments, calibration or other dependencies.",
+    "Each assigned referee must retrieve the lodged data, independently verify its hash, examine independence and recompute the interval or inspect the independently published derivation. A replication may confirm or contradict the original comparison.",
+    "One award for the accepted replication of the fixed result with these observations."
+  ]
+}

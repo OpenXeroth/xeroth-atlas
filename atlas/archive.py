@@ -23,6 +23,7 @@ from .scientific_challenge import verify_challenge
 from .author_response import verify_response
 from .metadata_correction import verify_metadata
 from .referee_service import verify_referee_service
+from .independent_replication import verify_replication
 from .measurement import verify_measurement
 from .scientific_correction import verify_correction
 from .error_report import verify_error_report
@@ -404,7 +405,7 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document"))):
+                for reproduction in (r for r in records if any(k in r["content"] for k in ("replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document"))):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -548,6 +549,10 @@ def restore(store, path, release=None):
                         target = {k:anchors[0][k] for k in ("id","revision")}
                         if proposal_pack != digest(canonical({**template,"target":target})) or acceptance.get("proposal_pack_sha256") != proposal_pack:
                             raise ValueError("Mission proposal pack differs from its original source or entitlement")
+                    if ("replication" in result) != ("replication_sha256" in acceptance) or ("replication" in result) != ("replication_reviews" in round_):
+                        raise ValueError("Replication evidence differs from the acceptance")
+                    if "replication" in result:
+                        verify_replication(db, result, round_, acceptance)
                     if ("measurement" in result) != ("measurement_sha256" in acceptance) or ("measurement" in result) != ("measurement_reviews" in round_):
                         raise ValueError("Measurement lacks acceptance and sealed comparisons")
                     if "measurement" in result:

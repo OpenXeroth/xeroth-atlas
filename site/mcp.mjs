@@ -21,6 +21,7 @@ import {readMissionProposalPack} from "./desk.mjs";
 import {scientificCorrectionPack} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
 import {readingReviewPack} from "./reading-review.mjs";
+import {replicationPack} from "./independent-replication.mjs";
 import {measurementPack} from "./measurement.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
@@ -278,6 +279,7 @@ export async function mcp(req, env) {
   });
   server.registerTool("get_error_report_pack",{description:"Get the fixed requirements for submitting and reviewing an evidence-backed error in a fixed Atlas revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReportPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_reading_review_pack",{description:"Get the fixed independent reading referee pack for the first or second assigned seat.",inputSchema:{task_type:z.union([z.literal(3),z.literal(4)])},annotations:{readOnlyHint:true,idempotentHint:true}},async({task_type})=>{const value=await readingReviewPack(task_type);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
+  server.registerTool("get_replication_pack",{description:"Read the requirements for independently replicating an accepted scalar comparison using released observations.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await replicationPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_measurement_pack",{description:"Read the fixed requirements for comparing a prediction with independently measured data and a reported interval.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await measurementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_explanation_pack",{description:"Get the fixed requirements for submitting and reviewing a plain-English explanation of a fixed Atlas record.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await explanationPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
   server.registerTool("get_printed_number_pack",{description:"Get the fixed requirements for reproducing a printed scalar from an accepted source claim.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await printedNumberPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});

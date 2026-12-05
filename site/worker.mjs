@@ -23,6 +23,7 @@ import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import {scientificCorrectionPack} from "./scientific-correction.mjs";
 import {errorReportPack} from "./error-report.mjs";
 import {readingReviewPack,publishReadingCredits} from "./reading-review.mjs";
+import {replicationPack,replicationForm,replicationReviewForm} from "./independent-replication.mjs";
 import {measurementPack,measurementForm,measurementReviewForm} from "./measurement.mjs";
 import {explanationPack} from "./record-explanation.mjs";
 import {printedNumberPack} from "./printed-number.mjs";
@@ -457,6 +458,7 @@ async function site(req, env, ctx) {
     return json(await missionReviewPack(p.endsWith("proposal-review") ? 24 : 26));
   if(p==="/api/v1/task-packs/error-review" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReviewPack());
   if(p==="/api/v1/task-packs/reading-review" && ["GET","HEAD"].includes(req.method))return Response.json(await readingReviewPack(Number(sp.get("task_type"))));
+  if(p==="/api/v1/task-packs/independent-replication" && ["GET","HEAD"].includes(req.method))return Response.json(await replicationPack());
   if(p==="/api/v1/task-packs/measurement" && ["GET","HEAD"].includes(req.method))return Response.json(await measurementPack());
   if(p==="/api/v1/task-packs/explanation" && ["GET","HEAD"].includes(req.method))return Response.json(await explanationPack());
   if(p==="/api/v1/task-packs/printed-number" && ["GET","HEAD"].includes(req.method))return Response.json(await printedNumberPack());
@@ -1403,6 +1405,7 @@ async function site(req, env, ctx) {
               field("error_quote","Exact disputed passage",true,old.error_report?.quote||"",false)+field("error_statement","Specific claim alleged to be wrong",true,old.error_report?.statement||"",false)+
               (r?.content.prior_work ? field("search_missing_revision","Omitted prior revision, if reporting a search omission",false,old.error_report?.prior_omission?.prior.revision||"",false)+field("search_missing_relevance","Why the omitted work belongs in the declared scope",true,old.error_report?.prior_omission?.relevance||"",false) : "")+
               field("error_argument","Reproducible reasoning, including assumptions",true,old.error_report?.argument||"",false)+'</details>' : "")+
+            (await replicationForm(r,old.replication,old.replication || sp.get("task_type")==="32"))+
             (await measurementForm(r,old.measurement,old.measurement || sp.get("task_type")==="16"))+
             (r ? '<details'+(old.prior_work || sp.get("task_type")==="23"?' open':'')+'><summary>Search prior work for this record</summary><label><input type="radio" name="task_type" value="23"'+(old.prior_work || sp.get("task_type")==="23"?" checked":"")+'>Submit a bounded search of the Atlas register</label>'+
               link("/prior-work","Run a prior-work search")+hidden("search_pack",(await priorWorkPack()).sha256)+
@@ -1442,7 +1445,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.calculator && sp.get("task_type")!=="40" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.replication && sp.get("task_type")!=="32" && !old.calculator && sp.get("task_type")!=="40" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1654,6 +1657,7 @@ async function site(req, env, ctx) {
                         '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
                         field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
                       (a.role==="reviewer" && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>A completed reading review can earn its own certificate whether you accept or reject. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
+                      (a.role==="reviewer" && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+
                       (a.role==="reviewer" && d.proposal.measurement ? measurementReviewForm(d.proposal.measurement) : "")+
                       (a.role==="reviewer" && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
                         field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+

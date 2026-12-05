@@ -28,7 +28,7 @@ export function checkChallenge(spec,d){
 
 // The original contributor and all members of their decision panel must stand aside on the challenge.
 export const independentChallengerReview=`NOT EXISTS(SELECT 1 FROM contribution_certificates c
-  WHERE c.contribution=json_extract(d.proposal,'$.scientific_challenge.contribution') AND (c.account=a.id
+  WHERE c.contribution IN (json_extract(d.proposal,'$.scientific_challenge.contribution'),json_extract(d.proposal,'$.replication.original_contribution')) AND (c.account=a.id
     OR EXISTS(SELECT 1 FROM referee_assignments f WHERE f.draft=c.draft AND f.revision=c.draft_revision AND f.reviewer=a.id AND f.commitment IS NOT NULL)
     OR EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=c.draft AND s.revision=c.draft_revision AND s.reviewer=a.id AND s.commitment IS NOT NULL)))`;
 
