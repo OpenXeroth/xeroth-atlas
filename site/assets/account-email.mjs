@@ -1,3 +1,18 @@
+const invite=document.getElementById("atlas-invite");
+if(invite){
+  invite.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const button=invite.querySelector("button");
+    button.disabled=true;
+    try{
+      const res=await fetch("/account/invite",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(invite)))});
+      const data=await res.json();
+      if(!res.ok)throw Error(data.error || "Unable to accept invitation");
+      location.assign("/account/passkeys");
+    }catch(error){document.getElementById("status").textContent=error.message;}
+    finally{button.disabled=false;}
+  });
+}else{
 const u=new URL(location.href),code=u.searchParams.get("mode")==="signIn"&&u.searchParams.get("oobCode");
 history.replaceState(null,"","/account/email");
 const form=document.getElementById("atlas-email"),message=document.getElementById("status");
@@ -14,3 +29,4 @@ form.addEventListener("submit",async e=>{
   else{sessionStorage.setItem("atlas-email-signin",email);message.textContent="Check your email for the Atlas sign-in link.";}
  }catch(error){message.textContent=error.message;}finally{button.disabled=false;}
 });
+}
