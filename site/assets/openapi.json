@@ -2028,6 +2028,7 @@
         }
       }
     },
+    "/api/v1/task-packs/independent-replication": {"get":{"operationId":"getIndependentReplicationPack","summary":"Read requirements for replicating an accepted scalar comparison","responses":{"200":{"description":"Task 32 requirements"}}}},
     "/api/v1/task-packs/measurement": {
       "get": {
         "operationId": "getMeasurementPack",

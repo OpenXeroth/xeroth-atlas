@@ -23,6 +23,7 @@ import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {prepareCorrection,correctionAward,correctionAssessment} from "./scientific-correction.mjs";
 import {prepareErrorReport,errorAssessment,errorAward,refutationStatement} from "./error-report.mjs";
 import {readingReviewed,publishReadingCredits} from "./reading-review.mjs";
+import {prepareReplication,replicationReview,acceptReplication} from "./independent-replication.mjs";
 import {prepareMeasurement,measurementReview,measurementReviews,measurementAward} from "./measurement.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
@@ -206,7 +207,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.calculator || f.proof_port || f.author_response || f.metadata_correction || f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.replication || f.calculator || f.proof_port || f.author_response || f.metadata_correction || f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -232,7 +233,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["5","11","13","16","18","20","21","23","30","33","35","40"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["5","11","13","16","18","20","21","23","30","32","33","35","40"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -260,7 +261,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","33","35","40"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","32","33","35","40"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="32")fields.replication=await prepareReplication(env,d,fields,target,a);
   if(d.task_type==="40")fields.calculator=await prepareCalculator(d,fields);
   if(d.task_type==="13")fields.proof_port=await preparePort(env,d,fields,target);
   if(d.task_type==="11")fields.target_disproof=await prepareDisproof(env,d,fields,target);
@@ -871,6 +873,7 @@ export async function action(req, env, path, d, ctx) {
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
       ...(codeInput ? {code_review_test:codeInput.test} : {}),
       ...(missionInput ? {mission_review_test:missionInput.test} : {}),
+      ...(a.role==="reviewer" && JSON.parse(draft.proposal).replication ? {replication_test:replicationReview(JSON.parse(draft.proposal).replication,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
       ...(a.role==="reviewer" && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
@@ -1065,6 +1068,10 @@ async function writeDecision(env,draft,d,actor,ctx){
   const writeMetadata=f.metadata_correction ? await metadataAward(env,f.metadata_correction,draft.owner,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]) : null;
   if(f.metadata_correction)insist(!d.disposition,"A metadata correction cannot decide a scientific question",409);
   const writeStatement=f.formal_statement ? await acceptFormalStatement(env,f.formal_statement,round) : null;
+  if(f.replication){
+    insist(!d.disposition,"Publish the replication beside the original result");
+    await acceptReplication(env,f.replication,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]);
+  }
   const writeMeasurement=await measurementAward(env,f.measurement);
   if(f.measurement){
     insist(!d.disposition,"Publish the comparison beside its original prediction");
@@ -1220,6 +1227,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.author_response ? [edge(t,"cites","confirmed report discussed in the exchange"),{...f.author_response.original,type:"cites",role:"work of the responding author"}] : []),
       ...(f.metadata_correction ? [edge(t,"corrects","reviewed metadata or attribution correction"),
         ...(f.metadata_correction.previous ? [{...f.metadata_correction.previous,type:"supersedes",role:"previous accepted correction to the same field"}] : [])] : []),
+      ...(f.replication ? [edge(t,"requires","original accepted measurement repeated independently")] : []),
       ...(f.measurement ? [edge(t,"requires","prediction used for the measured comparison")] : []),
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...earlier.records.map((r) =>
@@ -1251,6 +1259,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),
+      ...(f.replication ? {replication:f.replication} : {}),
       ...(f.measurement ? {measurement:f.measurement} : {}),
       ...(f.scientific_correction ? {scientific_correction:f.scientific_correction} : {}),
       ...(f.scientific_challenge ? {scientific_challenge:f.scientific_challenge} : {}),

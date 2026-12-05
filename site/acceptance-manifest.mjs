@@ -74,6 +74,7 @@ export async function acceptanceManifest(row) {
     ...(content.mission?.proposal_pack_sha256 ? {proposal_pack_sha256:content.mission.proposal_pack_sha256} : {}),
     ...(content.scientific_correction ? {correction_sha256:content.scientific_correction.sha256} : {}),
     ...(content.error_report ? {error_report_sha256:content.error_report.sha256} : {}),
+    ...(content.replication ? {replication_sha256:content.replication.sha256} : {}),
     ...(content.measurement ? {measurement_sha256:content.measurement.sha256} : {}),
     ...(content.prior_work ? {prior_work_sha256:content.prior_work.sha256} : {}),
     ...(content.explanation ? {explanation_sha256:content.explanation.sha256} : {}),
