@@ -1,3 +1,4 @@
+import {prepareExchanges} from "./author-response.mjs";
 import {seniorCreditStatements} from "./senior-service.mjs";
 import {pairHolds,noPairHold} from "./referee-draws.mjs";
 import {suspendedSeat} from "./review-standing.mjs";
@@ -25,6 +26,7 @@ export async function appointSenior(env, appointment) {
   await sql(env,pairHolds).run();
   await sql(env,partiesTable).run();
   await prepareCertificates(env);
+  await prepareExchanges(env);
   await sql(env,recusals).run();
   await sql(env,`INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,a.id,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -32,7 +34,8 @@ export async function appointSenior(env, appointment) {
     JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
     JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=?
     WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>? AND ${noPairHold('d.owner','a.id')}
-    AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
+    AND NOT EXISTS(SELECT 1 FROM author_exchanges x WHERE x.id=json_extract(d.proposal,'$.author_response.exchange') AND x.recipient=a.id)
+        AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
     AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
       (SELECT json_extract(r.body,'$.content.field') FROM revisions r WHERE r.id=json_extract(d.proposal,'$.target.id')

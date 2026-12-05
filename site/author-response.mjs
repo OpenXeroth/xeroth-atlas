@@ -3,7 +3,7 @@ import {all,canonical,first,hex,insist,sha,sql,words} from "./record.mjs";
 
 export async function responsePack(){return {body:pack,sha256:await sha(canonical(pack))};}
 
-async function install(env){
+export async function prepareExchanges(env){
   await sql(env,`CREATE TABLE IF NOT EXISTS author_exchanges(
     id TEXT PRIMARY KEY,report TEXT NOT NULL,revision TEXT NOT NULL,
     sender TEXT NOT NULL REFERENCES desk_accounts(id),recipient TEXT NOT NULL REFERENCES desk_accounts(id),
@@ -34,7 +34,7 @@ export async function askAuthor(env,a,d){
   insist(a.id!==recipient,"The original author cannot claim for contacting themselves",403);
   insist(d.share==="yes","Confirm the question may be published with a consented reply",422);
   const question=words(d.question,"question for the author",2000);
-  await install(env);
+  await prepareExchanges(env);
   const id=crypto.randomUUID();
   await sql(env,`INSERT INTO author_exchanges(id,report,revision,sender,recipient,original,original_revision,error_sha,question,credit)
     VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(report,revision,sender) DO NOTHING`,id,d.target,d.revision,a.id,recipient,error.target.id,error.target.revision,error.sha256,question,credit).run();
@@ -44,7 +44,7 @@ export async function askAuthor(env,a,d){
 }
 
 export async function answerAuthor(env,a,d){
-  await install(env);
+  await prepareExchanges(env);
   const row=await first(env,"SELECT id,reply FROM author_exchanges WHERE id=? AND recipient=?",d.exchange,a.id);
   insist(row,"Only the author of the original work may reply",403);
   const text=words(d.reply,"reply",5000);
@@ -59,7 +59,7 @@ export async function answerAuthor(env,a,d){
 }
 
 export async function myExchanges(env,a,before){
-  await install(env);
+  await prepareExchanges(env);
   insist(!before || /^[1-9][0-9]{0,14}$/.test(before),"Invalid correspondence cursor",422);
   const rows=await all(env,`SELECT rowid AS cursor,id,report,revision,question,reply,consent,credit,asked,answered,
     recipient=? AS can_reply,publication FROM author_exchanges WHERE (sender=? OR recipient=?) AND rowid<? ORDER BY rowid DESC LIMIT 31`,
@@ -69,7 +69,7 @@ export async function myExchanges(env,a,before){
 
 export async function prepareResponse(env,a,d,f){
   insist(f.mode==="investigation" && !f.new_source && !d.milestone,"Submit the exchange against its confirmed error",422);
-  await install(env);
+  await prepareExchanges(env);
   const r=await first(env,`SELECT * FROM author_exchanges WHERE id=? AND sender=? AND report=? AND revision=?`,d.exchange,a.id,f.target.id,f.target.revision);
   insist(r && r.consent==="publish" && r.reply,"The corresponding author must release this exact exchange before review",409);
   insist(!r.publication,"This exchange has already received an award",409);

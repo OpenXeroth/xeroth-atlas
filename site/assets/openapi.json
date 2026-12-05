@@ -2253,6 +2253,36 @@
           }
         }
       }
+    },
+    "/api/v1/task-packs/author-response": {
+      "get": {
+        "summary": "Read the requirements for task 21",
+        "responses": {
+          "200": {
+            "description": "Read the requirements for task 21"
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/target-disproof": {
+      "get": {
+        "summary": "Read the requirements for task 11",
+        "responses": {
+          "200": {
+            "description": "Read the requirements for task 11"
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/metadata-correction": {
+      "get": {
+        "summary": "Read the requirements for task 35",
+        "responses": {
+          "200": {
+            "description": "Read the requirements for task 35"
+          }
+        }
+      }
     }
   },
   "components": {
