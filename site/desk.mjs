@@ -1,3 +1,4 @@
+import {prepareDisproof,acceptDisproof} from "./target-disproof.mjs";
 import {drawBlindWork,submitBlindReading,selectedBlindReading} from "./blind-contributor.mjs";
 import {formalStatement,acceptFormalStatement} from "./formal-statement.mjs";
 import {publishSeniorCredits} from "./senior-service.mjs";
@@ -196,7 +197,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -250,7 +251,8 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","14","16","18","20","23","30"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","14","16","18","20","23","30"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="11")fields.target_disproof=await prepareDisproof(env,d,fields,target);
   if(d.task_type==="5"){
     fields.formal_statement=await formalStatement(d,fields,target);
     const recorded=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='recorded_source_claims'");
@@ -794,6 +796,12 @@ export async function action(req, env, path, d, ctx) {
       if (needsComparison(opening?.checks)) {
         insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
         comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
+        if (JSON.parse(draft.proposal).target_disproof && d.verdict==="accept") {
+          const result=opening.checks[0]?.worked_conclusion;
+          insist(result?.status==="refuted_at_input" && d.counterexample_sha256===result.receipt.solution_sha256,
+            "Inspect the checked counterexample before accepting this disproof",409);
+          comparison.counterexample_sha256=result.receipt.solution_sha256;
+        }
         if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
           insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
           comparison.fidelity_confirmed=true;
@@ -1015,6 +1023,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
     }
     round.proof_opening=opening;
   }
+  const writeDisproof=f.target_disproof ? await acceptDisproof(env,f,round,evidenceReports) : null;
   const writeStatement=f.formal_statement ? await acceptFormalStatement(env,f.formal_statement,round) : null;
   const writeMeasurement=await measurementAward(env,f.measurement);
   if(f.measurement){
@@ -1209,6 +1218,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
+      ...(f.target_disproof ? {target_disproof:f.target_disproof} : {}),
       ...(f.formal_statement ? {formal_statement:f.formal_statement} : {}),
       ...(f.source_claim ? {source_claim:f.source_claim} : {}),
       ...(f.gap ? {gap:f.gap} : {}),
@@ -1329,6 +1339,7 @@ async function decideDraft(env,draft,d,recorder,ctx){
       ...(writeExplanation ? [writeExplanation(p)] : []),
       ...(writeReproduction ? [writeReproduction(p)] : []),
       ...(writeReading ? [writeReading(p)] : []),
+      ...(writeDisproof ? [writeDisproof(p)] : []),
       ...(writeStatement ? [writeStatement(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
     ],

@@ -44,7 +44,13 @@ export async function publish(
   );
   const rows = [];
   for (const { r, base, status } of changes) {
-    insist(validators.record(r) && validators.status(status), "The record or its status fails the public archive schema",422);
+    for(const [name,validate,value] of [["record",validators.record,r],["status",validators.status,status]]){
+      if(validate(value))continue;
+      const error=validate.errors?.[0];
+      const key=error?.params?.missingProperty || error?.params?.additionalProperty || "";
+      insist(false,"The "+r.kind+" "+name+" fails the public archive schema at "+(error?.instancePath || "/")+
+        (key ? "/"+key : "")+" ("+(error?.keyword || "validation")+")",422);
+    }
     const content = canonical(r);
     insist(
       (await sha(

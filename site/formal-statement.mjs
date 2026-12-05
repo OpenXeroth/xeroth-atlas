@@ -7,6 +7,7 @@ export async function statementPack(){
   return {body:pack,sha256:await sha(canonical(pack))};
 }
 export function formalTargets(proposal){
+  if(proposal.target_disproof)return [proposal.target_disproof.target];
   if(proposal.formal_statement)return [proposal.formal_statement.target];
   return proposal.mode==="mission" ? proposal.milestones||[] : [];
 }

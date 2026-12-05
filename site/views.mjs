@@ -464,6 +464,9 @@ export function showRecord(v) {
     link("/contribute?task_type=16&record="+url(r.id)+"&revision="+url(r.revision),"Compare with independent measured data")+" · "+
     link("/contribute?task_type=18&record="+url(r.id)+"&revision="+url(r.revision),"Report an error in this revision")+" · "+
     link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
+    (c.target_disproof ? "<h2>Checked counterexample</h2>"+dl({input:c.target_disproof.target.formal_challenge.worked_values.join(", "),attribution:c.target_disproof.attribution})+link("/records/"+url(c.target_disproof.statement.id)+"/revisions/"+c.target_disproof.statement.revision,"Read the exact statement") : "")+
+    (v.accepted_disproof ? "<p><strong>This statement has a checked counterexample.</strong> "+link("/records/"+url(v.accepted_disproof.id)+"/revisions/"+v.accepted_disproof.revision,"Read the accepted disproof")+"</p>" : "")+
+    (c.formal_statement && !v.accepted_disproof ? link("/contribute?task_type=11&record="+url(r.id)+"&revision="+url(r.revision),"Disprove this statement")+" · " : "")+
     (r.content.source_claim ? link("/contribute?task_type=5&record="+url(r.id)+"&revision="+url(r.revision),"State this claim in Lean")+" · " : "")+
     (r.content.source_claim ? link("/contribute?task_type=14&record="+url(r.id)+"&revision="+url(r.revision),"Reproduce a printed number from this claim")+" · " : "")+
     link("/contribute?record=" + url(r.id), "Contribute a finding") +

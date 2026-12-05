@@ -20,6 +20,7 @@ const needsConclusion = `EXISTS (SELECT 1 FROM json_each(o.body) c
   WHERE json_extract(c.value,'$.worked_instance.status')='verified'
     AND json_type(c.value,'$.worked_conclusion') IS NULL AND (
       json_type(d.proposal,'$.formal_statement.target.formal_challenge.worked_values')='array'
+      OR json_type(d.proposal,'$.target_disproof.target.formal_challenge.worked_values')='array'
       OR EXISTS (SELECT 1 FROM json_each(d.proposal,'$.milestones') m
         WHERE json_extract(m.value,'$.id')=json_extract(c.value,'$.milestone')
         AND json_type(m.value,'$.formal_challenge.worked_values')='array')))`;
@@ -46,7 +47,7 @@ export async function proofOpeningQueue(env, after=0) {
     LEFT JOIN mission_proof_openings o ON o.draft=d.id AND o.revision=d.nonce
     WHERE d.rowid>? AND d.status IN ('received','review','screening')
     AND (o.draft IS NULL OR ((${needsExport} OR ${needsConclusion}) AND ${noAssessment}))
-    AND (json_type(d.proposal,'$.formal_statement.target.formal_challenge')='object' OR
+    AND (json_type(d.proposal,'$.target_disproof.target.formal_challenge')='object' OR json_type(d.proposal,'$.formal_statement.target.formal_challenge')='object' OR
       (json_extract(d.proposal,'$.mode')='mission' AND EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE (json_type(m.value,'$.formal_challenge')='object' OR instr(COALESCE(json_extract(m.value,'$.task'),'') || ' ' || COALESCE(json_extract(m.value,'$.done_when'),''),'https://atlas.xeroth.ai/checks/lean/challenges/')>0))))
     ORDER BY d.rowid LIMIT 17`,after);
   const items=[];

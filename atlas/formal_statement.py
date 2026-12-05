@@ -32,7 +32,7 @@ def verify_statement(db, result, review, acceptance):
             or acceptance.get("formal_statement_sha256") != digest(canonical(statement))):
         raise ValueError("The statement differs from its source, admission, or reviewed declaration")
     key = (claim["sha256"], checks[0]["blind_readback"]["declaration_sha256"])
-    db.execute("CREATE TEMP TABLE IF NOT EXISTS restored_statements(claim TEXT, declaration TEXT, PRIMARY KEY(claim,declaration))")
+    db.execute("CREATE TEMP TABLE IF NOT EXISTS restored_statements(claim TEXT, declaration TEXT, id TEXT, revision TEXT, PRIMARY KEY(claim,declaration), UNIQUE(id,revision))")
     if db.execute("SELECT 1 FROM restored_statements WHERE claim=? AND declaration=?", key).fetchone():
         raise ValueError("Duplicate accepted statement of the same claim")
-    db.execute("INSERT INTO restored_statements VALUES(?,?)", key)
+    db.execute("INSERT INTO restored_statements VALUES(?,?,?,?)", (*key, acceptance["result"]["id"], acceptance["result"]["revision"]))
