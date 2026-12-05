@@ -365,8 +365,8 @@ export async function action(req, env, path, d, ctx) {
     };
   }
   insist(a, "Sign in to contribute", 401);
-  if(path==="draw-blind-reading")return {data:await drawBlindWork(env,a),redirect:"/blind-reading"};
-  if(path==="submit-blind-reading")return {data:await submitBlindReading(env,a,d),redirect:"/blind-reading"};
+  if(path==="draw-blind-reading")return {data:await drawBlindWork(env,a)};
+  if(path==="submit-blind-reading")return {data:await submitBlindReading(env,a,d)};
   if(path==="audit-pair-certificate"){
     insist(a.role==="editor","Editor account required",403);
     await prepareRounds(env);

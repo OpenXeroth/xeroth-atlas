@@ -389,7 +389,7 @@ async function site(req, env, ctx) {
       '<label><select name="basis"><option value="independent_person">I read the declaration directly</option><option value="second_model">I used a model in a fresh session</option></select></label>'+
       field("reviewer_models","Models used, one per line",false)+field("disclosure","Assistance and previous exposure",true)+hidden("independence","yes")+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading and assistance disclosure under CC BY 4.0</label>',"Submit reading")+
       form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
-      form("draw-blind-reading","","Draw a declaration")));
+      form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
   }
   if(p==="/api/v1/task-packs/formal-statement" && ["GET","HEAD"].includes(req.method))return json(await statementPack());
   if(p==="/api/v1/task-packs/fidelity-review" && ["GET","HEAD"].includes(req.method))return json(await missionReviewPack(7));
