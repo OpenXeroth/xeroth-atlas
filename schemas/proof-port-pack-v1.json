@@ -1,0 +1,13 @@
+{
+  "version": "atlas.contributor-proof-port/1",
+  "task_type": 13,
+  "title": "Port an accepted proof to Lean 4.36.0",
+  "requirements": [
+    "Choose the original, accepted standard Lean proof and identify its proof attachment.",
+    "Attach the proof for Lean 4.36.0. The original theorem, imports and assumptions remain fixed.",
+    "Describe your changes or explain why the existing source still works. Credit the original author.",
+    "Atlas runs Lean and Nanoda on the submitted bytes. The desk permits one accepted port per original proof and destination."
+  ],
+  "previous_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+  "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:eb09ad7d1b82f4c0a993f15d57b3f663d0f624fb808e92074fbd1010c1eac4ea"
+}

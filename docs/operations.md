@@ -226,3 +226,5 @@ Fetch the two release objects from the successful build. Verify `sha256sum -c re
 
 
 The GitHub reader supports the Worker secret `GITHUB_PUBLIC_CLIENT`, containing the organisation-owned OAuth application's client ID and secret separated by a colon. Atlas uses HTTP Basic authentication only on GET requests to GitHub’s public API. The app can read public data without asking for repository or user grants. Keep this credential in the deployment secret stores. [GitHub public-data authentication and limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-oauth-apps)
+
+Contributors can open a qualified standard Lean proof and select **Port this proof to Lean 4.36.0**. The proof attachment, earlier result, original author's certificate and approved destination are pinned before the GCP controller runs. The controller retrieves the statement from the earlier result. Atlas accepts the submitted proof only after both kernels check it and the independent assessments pass. Archive restore checks both receipts and rejects a second port of the same proof to the same destination.
