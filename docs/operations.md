@@ -141,6 +141,8 @@ Each source is elaborated in its own non-root, offline container with a read-onl
 
 The [Benford replay receipt](../examples/benford-replay/receipt.json) records a port of the retained `Aether.Benford.incompatible_pooled_three` proof from Lean 4.33.1 to 4.35.0. Both kernels accepted its fixed statement about the five component counts and the pooled count in Table I of arXiv:1311.4787v1. A weaker theorem and an unresolved proof were each rejected. Source correspondence, field review and any certificate are separate. [Lean's comparator reference](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/)
 
+The [worked proof](../examples/benford-replay/CountBounds.lean) computes each group's minimum integer count. They sum to 1,414, while the pooled row allows at most 1,411. Run `elan run leanprover/lean4:v4.36.0 lean examples/benford-replay/CountBounds.lean` to check the standalone source. Its [cloud receipt](../examples/benford-replay/count-bounds.json) records both kernel checks against Atlas's original declaration. This calculation concerns Table I of preprint version 1.
+
 The [4.36.0 replay](../examples/benford-replay/port-4.36.0.json) checks the same proof and fixed statement again with Lean and Nanoda. The input hashes and allowed axioms match the earlier receipt. The compiler exports and pinned runtime image differ. The weakened statement and the unresolved proof both failed. The release records the build IDs, Linux archive digest and hashes of the three check logs. The public comparison is available at `/api/v1/checks/lean/ports`.
 
 

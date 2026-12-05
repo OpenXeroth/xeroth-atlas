@@ -1687,11 +1687,13 @@
         }
       }
     },
+    "/checks/lean/solutions/{sha256}": {"get":{"summary":"Download a worked Lean proof by its checked source digest","parameters":[{"name":"sha256","in":"path","required":true,"schema":{"type":"string","pattern":"^[a-f0-9]{64}$"}}],"responses":{"200":{"description":"Exact UTF-8 Lean source"},"404":{"description":"Unknown proof"}}}},
     "/api/v1/checks/lean/ports": {"get":{"summary":"Compare verified proof replays across Lean versions","responses":{"200":{"description":"Fixed input, old and new kernel receipts and negative controls"}}}},
     "/api/v1/checks/lean": {
       "get": {
         "summary": "Inspect native kernel replay receipts",
         "parameters": [
+          {"name":"solution_sha256","in":"query","required":false,"schema":{"type":"string","pattern":"^[a-f0-9]{64}$"},"description":"Look up the receipt for this downloadable proof."},
           {
             "name": "theorem",
             "in": "query",

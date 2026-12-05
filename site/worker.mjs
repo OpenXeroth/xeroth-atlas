@@ -256,7 +256,7 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
-  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports")) return leanReceipts(req);
+  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports")) return leanReceipts(req);
   if (p === "/checks/reported-test" || p === "/api/v1/checks/reported-test") return reportedTestPage(req);
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);

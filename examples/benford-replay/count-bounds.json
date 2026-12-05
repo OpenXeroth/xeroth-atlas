@@ -1,0 +1,25 @@
+{
+  "schema": "atlas.kernel-example/1",
+  "source": "CountBounds.lean",
+  "build": "e0d24c12-5bcb-4bdb-93b8-c4af6ccecc32",
+  "toolchain": "leanprover/lean4:v4.36.0",
+  "receipt": {
+    "state": "checked",
+    "theorem": "Aether.Benford.incompatible_pooled_three",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:eb09ad7d1b82f4c0a993f15d57b3f663d0f624fb808e92074fbd1010c1eac4ea",
+    "challenge_sha256": "8b8b363a35514b2cecb0ee62f0c263bd117351d5086cac2ca67544ec3b88ba76",
+    "solution_sha256": "7b687eea1898c5fa8fc6ed82eaf29bf7bdf6e0e5917bd4b44c8a9c54a3b27037",
+    "challenge_export_sha256": "79c75f498849f60d33f98e0a373a7212513b8bd1544783aac54a99a45ddca169",
+    "solution_export_sha256": "0212ceaec39b3fffcef7cb075f83afc6382fa797d0ab45a4a2492c09d609fcea",
+    "config_sha256": "08209fbc7543e5544078a3dd49da7aaab652033d67e1e5f24f758a7c83991cb0",
+    "trusted_module_sha256": null,
+    "kernels": [
+      "Lean",
+      "Nanoda"
+    ]
+  },
+  "controls": {
+    "weakened_statement": "refused",
+    "proof_hole": "refused"
+  }
+}
