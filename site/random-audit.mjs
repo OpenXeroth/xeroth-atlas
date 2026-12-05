@@ -21,13 +21,28 @@ function reviewer(a){insist(a?.role==="reviewer" && !a.agentTarget,"Sign in as a
 const subject=`SELECT b.id,b.subject,b.checkpoint,b.pool,b.eligible,b.position,b.opened,b.report,b.digest,b.submitted,b.publication,
   c.draft,c.field,c.mode,c.record,c.revision,a.credit FROM random_audits b
   JOIN contribution_certificates c ON c.contribution=b.subject JOIN desk_accounts a ON a.id=b.auditor`;
+async function auditOpinions(env,row){
+  const base=await first(env,"SELECT draft,draft_revision FROM contribution_certificates WHERE contribution=?",row.subject);
+  const data=await all(env,`SELECT draft,revision,salt,body,commitment FROM referee_assignments WHERE draft=? AND commitment IS NOT NULL AND (revision=? OR commitment=?)
+    UNION ALL SELECT draft,revision,salt,body,commitment FROM senior_reviews WHERE draft=? AND commitment IS NOT NULL AND (revision=? OR commitment=?)`,
+    base.draft,base.draft_revision,base.draft_revision,base.draft,base.draft_revision,base.draft_revision);
+  const opinions=[];
+  for(const item of data){
+    const r=JSON.parse(item.body);
+    insist(await sha(canonical([item.draft,item.revision,item.salt,r]))===item.commitment,"The saved assessment differs from the sealed commitment",503);
+    const opinion={commitment:item.commitment,verdict:r.verdict,reason:r.reason,inspected:r.inspected};
+    if(r.error_test)opinion.error_test={outcome:r.error_test.outcome,check:r.error_test.check,alternative:r.error_test.alternative,prior:r.error_test.prior};
+    opinions.push(opinion);
+  }
+  return opinions.sort((a,b)=>a.commitment.localeCompare(b.commitment));
+}
 export async function currentAudit(env,a){
   reviewer(a);await prepare(env);
   const row=await first(env,subject+" WHERE b.auditor=? AND b.submitted IS NULL",a.id);
   if(!row)return {assignment:null};
   const accepted=await publicAcceptance(env,row.subject);
   return {assignment:{id:row.id,subject:row.subject,field:row.field,target:{id:row.record,revision:row.revision},manifest_sha256:accepted.digest,
-    checkpoint:row.checkpoint,pool:row.pool,eligible:row.eligible,position:row.position}};
+    checkpoint:row.checkpoint,pool:row.pool,eligible:row.eligible,position:row.position},opinions:await auditOpinions(env,row)};
 }
 
 // Rejection sampling gives each eligible index equal probability, even if the pool is not a power of two.

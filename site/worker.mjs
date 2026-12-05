@@ -395,6 +395,7 @@ async function site(req, env, ctx) {
     return page("Scientific audits",heading("Scientific audits")+link("/api/v1/task-packs/random-audit","Read the audit requirements")+
       (r ? "<p>"+link("/records/"+url(r.target.id)+"/revisions/"+r.target.revision,"Open the assigned revision")+" · "+
         link("/api/v1/certificates/"+r.subject+"/manifest.json","Inspect its original acceptance")+"</p>"+
+        (data.opinions.length ? "<h2>Sealed scientific assessments</h2>"+data.opinions.map(r=>dl(r)).join("") : "")+
         form("submit-scientific-audit",hidden("assignment",r.id)+hidden("subject",r.subject)+hidden("revision",r.target.revision)+hidden("manifest_sha256",r.manifest_sha256)+
           field("audit_evidence","Exact evidence you inspected",true)+field("audit_method","Independent check you performed",true)+
           '<label>Audit outcome<select name=outcome required><option value="">Choose the result</option><option value=supported>Supported within scope</option><option value=challenge_warranted>Challenge warranted</option><option value=insufficient_evidence>Insufficient evidence</option></select></label>'+
@@ -1258,7 +1259,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
+      heading("Contribute a finding") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +
@@ -1522,10 +1523,10 @@ async function site(req, env, ctx) {
       return page(
         "Review desk",
         login(env) +
-          (a.role==="reviewer" ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+"<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
+          "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
-    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
+    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
     const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
     const questionPage =
       a.role === "editor"
@@ -1557,7 +1558,7 @@ async function site(req, env, ctx) {
     const fidelityPack=await missionReviewPack(7);
     return page(
       "Review desk",
-      heading("Review desk") +
+      heading("Review desk") + (a.role==="reviewer" ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
         (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
         link("/review-desk/qualification","Qualify to check pooled counts") +
         (a.role === "reviewer" && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
