@@ -1,3 +1,4 @@
+import benfordPort from "../examples/benford-replay/port-4.36.0.json";
 import challenges from "./.generated/lean-challenges.json";
 import benford from "../examples/benford-replay/receipt.json";
 import heavyLimit from "../examples/g2-mathlib-replay/receipt.json";
@@ -21,6 +22,9 @@ export async function leanReceipts(req) {
     if(!entry)return new Response("Unknown fixed challenge",{status:404});
     return new Response(challenges[digest],{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"public, max-age=31536000, immutable","etag":'"'+digest+'"'}});
   }
+  if(url.pathname==="/api/v1/checks/lean/ports"){
+    return Response.json({results:[benfordPort]});
+  }
   if (url.pathname.startsWith("/api/")) {
     const theorem=url.searchParams.get("theorem");
     if (!theorem) return Response.json({results:examples.map(({name,receipt})=>({name,theorem:receipt.theorem,kernels:receipt.kernels}))});
@@ -33,5 +37,5 @@ export async function leanReceipts(req) {
       "<section><h2>"+esc(name)+"</h2><p>"+esc(scope)+"</p><p><code>"+esc(receipt.theorem)+"</code> · "+esc(receipt.kernels.join(" and "))+"</p><p>"+
       link("/api/v1/checks/lean?theorem="+encodeURIComponent(receipt.theorem),"Read the replay receipt")+" · "+
       link("/checks/lean/challenges/"+receipt.challenge_sha256,"Fixed challenge for a mission milestone")+" · "+
-      link("https://arxiv.org/abs/"+paper,"Read the paper")+"</p></section>").join(""));
+      (receipt.theorem===benfordPort.theorem ? link("/api/v1/checks/lean/ports","Compare the verified Lean 4.35 and 4.36 environments")+" · " : "")+link("https://arxiv.org/abs/"+paper,"Read the paper")+"</p></section>").join(""));
 }

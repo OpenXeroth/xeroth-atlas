@@ -1,18 +1,13 @@
+import {publicGitHub} from "./public-github.mjs";
 import {canonical,insist,sha} from "./record.mjs";
 
 const repo="OpenXeroth/xeroth-atlas";
-const api="https://api.github.com/repos/"+repo;
+const endpoint="/repos/"+repo;
 const gitHash=v=>typeof v==="string" && /^[0-9a-f]{40}$/.test(v);
 export function guidePath(path){
   return typeof path==="string" && path.length<=250 && /^(?:CONTRIBUTING\.md|README\.md|docs\/(?:[\w-]+\/)*[\w-]+\.md)$/.test(path);
 }
-async function read(path){
-  const response=await fetch(api+path,{headers:{accept:"application/vnd.github+json","user-agent":"Xeroth Atlas merged contributions"},
-    redirect:"manual",signal:AbortSignal.timeout(15000)});
-  insist(response.ok,response.status===404?"The pull request or merged file was not found":"GitHub could not supply the evidence",response.status===404?422:503);
-  return response.json();
-}
-async function affectedFile(path,endpoint,expected){
+async function affectedFile(read,path,endpoint,expected){
   for(let page=1;page<=30;page++){
     const result=await read(endpoint+(endpoint.includes("?")?"&":"?")+"per_page=100&page="+page);
     const files=Array.isArray(result)?result:result.files;
@@ -22,11 +17,12 @@ async function affectedFile(path,endpoint,expected){
   }
   return null;
 }
-export async function mergedDocument(number,path,githubId){
+export async function mergedDocument(env,number,path,githubId){
+  const read=path=>publicGitHub(env,endpoint+path);
   insist(Number.isSafeInteger(number) && number>0 && guidePath(path) && Number.isSafeInteger(githubId) && githubId>0,"Supply a pull request, a guide path and a linked contributor");
   const pull=await read("/pulls/"+number);
   insist(pull.merged===true && pull.base?.repo?.full_name===repo && pull.base.ref==="main" && gitHash(pull.merge_commit_sha),"This pull request has not merged into the Atlas main branch",409);
-  const file=await affectedFile(path,"/pulls/"+number+"/files",pull.changed_files);
+  const file=await affectedFile(read,path,"/pulls/"+number+"/files",pull.changed_files);
   insist(file && ["added","modified","renamed"].includes(file.status) && file.additions+file.deletions>0,"The merge must contain a change to this document",422);
   // Compare the immutable merged blob with the PR file. An intervening change needs a new attribution check.
   const merged=await read("/contents/"+path+"?ref="+pull.merge_commit_sha);
@@ -44,7 +40,7 @@ export async function mergedDocument(number,path,githubId){
   insist(commits.length===pull.commits,"The pull request changed during inspection",409);
   const credited=[];
   for(const c of commits){
-    const change=await affectedFile(path,"/commits/"+c.sha,3000);
+    const change=await affectedFile(read,path,"/commits/"+c.sha,3000);
     if(!change || change.additions+change.deletions===0)continue;
     insist(c.author?.id===githubId && !/^co-authored-by:/im.test(c.commit.message),
       "This document includes work by other contributors. An individual claim needs separately attributable merged work.",409);
