@@ -30,6 +30,7 @@ export async function milestonePack(target, milestoneID, kind) {
     version:"atlas.milestone-pack/1", task_type:proof?10:(kind==="experiment"?17:25), target:pin(target), milestone:m.id, evidence_kind:kind,
     title:m.title, task:m.task, completion_test:m.done_when, instructions:guidance[kind],
     sources:target.content.sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
+    ...(m.depends_on?.length ? {prerequisite_policy:"accepted_revision"} : {}),
     fixed_theorem:proof ? m.formal_challenge||null : null,
     output_schema:{type:"object",required:["target","revision","milestone","evidence_kind","finding","method","limits","next","title","evidence","locator","assistance","pack_sha256",...(kind==="experiment"?["experiment_prediction","experiment_quantity","experiment_unit"]:[])],
       ...(proof ? {anyOf:Array.from({length:6},(_,i)=>({required:["attachment"+(i+1)+"_purpose","attachment"+(i+1)+"_text"],properties:{["attachment"+(i+1)+"_purpose"]:{const:"proof"},["attachment"+(i+1)+"_text"]:{type:"string",minLength:1}}}))}:{}),
