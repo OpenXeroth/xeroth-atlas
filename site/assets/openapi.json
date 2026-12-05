@@ -2029,6 +2029,10 @@
       }
     },
     "/api/v1/task-packs/independent-replication": {"get":{"operationId":"getIndependentReplicationPack","summary":"Read requirements for replicating an accepted scalar comparison","responses":{"200":{"description":"Task 32 requirements"}}}},
+    "/api/v1/checks/reported-test": {
+      "get": {"summary":"Read supported test families and assumptions","responses":{"200":{"description":"Calculator instructions"}}},
+      "post": {"summary":"Check printed fields or transcribe one original source passage","requestBody":{"required":true,"content":{"application/json":{"schema":{"oneOf":[{"type":"object","required":["counts","reported"],"properties":{"counts":{"type":"string"},"reported":{"type":"string"}},"additionalProperties":false},{"type":"object","required":["passage"],"properties":{"passage":{"type":"string","minLength":1,"maxLength":8000},"conventional_tails":{"type":"boolean"}},"additionalProperties":false}]}}}},"responses":{"200":{"description":"Numerical result or source transcription with exact quote, UTF-8 offset or reason for abstention"},"422":{"description":"Invalid input"}}}
+    },
     "/api/v1/task-packs/measurement": {
       "get": {
         "operationId": "getMeasurementPack",

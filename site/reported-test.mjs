@@ -1,3 +1,4 @@
+import {extractReportedPassage} from "./reported-passage.mjs";
 import beta from "@stdlib/math-base-special-betainc";
 import gamma from "@stdlib/math-base-special-gammainc";
 import erfc from "@stdlib/math-base-special-erfc";
@@ -74,15 +75,33 @@ export function reportedTest(counts, reported) {
   return {conclusion, tail: absolute ? "two-sided" : "upper", probability_range:valid ? [min,max] : null, scope:probabilityScope};
 }
 
+export function reportedPassage(passage,conventional=false){
+  const extraction=extractReportedPassage(passage);
+  if(extraction.status!=="transcribed")return {extraction};
+  if(extraction.method_caution)return {extraction,reason:"The passage mentions a tail, adjustment or alternative method that requires review."};
+  if(!conventional)return {extraction,reason:"Check the study’s tail convention and any adjustments before calculating."};
+  try{return {extraction,check:reportedTest(extraction.counts,extraction.reported)};}
+  catch(error){return {extraction,reason:error.message};}
+}
+
 export async function reportedTestPage(req) {
   const api = new URL(req.url).pathname.startsWith("/api/");
   if (!["GET","HEAD","POST"].includes(req.method)) return new Response(null,{status:405,headers:{Allow:"GET, HEAD, POST"}});
-  let counts="t 28 2.0", reported="<.05", result, error;
+  let counts="t 28 2.0", reported="<.05", result, error, passage="", extraction, note;
   if (req.method === "POST") {
     try {
       const data = api ? await req.json() : Object.fromEntries(await req.formData());
-      counts=data.counts; reported=data.reported;
-      result=reportedTest(counts,reported);
+      if(Object.hasOwn(data,"passage")){
+        if(Object.hasOwn(data,"counts") || Object.hasOwn(data,"reported"))throw Error("Use either an original passage or separately entered statistics.");
+        passage=data.passage;
+        const inspected=reportedPassage(passage,data.conventional_tails===true || (!api && data.conventional_tails==="yes"));
+        if(api)return Response.json(inspected);
+        extraction=inspected.extraction;note=inspected.reason || extraction.reason;result=inspected.check;
+        if(extraction.status==="transcribed"){counts=extraction.counts;reported=extraction.reported;}
+      }else{
+        counts=data.counts; reported=data.reported;
+        result=reportedTest(counts,reported);
+      }
       if (api) return Response.json(result);
     } catch(e) {
       if (api) return Response.json({error:e.message},{status:422});
@@ -92,6 +111,9 @@ export async function reportedTestPage(req) {
   if (api) return Response.json({method:"POST",example:{counts,reported},scope:probabilityScope,assumptions:description});
   const field=(name,label,value) => '<label>'+label+'<input required name="'+name+'" value="'+esc(typeof value === "string" ? value : "")+'"></label>';
   return page("Check a reported test",heading("Check a reported test")+'<p>'+description+'</p>'+
+    '<form method="post"><label>Original source passage<textarea name="passage" required maxlength="8000">'+esc(typeof passage==="string"?passage:"")+'</textarea></label><label><input type="checkbox" name="conventional_tails" value="yes"> The paper uses the tail conventions above and an unadjusted probability.</label><button>Read the printed values</button></form>'+
+    (extraction?.quote ? '<blockquote>'+esc(extraction.quote)+'</blockquote><p>'+esc(extraction.counts)+' · p '+esc(extraction.reported)+'</p>' : '')+
+    (note?'<p>'+esc(note)+'</p>':'')+
     '<form method="post">'+field("counts","Test as printed",counts)+field("reported","Printed probability or inequality",reported)+'<button>Check probability</button></form>'+
     (error?'<p role="alert">'+esc(error)+'</p>':'')+(result?'<h2>'+result.conclusion+'</h2><p>Range of p for the printed statistic: '+(result.probability_range?.map(x=>x.toPrecision(7)).join(" to ") || "unresolved")+'.</p>':'')+
     '<p>Use the stated tail assumptions only when they match the study. This check cannot establish that the underlying observations, model or analysis are valid.</p>');
