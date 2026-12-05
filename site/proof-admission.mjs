@@ -94,3 +94,12 @@ export async function requiredProof(env,draft,proposal){
   insist(canonical(evidence.checks.map(r=>r.solution_sha256).sort())===canonical(files),"Kernel receipt does not cover the submitted proofs",409);
   return evidence;
 }
+
+export async function reviewedProofDigest(env, draft, proposal, supplied) {
+  if (proposal.proof_review_version !== 1) return null;
+  const receipt = await requiredProof(env, draft, proposal);
+  insist(receipt, "A proof assessment requires a retained kernel receipt", 409);
+  const digest = await sha(canonical(receipt));
+  insist(supplied === digest, "Read the current two-kernel receipt before accepting this proof", 409);
+  return digest;
+}

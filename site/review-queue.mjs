@@ -32,7 +32,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   if (role === "reviewer") await drawRounds(env);
   else await prepareRounds(env);
   const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
-  const proofReceipt=proofs ? "(SELECT body FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
+  const proofReceipt=proofs ? "(SELECT json_object('digest',digest,'body',json(body)) FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");
   const calculation=calc ? "(SELECT json_object('digest',digest,'receipt',json(body),'excerpts',json(excerpts)) FROM milestone_calculation_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const trials=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='calculator_trials'");
@@ -71,7 +71,11 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     else delete row.proof_opening;
     if(row.calculation_replay)row.calculation_replay=JSON.parse(row.calculation_replay);
     else delete row.calculation_replay;
-    if(row.proof_replay)row.proof_replay=JSON.parse(row.proof_replay);
+    if(row.proof_replay){
+      const receipt=JSON.parse(row.proof_replay);
+      row.proof_replay_sha256=receipt.digest;
+      row.proof_replay=receipt.body;
+    }
     else delete row.proof_replay;
     if (!editor) {
       delete proposal.credit;

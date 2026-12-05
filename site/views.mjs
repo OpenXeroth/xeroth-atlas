@@ -167,7 +167,7 @@ function proofReferences(checks = []) {
   return rendered.length ? "<h2>Direct Lean references</h2>" + rendered.join("") : "";
 }
 
-function prerequisiteChecks(items = []) {
+export function prerequisiteChecks(items = []) {
   if (!items.length) return "";
   return "<h2>Replayed proof prerequisites</h2><ul>" + items.map(item =>
     "<li>" + link("/records/" + url(item.prerequisite.id) + "/revisions/" + item.prerequisite.revision, item.theorem) +

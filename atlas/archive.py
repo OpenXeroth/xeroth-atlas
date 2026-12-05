@@ -11,7 +11,7 @@ import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
 from .anonymous_declaration import anonymous_declaration
-from .proof_prerequisites import verify_prerequisite_replays
+from .proof_prerequisites import verify_prerequisite_replays, verify_proof_reviews
 from .merged_document import verify_document
 from .random_audit import verify_audit
 from .blind_contributor import verify_blind_reading
@@ -448,10 +448,20 @@ def restore(store, path, release=None):
                         raise ValueError("Gap has no unique sealed decision")
                     count=sum(parse(store.get(a["path"])).get("result")==pin for a in acceptances)
                     verify_gap(db,investigation,matches[0],count)
+                bound_reviews = set()
+                for investigation in (r for r in records if "proof_review_version" in r["content"]):
+                    target = {"id": investigation["id"], "revision": investigation["revision"]}
+                    matches = [r for r in records if r["kind"] == "review_decision" and r["content"]["target"] == target]
+                    if len(matches) != 1:
+                        raise ValueError("A checked proof must have one accepting decision")
+                    verify_proof_reviews(investigation["content"], matches[0]["content"]["referee_round"])
+                    bound_reviews.add(matches[0]["revision"])
                 for record in records:
                     content = record["content"]
                     review = content.get("referee_round", {})
                     replay = review.get("kernel_replay", {})
+                    if "proof_reviews" in review and record["revision"] not in bound_reviews:
+                        raise ValueError("Assessment receipt belongs to a different proof")
                     if replay.get("prerequisite_replays"):
                         reviewed = next(r for r in records if r["id"] == content["target"]["id"]
                                         and r["revision"] == content["target"]["revision"])
@@ -645,6 +655,7 @@ def restore(store, path, release=None):
                             or acceptance.get("prior_proof_qualification") != round_.get("prior_proof_qualification")
                             or acceptance.get("proof_opening") != opening
                             or acceptance.get("calculation_replay") != calculation
+                            or acceptance.get("proof_reviews") != round_.get("proof_reviews")
                             or acceptance.get("kernel_replay") != round_.get("kernel_replay")
                             or acceptance["formal_environment"] != result.get("formal", {}).get("environment")
                             or acceptance["prior_work_sources"] != result.get("opportunity", {}).get("prior_work_search", {}).get("sources", [])

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {receiveProof,requiredProof} from "./proof-admission.mjs";
+import {receiveProof,requiredProof,reviewedProofDigest} from "./proof-admission.mjs";
 import {showRecord} from "./views.mjs";
 import receipt from "../examples/benford-replay/receipt.json" with {type:"json"};
 
@@ -14,6 +14,9 @@ test("only the pinned mission, exact files and two expected kernels can clear a 
  const f={target,milestone:{id:"m1",evidence_kind:"lean_proof"},artifacts:[{purpose:"proof",sha256:receipt.solution_sha256}]};
  db.prepare("INSERT INTO revisions VALUES(?,?,?)").run(target.id,target.revision,JSON.stringify({content:{mission:{milestones:[{id:"m1",task:"https://atlas.xeroth.ai/checks/lean/challenges/"+receipt.challenge_sha256,done_when:"Both kernels accept."}]}}}));
  for(const id of ["good","bad"])db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(id,nonce,JSON.stringify(f));
+ const bound = {...f,proof_review_version:1};
+ assert.equal(await reviewedProofDigest(env,makeDraft("good"),f),null);
+ await assert.rejects(reviewedProofDigest(env,makeDraft("good"),bound),{status:409});
  const payload={draft:"good",revision:nonce,build:"00000000-0000-4000-a000-000000000000",result_sha256:"c".repeat(64),results:[receipt]};
  await assert.rejects(requiredProof(env,makeDraft("good"),f),{status:409});
  for(const change of [{solution_sha256:"0".repeat(64)},{challenge_sha256:"0".repeat(64)},{kernels:["Lean"]},{toolchain_image:"unversioned"}])
@@ -38,7 +41,10 @@ test("only the pinned mission, exact files and two expected kernels can clear a 
  assert.match(view,/Definitions in the fixed statement[\s\S]*Atlas.pairCount/);
  assert.match(view,/Theorems used directly in the submitted proof[\s\S]*Atlas.marginal/);
  assert.match(view,/1 further name omitted/);
- assert.deepEqual(await receiveProof(env,payload),await receiveProof(env,payload));
+ const stored=await receiveProof(env,payload);
+ assert.deepEqual(stored,await receiveProof(env,payload));
+ await assert.rejects(reviewedProofDigest(env,makeDraft("good"),bound,"0".repeat(64)),{status:409});
+ assert.equal(await reviewedProofDigest(env,makeDraft("good"),bound,stored.digest),stored.digest);
  assert.equal((await requiredProof(env,makeDraft("good"),f)).checks[0].solution_sha256,receipt.solution_sha256);
  await assert.rejects(receiveProof(env,{...payload,result_sha256:"0".repeat(64)}),{status:409});
  await receiveProof(env,{...payload,draft:"bad",results:[{solution_sha256:receipt.solution_sha256,verdict:"challenge_replay_unsuccessful"}]});
