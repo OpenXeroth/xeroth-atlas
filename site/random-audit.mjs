@@ -14,8 +14,17 @@ async function prepare(env){
   await sql(env,`CREATE TABLE IF NOT EXISTS random_audits(
     id TEXT PRIMARY KEY,auditor TEXT NOT NULL REFERENCES desk_accounts(id),subject TEXT NOT NULL REFERENCES contribution_certificates(contribution),
     checkpoint INTEGER NOT NULL,pool TEXT NOT NULL,eligible INTEGER NOT NULL,position INTEGER NOT NULL,opened TEXT NOT NULL,
-    report TEXT,digest TEXT UNIQUE,submitted TEXT,publication TEXT UNIQUE REFERENCES publications(id),UNIQUE(auditor,subject))`).run();
-  await sql(env,"CREATE UNIQUE INDEX IF NOT EXISTS one_open_random_audit ON random_audits(auditor) WHERE submitted IS NULL").run();
+    retired TEXT,report TEXT,digest TEXT UNIQUE,submitted TEXT,publication TEXT UNIQUE REFERENCES publications(id),UNIQUE(auditor,subject))`).run();
+  if(!await first(env,"SELECT 1 FROM sqlite_master WHERE name='one_current_random_audit'")){
+    const columns=await all(env,"PRAGMA table_info(random_audits)");
+    const updates=[];
+    if(!columns.some(c=>c.name==="retired"))updates.push(sql(env,"ALTER TABLE random_audits ADD COLUMN retired TEXT"));
+    updates.push(sql(env,"CREATE UNIQUE INDEX IF NOT EXISTS one_current_random_audit ON random_audits(auditor) WHERE submitted IS NULL AND retired IS NULL"),
+      sql(env,"DROP INDEX IF EXISTS one_open_random_audit"));
+    try{await env.DB.batch(updates);}catch(error){
+      if(!await first(env,"SELECT 1 FROM sqlite_master WHERE name='one_current_random_audit'"))throw error;
+    }
+  }
 }
 function reviewer(a){insist(a?.role==="reviewer" && !a.agentTarget,"Sign in as a qualified field referee",403);}
 const subject=`SELECT b.id,b.subject,b.checkpoint,b.pool,b.eligible,b.position,b.opened,b.report,b.digest,b.submitted,b.publication,
@@ -43,6 +52,16 @@ async function auditOpinions(env,row){
   }
   return opinions.sort((a,b)=>a.commitment.localeCompare(b.commitment));
 }
+// Referee certificates identify an opinion by its commitment, while result certificates identify a draft revision.
+// A fellow panel member must be excluded in both cases, including when a previous audit is the subject.
+const independentAuditor=`NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL)
+  AND NOT EXISTS(SELECT 1 FROM senior_reviews r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL)
+  AND NOT EXISTS(WITH RECURSIVE ancestry(contribution) AS (
+    SELECT c.contribution UNION SELECT previous.subject FROM ancestry l
+      JOIN contribution_certificates parent ON parent.contribution=l.contribution
+      JOIN random_audits previous ON previous.publication=parent.publication
+  ) SELECT 1 FROM ancestry l JOIN contribution_certificates participant ON participant.contribution=l.contribution
+    WHERE participant.account=i.account OR NOT ${noPairHold("participant.account","i.account")})`;
 // Recheck a field appointment and holds whenever confidential evidence is opened or released.
 const eligibleAssignment=`EXISTS(
   SELECT 1 FROM contribution_certificates c
@@ -51,12 +70,13 @@ const eligibleAssignment=`EXISTS(
   JOIN drafts d ON d.id=c.draft
   WHERE c.contribution=random_audits.subject AND c.mode=? AND c.account<>i.account AND d.owner<>i.account
   AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
+  AND ${independentAuditor}
   AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=i.account AND h.cleared_score IS NULL))`;
 export async function currentAudit(env,a){
   reviewer(a);await prepare(env);
-  const row=await first(env,subject+" WHERE b.auditor=? AND b.submitted IS NULL",a.id);
+  const row=await first(env,subject+" WHERE b.auditor=? AND b.submitted IS NULL AND b.retired IS NULL",a.id);
   if(!row)return {assignment:null};
-  insist(await first(env,"SELECT 1 FROM random_audits WHERE id=? AND "+eligibleAssignment,row.id,identityMode(env)),"The field appointment is unavailable",403);
+  if(!await first(env,"SELECT 1 FROM random_audits WHERE id=? AND "+eligibleAssignment,row.id,identityMode(env)))return {assignment:null};
   const accepted=await publicAcceptance(env,row.subject);
   return {assignment:{id:row.id,subject:row.subject,field:row.field,target:{id:row.record,revision:row.revision},manifest_sha256:accepted.digest,
     checkpoint:row.checkpoint,pool:row.pool,eligible:row.eligible,position:row.position},opinions:await auditOpinions(env,row)};
@@ -74,6 +94,7 @@ export async function drawAudit(env,a,d){
   const current=await currentAudit(env,a);if(current.assignment)return current;
   await prepareRounds(env);
   const mode=identityMode(env);
+  await sql(env,"UPDATE random_audits SET retired=? WHERE auditor=? AND submitted IS NULL AND retired IS NULL AND NOT "+eligibleAssignment,now(),a.id,mode).run();
   const cp=await first(env,"SELECT coalesce(max(seq),0) AS seq FROM publications WHERE archived=1");
   let pool=randomIndex(5)===0?"earlier_audits":"all_acceptances";
   const eligible=`FROM contribution_certificates c JOIN publications p ON p.id=c.publication AND p.archived=1
@@ -82,10 +103,7 @@ export async function drawAudit(env,a,d){
     JOIN drafts d ON d.id=c.draft
     WHERE c.mode=? AND p.seq<=? AND c.account<>i.account AND d.owner<>i.account AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
     AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=i.account AND h.cleared_score IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL AND
-      (r.revision=c.draft_revision OR r.commitment=c.draft_revision))
-    AND NOT EXISTS(SELECT 1 FROM senior_reviews r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL AND
-      (r.revision=c.draft_revision OR r.commitment=c.draft_revision))
+    AND ${independentAuditor}
     AND NOT EXISTS(SELECT 1 FROM random_audits b WHERE b.auditor=i.account AND b.subject=c.contribution)`;
   const args=[a.id,mode,cp.seq];
   const filter=() => eligible+(pool==="earlier_audits"?" AND EXISTS(SELECT 1 FROM random_audits earlier WHERE earlier.publication=c.publication)":"");
@@ -113,7 +131,7 @@ export async function submitAudit(env,a,d){
     outcome:d.outcome,finding:words(d.audit_finding,"observed result",3000),limits:words(d.audit_limits,"limits of this audit",2000),disclosure:words(d.disclosure,"assistance and independence",1200)};
   const body=canonical(report),digest=await sha(body);
   if(!row.submitted){
-    await sql(env,`UPDATE random_audits SET report=?,digest=?,submitted=? WHERE id=? AND auditor=? AND submitted IS NULL
+    await sql(env,`UPDATE random_audits SET report=?,digest=?,submitted=? WHERE id=? AND auditor=? AND submitted IS NULL AND retired IS NULL
       AND ${eligibleAssignment}`,body,digest,now(),row.id,a.id,identityMode(env)).run();
   }
   const stored=await first(env,"SELECT digest FROM random_audits WHERE id=?",row.id);
