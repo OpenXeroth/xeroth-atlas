@@ -1,4 +1,4 @@
-import { formalNames } from "./current-formal-index.mjs";
+import { formalNames, previousSearchableExport } from "./current-formal-index.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { exportedSubmissions } from "./exported-submissions.mjs";
 import { sourceRow } from "./portable.mjs";
@@ -50,7 +50,12 @@ export async function observe(env) {
       }),
     ),
   };
-  const existing = await env.ARCHIVE.head("feeds/formalpedia-export.json");
+  const existing = await env.ARCHIVE.get("feeds/formalpedia-export.json");
+  if (existing) {
+    const previous=await existing.json();
+    const indexed=previous.snapshot===snap ? previous.previous_indexed : await previousSearchableExport(env.ARCHIVE,previous);
+    if (indexed) exportView.previous_indexed=indexed;
+  }
   await env.ARCHIVE.put(
     "feeds/formalpedia-export.json",
     JSON.stringify(exportView),

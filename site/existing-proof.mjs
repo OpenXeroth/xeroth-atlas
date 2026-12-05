@@ -46,6 +46,7 @@ export async function proofSearch(env,check,extra=[],lookup=formalLookup){
   let snapshot;
   for(const query of queries){
     const reply=await lookup(env,query);
+    insist(reply.index_current!==false,"The newest observed export is still indexing. Retry this prior-proof check once indexing completes.",503);
     insist(/^[0-9a-f]{40}$/.test(reply.snapshot) && (!snapshot || snapshot===reply.snapshot) &&
       Array.isArray(reply.results) && reply.results.length<=30,"The Formalpedia export changed or is unavailable",503);
     snapshot=reply.snapshot;
