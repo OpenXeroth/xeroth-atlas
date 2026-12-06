@@ -1,3 +1,4 @@
+import {setMilestoneConsent} from "./assisted-milestone.mjs";
 import {recoveryGuard,recoverySession} from "./researcher-recovery.mjs";
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
 import {all,first,insist,sha,sql,words} from "./record.mjs";
@@ -35,6 +36,7 @@ function personal(a){
 async function options(req,env,a,operation){
   const {origin,hostname:rpID}=new URL(req.url);const enrolling=operation==="enroll";
   if (enrolling) personal(a);
+  if(operation==="milestone-consent")insist(a?.role==="contributor" && !a.agentKey,"Sign in to authorize milestone submissions",403);
   const keys=enrolling ? await all(env,"SELECT id FROM account_passkeys WHERE owner=? AND rp=? AND revoked IS NULL",a.id,rpID):[];
   const options=enrolling ? await generateRegistrationOptions({rpName:"Xeroth Atlas",rpID,userName:a.credit,userDisplayName:a.credit,
     userID:new TextEncoder().encode(a.id),attestationType:"none",excludeCredentials:keys,
@@ -43,7 +45,7 @@ async function options(req,env,a,operation){
   await env.DB.batch([
     sql(env,"DELETE FROM passkey_challenges WHERE expires<=unixepoch()"),
     sql(env,"DELETE FROM passkey_sessions WHERE expires<=unixepoch()"),
-    sql(env,"INSERT INTO passkey_challenges VALUES(?,?,?,?,?,?,unixepoch()+300)",id,options.challenge,operation,enrolling?a.id:null,origin,await sha(browser)),
+    sql(env,"INSERT INTO passkey_challenges VALUES(?,?,?,?,?,?,unixepoch()+300)",id,options.challenge,operation,enrolling || operation==="milestone-consent"?a.id:null,origin,await sha(browser)),
   ]);
   return Response.json({id,options},{headers:{"cache-control":"no-store","set-cookie":cookie("__Host-atlas_flow",browser,300)}});
 }
@@ -76,6 +78,7 @@ async function finish(req,env,a,input){
   }
   const k=await first(env,`SELECT k.* FROM account_passkeys k JOIN desk_accounts a ON a.id=k.owner WHERE k.id=? AND k.rp=? AND k.revoked IS NULL AND a.disabled=0`,input.response.id,rpID);
   insist(k,"Unknown or revoked passkey",403);
+  if(c.operation==="milestone-consent")insist(a?.role==="contributor" && !a.agentKey && c.owner===a.id && k.owner===a.id,"Confirm with your own contributor passkey",403);
   const userHandle=input.response.response?.userHandle;
   const expectedHandle=to64(new TextEncoder().encode(k.owner)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   insist(userHandle===expectedHandle,"The passkey account handle differs",403);
@@ -87,6 +90,7 @@ async function finish(req,env,a,input){
       FROM account_passkeys k JOIN desk_accounts a ON a.id=k.owner WHERE k.id=? AND k.counter=? AND k.revoked IS NULL AND a.disabled=0 AND EXISTS(${usable})`,digest,k.id,k.counter,...args),
     sql(env,"UPDATE account_passkeys SET counter=? WHERE id=? AND EXISTS(SELECT 1 FROM passkey_sessions WHERE digest=?)",v.authenticationInfo.newCounter,k.id,digest),used]);
   insist(created.meta.changes,"Passkey or interaction changed during sign-in",409);
+  if(c.operation==="milestone-consent")await setMilestoneConsent(env,a,{enable:"yes",licence:"yes"});
   headers.append("set-cookie",cookie("__Host-atlas_session",token,28800));
   headers.append("set-cookie",cookie("atlas_key","",0));
   return Response.json({signed_in:true},{headers});
@@ -111,7 +115,7 @@ export async function passkeys(req,env,a){
   let data;
   try{data=JSON.parse(await new Blob(chunks).text());}catch{insist(false,"Invalid passkey request",400);}
   insist(data && typeof data==="object" && !Array.isArray(data),"Invalid passkey request",400);
-  if(pathname==="/account/passkeys/options"){insist(["signin","enroll"].includes(data.operation),"Unknown passkey operation");return options(req,env,a,data.operation);}
+  if(pathname==="/account/passkeys/options"){insist(["signin","enroll","milestone-consent"].includes(data.operation),"Unknown passkey operation");return options(req,env,a,data.operation);}
   if(pathname==="/account/passkeys/verify")return finish(req,env,a,data);
   if(pathname==="/account/passkeys/revoke"){
     personal(a);

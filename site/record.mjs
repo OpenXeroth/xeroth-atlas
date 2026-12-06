@@ -125,7 +125,8 @@ export async function fields(req, withFiles = false) {
       );
       insist(value.size <= 2 * 1024 ** 2, "Attachment too large", 413);
       try {
-        out[k] = new TextDecoder("utf-8", { fatal: true }).decode(
+        out[k.replace("_text","_name")] = value.name.slice(0,255);
+        out[k] = new TextDecoder("utf-8", { fatal: true, ignoreBOM:true }).decode(
           await value.arrayBuffer(),
         );
       } catch {
