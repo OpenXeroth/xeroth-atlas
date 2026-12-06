@@ -108,6 +108,7 @@ import {
   missionList,
   missionsPage,
   missionPage,
+  assistantMilestonePage,
   proposePage,
   howPage,
   milestonesOf,
@@ -206,9 +207,9 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (env,record = "") =>
-  heading("Contributor account") + "<p>" + link("/account/passkeys","Sign in with a passkey") + "</p>" +
-  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
+const login = (env,record = "", passkeyUrl = "/account/passkeys") =>
+  heading("Contributor account") + "<p>" + link(passkeyUrl,"Sign in with a passkey") + "</p>" +
+  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : env.ATLAS_RESEARCH_INVITES ? "<p>"+link("/account/invite","Accept a researcher invitation")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
     "register",
     field("credit", "Public credit") + hidden("record", record),
     "Create contributor account",
@@ -579,7 +580,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAssistant onboarding: connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nFor a first task, use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -619,7 +620,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/missions/how") return howPage();
   const missionRoute =
-    /^\/(api\/v1\/)?missions\/(urn(?::|%3A)xeroth-atlas(?::|%3A)question(?::|%3A)[a-f0-9-]{36})(\/brief)?$/i.exec(
+    /^\/(api\/v1\/)?missions\/(urn(?::|%3A)xeroth-atlas(?::|%3A)question(?::|%3A)[a-f0-9-]{36})(\/brief|\/assistant)?$/i.exec(
       p,
     );
   if (missionRoute) {
@@ -628,6 +629,10 @@ async function site(req, env, ctx) {
       env,
       await query(env, "questions/" + url(id), new URLSearchParams()),
     );
+    if (missionRoute[3] === "/assistant") {
+      insist(!missionRoute[1],"Unknown mission resource",404);
+      return assistantMilestonePage(m,sp.get("milestone"));
+    }
     if (missionRoute[3]) return txt(missionBrief(m));
     if (missionRoute[1]) return json(m);
     return missionPage(m, await account(req, env));
@@ -1248,7 +1253,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Contribute",
-        login(env,sp.get("record") || "") +
+        login(env,sp.get("record") || "", "/account/passkeys?"+new URLSearchParams(sp)) +
           "<p>" +
           link(
             "/history/review-desk",
@@ -1305,7 +1310,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
+      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Start your first research task with Claude")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +
@@ -1868,14 +1873,14 @@ async function site(req, env, ctx) {
         listing(rows),
     );
   }
+  if(p==="/assistants")return page("Start researching with Claude",heading("Start researching with Claude")+
+    "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
+    link("/missions","Choose a research mission")+
+    "<details><summary>Already using a connected assistant?</summary><p>"+link("/llms.txt","Connection and submission instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
   const pages = {
     about: [
       "About Xeroth Atlas",
       "Atlas connects mathematical claims to sources, proofs, assumptions and open questions.",
-    ],
-    assistants: [
-      "Using Atlas with an assistant",
-      "List missions at /api/v1/missions and read one mission's brief at /api/v1/missions/{id}/brief, or use the find_missions, get_mission and get_mission_brief tools at /mcp. To work a milestone, post the contribution fields to /actions/preview and then /actions/submit with your account key as a bearer token, adding milestone and evidence_kind. To propose a mission, post the fields of the form at /missions/propose to /actions/mission-preview and then /actions/mission-submit. The return schema at /api/v1/return-schema.json describes the contribution fields. Public records and proof evidence are accessible through /api/v1/records and /mcp.",
     ],
     governance: [
       "Governance",

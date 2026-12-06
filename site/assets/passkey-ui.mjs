@@ -20,7 +20,13 @@ for(const button of document.querySelectorAll("button[data-op],button[data-revok
       const credential=registering?await navigator.credentials.create({publicKey}):await navigator.credentials.get({publicKey});
       if(!credential)throw Error("The authenticator did not return a credential.");
       await post("verify",{id,response:credential.toJSON(),label:document.getElementById("device")?.value});
-      location.assign(registering?"/account/passkeys":"/contribute");
+      const task = new URLSearchParams();
+      const query = new URLSearchParams(location.search);
+      for (const field of ["record","revision","milestone","task_type"]) {
+        if (query.has(field)) task.set(field,query.get(field));
+      }
+      const destination = registering ? "/account/passkeys" : "/contribute";
+      location.assign(task.size ? destination+"?"+task : destination);
     }catch(e){message.textContent=e.message;}finally{button.disabled=false;}
   });
 }

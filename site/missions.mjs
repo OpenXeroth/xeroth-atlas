@@ -735,6 +735,34 @@ export function missionsPage(list, sp, next, signedIn) {
   );
 }
 
+export function assistantMilestonePage(m, id) {
+  const step = m.milestones.find(item => item.id === id);
+  insist(step, "Choose a milestone on the mission page", 404);
+  const submission = "/contribute?" + new URLSearchParams({record:m.id, revision:m.revision, milestone:id});
+  const pack = new URL("https://atlas.xeroth.ai/api/v1/task-pack");
+  const packs = step.evidence.map(kind => {
+    pack.search = new URLSearchParams({record:m.id, revision:m.revision, milestone:id, evidence_kind:kind});
+    return pack.href;
+  });
+  const brief = [
+    "Help me work on this Atlas research task. I will review the evidence and submit it myself in Atlas.",
+    m.title, m.statement, "My milestone: " + step.title, step.task, "It is complete when: " + step.done_when,
+    "Accepted evidence: " + step.evidence.map(kind => evidenceKinds[kind] || kind).join("; "),
+    ...(step.depends_on?.length ? ["Earlier milestones needed: " + step.depends_on.join(", ")] : []),
+    "Mission: " + m.mission_url, "Revision: " + m.revision,
+    "Sources to inspect:", ...m.sources.map(source => [source.url,source.locator].filter(Boolean).join(" — ")),
+    ...m.opportunity.prior_work_search.sources,
+    "Evidence instructions for this revision:", ...packs,
+    "First explain the task in plain language and agree a first step with me. Work from sources we can actually inspect. Identify anything we cannot verify. When ready, help me prepare the finding, method, sources and limitations, and describe your assistance. I handle sign-in and submission."
+  ].join("\n\n");
+  return page("Work on " + step.title, heading(step.title) +
+    '<p>Copy the task, then paste it into your usual Claude chat.</p><button id="copy-task" hidden>Copy task</button> <span id="copy-status" role="status"></span>' +
+    '<details id="task-text" open><summary>Task to share</summary><textarea id="research-brief" readonly rows="9" aria-label="Task to share with Claude">' + esc(brief) + '</textarea></details>' +
+    '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a></p><h2>When you have a result</h2><p>Return here to enter your finding and attach your evidence. Atlas shows you a preview before you submit.</p>' +
+    link(submission,"Review and submit my work") + '<script type="module" src="/copy-task.mjs"></script>',200,
+    {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
+}
+
 export function missionPage(m, a) {
   const o = m.opportunity;
   const ul = (xs) =>
@@ -824,6 +852,7 @@ export function missionPage(m, a) {
                   .join("") +
                 "</ul>"
               : "") +
+            (x.state==="open" ? "<p>"+link("/missions/"+url(m.id)+"/assistant?"+new URLSearchParams({milestone:x.id}),"Work on this with Claude")+"</p>" : "") +
             link(
               "/contribute?record=" + url(m.id) + "&milestone=" + x.id,
               "Submit evidence for this milestone",

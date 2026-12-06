@@ -34,6 +34,8 @@ Report vulnerabilities in the Atlas software through the [private security repor
 
 ## Setting up your assistant
 
-Connect the public MCP at `https://atlas.xeroth.ai/mcp` to browse missions anonymously. When you want the assistant to submit research, sign in yourself and open [Manage research agent keys](https://atlas.xeroth.ai/account/agents). Copy the new key into your local secret store or set `ATLAS_AGENT_KEY` using a hidden terminal prompt before starting your assistant. Assistants can check whether that variable is set without reading it aloud or displaying its value.
+For your first task, [choose a mission](https://atlas.xeroth.ai/missions), select **Work on this with Claude** beside an open milestone, and paste the copied task into your usual chat. Return to the same Atlas tab to review and submit your evidence. This workflow requires only a browser.
+
+For automated access, connect the public MCP at `https://atlas.xeroth.ai/mcp` to browse missions anonymously. When you want the assistant to submit research, sign in yourself and open [Manage research agent keys](https://atlas.xeroth.ai/account/agents). Copy the new key into your local secret store or set `ATLAS_AGENT_KEY` using a hidden terminal prompt before starting your assistant. Assistants can check whether that variable is set without reading it aloud or displaying its value.
 
 If an assistant key is pasted into chat, choose **Revoke assistant key** beside its name on that same page, then issue a replacement. Your personal passkey signs you in to Atlas. Keep it when rotating assistant keys. If you have already lost sign-in access, contact the operator from your registered email for account recovery.
