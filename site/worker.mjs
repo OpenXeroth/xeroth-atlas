@@ -494,8 +494,9 @@ async function site(req, env, ctx) {
     insist(row,"Submission unavailable",404);
     const f=JSON.parse(row.proposal);
     const target=f.target;
+    const mission=f.milestone && await first(env,"SELECT title FROM revisions WHERE id=? AND revision=?",target.id,target.revision);
     return page("Submission receipt",heading(f.title||"Your contribution")+"<p>Submission ID: "+esc(row.id)+"</p><p>Status: <strong>"+esc(row.status)+"</strong></p>"+
-      (f.milestone?"<h2>Mission milestone</h2><p>"+link("/missions/"+url(target.id),f.milestone.title||f.milestone.id)+" · "+esc(f.milestone.id)+" · "+esc(f.milestone.evidence_kind)+"</p>":"")+
+      (f.milestone?"<h2>Mission milestone</h2><p>"+link("/missions/"+url(target.id),mission?.title||target.id)+" · "+esc(f.milestone.id)+" · "+esc(f.milestone.pack?.body?.title||"")+" · "+esc(f.milestone.evidence_kind)+"</p>":"")+
       (target?"<p>"+link("/records/"+url(target.id)+"/revisions/"+url(target.revision),"Exact target revision")+"</p>":"")+
       (row.status==="received"?"<p>Atlas has received your work for review. A decision or request for changes will appear in your submission history.</p>":"")+
       (row.feedback?"<p>"+esc(row.feedback)+"</p>":"")+link("/contribute#submissions","Your submissions"),200,{"cache-control":"private,no-store"});
