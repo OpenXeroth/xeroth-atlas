@@ -224,6 +224,12 @@ export async function manage(req, env, operation) {
   }
   insist(env.NATIVE_STATE === "active", "Native store is not active", 409);
   if (operation === "researcher-recovery") return issueRecovery(bindings(env),await req.json());
+  if (operation === "submission-check-status") {
+    const {draft}=await req.json();
+    insist(typeof draft==="string" && /^[a-f0-9-]{36}$/.test(draft),"Invalid submission ID");
+    return bindings(env).DB.prepare(`SELECT d.id,d.nonce,d.status AS submission_status,c.status,c.interaction,c.verdict,c.report
+      FROM drafts d LEFT JOIN submission_checks c ON c.draft=d.id AND c.nonce=d.nonce WHERE d.id=?`).bind(draft).first();
+  }
   if (operation === "backup") return obj.snapshot();
   if (operation === "review-control") return registerControl(bindings(env),await req.json());
   if (operation === "maintainer-appointment") return appointMaintainer(bindings(env),await req.json());
