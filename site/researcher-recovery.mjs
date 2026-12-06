@@ -7,7 +7,7 @@ const locked=`a.disabled=0 AND a.role='contributor' AND NOT EXISTS
  (SELECT 1 FROM account_passkeys k WHERE k.owner=a.id AND k.rp=? AND k.revoked IS NULL)`;
 export const recoveryGuard=`SELECT 1 FROM researcher_recoveries r JOIN desk_accounts a ON a.id=r.owner
  WHERE r.digest=? AND r.owner=? AND r.expires>unixepoch() AND ${locked}`;
-const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
+const headers={"cache-control":"private,no-store","referrer-policy":"same-origin"};
 
 export async function issueRecovery(env,{owner,email,agent_id,digest}){
   insist(typeof digest==="string" && /^[0-9a-f]{64}$/.test(digest) && [owner,email,agent_id].every(x=>typeof x==="string" && x.length>0),"Invalid recovery request",400);
