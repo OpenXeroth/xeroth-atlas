@@ -2,6 +2,8 @@
 
 The public register and private contribution desk run on Cloudflare and GCP. Thirty-two of the 41 specification tasks have completed bounded private end-to-end exercises. Nine still need a complete acceptance case. The operator controlled the rehearsal identities. Public enrolment and Base mainnet issuance await Graham’s private acceptance and live screening.
 
+Before inviting the pilot contributor to retry, apply the [contributor retry gate](contributor-retry.md).
+
 ## Last verified installations
 
 | Surface | Evidence at handoff |
