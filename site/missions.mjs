@@ -755,7 +755,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     "Evidence instructions for this revision:", ...packs,
     ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
     "Submit one evidence kind per contribution. Use the matching pack’s top-level sha256 as pack_sha256.",
-    "Check the result independently with a second model if available. Record any corrections and unresolved limits. In a connected, authorized browser use /assistant-work to submit, fix recoverable errors and report the receipt once. In a read-only chat give me the finished evidence to submit."
+    "Record corrections and unresolved limits. Atlas runs the Gemini check after submission and shows its assessment on your receipt. In a connected, authorized browser use /assistant-work to submit, fix recoverable errors and report the receipt once. In a read-only chat give me the finished evidence to submit."
   ].join("\n\n");
   return page("Work on " + step.title, heading(step.title) +
     '<p>Copy the task, then paste it into your usual Claude chat.</p><button id="copy-task" hidden>Copy task</button> <span id="copy-status" role="status"></span>' +

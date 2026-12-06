@@ -1,3 +1,4 @@
+import { advanceCheck, checkReceipt } from "./submission-check.mjs";
 import {assistantWorkPage,assistedInput,milestoneConsent,setMilestoneConsent} from "./assisted-milestone.mjs";
 import {savePreview,savedPreview,previewPage} from "./contribution-preview.mjs";
 import {inspectPullReview} from "./pull-review.mjs";
@@ -269,6 +270,11 @@ async function site(req, env, ctx) {
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
+  if(p==="/internal/submission-check"){
+    insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Check service unavailable",403);
+    await requireGoogleJob(req,env.SUBMISSION_CHECK_GOOGLE_SUB,u.origin+p);
+    return json(await advanceCheck(bindings(env),await req.json()));
+  }
   if(p==="/internal/calculator-trial" || p==="/internal/mission-proof-queue" || p==="/internal/calculation-program" || p==="/internal/milestone-calculation" || p==="/internal/milestone-proof" || p==="/internal/mission-proof-opening") {
     insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Scientific writer unavailable",403);
     await requireGoogleJob(req,env.MILESTONE_PROOF_GOOGLE_SUB,u.origin+p);
@@ -490,7 +496,7 @@ async function site(req, env, ctx) {
   }
   if(p.startsWith("/contributions/") && req.method==="GET"){
     const a=await account(req,env);insist(a,"Sign in to see your submission",401);
-    const row=await first(env,"SELECT id,status,feedback,proposal FROM drafts WHERE id=? AND owner=?",p.slice(15),a.id);
+    const row=await first(env,"SELECT id,nonce,status,feedback,proposal FROM drafts WHERE id=? AND owner=?",p.slice(15),a.id);
     insist(row,"Submission unavailable",404);
     const f=JSON.parse(row.proposal);
     const target=f.target;
@@ -499,7 +505,7 @@ async function site(req, env, ctx) {
       (f.milestone?"<h2>Mission milestone</h2><p>"+link("/missions/"+url(target.id),mission?.title||target.id)+" · "+esc(f.milestone.id)+" · "+esc(f.milestone.pack?.body?.title||"")+" · "+esc(f.milestone.evidence_kind)+"</p>":"")+
       (target?"<p>"+link("/records/"+url(target.id)+"/revisions/"+url(target.revision),"Exact target revision")+"</p>":"")+
       (row.status==="received"?"<p>Atlas has received your work for review. A decision or request for changes will appear in your submission history.</p>":"")+
-      (row.feedback?"<p>"+esc(row.feedback)+"</p>":"")+link("/contribute#submissions","Your submissions"),200,{"cache-control":"private,no-store"});
+      (await checkReceipt(env,row,f))+(row.feedback?"<p>"+esc(row.feedback)+"</p>":"")+link("/contribute#submissions","Your submissions"),200,{"cache-control":"private,no-store"});
   }
   if(p.startsWith("/contribution-preview/") && req.method==="GET"){
     const a=await account(req,env),id=p.slice("/contribution-preview/".length);
@@ -634,7 +640,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nFor a delegated start-to-receipt run use /assistant-work in the signed-in browser. Read the mission and pinned task pack and obtain a separate model check. Follow the authorization and retry instructions on that page. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nFor a delegated start-to-receipt run use /assistant-work in the signed-in browser. Read the mission and pinned task pack and submit the evidence. Atlas automatically runs Gemini on Vertex and posts the check to the private receipt. Follow the authorization and retry instructions on that page. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";

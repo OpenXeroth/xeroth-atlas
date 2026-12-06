@@ -1,0 +1,68 @@
+import {first,sql,insist,words} from "./record.mjs";
+import {stagedAttachment} from "./attachments.mjs";
+import {esc} from "./views.mjs";
+
+const schema = `CREATE TABLE IF NOT EXISTS submission_checks(
+  draft TEXT NOT NULL, nonce TEXT NOT NULL, status TEXT NOT NULL, due INTEGER NOT NULL,
+  lease TEXT, interaction TEXT, verdict TEXT, report TEXT, PRIMARY KEY(draft,nonce))`;
+
+async function claim(env) {
+  // The received draft itself is the durable queue entry, including pre-existing submissions.
+  const row=await first(env,`SELECT d.id,d.owner,d.nonce,d.proposal,c.interaction FROM drafts d
+    LEFT JOIN submission_checks c ON c.draft=d.id AND c.nonce=d.nonce
+    WHERE d.status IN ('received','screening','review','revision requested') AND json_type(d.proposal,'$.milestone')='object'
+    AND (c.draft IS NULL OR (c.status='running' AND c.due<=unixepoch()))
+    ORDER BY COALESCE(c.due,0),d.rowid LIMIT 1`);
+  if (!row) return {};
+  const lease=crypto.randomUUID();
+  const lock=await sql(env,`INSERT INTO submission_checks(draft,nonce,status,due,lease) VALUES(?,?,'running',unixepoch()+150,?)
+    ON CONFLICT(draft,nonce) DO UPDATE SET due=excluded.due,lease=excluded.lease
+    WHERE submission_checks.status='running' AND submission_checks.due<=unixepoch()`,row.id,row.nonce,lease).run();
+  if (!lock.meta.changes) return {};
+  const job={id:row.id,nonce:row.nonce,lease,interaction:row.interaction};
+  if (row.interaction) return job;
+  const p=JSON.parse(row.proposal);
+  const mission=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",p.target.id,p.target.revision);
+  if (!mission) return {...job,problem:"The pinned mission revision is unavailable for checking."};
+  const content=JSON.parse(mission.body).content;
+  const files=p.artifacts || [];
+  if (files.reduce((n,f)=>n+f.bytes,0)>2_000_000) return {...job,problem:"The attachments exceed the automated check’s input limit. A referee can still inspect them."};
+  const attachments=[];
+  for (const f of files) {
+    const data=await stagedAttachment(env,row.owner,f);
+    attachments.push({purpose:f.purpose,sha256:f.sha256,text:new TextDecoder().decode(data)});
+  }
+  const {title,body,method,limits,next_inference,locator,source,milestone}=p;
+  return {...job,packet:{mission:content.body,known_results:content.opportunity?.known_results || [],
+    submission:{title,body,method,limits,next_inference,locator,source,milestone},attachments}};
+}
+
+export async function advanceCheck(env,d) {
+  await sql(env,schema).run();
+  if (d.action==="claim") return claim(env);
+  insist(d.action==="save" && ["retry","running","failed","completed"].includes(d.status),"Invalid check update");
+  if(d.interaction) insist(/^[a-zA-Z0-9_-]{1,180}$/.test(d.interaction),"Invalid Vertex interaction");
+  if(d.status==="completed") insist(d.interaction && ["supported","corrections_needed","inconclusive"].includes(d.verdict),"Missing model verdict");
+  if(d.status==="running") insist(d.interaction,"Missing model interaction");
+  const report=["failed","completed"].includes(d.status)?words(d.report,"assessment",30000):null;
+  const result=await sql(env,`UPDATE submission_checks SET status=?,due=unixepoch()+60,lease=NULL,
+    interaction=COALESCE(?,interaction),verdict=?,report=? WHERE draft=? AND nonce=? AND lease=?`,
+    d.status==="retry"?"running":d.status,d.interaction || null,d.verdict || null,report,d.id,d.nonce,d.lease).run();
+  insist(result.meta.changes,"Check lease expired",409);
+  return {saved:true};
+}
+
+export async function checkReceipt(env,row,proposal) {
+  if (!proposal.milestone) return "";
+  await sql(env,schema).run();
+  const c=await first(env,"SELECT status,verdict,report FROM submission_checks WHERE draft=? AND nonce=?",row.id,row.nonce);
+  const active=["received","screening","review","revision requested"].includes(row.status);
+  const status=c?.status || (active?"pending":"closed before checking");
+  const labels={supported:"Supported within the stated limits",corrections_needed:"Corrections needed",inconclusive:"Inconclusive"};
+  const models=proposal.author_models;
+  const independence=!models?"The author’s model family was not declared.":models.some(m=>/gemini/i.test(m))?
+    "Gemini also contributed to this submission. This check shares a model family with its author.":"";
+  return "<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(status)+"</p>"+
+    (c?.verdict?"<strong>"+esc(labels[c.verdict])+"</strong>":"")+(c?.report?"<p style='white-space:pre-wrap'>"+esc(c.report)+"</p>":"")+
+    (independence?"<p>"+esc(independence)+"</p>":"")+"<p>Atlas runs this check automatically. The scientific review decision is recorded separately.</p>";
+}
