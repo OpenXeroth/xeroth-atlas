@@ -30,11 +30,13 @@ def advance(stage):
         r.raise_for_status()
         return r.json()
     job = desk({"action": "claim"})
+    print(stage, "poll" if job.get("interaction") else "claim", job.get("id", "idle"), flush=True)
     if not job.get("id"):
         return
     receipt = {k: job[k] for k in ("id", "nonce", "lease")}
     def save(**data):
         desk(dict(receipt, action="save", **data))
+        print(stage, receipt["id"], data["status"], flush=True)
     if job.get("problem"):
         save(status="failed", report=job["problem"])
         return
