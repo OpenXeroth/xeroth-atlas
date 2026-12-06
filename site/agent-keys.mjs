@@ -53,9 +53,9 @@ export async function agentPage(env,account) {
   personal(account);await sql(env,schema).run();
   const keys=await all(env,"SELECT id,label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=? ORDER BY issued_at DESC",account.id);
   return page("Research agent keys",heading("Research agent keys")+
-    "<p>Your assistant can preview and submit research under your public credit. You retain control of reviews, identity and certificates.</p>"+
+    "<p>Your assistant can preview and submit research under your public credit. If an assistant key appears in chat, revoke it here and issue a replacement. Your sign-in passkey stays on your device.</p>"+
     form("issue-agent",hidden("issue_request",crypto.randomUUID())+'<label>Assistant name<input name="agent_label" maxlength=100 required></label><label>Permitted work<input name="agent_target" value="new" required></label><p>Enter an Atlas record ID, <code>new</code> for new sources, or <code>*</code> for all research contributions.</p>',"Create agent key")+
     keys.map(k=>"<section><h2>"+esc(k.label)+"</h2><p>"+esc(k.target)+" · issued "+esc(k.issued_at)+"</p>"+
-      (k.revoked_at?"<p>Revoked "+esc(k.revoked_at)+"</p>":form("revoke-agent",hidden("agent_id",k.id),"Revoke key"))+"</section>").join("")+
+      (k.revoked_at?"<p>Revoked "+esc(k.revoked_at)+"</p>":form("revoke-agent",hidden("agent_id",k.id),"Revoke assistant key"))+"</section>").join("")+
     link("/contribute","Contribution desk"),200,{"cache-control":"private,no-store"});
 }

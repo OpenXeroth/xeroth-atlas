@@ -1,3 +1,4 @@
+import {issueRecovery} from "./researcher-recovery.mjs";
 import errorImpactsSQL from "./.generated/error-impacts.json" with {type:"json"};
 import { immutable } from "./publication.mjs";
 import { registerControl } from "./review-controls.mjs";
@@ -222,6 +223,7 @@ export async function manage(req, env, operation) {
     };
   }
   insist(env.NATIVE_STATE === "active", "Native store is not active", 409);
+  if (operation === "researcher-recovery") return issueRecovery(bindings(env),await req.json());
   if (operation === "backup") return obj.snapshot();
   if (operation === "review-control") return registerControl(bindings(env),await req.json());
   if (operation === "maintainer-appointment") return appointMaintainer(bindings(env),await req.json());

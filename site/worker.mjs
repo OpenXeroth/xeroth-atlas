@@ -95,6 +95,7 @@ import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
+import {recoveryPage} from "./researcher-recovery.mjs";
 import {accountEmail} from "./account-email.mjs";
 import {passkeys} from "./passkeys.mjs";
 import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
@@ -357,6 +358,7 @@ async function site(req, env, ctx) {
     await flush(env);
     return json(await cp());
   }
+  if (p==="/account/recover") return recoveryPage(req,env);
   if (p==="/account/invite" || p==="/account/email" || p.startsWith("/account/email/")) return accountEmail(req,env);
   if (p==="/account/passkeys" || p.startsWith("/account/passkeys/")) return passkeys(req,env,await account(req,env));
   if(p==="/api/v1/checks/publisher-passage")return admitPaper(req,env,await account(req,env));
@@ -553,7 +555,7 @@ async function site(req, env, ctx) {
       "Contribution desk",
       heading(name === "register" ? "Your account key" : "Contribution desk") +
         (data.agent_key
-          ? "<p>Copy this key now and store it privately. Send it as a Bearer token to the Atlas research submission API.</p>"+pre(data.agent_key)+link("/account/agents","Manage keys")
+          ? "<p>Copy this assistant key to a local secret store. Never paste it into a chat. If it was shared, revoke the assistant key on Manage research agent keys. Keep your sign-in passkey.</p>"+pre(data.agent_key)+link("/account/agents","Manage keys")
           : data.personal_key
           ? "<p>Keep this key privately to sign in again.</p>" +
             pre(data.personal_key)
@@ -577,7 +579,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nAssistant onboarding: connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
