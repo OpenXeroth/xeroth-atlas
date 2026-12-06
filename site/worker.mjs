@@ -207,9 +207,9 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (env,record = "") =>
-  heading("Contributor account") + "<p>" + link("/account/passkeys","Sign in with a passkey") + "</p>" +
-  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
+const login = (env,record = "", passkeyUrl = "/account/passkeys") =>
+  heading("Contributor account") + "<p>" + link(passkeyUrl,"Sign in with a passkey") + "</p>" +
+  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : env.ATLAS_RESEARCH_INVITES ? "<p>"+link("/account/invite","Accept a researcher invitation")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
     "register",
     field("credit", "Public credit") + hidden("record", record),
     "Create contributor account",
@@ -1253,7 +1253,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Contribute",
-        login(env,sp.get("record") || "") +
+        login(env,sp.get("record") || "", "/account/passkeys?"+new URLSearchParams(sp)) +
           "<p>" +
           link(
             "/history/review-desk",
