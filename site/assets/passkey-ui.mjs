@@ -25,7 +25,8 @@ for(const button of document.querySelectorAll("button[data-op],button[data-revok
       for (const field of ["record","revision","milestone","task_type"]) {
         if (query.has(field)) task.set(field,query.get(field));
       }
-      const destination = registering ? "/account/passkeys" : "/contribute";
+      if(registering && query.get("desk")==="assistant-work")task.set("desk","assistant-work");
+      const destination = registering ? "/account/passkeys" : query.get("desk")==="assistant-work" ? "/assistant-work" : "/contribute";
       location.assign(task.size ? destination+"?"+task : destination);
     }catch(e){message.textContent=e.message;}finally{button.disabled=false;}
   });

@@ -4,7 +4,7 @@ import {esc,form,heading,hidden,link,page} from "./views.mjs";
 const schema=`CREATE TABLE IF NOT EXISTS contributor_agent_keys(
   id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES desk_accounts(id),label TEXT NOT NULL,
   target TEXT NOT NULL,key_hash TEXT NOT NULL UNIQUE,issued_at TEXT NOT NULL,revoked_at TEXT)`;
-const writes=new Set(["/actions/preview","/actions/submit","/actions/mission-preview","/actions/mission-submit"]);
+const writes=new Set(["/actions/assisted-milestone","/actions/preview","/actions/submit","/actions/mission-preview","/actions/mission-submit"]);
 export function isAgentRequest(req) {
   return req.headers.get("authorization")?.startsWith("Bearer atlas_agent_");
 }

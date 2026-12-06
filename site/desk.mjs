@@ -232,7 +232,8 @@ async function submissionTarget(env, f) {
   };
 }
 async function prepared(env, d, a) {
-  const evidence = external(d.evidence);
+  insist(typeof d.assistance==="string" && d.assistance.trim().length>0 && d.assistance.length<=1000,"Describe assistance and prior exposure in 1 to 1,000 characters.",422);
+  const evidence = external(d.evidence || (d.milestone && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && Object.keys(d).some(k=>/^attachment[1-6]_text$/.test(k)&&d[k]) ? "https://atlas.xeroth.ai/missions/"+encodeURIComponent(d.target) : ""));
   const locator = words(d.locator, "source locator", 500);
   const newSource = d.target === "new";
   const target = newSource
@@ -344,7 +345,7 @@ async function prepared(env, d, a) {
     fields.proof_review_version = 1;
   return { target, fields, files };
 }
-export async function action(req, env, path, d, ctx) {
+export async function action(req, env, path, d, ctx, consentGrant=null) {
   const a = await account(req, env);
   if (a?.agentTarget)
     insist(
@@ -450,17 +451,19 @@ export async function action(req, env, path, d, ctx) {
     }
     if (path === "preview") return { data: { preview, public_fields: fields } };
     insist(
-      d.preview === preview && d.attest === "yes",
-      "Confirm the exact preview and your right to share it",
+      d.preview === preview,
+      "The contribution changed after preview. Preview the updated work before submitting.",
     );
+    insist(d.attest==="yes","Confirm your right to share this work before submitting.",422);
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
     const refusalTable=fields.scientific_challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
     const errorGuard=fields.error_report ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
     const searchGuard=fields.prior_work ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
-    const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
-    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
+    const consentGuard=consentGrant ? " AND EXISTS(SELECT 1 FROM milestone_submission_consent WHERE owner=? AND enabled=1 AND grant_id=?)" : "";
+    const guard=consentGuard+(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
+    const grantArgs=[...(consentGrant?[a.id,consentGrant]:[]),...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if (prior) {
       const updated = await env.DB.batch([

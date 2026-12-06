@@ -1,3 +1,5 @@
+import {assistantWorkPage,assistedInput,milestoneConsent,setMilestoneConsent} from "./assisted-milestone.mjs";
+import {savePreview,savedPreview,previewPage} from "./contribution-preview.mjs";
 import {inspectPullReview} from "./pull-review.mjs";
 import {documentPack} from "./document-credit.mjs";
 import {linkedGitHub} from "./github-account.mjs";
@@ -481,6 +483,27 @@ async function site(req, env, ctx) {
     if (!a && req.method === "GET") return page("Referee identity",login(env));
     return refereeIdentity(req,env,a);
   }
+  if(p==="/assistant-work" && req.method==="GET"){
+    const a=await account(req,env);
+    if(!a)return page("Researcher sign-in",login(env,"","/account/passkeys?desk=assistant-work"));
+    return assistantWorkPage(a,(await milestoneConsent(env,a.id))?.enabled);
+  }
+  if(p.startsWith("/contributions/") && req.method==="GET"){
+    const a=await account(req,env);insist(a,"Sign in to see your submission",401);
+    const row=await first(env,"SELECT id,status,feedback,proposal FROM drafts WHERE id=? AND owner=?",p.slice(15),a.id);
+    insist(row,"Submission unavailable",404);
+    const f=JSON.parse(row.proposal);
+    const target=f.target;
+    return page("Submission receipt",heading(f.title||"Your contribution")+"<p>Submission ID: "+esc(row.id)+"</p><p>Status: <strong>"+esc(row.status)+"</strong></p>"+
+      (f.milestone?"<h2>Mission milestone</h2><p>"+link("/missions/"+url(target.id),f.milestone.title||f.milestone.id)+" · "+esc(f.milestone.id)+" · "+esc(f.milestone.evidence_kind)+"</p>":"")+
+      (target?"<p>"+link("/records/"+url(target.id)+"/revisions/"+url(target.revision),"Exact target revision")+"</p>":"")+
+      (row.status==="received"?"<p>Atlas has received your work for review. A decision or request for changes will appear in your submission history.</p>":"")+
+      (row.feedback?"<p>"+esc(row.feedback)+"</p>":"")+link("/contribute#submissions","Your submissions"),200,{"cache-control":"private,no-store"});
+  }
+  if(p.startsWith("/contribution-preview/") && req.method==="GET"){
+    const a=await account(req,env),id=p.slice("/contribution-preview/".length);
+    return previewPage(id,await savedPreview(env,a?.id,id));
+  }
   if (req.method === "POST") {
     if (req.headers.has("origin"))
       insist(
@@ -501,12 +524,42 @@ async function site(req, env, ctx) {
       if (!ok.success)
         return json({ error: "Rate limit" }, 429, { "retry-after": "60" });
     }
-    const d = await fields(
+    let d = await fields(
         req,
-        ["/actions/preview", "/actions/submit"].includes(p),
+        ["/actions/preview", "/actions/submit","/actions/assisted-milestone"].includes(p),
       ),
       name = p.slice(9);
-    const { data, cookie } = await action(req, env, name, d, ctx);
+    if(name==="submit" && d.saved_preview){
+      const a=await account(req,env),saved=await savedPreview(env,a?.id,d.saved_preview);
+      d={...saved.input,preview:saved.preview,attest:d.attest};
+    }
+    if(name==="milestone-consent"){
+      insist(d.enable==="no","Use your passkey to allow submissions",403);
+      await setMilestoneConsent(env,await account(req,env),d);
+      return new Response(null,{status:303,headers:{location:"/assistant-work","cache-control":"no-store"}});
+    }
+    let authorized=null;
+    if(name==="assisted-milestone"){
+      const a=await account(req,env);
+      insist(a?.role==="contributor","An authorized contributor is required",403);
+      authorized=await milestoneConsent(env,a.id);
+      insist(authorized?.enabled,"Enable delegated milestone submissions on your account first",403);
+      d=assistedInput(d);
+      const checked=await action(req,env,"preview",d,ctx);
+      d={...d,preview:checked.data.preview,attest:"yes"};
+    }
+    const { data, cookie } = await action(req, env, authorized?"submit":name, d, ctx,authorized?.grant_id);
+    if(["submit","assisted-milestone"].includes(name) && data.id){
+      data.receipt_url="/contributions/"+url(data.id);
+      if(!req.headers.get("accept")?.includes("application/json"))return new Response(null,{status:303,headers:{location:data.receipt_url,"cache-control":"no-store"}});
+    }
+    if(name==="preview" && (d.save_preview==="yes" || !req.headers.get("accept")?.includes("application/json"))){
+      const a=await account(req,env);
+      const id=await savePreview(env,a.id,d,data);
+      const path="/contribution-preview/"+id;
+      if(req.headers.get("accept")?.includes("application/json"))return json({...data,preview_url:path,saved_preview:id},200,{"cache-control":"private,no-store"});
+      return new Response(null,{status:303,headers:{location:path,"cache-control":"no-store"}});
+    }
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
@@ -580,7 +633,7 @@ async function site(req, env, ctx) {
   if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nFor a first task, use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nFor a delegated start-to-receipt run use /assistant-work in the signed-in browser. Read the mission and pinned task pack and obtain a separate model check. Follow the authorization and retry instructions on that page. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -631,7 +684,10 @@ async function site(req, env, ctx) {
     );
     if (missionRoute[3] === "/assistant") {
       insist(!missionRoute[1],"Unknown mission resource",404);
-      return assistantMilestonePage(m,sp.get("milestone"));
+      const step=m.milestones.find(x=>x.id===sp.get("milestone"));
+      insist(step,"Unknown milestone",404);
+      const packs=await Promise.all(step.evidence.map(kind=>readMilestonePack(env,{record:m.id,revision:m.revision,milestone:step.id,evidence_kind:kind})));
+      return assistantMilestonePage(m,step.id,packs);
     }
     if (missionRoute[3]) return txt(missionBrief(m));
     if (missionRoute[1]) return json(m);
@@ -1273,12 +1329,10 @@ async function site(req, env, ctx) {
     const old = edit ? JSON.parse(edit.proposal) : {};
     const id =
       (old.new_source ? "new" : old.target?.id) ||
-      sp.get("record") ||
-      (await query(env, "questions", sp)).results[0]?.id;
-    insist(id, "Choose a record", 404);
+      sp.get("record");
     const revision=old.target?.revision || sp.get("revision");
     insist(!revision || /^[0-9a-f]{64}$/.test(revision),"Invalid target revision");
-    const r = id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
+    const r = !id || id==="new" ? null : (await query(env,"records/"+url(id)+(revision?"/revisions/"+revision:""),sp)).record;
     const challenge=r && (old.scientific_challenge || sp.get("task_type")==="33") ? await challengeSource(env,r) : null;
     insist(sp.get("task_type")!=="33" || challenge,"Select a published and accepted contribution",409);
     let metadata=null;
@@ -1299,6 +1353,8 @@ async function site(req, env, ctx) {
       insist(await sha(raw)===h,"The recorded source attachment changed",503);
       attachedPassage=JSON.parse(new TextDecoder().decode(raw));
     }
+    const selectedStep=r?.kind==="question" && milestonesOf(r).find(x=>x.id===sp.get("milestone"));
+    const milestoneOnly=selectedStep && !edit && !sp.has("task_type");
     const earlierGaps=r?.kind==="question" ? await missionGaps(env,r) : [];
     const following = await all(
       env,
@@ -1311,6 +1367,8 @@ async function site(req, env, ctx) {
     return page(
       "Contribute",
       heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Start your first research task with Claude")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
+        (!id ? "<p>"+link("/missions","Choose a mission and milestone")+" · "+link("/contribute?record=new","Start from a new source")+"</p>" : (
+        (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),r.content.title)+" · "+esc(selectedStep.id)+"</p>":"")+
         (r
           ? "<p>Working from " + entry(r.id, r.content.title)
           : "<p>Starting an investigation from a cited source") +
@@ -1356,7 +1414,7 @@ async function site(req, env, ctx) {
                   )
                   .join("") +
                 "</select></label><label>Kind of evidence<select name=evidence_kind><option value=''>Choose for a milestone</option>" +
-                Object.entries(evidenceKinds)
+                Object.entries(evidenceKinds).filter(([k])=>!selectedStep || selectedStep.evidence.includes(k))
                   .map(
                     ([k, label]) =>
                       '<option value="' +
@@ -1385,9 +1443,9 @@ async function site(req, env, ctx) {
             field("method", "Method and assumptions", true, old.method || "") +
             field(
               "evidence",
-              "Public HTTPS evidence link",
+              sp.has("milestone")?"Public HTTPS evidence link (optional with an attached file)":"Public HTTPS evidence link",
               false,
-              old.source || (statementSource ? "https://arxiv.org/abs/"+statementSource.paper : ""),
+              old.source || (statementSource ? "https://arxiv.org/abs/"+statementSource.paper : ""),!sp.has("milestone"),
             ) +
             field(
               "locator",
@@ -1395,7 +1453,7 @@ async function site(req, env, ctx) {
               false,
               old.locator || (statementSource ? "Original source passage at UTF-8 byte "+statementSource.offset : ""),
             ) +
-            '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="radio" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
+            (milestoneOnly ? "" : '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="radio" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
             hidden("claim_pack_sha256",(await sourceClaimPack()).sha256)+
             field("claim_conditions","Conditions stated by the paper",true,old.source_claim?.conditions||"",false)+
             field("claim_definitions","Definitions needed to interpret the claim",true,old.source_claim?.definitions||"",false)+
@@ -1467,7 +1525,7 @@ async function site(req, env, ctx) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.replication && sp.get("task_type")!=="32" && !old.calculator && sp.get("task_type")!=="40" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>'+
+            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.replication && sp.get("task_type")!=="32" && !old.calculator && sp.get("task_type")!=="40" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>')+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
@@ -1480,12 +1538,7 @@ async function site(req, env, ctx) {
             '<label for="builds_on">Earlier Atlas results this builds on <span class=dim>one record ID per line, for example an accepted proof</span></label><textarea id="builds_on" name="builds_on">' +
             esc((old.builds_on || []).map((x) => x.id).join("\n") || sp.get("builds_on") || "") +
             "</textarea>" +
-            field(
-              "assistance",
-              "Material assistance and prior exposure",
-              true,
-              old.assistance || "",
-            ) + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) +
+            '<label>Material assistance and prior exposure (1–1,000 characters)<textarea required maxlength="1000" name="assistance">'+esc(old.assistance||"")+'</textarea></label>'  + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) +
             Array.from(
               { length: 6 },
               (_, i) =>
@@ -1500,6 +1553,8 @@ async function site(req, env, ctx) {
             "<label>Private contact (optional)<input name=contact type=email></label>",
           "Preview contribution",
         ) +
+        "")) +
+        '<p id="preview-status" role="alert" tabindex="-1"></p><script type="module" src="/preview-form.mjs"></script>'+
         "<h2>Your mission requests</h2>" +
         (
           await all(
@@ -1543,7 +1598,7 @@ async function site(req, env, ctx) {
         pending
           .map(
             (x) =>
-              dl({ id: x.id, status: x.status, feedback: x.feedback }) +
+              link("/contributions/"+url(x.id),x.title || x.id)+dl({ status: x.status, feedback: x.feedback }) +
               (x.output
                 ? link(
                     "/records/" +
@@ -1571,7 +1626,7 @@ async function site(req, env, ctx) {
                 : ""),
           )
           .join("") + (nextSubmission ? link("/contribute?" + historyParams + "#submissions", "Older submissions") : ""),
-      200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src '"+gapScriptIntegrity+"'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"},
+      200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self' '"+gapScriptIntegrity+"'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"},
     );
   }
   if (p === "/review-desk") {
@@ -1875,7 +1930,7 @@ async function site(req, env, ctx) {
   }
   if(p==="/assistants")return page("Start researching with Claude",heading("Start researching with Claude")+
     "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
-    link("/missions","Choose a research mission")+
+    link("/missions","Choose a research mission")+"<p>"+link("/assistant-work","Let my assistant submit milestone work")+"</p>"+
     "<details><summary>Already using a connected assistant?</summary><p>"+link("/llms.txt","Connection and submission instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
   const pages = {
     about: [

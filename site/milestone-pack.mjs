@@ -53,7 +53,9 @@ export async function readMilestonePack(env, fields) {
   const {record}=await query(env,"records/"+encodeURIComponent(fields.record)+"/revisions/"+fields.revision,new URLSearchParams());
   insist(record?.revision===fields.revision,"The fixed mission revision is unavailable",404);
   const base=await milestonePack(record,fields.milestone,fields.evidence_kind);
-  return String(fields.gap)==="1" ? gapPack(base) : base;
+  const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
+  // The fixed pack body and its historic digest remain reproducible.
+  return {...pack,mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources:record.content.sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
 }
 
 export async function gapPack(base){

@@ -735,7 +735,7 @@ export function missionsPage(list, sp, next, signedIn) {
   );
 }
 
-export function assistantMilestonePage(m, id) {
+export function assistantMilestonePage(m, id, contracts=[]) {
   const step = m.milestones.find(item => item.id === id);
   insist(step, "Choose a milestone on the mission page", 404);
   const submission = "/contribute?" + new URLSearchParams({record:m.id, revision:m.revision, milestone:id});
@@ -745,21 +745,23 @@ export function assistantMilestonePage(m, id) {
     return pack.href;
   });
   const brief = [
-    "Help me work on this Atlas research task. I will review the evidence and submit it myself in Atlas.",
-    m.title, m.statement, "My milestone: " + step.title, step.task, "It is complete when: " + step.done_when,
+    "Work on the selected Atlas research task. Read the mission first, then the pinned task packs and original sources. Record what you actually inspected.",
+    m.title, m.statement, "What is already known:", ...m.opportunity.known_results, "My milestone: " + step.title, step.task, "It is complete when: " + step.done_when,
     "Accepted evidence: " + step.evidence.map(kind => evidenceKinds[kind] || kind).join("; "),
     ...(step.depends_on?.length ? ["Earlier milestones needed: " + step.depends_on.join(", ")] : []),
     "Mission: " + m.mission_url, "Revision: " + m.revision,
     "Sources to inspect:", ...m.sources.map(source => [source.url,source.locator].filter(Boolean).join(" — ")),
     ...m.opportunity.prior_work_search.sources,
     "Evidence instructions for this revision:", ...packs,
-    "First explain the task in plain language and agree a first step with me. Work from sources we can actually inspect. Identify anything we cannot verify. When ready, help me prepare the finding, method, sources and limitations, and describe your assistance. I handle sign-in and submission."
+    ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
+    "Submit one evidence kind per contribution. Use the matching pack’s top-level sha256 as pack_sha256.",
+    "Check the result independently with a second model if available. Record any corrections and unresolved limits. In a connected, authorized browser use /assistant-work to submit, fix recoverable errors and report the receipt once. In a read-only chat give me the finished evidence to submit."
   ].join("\n\n");
   return page("Work on " + step.title, heading(step.title) +
     '<p>Copy the task, then paste it into your usual Claude chat.</p><button id="copy-task" hidden>Copy task</button> <span id="copy-status" role="status"></span>' +
     '<details id="task-text" open><summary>Task to share</summary><textarea id="research-brief" readonly rows="9" aria-label="Task to share with Claude">' + esc(brief) + '</textarea></details>' +
     '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a></p><h2>When you have a result</h2><p>Return here to enter your finding and attach your evidence. Atlas shows you a preview before you submit.</p>' +
-    link(submission,"Review and submit my work") + '<script type="module" src="/copy-task.mjs"></script>',200,
+    link(submission,"Review and submit my work")+" · "+link("/assistant-work","Use delegated submission") + '<script type="module" src="/copy-task.mjs"></script>',200,
     {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
 

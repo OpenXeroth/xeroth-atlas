@@ -6,7 +6,7 @@ export async function submissionHistory(env, account, after, limit, desk = false
   const cursor = after && await first(env, "SELECT rowid AS position FROM drafts WHERE owner=? AND id=?", account.id, after);
   insist(!after || cursor, "Submission history cursor unavailable", 400);
   const fields = desk
-    ? `p.archived,
+    ? `p.archived,json_extract(d.proposal,'$.title') AS title,
        (SELECT json_extract(r.body,'$.content.target.id') FROM revisions r WHERE r.seq=p.seq AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1) AS output,
        (SELECT json_extract(r.body,'$.content.target.revision') FROM revisions r WHERE r.seq=p.seq AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1) AS output_revision`
     : "d.nonce,d.proposal";
