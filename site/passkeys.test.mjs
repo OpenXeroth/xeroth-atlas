@@ -6,7 +6,7 @@ import {passkeySession} from "./passkeys.mjs";
 import {sha} from "./record.mjs";
 
 function envFor(db){
-  return {DB:{prepare(query){return {bind(...args){const s=db.prepare(query);return {first:()=>s.get(...args),run:()=>s.run(...args)};}};},batch(stmts){return stmts.map(s=>s.run());}}};
+  return {DB:{prepare(query){return {bind(...args){const s=db.prepare(query);return {first:()=>s.get(...args),run:()=>({meta:s.run(...args)})};}};},batch(stmts){return stmts.map(s=>s.run());}}};
 }
 test("only a live, host-bound session with an enabled account and active passkey signs in",async()=>{
  const db=new DatabaseSync(":memory:");db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,disabled); INSERT INTO desk_accounts VALUES('a','Alice','contributor',0)");
@@ -53,4 +53,35 @@ test("mailbox invitation is address-bound, expires, and grants only one contribu
  assert.equal(await emailEnrolment(req,env),null);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM desk_accounts").get().n,1);
  await assert.rejects(accountEmail(new Request(origin+"/account/email"),env),/closed/);
+});
+
+test("locked-out researcher recovery binds the email, account and exposed key and protects the last passkey",async()=>{
+ const {issueRecovery,recoveryPage,recoverySession}=await import("./researcher-recovery.mjs");
+ const {passkeys}=await import("./passkeys.mjs");
+ const db=new DatabaseSync(":memory:"), origin="https://atlas.example", email="pilot@example.invalid", code="c".repeat(64);
+ db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,disabled); INSERT INTO desk_accounts VALUES('a','Pilot','contributor',0);
+ CREATE TABLE account_email_identities(owner,email); INSERT INTO account_email_identities VALUES('a','pilot@example.invalid');
+ CREATE TABLE contributor_agent_keys(id,owner,revoked_at); INSERT INTO contributor_agent_keys VALUES('exposed','a',NULL),('other','a',NULL)`);
+ const env=envFor(db);env.NATIVE_ORIGIN=origin;env.NATIVE_STATE="active";
+
+ const blank=new Request(origin+"/account");
+ // The session helper creates the tables when called with a well-formed session cookie.
+ await passkeySession(new Request(blank,{headers:{cookie:"__Host-atlas_session="+code}}),env);
+ const grant={owner:"a",email,agent_id:"exposed",digest:await sha(code)};
+ await assert.rejects(issueRecovery(env,{...grant,email:"other@example.invalid"}),/did not match/);
+ await issueRecovery(env,grant);
+ assert.ok(db.prepare("SELECT revoked_at FROM contributor_agent_keys WHERE id='exposed'").get().revoked_at);
+ assert.equal(db.prepare("SELECT revoked_at FROM contributor_agent_keys WHERE id='other'").get().revoked_at,null);
+ const redeem=(address,secret)=>recoveryPage(new Request(origin+"/account/recover",{method:"POST",headers:{origin},body:new URLSearchParams({email:address,code:secret})}),env);
+ await assert.rejects(redeem(email,"d".repeat(64)),/Invalid/);
+ await assert.rejects(redeem("other@example.invalid",code),/Invalid/);
+ const result=await redeem(email,code);assert.equal(result.status,303);
+ const cookie=result.headers.get("set-cookie").split(";")[0];
+ const recovered=await recoverySession(new Request(blank,{headers:{cookie}}),env);assert.equal(recovered.id,"a");
+ db.exec("INSERT INTO account_passkeys VALUES('one','a','atlas.example','phone','key',0,0,NULL)");
+ await assert.rejects(redeem(email,code),/Invalid/);
+ const remove=id=>passkeys(new Request(origin+"/account/passkeys/revoke",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({id})}),env,{id:"a",role:"contributor"});
+ await assert.rejects(remove("one"),/another sign-in passkey/);
+ db.exec("INSERT INTO account_passkeys VALUES('two','a','atlas.example','second','key2',0,0,NULL)");
+ assert.equal((await remove("one")).status,200);await assert.rejects(remove("two"),/another sign-in passkey/);
 });

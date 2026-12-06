@@ -30,3 +30,10 @@ In the contribution desk, open **Link your GitHub account**. Enter your own GitH
 After linking your account, enter the merged pull request number and the path to your guide. Atlas checks the original commits, stores the merged text beside the attribution and shows the acceptance under **Your certificates**. A claim can cover a Markdown document under `docs/`, the root README or the contributor guide. For shared pull requests, each claim identifies the contributor's separately attributable document. Four documents per person can earn credit in a UTC merge month.
 
 Report vulnerabilities in the Atlas software through the [private security reporting route](SECURITY.md).
+
+
+## Setting up your assistant
+
+Connect the public MCP at `https://atlas.xeroth.ai/mcp` to browse missions anonymously. When you want the assistant to submit research, sign in yourself and open [Manage research agent keys](https://atlas.xeroth.ai/account/agents). Copy the new key into your local secret store or set `ATLAS_AGENT_KEY` using a hidden terminal prompt before starting your assistant. Assistants can check whether that variable is set without reading it aloud or displaying its value.
+
+If an assistant key is pasted into chat, choose **Revoke assistant key** beside its name on that same page, then issue a replacement. Your personal passkey signs you in to Atlas. Keep it when rotating assistant keys. If you have already lost sign-in access, contact the operator from your registered email for account recovery.
