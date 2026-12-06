@@ -2,6 +2,8 @@
 
 The researcher chooses to spend their assistant’s inference on Atlas science. After one sign-in and grant of authority, **start** must take an open question through research, checking, correction and submission. The researcher should receive one report with the result, the evidence, and what remains open. Atlas owns the work of getting it there.
 
+Track the work and resume from the [execution plan and progress record](contributor-execution.md).
+
 ## 1. Preserve the scientific question throughout the run
 
 Select an eligible milestone using its prerequisites, usefulness and expected effort. Pin the mission revision, milestone, evidence kind and task-pack digest before research begins. If a target closes before work starts, select another open target. If it changes after research begins, retain the work against its original revision. Moving it to another question requires a scientific decision.
