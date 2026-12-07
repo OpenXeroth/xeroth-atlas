@@ -1,6 +1,6 @@
 # Contributor harness execution plan and handoff
 
-**Resume at step 1. Keep the researcher retry on hold.** The [retry requirements](contributor-retry.md) define the outcomes. This file records the order of work, the evidence already available and where to resume. Update it in the same PR as each change.
+**Resume at the first open item in the progress record. Keep the researcher retry on hold.** The [retry requirements](contributor-retry.md) define the outcomes. This file records the order of work, the evidence already available and where to resume. Update it in the same PR as each change.
 
 ## Starting position
 
@@ -31,12 +31,25 @@
 | Item | State at handoff | Next action |
 | --- | --- | --- |
 | Requirements, plan and component baseline | Recorded here and in the linked requirements | Use the baseline command above after updating local main. |
-| 1 · Assigned inputs | Open | From a disposable contributor session fetch the pinned nine-class mission, its argument and calculation packs, and the brief actually delivered to Claude. Trace where prescribed angles enter the calculation. Record the first point at which the regular hexagon can replace them undetected. Add the failing case there, fix it, then repeat through the normal submission path. |
-| 2 · Independent science checks | Open | Locate the existing executor and collect an actual replay receipt before extending admission. |
+| 1 · Assigned inputs | Nine-class circle m1 calculation substitution reproduced and fixed for new submissions on its pinned revision. Pack fingerprint preserved. Other milestones and original-source coverage still open. | Exercise the linked original paper passages and the theorem’s dimensional restriction through the real researcher connection. |
+| 2 · Independent science checks | Isolated GCP execution plus disposable preview, submit and referee admission exercised (see below). Numeric agreement on three cases does not prove the general argument or independent authorship of the two loss paths. | Check the strict case, diagonal coefficient, and the claimed exhaustive accuracy search. Test another milestone before extending the input contract beyond this one. |
 | 3 · Corrections | Open | Trace an objection from a stored check to the first unavailable revision operation. |
 | 4 · Contributor client | Open | Establish the Windows client capability and integration inventory described above. |
 | 5 · Submission recovery | Open; prior repairs listed above | Run the combined failure exercise before changing working components. |
 | 6 · Impact and revalidation | Open | Trace one receipt through current mission, dependency and history reads. |
 | 7 · Integrated qualification | Open | Await integrated steps 1–6. Keep the retry invitation on hold. |
+
+### Circle input replay evidence
+
+The existing controller ran the submitted file without supplying the prescribed coordinates. The old admission gate checked file identity and exit status. The fix pins a driver to the source digest and passes nine angles to the submitted function for each design. The desk independently enumerates the original loss over all 1,140 occurrence triples, compares both returned loss values at tolerance 1e-9 and retains the case results on the revision receipt. It blocks scientific acceptance on a mismatch and makes the revision eligible for technical return. The check applies to new m1 calculation drafts for this exact mission revision. Earlier drafts retain their original submission contract and are not retrospectively marked as having passed this replay.
+
+Fetched the published mission revision and ran two disposable researcher submissions through the desk’s preview and submit actions. Delivered real isolated GCP results to the original and modified admission functions against fresh local databases. Both fixtures exited zero. The original gate passed both. The modified gate passed the prescribed six-site result (351.64579705521817) and rejected the substituted regular hexagon (352.08707760863973). Both obtained the same correct regular nonagon result. A separate regression rejects a program response that repeats reference values for the perturbed input.
+
+| Controlled GCP run | Build | Raw result SHA-256 |
+| --- | --- | --- |
+| Prescribed geometry | e79deb7c-ca05-42de-8fcc-643bd66a06e4 | 4328743fbf17926da0c45e155d6cfd6755091875cc103a08b1bb94dd3e34dc7e |
+| Alternate-site doubled regular hexagon | ee5f8be8-1392-4c7a-a6be-5b1fba8083de | f28c8dd77d8bf75f1564993e04d3c11754e68ae5bba5617dce652ec30d63ce9a |
+
+Controller source: [research PR 871](https://github.com/OpenXeroth/xeroth-atlas-research/pull/871). Re-run desk regression with `cd site && node --test circle-replay.test.mjs calculation-admission.test.mjs`. The full site suite passed 123 tests. The research controller delivery suite passed both tests. This exercise used the real isolated runtime and the local desk, not a Windows client or the scheduled production submission path.
 
 **At interruption:** update the affected row with the branch or merged commit, what changed, exact check run, observed result, and first unfinished action. For unmerged work record the pushed work-in-progress commit and failing test. For hosted work distinguish merged, deployed and exercised, with environment, build and a non-sensitive receipt reference. Keep credentials, private assessments and drafts out of git. If a check failed or was skipped, leave the row open. Resume by fetching main, checking the recorded branch and running the last recorded check before changing code.

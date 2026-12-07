@@ -1,3 +1,4 @@
+import {circleReplayResult} from "./calculation-admission.mjs";
 import {all,first,sql,insist,words} from "./record.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {esc} from "./views.mjs";
@@ -66,7 +67,14 @@ export async function checkReceipt(env,row,proposal) {
   const models=proposal.author_models;
   const independence=!models?"The author’s model family was not declared.":models.some(m=>/gemini/i.test(m))?
     "Gemini also contributed to this submission. This check shares a model family with its author.":"";
-  return "<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(status)+"</p>"+
+  let replay="";
+  if(proposal.circle_replay){
+    const result=await circleReplayResult(env,row);
+    replay="<h2>Assigned-input calculation replay</h2><p>"+esc(result?.outcome || "Awaiting isolated execution")+"</p>";
+    if(result?.cases)replay+="<ul>"+result.cases.map((c,i)=>"<li>"+["Prescribed six-site design","Regular nonagon","Perturbed design"][i]+
+      ": expected "+esc(c.expected)+", submitted original loss "+esc(c.original)+", submitted reduced loss "+esc(c.reduced)+"</li>").join("")+"</ul>";
+  }
+  return replay+"<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(status)+"</p>"+
     (c?.verdict?"<strong>"+esc(labels[c.verdict])+"</strong>":"")+(c?.report?"<p style='white-space:pre-wrap'>"+esc(c.report)+"</p>":"")+
     (independence?"<p>"+esc(independence)+"</p>":"")+"<p>Atlas runs this check automatically. The scientific review decision is recorded separately.</p>";
 }

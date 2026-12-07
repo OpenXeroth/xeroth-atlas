@@ -1,3 +1,4 @@
+import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import { query } from "./api.mjs";
 import { milestonesOf } from "./missions.mjs";
@@ -55,7 +56,7 @@ export async function readMilestonePack(env, fields) {
   const base=await milestonePack(record,fields.milestone,fields.evidence_kind);
   const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
   // The fixed pack body and its historic digest remain reproducible.
-  return {...pack,mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources:record.content.sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
+  return {...pack,...(String(fields.gap)!=="1" && isCircleCalculation(record,fields.milestone,fields.evidence_kind)?{calculation_interface:circleInstructions}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources:record.content.sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
 }
 
 export async function gapPack(base){

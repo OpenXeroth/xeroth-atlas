@@ -1,3 +1,4 @@
+import {isCircleCalculation,circleReplaySpec} from "./circle-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
@@ -328,6 +329,7 @@ async function prepared(env, d, a) {
         if (!pins.some(p=>p.id===resolution.gap.id)) fields.builds_on=[...pins,resolution.gap];
       }
     } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
+    if(!gap && isCircleCalculation(target,milestone.id,milestone.evidence_kind)) fields.circle_replay=await circleReplaySpec(fields.artifacts);
     if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
     if(!gap && milestone.evidence_kind==="experiment"){
