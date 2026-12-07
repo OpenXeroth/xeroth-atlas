@@ -1,3 +1,4 @@
+import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
 import {proposedProofPlan} from "./proof-plan.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {sourceFidelity} from "./worked-instance.mjs";
@@ -753,6 +754,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     "Sources to inspect:", ...m.sources.map(source => [source.url,source.locator].filter(Boolean).join(" — ")),
     ...m.opportunity.prior_work_search.sources,
     "Evidence instructions for this revision:", ...packs,
+    ...(step.evidence.includes("calculation") && isCircleCalculation(m,id,"calculation")?[circleInstructions]:[]),
     ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
     "Submit one evidence kind per contribution. Use the matching pack’s top-level sha256 as pack_sha256.",
     "Record corrections and unresolved limits. Atlas runs the Gemini check after submission and shows its assessment on your receipt. In a connected, authorized browser use /assistant-work to submit, fix recoverable errors and report the receipt once. In a read-only chat give me the finished evidence to submit."

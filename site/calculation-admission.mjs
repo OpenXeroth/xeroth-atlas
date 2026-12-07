@@ -1,3 +1,4 @@
+import {compareCircleReplay} from "./circle-replay.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {experimentObservation} from "./preregistered-experiment.mjs";
 import {comparePrintedOutput} from "./printed-number.mjs";
@@ -50,6 +51,7 @@ export async function receiveCalculation(env, data) {
     return {file,status:row.exit===0?"succeeded":"failed",exit:row.exit,stdout_sha256:row.stdout_sha256,stdout_bytes:row.stdout_bytes};
   }).sort((a,b)=>a.file.localeCompare(b.file));
   const scope=f.printed_number ? {comparison:await comparePrintedOutput(f.printed_number,data.results[0])} : {milestone:f.milestone.id};
+  if(f.circle_replay)scope.circle_replay=await compareCircleReplay(f.circle_replay,data.circle_result);
   if(f.experiment)scope.experiment=await experimentObservation(env,data.draft,data.revision,f.experiment,data);
   const body=canonical({build:data.build,image:data.image,result_sha256:data.result_sha256,target:f.target,...scope,revision:data.revision,checks});
   const digest=await sha(body);
@@ -60,6 +62,14 @@ export async function receiveCalculation(env, data) {
   insist(stored?.digest===digest,"Another calculation is retained or the draft is closed",409);
   return {digest};
 }
+export async function circleReplayResult(env,draft){
+  await sql(env,table).run();
+  const row=await first(env,"SELECT digest,body FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  if(!row)return null;
+  insist(await sha(row.body)===row.digest,"Circle replay receipt digest differs",409);
+  return JSON.parse(row.body).circle_replay;
+}
+
 export async function requiredCalculation(env,draft,proposal) {
   if(!needsCalculation(proposal)) return null;
   const files=filesOf(proposal);
@@ -72,6 +82,7 @@ export async function requiredCalculation(env,draft,proposal) {
     receipt.revision===draft.nonce && receipt.milestone===proposal.milestone?.id && canonical(receipt.target)===canonical(proposal.target) &&
     receipt.checks.every(c=>c.status==="succeeded" && c.exit===0),"Submitted calculation did not complete successfully",409);
   if(proposal.milestone?.evidence_kind==="experiment")insist(proposal.experiment && receipt.experiment?.plan_sha256===proposal.experiment.sha256 && ["prediction_supported","prediction_contradicted"].includes(receipt.experiment.outcome),"Acceptance requires a lodged prediction and two reproducible runs",409);
+  if(proposal.circle_replay)insist(receipt.circle_replay?.outcome==="matches" && receipt.circle_replay.driver_sha256===proposal.circle_replay.driver_sha256,"Calculation did not reproduce the assigned circle inputs",409);
   if(proposal.printed_number)insist(receipt.comparison?.outcome==="matches","The rerun did not reproduce the cited quantity, units and printed value",409);
   return {digest:row.digest,receipt};
 }

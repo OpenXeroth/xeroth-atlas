@@ -1,3 +1,4 @@
+import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
 import {assistantWorkPage,assistedInput,milestoneConsent,setMilestoneConsent} from "./assisted-milestone.mjs";
 import {savePreview,savedPreview,previewPage} from "./contribution-preview.mjs";
@@ -1433,7 +1434,7 @@ async function site(req, env, ctx) {
                       "</option>",
                   )
                   .join("") +
-                "</select></label>"+(milestonesOf(r).some(m=>m.evidence.includes("experiment")) ?
+                "</select></label>"+(isCircleCalculation(r,old.milestone?.id || selectedStep?.id || sp.get("milestone"),old.milestone?.evidence_kind || sp.get("evidence_kind") || "calculation")?"<p>"+esc(circleInstructions)+"</p>":"")+(milestonesOf(r).some(m=>m.evidence.includes("experiment")) ?
                   '<details'+(sp.get("evidence_kind")==="experiment" || old.experiment ? " open":"")+'><summary>Register a computational experiment</summary><p>Describe your prediction under finding, your protocol under method, and uncertainty under limitations. Attach one Python program. Print the quantity, value and unit on one tab-separated line. Atlas records the registration time and runs it twice. A contrary result can be accepted.</p>'+
                   field("experiment_quantity","Quantity as printed",false,old.experiment?.quantity||"",false)+field("experiment_prediction","Predicted decimal, at the planned precision",false,old.experiment?.printed||"",false)+field("experiment_unit","Unit as printed",false,old.experiment?.unit||"",false)+"</details>":"")+gapFields(old.gap)+(earlierGaps.length
                   ? "<details open><summary>Resolve an earlier obstacle</summary><ul>"+earlierGaps.map(g=>"<li>"+esc(g.milestone)+" · "+link("/records/"+url(g.id),g.title)+"</li>").join("")+"</ul>"+
