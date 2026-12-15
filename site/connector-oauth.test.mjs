@@ -32,11 +32,11 @@ function keyValue(){
 }
 // The key table is created when the first key is issued.
 const keysIssued=env=>{try{return env.db.prepare("SELECT COUNT(*) n FROM contributor_agent_keys").get().n;}catch{return 0;}};
-async function signedIn(env,age=0){
-  const token="c".repeat(64);
-  env.db.exec("INSERT OR IGNORE INTO account_passkeys VALUES('pk','a','atlas.example','phone','key',0,0,NULL)");
-  env.db.prepare("DELETE FROM passkey_sessions").run();
-  env.db.prepare("INSERT INTO passkey_sessions VALUES(?,'pk',unixepoch()-?,unixepoch()+8000)").run(await sha(token),age);
+async function signedIn(env,age=0,account="a"){
+  const token=(account==="a"?"c":"d").repeat(64);
+  env.db.exec("INSERT OR IGNORE INTO account_passkeys VALUES('pk"+account+"','"+account+"','atlas.example','phone','key',0,0,NULL)");
+  env.db.prepare("DELETE FROM passkey_sessions WHERE credential=?").run("pk"+account);
+  env.db.prepare("INSERT INTO passkey_sessions VALUES(?,'pk'||?,unixepoch()-?,unixepoch()+8000)").run(await sha(token),account,age);
   return "__Host-atlas_session="+token;
 }
 async function setup(){
@@ -53,8 +53,8 @@ async function register_client(env){
 const verifier="v".repeat(64),challenge=createHash("sha256").update(verifier).digest("base64url");
 const authorizeUrl=client=>origin+"/authorize?"+new URLSearchParams({response_type:"code",client_id:client.client_id,redirect_uri:redirect,code_challenge:challenge,code_challenge_method:"S256",state:"st",resource:origin+"/mcp"});
 const exchange=(env,client,form)=>connector(new Request(origin+"/oauth/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:client.client_id,...form})}),env,ctx);
-async function approve(env,client,{age=0,licence="yes",decision="approve"}={}){
-  const cookie=await signedIn(env,age);
+async function approve(env,client,{age=0,licence="yes",decision="approve",account="a"}={}){
+  const cookie=await signedIn(env,age,account);
   const page=await connector(new Request(authorizeUrl(client),{headers:{cookie}}),env,ctx);
   const html=await page.text();
   const handle=/name="handle" value="([^"]+)"/.exec(html)?.[1];
@@ -181,11 +181,11 @@ const work=pin=>({target:pin.record,revision:pin.revision,milestone:pin.mileston
 test("a signed-in researcher goes from next_milestone to get_task, submit, get_submission and my_work",async()=>{
   const {env,tool,token}=await researcherSession();
   const names=(await (await call(env,token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
-  for(const n of ["next_milestone","get_task","submit","get_submission","my_work"])assert.ok(names.includes(n),n+" is listed");
+  for(const n of ["next_milestone","get_task","submit","revise","get_submission","my_work"])assert.ok(names.includes(n),n+" is listed");
   const prompts=(await (await call(env,token,{method:"prompts/list"})).json()).result.prompts;
   assert.deepEqual(prompts.map(p=>p.name),["start"]);
   const start=(await (await call(env,token,{method:"prompts/get",params:{name:"start"}})).json()).result.messages[0].content.text;
-  for(const step of ["next_milestone","get_task","opened","prescribed inputs","submit","get_submission","once"])assert.ok(start.includes(step),"start tells the assistant about "+step);
+  for(const step of ["next_milestone","get_task","opened","prescribed inputs","submit","get_submission","revise","every objection","does not apply","once"])assert.ok(start.includes(step),"start tells the assistant about "+step);
 
   const next=await tool("next_milestone");
   assert.ok(!next.isError,JSON.stringify(next));
@@ -256,4 +256,63 @@ test("the replaced key page, JSON box, route and instructions are gone",async()=
   assert.doesNotMatch(await (await get("/llms.txt")).text(),/ATLAS_AGENT_KEY/);
   const long=await post("/actions/preview",new URLSearchParams({assistance:"x".repeat(1001)}).toString());
   assert.deepEqual([long.status,await long.json()],[422,{error:"assistance_too_long",code:"assistance_too_long",field:"assistance",limit:1000}],"the desk's own refusals carry the same code");
+});
+
+const objection="Objection 1: the step from n=1 to n=2 is not justified.";
+const saveCheck=(env,id,verdict,report)=>env.db.prepare("INSERT INTO submission_checks_v2(draft,nonce,status,due,verdict,report) SELECT id,nonce,'completed',0,?,? FROM drafts WHERE id=?").run(verdict,report,id);
+
+test("a researcher answers a check's objection with revise, and both revisions stay on record with their own check",async()=>{
+  const {env,tool}=await researcherSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const input={...work(pin),pack_sha256:digest};
+  const {submission_id:id}=(await tool("submit",input)).structuredContent;
+  await tool("get_submission",{id});
+  saveCheck(env,id,"corrections_needed",objection);
+  const original=env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
+
+  const fixed={...input,id,method:"Substitute n=1, then show the step to n=2 by the stated identity.",limits:"Only n=1 and the step to n=2 are covered."};
+  const revised=await tool("revise",fixed);
+  assert.ok(!revised.isError,JSON.stringify(revised));
+  assert.equal(revised.structuredContent.submission_id,id);
+  assert.match(revised.structuredContent.receipt_url,new RegExp(id));
+  assert.deepEqual((await tool("revise",fixed)).structuredContent,revised.structuredContent,"the same revision returns the same receipt");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM draft_versions WHERE draft=?").get(id).n,1);
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,1,"the revision belongs to the same submission");
+  const stored=env.db.prepare("SELECT nonce,proposal FROM draft_versions WHERE draft=?").get(id);
+  assert.deepEqual({...stored},{...original},"the original stays on record unchanged");
+
+  const waiting=(await tool("get_submission",{id})).structuredContent;
+  assert.equal(waiting.gemini_check.status,"pending","the new revision is checked on its own");
+  saveCheck(env,id,"supported","No objections remain.");
+  const seen=(await tool("get_submission",{id})).structuredContent;
+  assert.deepEqual(seen.revisions.map(r=>[r.revision,r.current,r.gemini_check.verdict,r.gemini_check.report]),
+    [[1,false,"corrections_needed",objection],[2,true,"supported","No objections remain."]]);
+  assert.equal(seen.revisions[0].title,"The base case");
+  assert.deepEqual([seen.gemini_check.verdict,seen.status],["supported","received"]);
+
+  const refused=async change=>{const r=await tool("revise",{...fixed,...change});assert.ok(r.isError);return r.structuredContent;};
+  assert.deepEqual(await refused({id:"nobody"}),{code:"submission_unknown",field:"id",limit:null});
+  assert.deepEqual(await refused({milestone:"m3"}),{code:"revision_pin_changed",field:"milestone",limit:null});
+  assert.deepEqual(await refused({title:"t".repeat(181)}),{code:"title_too_long",field:"title",limit:180});
+});
+
+test("another researcher cannot revise a submission that is not theirs",async()=>{
+  const {env,tool}=await researcherSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const input={...work(pin),pack_sha256:digest};
+  const {submission_id:id}=(await tool("submit",input)).structuredContent;
+  env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
+  await setMilestoneConsent(env,{role:"contributor",id:"b"},{enable:"yes",licence:"yes"});
+  const client=await register_client(env);
+  const code=new URL((await approve(env,client,{account:"b"})).response.headers.get("location")).searchParams.get("code");
+  const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+  const other=async(name,args)=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
+  const before=env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
+  const refused=await other("revise",{...input,id,method:"A different method."});
+  assert.ok(refused.isError);
+  assert.deepEqual(refused.structuredContent,{code:"submission_unknown",field:"id",limit:null});
+  assert.deepEqual({...env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id)},{...before},"the submission is unchanged");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM draft_versions").get().n,0);
 });

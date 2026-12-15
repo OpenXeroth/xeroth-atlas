@@ -24,7 +24,7 @@ export function assistantWorkPage(a,enabled){
       '<form id="assist-consent"><label><input required type="checkbox" name="licence" value="yes"> '+esc(licenceConsent)+'</label><button>Allow with my passkey</button><p role="status" id="status"></p></form><script type="module" src="/authorize-milestones.mjs"></script>')+
     link("/missions","Browse missions"),200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; connect-src 'self'; script-src 'self'; form-action 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
-// Delegated work covers original milestone submissions. Every field is text.
+// Delegated work covers milestone submissions. The revise tool names the submission it corrects itself, so a caller cannot send these fields. Every field is text.
 export function assistedInput(d){
   demand(d && !Array.isArray(d) && typeof d==="object","fields_invalid","submission",null);
   for(const [k,v] of Object.entries(d))demand(typeof v==="string",k+"_not_text",k,null);
