@@ -1,4 +1,5 @@
 import {calculationInterface,interfaceText} from "./calculation-replay.mjs";
+import {milestoneCompletion} from "./milestone-dependencies.mjs";
 import {proposedProofPlan} from "./proof-plan.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {sourceFidelity} from "./worked-instance.mjs";
@@ -529,21 +530,28 @@ export async function missionView(env, view) {
         view.question_review.revision,
       )
     : null;
-  const milestones = milestonesOf(q).map((m) => {
+  const milestones = [];
+  for (const m of milestonesOf(q)) {
     const evidence = accepted.filter((x) => x.milestone === m.id && !x.gap_reason);
     const gaps=accepted.filter(x=>x.milestone===m.id && x.gap_reason);
-    return {
+    // Whether a milestone is complete, and so whether a later one may start, is decided by one rule: see milestone-dependencies.mjs.
+    const unmet = [];
+    for (const id of m.depends_on || []) if (!(await milestoneCompletion(env, q, id))) unmet.push(id);
+    milestones.push({
       ...m,
-      // Evidence accepted only on its submitter's own assessment does not complete a milestone.
-      state: evidence.some((e) => e.basis && e.basis !== "self")
+      state: (await milestoneCompletion(env, q, m.id))
         ? "evidence accepted"
         : evidence.length
-          ? "self-reviewed evidence only"
-          : "open",
+          ? evidence.every((e) => !e.basis || e.basis === "self")
+            ? "self-reviewed evidence only"
+            : "evidence awaiting referee acceptance"
+          : unmet.length
+            ? "waiting for " + unmet.join(", ")
+            : "open",
       accepted_evidence: evidence,
       gaps,
-    };
-  });
+    });
+  }
   return {
     id: q.id,
     revision: q.revision,

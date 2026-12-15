@@ -459,3 +459,41 @@ test("the review prompt tells the assistant how to referee",async()=>{
   for(const step of ["next_review","whole pack","Open the sources","completion test","planted faults","submit_review once","models you actually used","Report once","password, key or token","/review-desk/qualification"])
     assert.ok(text.toLowerCase().includes(step.toLowerCase()),"the prompt covers "+step);
 });
+
+test("a client that cannot invoke prompts gets the same start and review text from tools, and instructions at initialize",async()=>{
+  const {env,tool,token}=await researcherSession();
+  const init=(await (await call(env,token,{method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"t",version:"1"}}})).json()).result;
+  assert.match(init.instructions,/says start.*call the start tool/);
+  assert.match(init.instructions,/says review.*call the review tool/);
+  for(const name of ["start","review"]){
+    const prompt=(await (await call(env,token,{method:"prompts/get",params:{name}})).json()).result.messages[0].content.text;
+    const result=await tool(name);
+    assert.equal(result.content[0].text,prompt);
+  }
+});
+
+test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
+  const {env,tool}=await researcherSession();
+  const {query}=await import("./api.mjs"),{missionView}=await import("./missions.mjs");
+  const states=async()=>Object.fromEntries((await missionView(env,await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams()))).milestones.map(m=>[m.id,m.state]));
+  const m2={record:missionId,revision:missionRevision,milestone:"m2"};
+  assert.equal((await states()).m2,"waiting for m1","a milestone whose prerequisite has no accepted completion is not shown as open");
+  assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
+
+  // m1 has archived evidence with a review decision, but no referee round accepted it.
+  env.db.prepare("INSERT INTO publications VALUES(2,'p2',?,1)").run(JSON.stringify({parent:"p1"}));
+  env.db.prepare("INSERT INTO revisions VALUES('inv1','i1','investigation','Base case',?,'{}',2)").run(JSON.stringify({content:{milestone:{id:"m1",evidence_kind:"argument"}}}));
+  env.db.prepare("INSERT INTO heads VALUES('inv1','i1')").run();
+  env.db.prepare("INSERT INTO relations VALUES('inv1','i1','explores',?,?,'revision investigated')").run(missionId,missionRevision);
+  const decision=round=>JSON.stringify({content:{target:{id:"inv1",revision:"i1"},...(round?{referee_round:round}:{})}});
+  env.db.prepare("INSERT INTO revisions VALUES('dec1','d1','review_decision','Decision',?,'{}',2)").run(decision(null));
+  assert.notEqual((await states()).m1,"evidence accepted");
+  assert.match((await states()).m2,/^waiting for m1/);
+  assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
+  assert.doesNotMatch((await tool("next_milestone")).content[0].text,/MILESTONE m2/);
+
+  // The referees accept it: now every reader sees m1 done and m2 open.
+  env.db.prepare("UPDATE revisions SET body=? WHERE id='dec1'").run(decision({verdict:"accept"}));
+  assert.deepEqual([(await states()).m1,(await states()).m2],["evidence accepted","open"]);
+  assert.match((await tool("get_task",m2)).content[0].text,/MILESTONE m2: General case/);
+});

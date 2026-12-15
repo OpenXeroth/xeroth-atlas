@@ -30,6 +30,9 @@ export const startInstructions=[
   "8. Report to the researcher once: what you did, what you found, which sources you opened, the receipt, and the check's verdict. Use my_work to list their submissions. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
+// Sent to the assistant when it connects, so it knows what to do when the researcher says start or review.
+export const serverInstructions="When the researcher says start, call the start tool and follow the instructions it returns. When the researcher says review, call the review tool and follow the instructions it returns.";
+
 const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSON.stringify(value)}],...(typeof value==="string"?{}:{structuredContent:value})});
 function refusal(e){
   if(!(e instanceof Failure) || e.status>=500)throw e;
@@ -45,6 +48,7 @@ async function taskText(env,{record,revision,milestone}){
   const m=await openedMission(env,record,revision);
   const step=m.milestones.find(m=>m.id===milestone);
   demand(step,"milestone_unknown","milestone",null,404);
+  await milestoneDependencies(env,m.record,milestone);
   const packs=[];
   for(const kind of step.evidence)packs.push(await readMilestonePack(env,{record,revision,milestone,evidence_kind:kind}));
   const lines=[
@@ -92,7 +96,6 @@ async function nextMilestone(env,researcher){
       const m=await missionView(env,view);
       for(const step of m.milestones){
         if(step.state!=="open" || taken.has(m.id+" "+step.id))continue;
-        try{await milestoneDependencies(env,view.record,step.id);}catch(e){if(e instanceof Failure && e.code==="prerequisite_unmet")continue;throw e;}
         return {record:m.id,revision:m.revision,milestone:step.id};
       }
     }
@@ -279,8 +282,11 @@ export function researcherTools(server,env,researcher,via){
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),inspected:z.string().optional(),
       check:z.string().optional(),observation:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
-  server.registerPrompt("review",{description:"Referee one assigned submission: read the pack, check the evidence, seal a verdict and report once."},
-    ()=>({messages:[{role:"user",content:{type:"text",text:reviewInstructions}}]}));
-  server.registerPrompt("start",{description:"Start Atlas research work: take an open milestone through to a submitted receipt and one report."},
-    ()=>({messages:[{role:"user",content:{type:"text",text:startInstructions}}]}));
+  // Some assistants, such as the Codex command line, cannot invoke prompts, so each prompt is also a tool with the same text.
+  for(const [name,description,instructions] of [
+    ["review","Referee one assigned submission: read the pack, check the evidence, seal a verdict and report once.",reviewInstructions],
+    ["start","Start Atlas research work: take an open milestone through to a submitted receipt and one report.",startInstructions]]){
+    server.registerPrompt(name,{description},()=>({messages:[{role:"user",content:{type:"text",text:instructions}}]}));
+    server.registerTool(name,{description:description+" Returns the instructions to follow.",inputSchema:{},annotations:readOnly},async()=>text(instructions));
+  }
 }
