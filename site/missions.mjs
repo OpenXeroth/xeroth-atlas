@@ -130,8 +130,17 @@ export async function readMilestones(d) {
       }
       fidelity=await sourceFidelity(d[prefix+"_fidelity"]);
     }
+    // Records whose definitions the fixed statement proves to be the same object, or one a special case of the other.
+    const links=String(d[prefix+"_links"]||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).map(l=>{
+      const k=/^(equivalent_to|reduces_to)\s+(urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36})$/.exec(l);
+      insist(k,"Each linked record is a line: equivalent_to or reduces_to, then an Atlas record id");
+      return {type:k[1],id:k[2]};
+    });
+    insist(!links.length || fixed,"Linked definitions require a fixed Lean statement");
+    insist(links.length<=4,"Name at most four linked records");
     out.push({
       ...(fixed ? {formal_challenge:fixed} : {}),
+      ...(links.length ? {links} : {}),
       ...(fidelity ? {source_fidelity:fidelity} : {}),
       id: "m" + (out.length + 1),
       source: n,
@@ -238,6 +247,8 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     "Choose the kind of opportunity",
   );
   const milestones=await readMilestones(d);
+  for (const m of milestones.filter(m=>m.links))
+    m.links=await Promise.all(m.links.map(async l=>({...(await recordPins(env,l.id,"linked record"))[0],type:l.type})));
   for (const m of milestones.filter(m=>m.source_fidelity)) {
     insist(anchor.content.sources.slice(0,6).some(s=>["abs","pdf","src"].some(kind=>
       s.url==="https://arxiv.org/"+kind+"/"+m.source_fidelity.paper)),"The verified passage must belong to the cited paper version");
@@ -1084,6 +1095,7 @@ export async function proposePage(a, anchor) {
               '_after"></label>' +
               '<details><summary>Fix a Lean theorem for this milestone</summary><p>The statement and environment become part of the reviewed mission. Submit the proof separately.</p>'+
               '<label>Fully qualified theorem name<input name="milestone'+n+'_theorem"></label>'+
+              '<label>Linked definitions (optional): one line each, equivalent_to or reduces_to, then the Atlas record id whose definition the statement links<textarea name="milestone'+n+'_links" rows="2"></textarea></label>'+
               '<label>Environment<select name="milestone'+n+'_profile"><option value="standard">Lean standard library</option><option value="mathlib">Lean with Mathlib</option></select></label>'+
               '<label>Worked example values in binder order, separated by commas<input name="milestone'+n+'_values" maxlength="120"></label>'+
               '<label>Other Lean names or prefixes to search for earlier proofs<input name="milestone'+n+'_search_names" maxlength="965"></label>'+
