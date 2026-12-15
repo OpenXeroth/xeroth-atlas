@@ -26,6 +26,11 @@
       "bucket_name": "xeroth-atlas-local-staging"
     }
   ],
+  "send_email": [
+    {
+      "name": "CLAIM_EMAIL"
+    }
+  ],
   "vars": {
     "SOFTWARE_COMMIT": "local-development"
   }

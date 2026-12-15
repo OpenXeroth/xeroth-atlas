@@ -387,7 +387,7 @@ The contributor:
 
 1. accepts the contributor terms, which say that a certificate is a record of accepted work, carries no rights in Xeroth and no right to tokens, cash or revenue, and comes with no promise of value;
 2. proves they control a wallet by signing a message with it (already built: the message names the domain, account, chain, address, purpose and an expiry);
-3. has their name checked against the UK Sanctions List and that wallet address screened against sanctions lists, using Chainalysis's free sanctions screening service. This is not an identity check.
+3. gives their name and date of birth, which are checked against the UK Sanctions List, and has that wallet address checked against the sanctioned digital currency addresses on the US OFAC list. A name match clears if every listed date of birth differs from theirs. The date of birth is stored with the claim and never published. This is not an identity check.
 
 Claiming is blocked for people in comprehensively sanctioned territories, by declared residence and network location. Everyone everywhere else can claim.
 

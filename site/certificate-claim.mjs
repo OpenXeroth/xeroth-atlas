@@ -14,12 +14,14 @@ const claims = `CREATE TABLE IF NOT EXISTS certificate_claims (
   id TEXT PRIMARY KEY, contribution TEXT NOT NULL REFERENCES contribution_certificates(contribution),
   account TEXT NOT NULL REFERENCES desk_accounts(id), manifest TEXT NOT NULL, origin TEXT NOT NULL,
   chain INTEGER NOT NULL, contract TEXT NOT NULL, wallet TEXT NOT NULL,
-  terms_hash TEXT NOT NULL, legal_name TEXT NOT NULL, residence TEXT NOT NULL, region TEXT,
+  terms_hash TEXT NOT NULL, legal_name TEXT NOT NULL, date_of_birth TEXT, residence TEXT NOT NULL, region TEXT,
   network_country TEXT, network_region TEXT, deadline INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'prepared', wallet_signature TEXT, mint_signature TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`;
 export async function prepareClaims(env) {
   await sql(env,claims).run();
+  const columns=await sql(env,"PRAGMA table_info(certificate_claims)").all();
+  if(!columns.results.some(c=>c.name==="date_of_birth"))await sql(env,"ALTER TABLE certificate_claims ADD COLUMN date_of_birth TEXT").run();
   await sql(env,`CREATE TABLE IF NOT EXISTS certificate_screenings(
     seq INTEGER PRIMARY KEY,claim TEXT NOT NULL REFERENCES certificate_claims(id),receipt TEXT NOT NULL)`).run();
   await sql(env,`CREATE UNIQUE INDEX IF NOT EXISTS active_certificate_claim ON certificate_claims(contribution)
@@ -30,6 +32,14 @@ const display = new Intl.DisplayNames(["en"],{type:"region",fallback:"none"});
 function country(raw) {
   const code=String(raw||"").trim().toUpperCase();
   return /^[A-Z]{2}$/.test(code) && !["ZZ","XX","T1","EU","UN","XA","XB","QO"].includes(code) && display.of(code) ? code : null;
+}
+/// A real calendar date, as yyyy-mm-dd, from a person who is at least 18 and not impossibly old.
+export function birthDate(raw) {
+  const text=String(raw||"").trim(), [year,month,day]=text.split("-").map(Number);
+  const date=new Date(Date.UTC(year,month-1,day));
+  const valid=/^\d{4}-\d\d-\d\d$/.test(text) && date.toISOString().startsWith(text) &&
+    year>=1900 && date<=new Date(Date.UTC(new Date().getUTCFullYear()-18,new Date().getUTCMonth(),new Date().getUTCDate()));
+  return valid ? text : null;
 }
 function chainFor(env, mode) {
   const chain=Number(env.CERTIFICATE_CHAIN_ID);
@@ -86,6 +96,8 @@ export async function claimAction(req,env,account,action,input) {
     try {wallet=getAddress(input.wallet);} catch {insist(false,"Supply your wallet address");}
     insist(wallet!==ZeroAddress,"Supply your wallet address");
     const legalName=words(input.legal_name,"legal name",200);
+    const dateOfBirth=birthDate(input.date_of_birth);
+    insist(dateOfBirth,"Supply your date of birth as year-month-day");
     const residence=country(input.residence);
     insist(residence,"Supply your country of residence");
     const region=String(input.region||"").trim().toUpperCase();
@@ -96,13 +108,13 @@ export async function claimAction(req,env,account,action,input) {
     const result=await env.DB.batch([
       sql(env,"UPDATE certificate_claims SET status='expired' WHERE contribution=? AND account=? AND deadline<=? AND status IN ('prepared','awaiting_screening','ready_to_mint')",...key,now),
       sql(env,`INSERT INTO certificate_claims(id,contribution,account,manifest,origin,chain,contract,wallet,terms_hash,
-        legal_name,residence,region,network_country,network_region,deadline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT DO NOTHING`,id,...key,receipt.digest,origin,net.chain,net.contract,wallet,terms,legalName,residence,region||null,
+        legal_name,date_of_birth,residence,region,network_country,network_region,deadline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT DO NOTHING`,id,...key,receipt.digest,origin,net.chain,net.contract,wallet,terms,legalName,dateOfBirth,residence,region||null,
         country(req.cf?.country),req.cf?.regionCode||null,now+3600),
       sql(env,"SELECT * FROM certificate_claims WHERE contribution=? AND account=? AND status NOT IN ('expired','cancelled')",...key),
     ]);
     const row=result[2].results[0];
-    insist(row && row.status==="prepared" && row.wallet===wallet && row.legal_name===legalName && row.residence===residence &&
+    insist(row && row.status==="prepared" && row.wallet===wallet && row.legal_name===legalName && row.date_of_birth===dateOfBirth && row.residence===residence &&
       row.region===(region||null) && row.manifest===receipt.digest && row.origin===origin && row.terms_hash===terms &&
       row.chain===net.chain && row.contract===net.contract,"A claim already exists. Inspect it before preparing another.",409);
     return payload(row);

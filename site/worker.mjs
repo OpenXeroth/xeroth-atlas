@@ -768,6 +768,7 @@ async function site(req, env, ctx) {
           (open && (!claim || claim.status==="prepared" || (["awaiting_screening","ready_to_mint"].includes(claim.status) && claim.deadline*1000<=Date.now()))
             ? '<form data-certificate-claim="prepare" method="post" action="/actions/certificate-prepare">'+fields+
               '<label>Legal name<input name="legal_name" required maxlength="200" autocomplete="name"></label>'+
+              '<label>Date of birth (kept private, used only for sanctions screening)<input name="date_of_birth" type="date" required autocomplete="bday"></label>'+
               '<label>Country of residence (two-letter code)<input name="residence" required maxlength="2" autocomplete="country"></label>'+
               '<label>Residence region code, if applicable<input name="region" maxlength="12"></label>'+
               '<label><input type="checkbox" name="terms" value="yes" required> '+esc(claimTerms)+'</label>'+

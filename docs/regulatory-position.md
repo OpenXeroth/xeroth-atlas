@@ -239,14 +239,14 @@ UK financial sanctions cover economic resources as well as funds, so a certifica
 
 | Control | What it catches | Status in the design |
 | --- | --- | --- |
-| Screen every wallet against sanctions lists when connected and before every payout | Listed wallet addresses | In the design |
-| Block paid mode for comprehensively sanctioned territories by declared residence and network location | People in those territories who answer honestly or connect directly | In the design |
-| Screen each paid contributor's name, date of birth and country against the UK Sanctions List | A listed person using a fresh wallet | Not in the design: paid contributors give no name today |
+| Screen every wallet against the sanctioned digital currency addresses on OFAC's list, refreshed daily, at the certificate claim | Listed wallet addresses | In the claim step |
+| Block the claim for comprehensively sanctioned territories by declared residence and network location, from a committed policy that cites its sources | People in those territories who answer honestly or connect directly | In the claim step |
+| Screen each paid contributor's name, date of birth and country against the UK Sanctions List | A listed person using a fresh wallet | In the claim step. A name match with a different date of birth clears; any other match holds the claim |
 | Refuse payouts to wallets that have received funds from listed addresses | Wallets one step from a listed address | Not in the design; needs a screening service that traces funding history |
-| Record every screening result with each payout | Evidence of proportionate controls | Not in the design |
-| Report any suspected breach to OFSI at once | Reduces the penalty | Not in the design |
+| Record every screening result with each payout | Evidence of proportionate controls | In the claim step: each result is saved with the claim |
+| Report any suspected breach to OFSI at once | Reduces the penalty | Partly: a held claim emails the operator the details an OFSI report needs. The report itself is the operator's |
 
-Name screening is the one control that closes the fresh-wallet gap. It needs a name, date of birth and country from each paid contributor, but not an identity check, and the list is free: the UK Sanctions List published by the Foreign, Commonwealth and Development Office is now the single source of UK designations ([Herbert Smith Freehills Kramer](https://www.hsfkramer.com/de/notes/fsrandcorpcrime/2026-posts/sanctions-tracker-uk-trade-sanctions-focus)). A person who lies about their name passes, so it lowers the risk rather than removing it.
+Name screening is the one control that closes the fresh-wallet gap. It needs a name, date of birth and country from each claimant, but not an identity check, and the list is free: the UK Sanctions List published by the Foreign, Commonwealth and Development Office is now the single source of UK designations ([Herbert Smith Freehills Kramer](https://www.hsfkramer.com/de/notes/fsrandcorpcrime/2026-posts/sanctions-tracker-uk-trade-sanctions-focus)). A person who lies about their name passes, so it lowers the risk rather than removing it.
 
 If a breach happens, a prompt voluntary disclosure with full co-operation earns a discount of up to 30% of the penalty, and a settlement a further 20% ([CMS](https://cms.law/en/gbr/legal-updates/ofsi-unveils-enhanced-uk-sanctions-enforcement-guidance-what-s-new)). OFSI has cut disclosure credit for a four-month delay between detection and report ([Gibson Dunn](https://www.gibsondunn.com/wp-content/uploads/2026/04/Polieri-A-New-Era-For-UK-Financial-Sanctions-Enforcement-Law360-4-16-26.pdf)), so the report must go out as soon as a match is found.
 
