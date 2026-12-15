@@ -125,10 +125,6 @@ To recover the scientific writer, deploy an isolated replacement namespace and p
 
 For hosted inference policy and pre-launch cost estimates, see [operating costs and hosted inference](specification.md#213-operating-costs-and-hosted-inference). Check the billed SKU alongside the returned service tier when qualifying a new model route. On 3 December 2026 the global Vertex endpoint completed a Hydrogen Deferred interaction and rejected Hydrogen on synchronous Flex. Google's Deferred guide and the footnote on its pricing table differed on Hydrogen availability at the time.
 
-## Testnet research payments
-
-The old Sepolia payment desk returns HTTP 410. Its original Durable Object retains the test history. The read-only operations endpoint requires the historical operator credential. [Certificate operations and claim guide](certificates.md).
-
 The historical mission register pairs 140 proposal IDs with their published mission IDs. Atlas serves the retained mapping and proof outcomes from Cloudflare with a separate GCP recovery copy. The archived collector definition, execution history and original mission register document the historical import.
 
 The private mission checker reads only open mission proposals, milestone evidence and their draft files. Set `MISSION_READER_ACCOUNT` to its desk account ID and give the underlying account the contributor role. The Worker restricts that identity to read requests. The API and HTML review queues omit account attribution and other reviewers’ assessments for reviewers. Free text and evidence files may still identify their authors.
@@ -226,11 +222,9 @@ From the review desk, editors can open the private assignment history. Each new 
 
 The deployment-private `REVIEW_PAIR_POLICY` sets the version, minimum reciprocal positive reports and evidence threshold. The monthly comparison conditions on the seats and eligible population for each actual draw. For each direction it compares random selection with selection halfway between chance and certainty. A mandatory selection contributes zero evidence. Both directions must cross the private threshold and have enough sealed approvals. This is an assignment-integrity signal, not a finding of scientific misconduct. Atlas then excludes the pair from each other's ordinary and senior assignments, releases any unsealed seats, and lists existing and later affected certificates for private editorial audit. The editor records the scientific disposition against the exact certified revision. The record and certificate retain their history.
 
-## Building a tagged Worker release on GCP
+## Deploying Atlas
 
-Create an annotated tag named `atlas-prelaunch-` followed by the first 12 hexadecimal digits of the reviewed main commit. Push the tag. Submit `scripts/cloudbuild-worker.yaml` to Cloud Build with `--no-source`, the full expected commit in `_COMMIT` and tag in `_TAG`. Cloud Build fetches the public tag and verifies its commit before running the locked installation, tests and all three Worker builds. The build has no Cloudflare credential. A successful build stores the bundles, static assets and checksums under the tag and unique build ID in the Atlas workload history bucket.
-
-Fetch the two release objects from the successful build. Verify `sha256sum -c release.sha256`, unpack into a new directory, verify `sha256sum -c files.sha256` there and compare the three identifiers against the build and Git. Configure each deployment with its existing bindings, the matching extracted JavaScript entry point, the extracted assets and the verified commit in `SOFTWARE_COMMIT`. Use Wrangler's `--no-bundle` for upload. Check the owner installation and preview before promoting the public Worker. Preserve the previous Worker version for rollback.
+Deploy with `cd site && npm ci && npm test && npx wrangler deploy --config <installation config>`, with `SOFTWARE_COMMIT` set to the merged commit.
 
 For a developer contribution, run `python3 scripts/released_pull_evidence.py DEPLOYMENT_MANIFEST PR_NUMBER REPOSITORY_PATH` from a checkout with the release tag and an authenticated GitHub CLI. The deployment manifest is the operator’s saved GCP build and production Worker byte comparison. The command checks the tag locally, tests whether the merge is an ancestor of the installed revision and compares the Git object and file mode at the two revisions. It records GitHub's closing-issue references, dated label and closure events, commits affecting the path, declared coauthors and submitted review IDs. A later edit can preserve a contributor’s work even if the file bytes have changed. The remaining assessment establishes which changes survived, the applicable issue or maintainer decision, and the claimant’s identity. Ancestry alone does not establish any of those conditions.
 
