@@ -50,11 +50,15 @@ export async function screenCertificate(env,row,{name=screenName,wallet=screenWa
 }
 
 const held=result=>result.territory==="territory_hold" || result.name==="possible-match" || result.wallet==="possible-match";
+const missing=result=>[result.name==="unavailable" && "UK Sanctions List (name screening)",
+  result.wallet==="unavailable" && "OFAC digital currency address list (wallet screening)"].filter(Boolean);
 const line=value=>String(value ?? "none").replace(/[\r\n]+/g," ");
 
-/// Emails the operator what an OFSI report needs.
-export async function notifyOperator(env,row,result,send=sendEmail) {
-  const lines=["A certificate claim has been held by sanctions screening.","",
+/// Emails the operator what an OFSI report needs, or, when `waiting` is set, which screening list Atlas is missing.
+export async function notifyOperator(env,row,result,send=sendEmail,waiting=false) {
+  const lists=missing(result);
+  const lines=[waiting ? "A certificate claim cannot be screened because a sanctions list is unavailable: "+lists.join("; ")+"."
+    : "A certificate claim has been held by sanctions screening.","",
     "Claimant name: "+row.legal_name,"Date of birth: "+(row.date_of_birth||"not given"),
     "Declared country: "+row.residence+(row.region?" ("+row.region+")":""),
     "Network location: "+(row.network_country||"unknown")+(row.network_region?" ("+row.network_region+")":""),
@@ -64,7 +68,7 @@ export async function notifyOperator(env,row,result,send=sendEmail) {
     lines.push("Matched UK Sanctions List entry: "+m.id+" "+m.name+", dates of birth "+(m.dates_of_birth.join(", ")||"none listed"));
   if(result.wallet_match)
     lines.push("Matched OFAC entry: "+result.wallet_match.id+" "+result.wallet_match.name+", "+result.wallet_match.asset+" address");
-  await send(env,"Held certificate claim: "+line(row.legal_name),lines.map(line).join("\r\n"));
+  await send(env,(waiting ? "Screening list missing for certificate claim: " : "Held certificate claim: ")+line(row.legal_name),lines.map(line).join("\r\n"));
 }
 
 async function sendEmail(env,subject,body) {
@@ -85,6 +89,12 @@ export async function recheckClaim(env,id,{send}={}) {
     const told=before && JSON.parse(before.receipt).operator_notified===true;
     if(!told) try {await notifyOperator(env,row,result,send);result.operator_notified=true;} catch {result.operator_notified=false;}
     else result.operator_notified=true;
+  }
+  const lists=missing(result);
+  if(lists.length) {
+    const earlier=await sql(env,"SELECT receipt FROM certificate_screenings WHERE claim=?",row.id).all();
+    if(earlier.results.some(r=>JSON.parse(r.receipt).missing_list_notified===true)) result.missing_list_notified=true;
+    else try {await notifyOperator(env,row,result,send,true);result.missing_list_notified=true;} catch {result.missing_list_notified=false;}
   }
   const status=clear ? "ready_to_mint" : "awaiting_screening";
   const note=canonical(result);

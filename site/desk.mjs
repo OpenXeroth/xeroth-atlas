@@ -785,6 +785,7 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
       },
     };
   }
+  insist(typeof d.draft === "string" && d.draft, "Unknown submission", 404);
   const draft = await first(env, "SELECT * FROM drafts WHERE id=?", d.draft);
   insist(draft, "Unknown submission", 404);
   if (path === "withdraw") {

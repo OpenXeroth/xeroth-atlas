@@ -158,5 +158,9 @@ export async function claimStatuses(env,account) {
   await prepareClaims(env);
   const rows=await sql(env,`SELECT id,contribution,wallet,status,deadline FROM certificate_claims
     WHERE account=? AND status NOT IN ('cancelled','expired') ORDER BY created_at DESC`,account.id).all();
-  return new Map(rows.results.map(row=>[row.contribution,row]));
+  // Whether the latest screening could not run because Atlas lacks a sanctions list, which is not the claimant's doing.
+  const latest=await sql(env,`SELECT claim,receipt FROM certificate_screenings WHERE seq IN
+    (SELECT max(seq) FROM certificate_screenings GROUP BY claim)`).all();
+  const waiting=new Set(latest.results.filter(r=>{const x=JSON.parse(r.receipt);return x.name==="unavailable" || x.wallet==="unavailable";}).map(r=>r.claim));
+  return new Map(rows.results.map(row=>[row.contribution,{...row,waiting_on_atlas:row.status==="awaiting_screening" && waiting.has(row.id)}]));
 }

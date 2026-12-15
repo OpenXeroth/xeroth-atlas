@@ -152,8 +152,12 @@ export async function refreshSanctionsIfDue(env, request = fetch) {
 }
 
 async function download(source, request) {
-  const r = await request(source, { signal: AbortSignal.timeout(60000) });
-  requireValue(r.ok, "Sanctions list download failed");
+  // OFAC refuses a request that names no client (HTTP 403), and a Worker sends none unless asked.
+  const r = await request(source, {
+    headers: { "user-agent": "Xeroth-Atlas-sanctions-screening/0.1 (https://atlas.xeroth.ai)" },
+    signal: AbortSignal.timeout(60000),
+  });
+  requireValue(r.ok, "Sanctions list download failed: HTTP " + r.status + " from " + new URL(source).host);
   return r.text();
 }
 

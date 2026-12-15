@@ -366,6 +366,46 @@ test("the account page lists the researcher's own submissions with check, refere
   assert.deepEqual(mine.map(s=>[s.id,s.certificate.state,s.referees.state]).sort(),[["minted","minted","settled"],["settled","owed","settled"],["split","none","split"],["waiting","none","pending"]],"my_work reads the same rows");
 });
 
+test("the certificates page shows a lapsed claim as expired with only a fresh form, and says when screening waits on Atlas",async()=>{
+  const {env}=await researcherSession();
+  env.PREVIEW_KEY="k";env.CERTIFICATE_CHAIN_ID="84532";
+  const cookie=await signedIn(env);
+  const get=()=>worker.fetch(new Request(origin+"/my-certificates",{headers:{cookie}}),env,ctx).then(r=>r.text());
+  const {prepareClaims}=await import("./certificate-claim.mjs");
+  await prepareClaims(env);
+  const {db}=env,contribution="c".repeat(64);
+  await get();
+  db.prepare("INSERT INTO publications VALUES(2,'pub2',?,0)").run(JSON.stringify({parent:"p1",request:"r2"}));
+  db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status,publication) VALUES('s','a','c','s-rev','{}','accepted','pub2')").run();
+  db.prepare("INSERT INTO contribution_certificates VALUES(?,'a','s','s-rev','s-record','s-rev','pub2','Maths','test')").run(contribution);
+  const claim=(deadline)=>{db.prepare("DELETE FROM certificate_screenings").run();db.prepare("DELETE FROM certificate_claims").run();
+    db.prepare("INSERT INTO certificate_claims(id,contribution,account,manifest,origin,chain,contract,wallet,terms_hash,legal_name,residence,deadline,status) VALUES('k1',?,'a','m','o',84532,'x','w','t','n','GB',?,'awaiting_screening')").run(contribution,deadline);};
+  claim(Math.floor(Date.now()/1000)-60);
+  let page=await get();
+  assert.match(page,/claim<\/dt><dd[^>]*>expired/);
+  assert.doesNotMatch(page,/awaiting screening|Cancel claim request|Check screening status/);
+  assert.match(page,/data-certificate-claim="prepare"/);
+  claim(Math.floor(Date.now()/1000)+3000);
+  page=await get();
+  assert.match(page,/awaiting screening/);assert.match(page,/Cancel claim request/);
+  assert.doesNotMatch(page,/waiting on Atlas/);
+  db.prepare("INSERT INTO certificate_screenings(claim,receipt) VALUES('k1',?)").run(JSON.stringify({name:"clear",wallet:"unavailable"}));
+  assert.match(await get(),/Screening is waiting on Atlas, not on you/);
+  claim(Math.floor(Date.now()/1000)+3000);
+  assert.doesNotMatch(await get(),/waiting on Atlas/,"a claim with no unavailable list is not blamed on Atlas");
+});
+
+test("an action posted without a submission is refused as unknown instead of failing in the database",async()=>{
+  const {env}=await researcherSession();
+  const cookie=await signedIn(env);
+  const errors=[],original=console.error;console.error=(...a)=>errors.push(a.join(" "));
+  try{
+    const r=await worker.fetch(new Request(origin+"/actions/withdraw",{method:"POST",headers:{origin,accept:"application/json","content-type":"application/x-www-form-urlencoded",cookie},body:"x=1"}),env,ctx);
+    assert.equal(r.status,404);
+  }finally{console.error=original;}
+  assert.deepEqual(errors,[]);
+});
+
 // Two appointed referees each take the same submission through the connector and seal their verdicts.
 async function assistantFor(env,account){
   const client=await register_client(env);

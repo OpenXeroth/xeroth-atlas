@@ -95,10 +95,11 @@ export async function requiredCalculation(env,draft,proposal) {
     const tail=bad && JSON.parse(row.excerpts||"{}")[bad.file]?.stderr_tail?.trim().split("\n").pop();
     throw new Failure(409,"Atlas reran this calculation and it failed"+(bad?" (exit "+bad.exit+(tail?": "+tail.slice(0,200):"")+")":"")+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:"calculation_rerun_failed",field:"verdict",limit:null});
   }
-  if(proposal.milestone?.evidence_kind==="experiment")insist(proposal.experiment && receipt.experiment?.plan_sha256===proposal.experiment.sha256 && ["prediction_supported","prediction_contradicted"].includes(receipt.experiment.outcome),"Acceptance requires a lodged prediction and two reproducible runs",409);
-  const mismatch=what=>new Failure(409,"Atlas reran this calculation and its output did not match: "+what+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:"calculation_output_mismatch",field:"verdict",limit:null});
+  if(proposal.milestone?.evidence_kind==="experiment" && !(proposal.experiment && receipt.experiment?.plan_sha256===proposal.experiment.sha256 && ["prediction_supported","prediction_contradicted"].includes(receipt.experiment.outcome)))
+    throw new Failure(409,"Acceptance requires a lodged prediction and two reproducible runs, and Atlas's rerun did not show both for this revision, so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:"experiment_runs_missing",field:"verdict",limit:null});
+  const mismatch=(what,code="calculation_output_mismatch")=>new Failure(409,"Atlas reran this calculation and its output did not match: "+what+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:code,field:"verdict",limit:null});
   if(proposal.calculation_replay && !(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256))
     throw mismatch("it did not reproduce the assigned inputs ("+(receipt.calculation_replay?.outcome||"no replay outcome")+")");
-  if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value");
+  if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value","printed_number_mismatch");
   return {digest:row.digest,receipt};
 }
