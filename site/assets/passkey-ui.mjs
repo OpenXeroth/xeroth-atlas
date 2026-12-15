@@ -27,6 +27,8 @@ for(const button of document.querySelectorAll("button[data-op],button[data-revok
       }
       if(registering && query.get("desk")==="assistant-work")task.set("desk","assistant-work");
       const destination = registering ? "/account/passkeys" : query.get("desk")==="assistant-work" ? "/assistant-work" : "/contribute";
+      const next=query.get("next");
+      if(!registering && next?.startsWith("/authorize?")){location.assign(next);return;}
       location.assign(task.size ? destination+"?"+task : destination);
     }catch(e){message.textContent=e.message;}finally{button.disabled=false;}
   });
