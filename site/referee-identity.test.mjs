@@ -76,7 +76,7 @@ test("a browser returning from Stripe can resume from Atlas without exposing acc
   assert.match(desk.headers.get("content-security-policy"), /form-action 'self' https:\/\/checkout.stripe.com https:\/\/verify.stripe.com;/);
 });
 
-test("when Stripe refuses a call, Atlas logs why but not the key, and the visible message is unchanged",async()=>{
+test("when Stripe refuses a call, Atlas logs why but not the key, and the visible message gives Stripe's error code",async()=>{
   const {env}=fixture();
   const origin="https://preview.example";
   const refusing=async()=>Response.json({error:{type:"invalid_request_error",code:"resource_missing",message:"No such price: 'price_test'"}},{status:400});
@@ -88,7 +88,7 @@ test("when Stripe refuses a call, Atlas logs why but not the key, and the visibl
     failure=await refereeIdentity(new Request(origin+"/review-desk/identity",{method:"POST",headers:{origin}}),env,{id:"alice",role:"contributor"},refusing).catch(e=>e);
   }finally{console.error=original;}
   assert.equal(failure.status,502);
-  assert.equal(failure.message,"Stripe could not complete this step. You can retry.");
+  assert.equal(failure.message,"Stripe could not complete this step. Stripe's reason: resource_missing. You can retry.");
   assert.equal(logged.length,1);
   for(const part of ["400","invalid_request_error","resource_missing","No such price","checkout/sessions"])assert.ok(logged[0].includes(part),part);
   assert.ok(!logged[0].includes("sk_secret_fixture"));
