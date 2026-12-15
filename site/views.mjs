@@ -415,15 +415,11 @@ export function showRecord(v) {
       .map(
         (s) =>
           "<li>" +
-          link(
-            v.corpus_url &&
-              s.url.startsWith(
-                "https://api.github.com/repos/OpenXeroth/aether/git/blobs/",
-              )
-              ? v.corpus_url
-              : s.url,
-            s.locator,
-          ) +
+          (s.url.startsWith("https://api.github.com/")
+            ? v.corpus_url
+              ? link(v.corpus_url, s.locator)
+              : esc(s.locator)
+            : link(s.url, s.locator)) +
           " · " +
           esc(s.version) +
           "</li>",

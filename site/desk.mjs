@@ -1,4 +1,4 @@
-import {isCircleCalculation,circleReplaySpec} from "./circle-replay.mjs";
+import {calculationInterface,replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
@@ -81,6 +81,8 @@ import {
   proposalFields,
   acceptedMission,
   submittedMilestone,
+  milestonesOf,
+  publicSources,
   crewAction,
   recordPins,
   earlierResults,
@@ -321,7 +323,7 @@ async function prepared(env, d, a) {
       fields.mode === "investigation",
       "Submit milestone evidence as an investigation",
     );
-    const pack = await milestonePack(target,milestone.id,milestone.evidence_kind);
+    const pack = await milestonePack(target,milestone.id,milestone.evidence_kind,await publicSources(env,target));
     demand(!d.pack_sha256 || d.pack_sha256===pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
     const fixed=target.content.mission?.milestones.find(m=>m.id===milestone.id)?.formal_challenge;
     const gap=await gapReturn(d,milestone,Boolean(fixed));
@@ -340,7 +342,8 @@ async function prepared(env, d, a) {
         if (!pins.some(p=>p.id===resolution.gap.id)) fields.builds_on=[...pins,resolution.gap];
       }
     } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
-    if(!gap && isCircleCalculation(target,milestone.id,milestone.evidence_kind)) fields.circle_replay=await circleReplaySpec(fields.artifacts);
+    const replayInterface=!gap && milestone.evidence_kind==="calculation" && calculationInterface(target,milestonesOf(target).find(m=>m.id===milestone.id));
+    if(replayInterface) fields.calculation_replay=await replaySpec(replayInterface,fields.artifacts);
     if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
     if(!gap && milestone.evidence_kind==="experiment"){

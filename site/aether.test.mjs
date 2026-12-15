@@ -6,6 +6,7 @@ import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { corpus, corpusPage, aetherRecord, syncCorpus } from "./aether.mjs";
+import { publicSources } from "./missions.mjs";
 import { sha } from "./record.mjs";
 
 async function fixture(sourceProject) {
@@ -330,4 +331,20 @@ test("a restored corpus opens from its pointer bytes without R2 custom metadata"
   const original = env.ARCHIVE.head;
   env.ARCHIVE.head = async (key) => ((await original(key)) ? {} : null);
   assert.equal((await corpus(env, new URLSearchParams())).snapshot, snapshot);
+});
+
+test("a mission's private repository source link opens the public Atlas record at the cited version", async () => {
+  const { env, snapshot } = await fixture();
+  const page = await corpus(env, new URLSearchParams({ kind: "claim", state: "withdrawn" }), "1234.56789");
+  const imported = (await aetherRecord(env, page.results[0].id, null, snapshot)).record;
+  const blob = imported.content.sources[0];
+  assert.match(blob.url, /^https:\/\/api\.github\.com\//);
+  const mission = (relations) => ({ id: "urn:xeroth-atlas:question:11111111-2222-4333-8444-555555555555", revision: "b".repeat(64),
+    content: { sources: [{ ...blob }, { url: "https://arxiv.org/abs/1904.10695v1", locator: "Sec. 1", version: "v1" }],
+      relations } });
+  const linked = await publicSources(env, mission([{ id: imported.id, revision: imported.revision, role: "start", type: "explores" }]));
+  assert.equal(linked[0].url, "https://atlas.xeroth.ai/records/" + encodeURIComponent(imported.id) + "/revisions/" + imported.revision);
+  assert.equal(linked[1].url, "https://arxiv.org/abs/1904.10695v1");
+  const unrelated = await publicSources(env, mission([]));
+  assert.match(unrelated[0].url, /^https:\/\/atlas\.xeroth\.ai\/records\/urn%3Axeroth-atlas%3Aquestion%3A.*\/revisions\/b{64}$/);
 });

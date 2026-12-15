@@ -1,7 +1,7 @@
-import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
+import {calculationInterface} from "./calculation-replay.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import { query } from "./api.mjs";
-import { milestonesOf } from "./missions.mjs";
+import { milestonesOf, publicSources } from "./missions.mjs";
 import { canonical, demand, hex, insist, pin, sha } from "./record.mjs";
 
 const guidance = {
@@ -22,7 +22,7 @@ const obstacles = {
   resource_limit: "Retain the run log showing which published resource limit was reached.",
 };
 
-export async function milestonePack(target, milestoneID, kind) {
+export async function milestonePack(target, milestoneID, kind, sources = target.content.sources) {
   demand(target?.kind === "question", "mission_unknown", "record", null, 404);
   const m=milestonesOf(target).find(x=>x.id===milestoneID);
   demand(m, "milestone_unknown", "milestone", null, 404);
@@ -34,7 +34,7 @@ export async function milestonePack(target, milestoneID, kind) {
     version:"atlas.milestone-pack/1", task_type:proof?(lemma?12:10):(kind==="experiment"?17:25), target:pin(target), milestone:m.id, evidence_kind:kind,
     ...(plan ? {approved_plan:plan.sha256,plan_root:plan.root} : {}),
     title:m.title, task:m.task, completion_test:m.done_when, instructions:guidance[kind],
-    sources:target.content.sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
+    sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
     ...(m.depends_on?.length ? {prerequisite_policy:"accepted_revision"} : {}),
     fixed_theorem:proof ? m.formal_challenge||null : null,
     output_schema:{type:"object",required:["target","revision","milestone","evidence_kind","finding","method","limits","next","title","evidence","locator","assistance","pack_sha256",...(kind==="experiment"?["experiment_prediction","experiment_quantity","experiment_unit"]:[])],
@@ -55,10 +55,11 @@ export async function readMilestonePack(env, fields) {
   demand(hex(fields.revision),"revision_invalid","revision",64);
   const {record}=await query(env,"records/"+encodeURIComponent(fields.record)+"/revisions/"+fields.revision,new URLSearchParams());
   demand(record?.revision===fields.revision,"revision_unavailable","revision",null,404);
-  const base=await milestonePack(record,fields.milestone,fields.evidence_kind);
+  const sources=await publicSources(env,record);
+  const base=await milestonePack(record,fields.milestone,fields.evidence_kind,sources);
   const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
   // The fixed pack body and its historic digest remain reproducible.
-  return {...pack,...(String(fields.gap)!=="1" && isCircleCalculation(record,fields.milestone,fields.evidence_kind)?{calculation_interface:circleInstructions}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources:record.content.sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
+  return {...pack,...(String(fields.gap)!=="1" && fields.evidence_kind==="calculation" && calculationInterface(record,milestonesOf(record).find(m=>m.id===fields.milestone))?{calculation_interface:calculationInterface(record,milestonesOf(record).find(m=>m.id===fields.milestone))}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
 }
 
 export async function gapPack(base){

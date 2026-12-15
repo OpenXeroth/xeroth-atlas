@@ -13,7 +13,7 @@ export async function technicalReturn(env,draft,decision){
     const row=await first(env,"SELECT body,digest FROM "+table+" WHERE draft=? AND revision=?",draft.id,draft.nonce);
     if (!row || await sha(row.body)!==row.digest) continue;
     const body=JSON.parse(row.body);
-    const reason=kind==="calculation" && body.circle_replay && body.circle_replay.outcome!=="matches" ? "The assigned circle input replay failed: "+body.circle_replay.outcome :
+    const reason=kind==="calculation" && body.calculation_replay && body.calculation_replay.outcome!=="matches" ? "The assigned input replay failed: "+body.calculation_replay.outcome :
       kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded") || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.some(c=>c.status==="unsupported_statement" && c.reason==="challenge_not_elaborated" && c.build) ? "Lean could not compile the submitted fixed declaration" :
