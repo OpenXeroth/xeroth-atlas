@@ -70,7 +70,8 @@ def advance(stage):
             error = result.get("error")
             reason = f"Vertex ended the check with status {result['status']}" + (f" and error {json.dumps(error)[:500]}" if error else "") + "."
             print(stage, receipt["id"], "vertex", interaction, reason, flush=True)
-            if job.get("attempts", 0) + 1 < max_attempts:
+            # An installation that does not report attempts cannot start a fresh interaction, so its check fails at once.
+            if "attempts" in job and job["attempts"] + 1 < max_attempts:
                 save(status="retry", fresh=True, report=reason)
             else:
                 save(status="failed", interaction=interaction, report=reason + " Atlas tried " + str(max_attempts) + " times and could not obtain an assessment.")
