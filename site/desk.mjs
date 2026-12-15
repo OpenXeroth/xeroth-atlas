@@ -450,10 +450,12 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     );
     if (d.revise) {
       insist(prior, "Unknown draft", 404);
-      if (path === "submit" && prior.nonce === preview)
-        return { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } };
+      if (prior.nonce === preview)
+        return path === "submit"
+          ? { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } }
+          : { data: { preview, public_fields: fields } };
       insist(
-        prior.status === "revision requested" &&
+        ["revision requested","received"].includes(prior.status) &&
           prior.nonce === d.previous &&
           fields.target.id === JSON.parse(prior.proposal).target.id &&
           (fields.mode === "mission") ===
@@ -479,14 +481,14 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
       const updated = await env.DB.batch([
         sql(
           env,
-          "INSERT OR IGNORE INTO draft_versions SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND nonce=? AND status='revision requested'"+guard,
+          "INSERT OR IGNORE INTO draft_versions SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND nonce=? AND status IN ('revision requested','received')"+guard,
           prior.id,
           a.id,
           d.previous,...grantArgs,
         ),
         sql(
           env,
-          "UPDATE drafts SET nonce=?,proposal=?,status='received',feedback='',contact=? WHERE id=? AND owner=? AND status='revision requested' AND nonce=?"+guard,
+          "UPDATE drafts SET nonce=?,proposal=?,status='received',feedback='',contact=? WHERE id=? AND owner=? AND status IN ('revision requested','received') AND nonce=?"+guard,
           preview,
           canonical(fields),
           d.contact?.slice(0, 320) || prior.contact,
