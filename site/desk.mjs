@@ -86,6 +86,7 @@ import {
 } from "./missions.mjs";
 import {passkeySession} from "./passkeys.mjs";
 import {agentAccount,agentAction,agentGrant,isAgentRequest} from "./agent-keys.mjs";
+import {isReferee} from "./referee-fields.mjs";
 export async function account(req, env) {
   if(isAgentRequest(req)) return agentAccount(req,env);
   const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -99,7 +100,15 @@ export async function account(req, env) {
       )
     : null;
   const signed=user || (!bearer ? await passkeySession(req,env) : null);
-  return missionReader(req, signed, env.MISSION_READER_ACCOUNT);
+  return missionReader(req, signed && await appointedReferee(env,signed), env.MISSION_READER_ACCOUNT);
+}
+// A contributor appointed to a field keeps the contributor role and is also a referee.
+async function appointedReferee(env,signed){
+  const mode=identityMode(env);
+  if(!mode || signed.role!=="contributor" || signed.agentKey) return signed;
+  const appointed=await first(env,"SELECT 1 FROM sqlite_master WHERE name='reviewer_fields'") &&
+    await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND mode=?",signed.id,mode);
+  return appointed ? {...signed,referee:true} : signed;
 }
 const status = {
   origin: "native_atlas",
@@ -782,7 +791,7 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     insist(updated.meta.changes, "This decision is already closed", 409);
     return { data: { status: "withdrawn" } };
   }
-  insist(["editor", "reviewer"].includes(a.role), "Review role required", 403);
+  insist(a.role === "editor" || isReferee(a), "Review role required", 403);
   insist(
     d.proposal_sha === draft.nonce || (a.role === "editor" && d.proposal_sha === undefined),
     "The submitted finding changed; reopen the review",
@@ -794,8 +803,8 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     return recuse(env,draft,a,d.reason);
   }
   if (path === "assess") {
-    insist(a.role !== "reviewer" || draft.owner !== a.id, "Cannot referee your own submission", 403);
-    const retryClosed=a.role==="reviewer" && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
+    insist(!isReferee(a) || draft.owner !== a.id, "Cannot referee your own submission", 403);
+    const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
     insist(
       retryClosed || !["accepted", "closed", "withdrawn"].includes(draft.status),
       "Already closed",
@@ -820,13 +829,13 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
         (d.independence === "yes" && disclosure),
       "State the basis for an independent human assessment",
     );
-    const checkedProof = a.role === "reviewer" && d.verdict === "accept"
+    const checkedProof = isReferee(a) && d.verdict === "accept"
       ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
-    const calculation=a.role==="reviewer" && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
+    const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
     if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
-    const independence = a.role==="reviewer" ? independentReview(JSON.parse(draft.proposal),d) : null;
+    const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
     let comparison=null, opening;
-    if (a.role==="reviewer") {
+    if (isReferee(a)) {
       try {
         opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
       } catch (error) {
@@ -853,14 +862,14 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     }
     const reading=JSON.parse(draft.proposal).reading_gap;
     let readingTest;
-    if (reading && a.role==="reviewer") {
+    if (reading && isReferee(a)) {
       insist(d.reading_gap_sha256===reading.sha256,"Inspect the fixed paper reading and source before submitting",409);
       readingTest={sha256:reading.sha256,observations:words(d.reading_test,"evidence from the figure or definition search",3000),
         prior_search:words(d.reading_prior_search,"earlier reading gaps checked",2000)};
     }
     const claim=JSON.parse(draft.proposal).source_claim;
     let claimTest;
-    if (claim && a.role==="reviewer") {
+    if (claim && isReferee(a)) {
       insist(d.claim_sha256===claim.sha256,"Inspect the same fixed paper claim before sealing your review",409);
       claimTest={sha256:claim.sha256,source_comparison:words(d.claim_comparison,"comparison with the reported source and regime",2400),
         prior_search:words(d.claim_prior_search,"earlier or split claims checked and search outcome",2400)};
@@ -868,44 +877,44 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     const gap=JSON.parse(draft.proposal).gap;
     const resolution=JSON.parse(draft.proposal).gap_resolution;
     let resolutionTest;
-    if (resolution && a.role==="reviewer") {
+    if (resolution && isReferee(a)) {
       insist(d.resolution_sha256===resolution.sha256,"Inspect the exact original gap and proposed resolution",409);
       resolutionTest={sha256:resolution.sha256,observations:words(d.resolution_test,"independent check of what changed since the original decision",3000)};
     }
     let gapCheck;
-    if (gap && a.role==="reviewer") {
+    if (gap && isReferee(a)) {
       insist(d.gap_sha256===gap.sha256,"Inspect the current version of the gap evidence",409);
       gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
     }
-    const codeInput = a.role==="reviewer" ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
-    const missionInput = a.role==="reviewer" ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
+    const codeInput = isReferee(a) ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
+    const missionInput = isReferee(a) ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
     if(d.contributor_reading){
       insist(missionInput?.test.task_type===7 && d.reading_faithful==="yes","Confirm that the selected translation faithfully describes the Lean declaration",409);
       const receipt=await selectedBlindReading(env,draft,a.id,d.contributor_reading,opening.checks.find(c=>c.milestone===missionInput.test.milestone));
       missionInput.test.reference.contributor_reading_sha256=receipt;
     }
     const plan=JSON.parse(draft.proposal).proof_plan;
-    if (plan && a.role==="reviewer") insist(d.plan_sha256===plan.sha256,"Review the exact plan decomposition",409);
+    if (plan && isReferee(a)) insist(d.plan_sha256===plan.sha256,"Review the exact plan decomposition",409);
     const step=JSON.parse(draft.proposal).milestone;
     const rootPlan=step?.pack?.body.plan_root===step?.id && step?.pack?.body.approved_plan;
-    const planUse=rootPlan && a.role==="reviewer" && d.verdict==="accept" ? {
+    const planUse=rootPlan && isReferee(a) && d.verdict==="accept" ? {
       approval:rootPlan,comparison:words(d.plan_use_comparison,"how the proved parent uses the accepted lemmas",2400)} : null;
     const body = canonical({
       ...(checkedProof ? {proof_replay_sha256:checkedProof} : {}),
       ...(planUse ? {plan_use:planUse} : {}),
-      ...(plan && a.role==="reviewer" ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
+      ...(plan && isReferee(a) ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
       ...(codeInput ? {code_review_test:codeInput.test} : {}),
       ...(missionInput ? {mission_review_test:missionInput.test} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).replication ? {replication_test:replicationReview(JSON.parse(draft.proposal).replication,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
-      ...(a.role==="reviewer" && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
-      ...(a.role==="reviewer" && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).replication ? {replication_test:replicationReview(JSON.parse(draft.proposal).replication,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
+      ...(isReferee(a) && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
+      ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
       ...(calculation ? {calculation_sha256:calculation.digest} : {}),
       ...(independence ? {independence} : {}),
       ...(readingTest ? {reading_gap_test:readingTest} : {}),
@@ -919,7 +928,7 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
       basis,
       credit: a.credit,
     });
-    if (a.role === "reviewer") {
+    if (isReferee(a)) {
       await drawRounds(env, draft.id);
       if(retryClosed){
         const key=[draft.id,draft.nonce,a.id];

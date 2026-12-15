@@ -71,7 +71,7 @@ export async function drawRounds(env, draft = null) {
       SELECT a.id FROM desk_accounts a
         JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
         JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=d.field
-        WHERE a.role='reviewer' AND a.disabled=0 AND a.id<>d.owner AND ${noPairHold("d.owner","a.id")}
+        WHERE a.role IN ('contributor','reviewer') AND a.disabled=0 AND a.id<>d.owner AND ${noPairHold("d.owner","a.id")}
         AND ${independentChallengerReview}
         AND NOT EXISTS(SELECT 1 FROM author_exchanges x WHERE x.id=json_extract(d.proposal,'$.author_response.exchange') AND x.recipient=a.id)
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
@@ -117,7 +117,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
   const commitment = await sha(canonical([draft.id, draft.nonce, salt, JSON.parse(body)]));
   const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=referee_assignments.reviewer
     WHERE d.id=referee_assignments.draft AND d.nonce=referee_assignments.revision AND d.owner<>a.id
-    AND d.status IN ('received','screening','review') AND a.role='reviewer' AND a.disabled=0)`;
+    AND d.status IN ('received','screening','review') AND a.role IN ('contributor','reviewer') AND a.disabled=0)`;
   if(source)await prepareReadingCredits(env);
   if(codeReview)await prepareServiceCredits(env,codeStore);
   if(missionReview)await prepareServiceCredits(env,missionStore);

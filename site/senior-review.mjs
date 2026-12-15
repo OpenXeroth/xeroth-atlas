@@ -32,7 +32,7 @@ export async function appointSenior(env, appointment) {
   await sql(env,recusals).run();
   await sql(env,`INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,a.id,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
-    FROM drafts d JOIN desk_accounts a ON a.id=? AND a.role='reviewer' AND a.disabled=0
+    FROM drafts d JOIN desk_accounts a ON a.id=? AND a.role IN ('contributor','reviewer') AND a.disabled=0
     JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
     JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=?
     WHERE d.id=? AND d.nonce=? AND d.status='review' AND d.owner<>a.id AND a.id<>? AND ${noPairHold('d.owner','a.id')}
@@ -66,7 +66,7 @@ export async function adjudicate(env,draft,account,fields,verdict) {
   const results=await env.DB.batch([
     sql(env,`UPDATE senior_reviews SET body=?,salt=?,commitment=? WHERE draft=? AND revision=? AND reviewer=? AND body IS NULL
       AND EXISTS(SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=senior_reviews.reviewer WHERE d.id=senior_reviews.draft
-        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role='reviewer' AND a.disabled=0 AND d.owner<>a.id)
+        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role IN ('contributor','reviewer') AND a.disabled=0 AND d.owner<>a.id)
       AND NOT (${suspendedSeat("senior_reviews")})`,body,salt,commitment,...key),
     sql(env,`INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
       SELECT commitment,draft,reviewer,revision,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment=?

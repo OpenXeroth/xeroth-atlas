@@ -1,20 +1,28 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {DatabaseSync} from "node:sqlite";
-import {gradeItem,qualification} from "./referee-qualification.mjs";
+import {qualification} from "./referee-qualification.mjs";
 import {refereeIdentity} from "./referee-identity.mjs";
 import {drawRounds,prepareRounds,sealReview} from "./referee-round.mjs";
 import {adjudicate,appointSenior} from "./senior-review.mjs";
 import {enableScienceDecisions,settleScienceDecisions} from "./science-decision.mjs";
 import {broadField,broadFields,broadSQL} from "./referee-fields.mjs";
-import written from "./referee-qualification-items.json" with {type:"json"};
+import {account as signedIn} from "./desk.mjs";
+import {sha} from "./record.mjs";
+import {isReferee} from "./referee-fields.mjs";
 
 const origin="https://preview.example";
 const label="Machine learning — representation alignment";   // a mission label that is not the broad field
+// The real items are private and arrive from the staging bucket. This small bank has the same shape.
+const faults=["misquotation","weakened statement","hard-coded answer","wrong arithmetic"];
+const bank=Object.fromEntries(["Statistics","Machine learning theory"].map(field=>[field,Array.from({length:10},(_,i)=>({
+  mission:"urn:xeroth-atlas:question:"+i,revision:"a".repeat(64),source:"https://example.test/source/"+i,
+  passage:"Passage "+i+" of "+field,work:"Work "+i,verdict:i<4?"reject":"accept",...(i<4?{fault:faults[i]}:{})}))]));
+const staging=items=>({get:async key=>key==="referee-qualification/items.json" ? {json:async()=>items} : null});
 
 function fixture(){
   const db=new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE desk_accounts(id TEXT PRIMARY KEY,credit TEXT,role TEXT,disabled INTEGER DEFAULT 0);
+  db.exec(`CREATE TABLE desk_accounts(id TEXT PRIMARY KEY,credit TEXT,role TEXT,key_hash TEXT,disabled INTEGER DEFAULT 0);
     CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback);
     CREATE TABLE assessments(id TEXT PRIMARY KEY,draft,reviewer,proposal_sha,body);
     CREATE TABLE revisions(id,revision,body); CREATE TABLE publications(id TEXT PRIMARY KEY);`);
@@ -25,7 +33,7 @@ function fixture(){
   });
   const DB={prepare:q=>({bind:(...args)=>statement(q,args)}),
     async batch(statements){db.exec("BEGIN");try{const out=[];for(const s of statements)out.push(await s.all());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}}};
-  const env={DB,NATIVE_ORIGIN:origin,STRIPE_IDENTITY_KEY:"fixture",STRIPE_REFEREE_PRICE:"price_test",STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture"};
+  const env={DB,NATIVE_ORIGIN:origin,STRIPE_IDENTITY_KEY:"fixture",STRIPE_REFEREE_PRICE:"price_test",STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture",STAGING:staging(bank)};
   // Stripe in test mode: the fee is paid and the document and selfie check passes.
   let actor,attempt;
   const stripe=async(url,options)=>{
@@ -38,6 +46,12 @@ function fixture(){
   };
   const people=new Map();
   const researcher=(id)=>{db.prepare("INSERT INTO desk_accounts(id,credit,role) VALUES(?,?,'contributor')").run(id,id);people.set(id,{id,role:"contributor"});return people.get(id);};
+  // The account as the desk loads it from a sign-in key.
+  const signIn=async id=>{
+    const key=(id.length.toString(16)+"0".repeat(64)).slice(0,64);
+    db.prepare("UPDATE desk_accounts SET key_hash=? WHERE id=?").run(await sha(key),id);
+    return signedIn(new Request(origin+"/",{headers:{authorization:"Bearer "+key}}),env);
+  };
   const verify=async account=>{
     const response=await refereeIdentity(new Request(origin+"/review-desk/identity",{method:"POST",headers:{origin}}),env,account,stripe);
     assert.equal(response.status,303);
@@ -53,18 +67,14 @@ function fixture(){
     if(row?.score!=null||!row){await ask(account,"POST",{field,previous:row?.id||""});row=attempt_(account.id);}
     const items=JSON.parse(row.items);
     const answers={field,attempt:row.id};
-    items.forEach((item,i)=>{
-      if(written[field]){answers["verdict"+i]=i<wrong ? (item.verdict==="accept"?"reject":"accept") : item.verdict;return;}
-      const graded=gradeItem(item);
-      answers["min"+i]=graded.min+(i<wrong?1:0);answers["max"+i]=graded.max;answers["compatible"+i]=graded.compatible;
-    });
+    items.forEach((item,i)=>{answers["verdict"+i]=i<wrong ? (item.verdict==="accept"?"reject":"accept") : item.verdict;});
     return {html:await (await ask(account,"POST",answers)).text(),answers};
   };
-  return {db,env,researcher,verify,ask,sit,stripe};
+  return {db,env,researcher,verify,ask,sit,stripe,signIn};
 }
 
 test("a new researcher pays, passes identity, qualifies and is appointed referee without an operator call",async()=>{
-  const {db,researcher,verify,ask,sit}=fixture();
+  const {db,researcher,verify,ask,sit,signIn}=fixture();
   const ana=researcher("ana"),late=researcher("late"),dan=researcher("dan");
   // Not verified yet: no assessment can be started.
   assert.match(await (await ask(late,"POST",{field:"Machine learning theory",previous:""})).text(),/Verify your identity/);
@@ -84,12 +94,16 @@ test("a new researcher pays, passes identity, qualifies and is appointed referee
   assert.match(second.html,/Passed with 9\/10/);
   assert.match(second.html,/appointed as a referee in Machine learning theory/);
   assert.deepEqual(db.prepare("SELECT reviewer,field,mode FROM reviewer_fields").all().map(r=>({...r})),[{reviewer:"ana",field:"Machine learning theory",mode:"test"}]);
-  assert.equal(db.prepare("SELECT role FROM desk_accounts WHERE id='ana'").get().role,"reviewer");
-  assert.match(db.prepare("SELECT reason FROM native_role_decisions WHERE account='ana'").get().reason,/Machine learning theory/);
+  assert.match(db.prepare("SELECT standing FROM reviewer_fields WHERE reviewer='ana'").get().standing,/receipt [0-9a-f]{64}/);
+  // The appointment does not change the account's role. It is still a contributor and is also a referee.
+  assert.equal(db.prepare("SELECT role FROM desk_accounts WHERE id='ana'").get().role,"contributor");
+  const loaded=await signIn("ana");
+  assert.equal(loaded.role,"contributor");assert.ok(isReferee(loaded));
+  assert.ok(!isReferee(await signIn("late")));
   // The same answers sent again change nothing.
   await ask(ana,"POST",second.answers);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reviewer_fields").get().n,1);
-  // Statistics is qualified on generated pooled-count tables.
+  // Each broad field is qualified on its own items.
   await verify(dan);
   assert.match((await sit(dan,"Statistics")).html,/Passed with 10\/10/);
   assert.equal(db.prepare("SELECT field FROM reviewer_fields WHERE reviewer='dan'").get().field,"Statistics");
@@ -158,19 +172,19 @@ test("every mission label maps to one of at most six broad fields and unknown la
     assert.equal(db.prepare("SELECT "+broadSQL("?")+" AS f").get(text).f,broadField(text));
 });
 
-test("each broad field with open missions has ten written items, three or more with a planted fault",()=>{
-  assert.deepEqual(Object.keys(written).sort(),broadFields.filter(f=>f!=="Statistics").sort());
-  for(const [field,items] of Object.entries(written)){
-    assert.equal(items.length,10,field);
-    const faults=items.filter(i=>i.fault);
-    assert.ok(faults.length>=3,field);
-    assert.ok(faults.every(i=>i.verdict==="reject"),"a planted fault must be rejected");
-    assert.ok(items.some(i=>i.verdict==="accept"),"some items are sound");
-    for(const item of items){
-      assert.match(item.mission,/^urn:xeroth-atlas:question:/);
-      assert.match(item.revision,/^[0-9a-f]{64}$/);
-      assert.match(item.source,/^https:\/\//);
-      assert.ok(item.passage && item.work);
-    }
-  }
+test("the private items are read from staging, and a missing or malformed file closes the qualification",async()=>{
+  const {env,researcher,verify,ask}=fixture();
+  const ana=researcher("ana");await verify(ana);
+  const get="field=Statistics";
+  env.STAGING=staging(null);env.STAGING.get=async()=>null;
+  await assert.rejects(ask(ana,"GET",get),{status:503});
+  env.STAGING=staging({"Statistics":bank.Statistics.slice(1)});
+  await assert.rejects(ask(ana,"GET",get),{status:503});
+  env.STAGING=staging({"Statistics":bank.Statistics.map(({fault,...item})=>item)});
+  await assert.rejects(ask(ana,"GET",get),{status:503},"a set with no planted faults is refused");
+  env.STAGING=staging({"Geometry":bank.Statistics});
+  await assert.rejects(ask(ana,"GET",get),{status:503});
+  env.STAGING=staging({"Statistics":bank.Statistics});
+  assert.match(await (await ask(ana,"GET",get)).text(),/Start assessment/);
+  await assert.rejects(ask(ana,"GET","field=Machine learning theory"),{status:404},"a field the file does not cover");
 });

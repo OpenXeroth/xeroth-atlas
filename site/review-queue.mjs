@@ -1,6 +1,7 @@
 import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { all, first, insist } from "./record.mjs";
+import {isReferee} from "./referee-fields.mjs";
 
 const open = ["received", "screening", "review"];
 
@@ -20,7 +21,7 @@ export function missionReader(req, account, id) {
 }
 
 export async function reviewPage(env, account, desk = false, after = "", limit = desk ? 24 : 50) {
-  const role = account?.role;
+  const role = isReferee(account) ? "reviewer" : account?.role;
   const editor = role === "editor";
   const machine = role === "mission_reader";
   insist(editor || role === "reviewer" || (machine && !desk), "Reviewer account required", 403);

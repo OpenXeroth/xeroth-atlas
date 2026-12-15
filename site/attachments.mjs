@@ -4,6 +4,7 @@ import { missionEvidence } from "./review-queue.mjs";
 import { allowedText } from "./import-publication.mjs";
 import { sha, bytes, insist, first } from "./record.mjs";
 import { immutable } from "./publication.mjs";
+import {isReferee} from "./referee-fields.mjs";
 export async function attachments(d) {
   const result = [];
   for (const k of Object.keys(d).filter((k) =>
@@ -85,7 +86,7 @@ export async function privateFile(env, a, id, h) {
   insist(
     a && d &&
       (a.id === d.owner || a.role === "editor" ||
-        (a.role === "reviewer" && ["received","screening","review"].includes(d.status) && await assigned(env,id,d.nonce,a.id)) ||
+        (isReferee(a) && ["received","screening","review"].includes(d.status) && await assigned(env,id,d.nonce,a.id)) ||
         (a.role === "mission_reader" && missionEvidence({ status: d.status, proposal }))) &&
       proposal.artifacts?.some((x) => x.sha256 === h),
     "Unknown draft file",

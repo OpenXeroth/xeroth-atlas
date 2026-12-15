@@ -36,3 +36,8 @@ const quote = text => "'" + text.replaceAll("'", "''") + "'";
 const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THEN " + quote(broad)).join(" ");
 export const broadSQL = expression =>
   `(SELECT CASE lower(x) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;
+
+// A referee is an account appointed in a broad field. The account keeps its own role, so a
+// researcher who qualifies can still do everything a contributor can. The account loader
+// sets `referee` for an appointed contributor.
+export const isReferee = account => account?.role === "reviewer" || account?.referee === true;

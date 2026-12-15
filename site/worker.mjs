@@ -145,6 +145,7 @@ import {
   prerequisiteChecks,
   showRecord,
 } from "./views.mjs";
+import {isReferee} from "./referee-fields.mjs";
 function codeAssessmentFields(d) {
   const file=d.proposal.printed_number.file;
   return link("/api/v1/task-packs/calculation-review","Read the code referee instructions")+" · "+
@@ -1646,7 +1647,7 @@ async function site(req, env, ctx) {
           "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
-    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify as a referee") + "</p>");
+    if (a.role === "contributor" && !a.referee) return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify as a referee") + "</p>");
     const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
     const questionPage =
       a.role === "editor"
@@ -1678,10 +1679,10 @@ async function site(req, env, ctx) {
     const fidelityPack=await missionReviewPack(7);
     return page(
       "Review desk",
-      heading("Review desk") + (a.role==="reviewer" ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
+      heading("Review desk") + (isReferee(a) ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
         (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
         link("/review-desk/qualification","Qualify as a referee") +
-        (a.role === "reviewer" && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
+        (isReferee(a) && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
           .map(
             (d) =>
@@ -1714,72 +1715,72 @@ async function site(req, env, ctx) {
                   ),
                 )
                 .join(" · ") +
-              (a.role === "reviewer" && !d.assessment
+              (isReferee(a) && !d.assessment
                 ? form("recuse", hidden("draft", d.id) + hidden("proposal_sha", d.nonce) +
                     field("reason", "Private reason for stepping aside", true), "Decline this review")
                 : "") +
-              (a.role==="reviewer" && d.proposal.prior_work?.review_method && !d.assessment ? form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query") : "")+
-              (a.role === "reviewer" && d.assessment
+              (isReferee(a) && d.proposal.prior_work?.review_method && !d.assessment ? form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query") : "")+
+              (isReferee(a) && d.assessment
                 ? "<p>Your assessment is final for this revision.</p>"
                 : form(
                     "assess",
                     hidden("draft", d.id) +
                       hidden("proposal_sha", d.nonce) +
-                      (a.role==="reviewer" && d.proposal.prior_work ? hidden("search_sha256",d.proposal.prior_work.sha256)+d.proposal.prior_work.queries.map(q=>link("/prior-work?"+new URLSearchParams({q:q.query,checkpoint:q.checkpoint}),q.query)).join(" · ")+
+                      (isReferee(a) && d.proposal.prior_work ? hidden("search_sha256",d.proposal.prior_work.sha256)+d.proposal.prior_work.queries.map(q=>link("/prior-work?"+new URLSearchParams({q:q.query,checkpoint:q.checkpoint}),q.query)).join(" · ")+
                         (d.proposal.prior_work.review_method ? field("search_replay","Receipt from your assigned rerun") : "")+
                         field("search_assessment","Assess the coverage of the rerun searches and any omitted work",true) : "")+
-                      (a.role==="reviewer" && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
-                      (a.role==="reviewer" && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
+                      (isReferee(a) && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
+                      (isReferee(a) && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
                       (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
-                      (a.role==="reviewer" && d.proposal.author_response ? hidden("response_sha256",d.proposal.author_response.sha256)+dl(d.proposal.author_response)+
+                      (isReferee(a) && d.proposal.author_response ? hidden("response_sha256",d.proposal.author_response.sha256)+dl(d.proposal.author_response)+
                         field("response_comparison","Check the wording, author’s recorded role and release permission",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.metadata_correction ? hidden("metadata_sha256",d.proposal.metadata_correction.sha256)+
+                      (isReferee(a) && d.proposal.metadata_correction ? hidden("metadata_sha256",d.proposal.metadata_correction.sha256)+
                         dl({field:d.proposal.metadata_correction.field,before:d.proposal.metadata_correction.before,proposed:d.proposal.metadata_correction.value})+
                         field("metadata_comparison","Compare the current value and the proposed correction",true,"",false)+field("metadata_source_check","Identify the primary source evidence you checked",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
+                      (isReferee(a) && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
                         field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
                         field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.scientific_challenge ? dl(d.proposal.scientific_challenge)+hidden("challenge_sha256",d.proposal.scientific_challenge.sha256)+field("challenge_review","Independently check the effect on the original conclusion",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+link("/api/v1/task-packs/error-review","Read the independent error referee instructions (task 19)") +
+                      (isReferee(a) && d.proposal.scientific_challenge ? dl(d.proposal.scientific_challenge)+hidden("challenge_sha256",d.proposal.scientific_challenge.sha256)+field("challenge_review","Independently check the effect on the original conclusion",true,"",false) : "")+
+                      (isReferee(a) && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+link("/api/v1/task-packs/error-review","Read the independent error referee instructions (task 19)") +
                         '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
                         field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
-                      (a.role==="reviewer" && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>A completed reading review can earn its own certificate whether you accept or reject. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
-                      (a.role==="reviewer" && d.proposal.milestone?.pack?.body.approved_plan && d.proposal.milestone.pack.body.plan_root===d.proposal.milestone.id ? field("plan_use_comparison","Trace the completed proof through the accepted lemmas, including the inference where each is used",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.proof_plan ? hidden("plan_sha256",d.proposal.proof_plan.sha256)+pre(d.proposal.proof_plan.steps)+field("plan_comparison","Check how each lemma contributes to the fixed target",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+
-                      (a.role==="reviewer" && d.proposal.measurement ? measurementReviewForm(d.proposal.measurement) : "")+
-                      (a.role==="reviewer" && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
+                      (isReferee(a) && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>A completed reading review can earn its own certificate whether you accept or reject. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
+                      (isReferee(a) && d.proposal.milestone?.pack?.body.approved_plan && d.proposal.milestone.pack.body.plan_root===d.proposal.milestone.id ? field("plan_use_comparison","Trace the completed proof through the accepted lemmas, including the inference where each is used",true,"",false) : "")+
+                      (isReferee(a) && d.proposal.proof_plan ? hidden("plan_sha256",d.proposal.proof_plan.sha256)+pre(d.proposal.proof_plan.steps)+field("plan_comparison","Check how each lemma contributes to the fixed target",true,"",false) : "")+
+                      (isReferee(a) && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+
+                      (isReferee(a) && d.proposal.measurement ? measurementReviewForm(d.proposal.measurement) : "")+
+                      (isReferee(a) && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
                         field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+
                         field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
-                      (a.role==="reviewer" && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
-                      (a.role==="reviewer" && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
-                      (a.role==="reviewer" && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
+                      (isReferee(a) && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
+                      (isReferee(a) && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
+                      (isReferee(a) && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
+                      (isReferee(a) && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
+                      (isReferee(a) && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
                         field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+
                         field("reading_prior_search","Which earlier reports did you check for the same gap?",true) : "")+
-                      (a.role==="reviewer" && d.proposal.source_claim ? hidden("claim_sha256",d.proposal.source_claim.sha256)+
+                      (isReferee(a) && d.proposal.source_claim ? hidden("claim_sha256",d.proposal.source_claim.sha256)+
                         field("claim_comparison","Compare the single claim, conditions, units, definitions and regime against the source.",true)+
                         field("claim_prior_search","List earlier records checked. Does the claim repeat or split a previous assertion?",true) : "")+
-                      (a.role==="reviewer" && d.proposal.gap_resolution ?
+                      (isReferee(a) && d.proposal.gap_resolution ?
                         hidden("resolution_sha256",d.proposal.gap_resolution.sha256)+field("resolution_test",
                         "Check both revisions. Did this completion use new material, or was the original task already possible?",true) : "")+
-                      (a.role==="reviewer" && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
+                      (isReferee(a) && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
                         field("gap_test","Record the result of your test. "+d.proposal.gap.review_test,true) : "")+
-                      (a.role==="reviewer" && needsComparison(d.proof_opening)
+                      (isReferee(a) && needsComparison(d.proof_opening)
                         ? hidden("readback_sha256",d.proof_opening_sha)+(d.proposal.target_disproof && d.proof_opening[0]?.worked_conclusion?.status==="refuted_at_input" ? '<label><input type="checkbox" name="counterexample_sha256" value="'+esc(d.proof_opening[0].worked_conclusion.receipt.solution_sha256)+'"> I compared this exact counterexample, including every assumption, with the registered statement and its source.</label>' : "")+fidelityFields(d,fidelityPack)+(d.proof_opening.some(c=>c.prior_search) ?
                           '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+(d.proof_opening.some(c=>c.fidelity_sha256)
                           ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
                         : "") +
-                      (a.role === "reviewer" ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
+                      (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
                       field("reason", "Assessment", true) +
                       field("inspected", "Evidence inspected", true) +
-                      (a.role==="reviewer" ?
+                      (isReferee(a) ?
                         '<label>Review basis<select name=basis required><option value="">Choose your method</option><option value=independent_person>Independent review without a model</option><option value=second_model>Independent review with a model</option></select></label>'+
                         field("reviewer_models","Models used for this review (one identifier per line)",true,"",false) :
                         '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>')+
                       '<label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>' ,
-                    d.round?.senior_assignment ? "Resolve the disputed review" : a.role === "reviewer" ? "Submit final assessment for this revision" : "Retain assessment",
+                    d.round?.senior_assignment ? "Resolve the disputed review" : isReferee(a) ? "Submit final assessment for this revision" : "Retain assessment",
                   )) +
               (a.role === "editor"
                 ? form(

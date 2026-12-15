@@ -5,7 +5,7 @@ import {publish} from "./publication.mjs";
 import {identityMode,prepareCertificates} from "./contribution-certificates.mjs";
 import {prepareRounds} from "./referee-round.mjs";
 import {noPairHold} from "./referee-draws.mjs";
-import {broadSQL} from "./referee-fields.mjs";
+import {broadSQL,isReferee} from "./referee-fields.mjs";
 
 export const auditPack=async()=>({body:pack,sha256:await sha(canonical(pack))});
 const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"unreviewed",novelty:"not_assessed"};
@@ -27,7 +27,7 @@ async function prepare(env){
     }
   }
 }
-function reviewer(a){insist(a?.role==="reviewer" && !a.agentTarget,"Sign in as a qualified field referee",403);}
+function reviewer(a){insist(isReferee(a) && !a.agentTarget,"Sign in as a qualified field referee",403);}
 const subject=`SELECT b.id,b.subject,b.checkpoint,b.pool,b.eligible,b.position,b.opened,b.report,b.digest,b.submitted,b.publication,
   c.draft,c.field,c.mode,c.record,c.revision,a.credit FROM random_audits b
   JOIN contribution_certificates c ON c.contribution=b.subject JOIN desk_accounts a ON a.id=b.auditor`;

@@ -1,4 +1,5 @@
 import { insist, sql, words } from "./record.mjs";
+import {isReferee} from "./referee-fields.mjs";
 
 export const recusals = `CREATE TABLE IF NOT EXISTS review_recusals(
   draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
@@ -10,12 +11,12 @@ export const recusals = `CREATE TABLE IF NOT EXISTS review_recusals(
 // Both withdrawal and release of the seat are conditional on the same open,
 // unsealed assignment. A racing report either seals first or loses the seat.
 export async function recuse(env, draft, account, reason) {
-  insist(account.role === "reviewer", "Reviewer account required", 403);
+  insist(isReferee(account), "Reviewer account required", 403);
   const disclosure = words(reason, "private reason for recusal", 1500);
   const key = [draft.id, draft.nonce, account.id];
   const current = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=?
     WHERE d.id=? AND d.nonce=? AND d.status IN ('received','screening','review')
-    AND a.role='reviewer' AND a.disabled=0)`;
+    AND a.role IN ('contributor','reviewer') AND a.disabled=0)`;
   const changed = await env.DB.batch([
     ...[["referee_assignments","CAST(seat AS TEXT)"],["senior_reviews","'senior'"]].map(([table,seat]) =>
       sql(env,`INSERT INTO review_recusals(draft,revision,reviewer,reason,seat,assigned_at)

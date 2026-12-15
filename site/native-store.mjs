@@ -3,7 +3,6 @@ import errorImpactsSQL from "./.generated/error-impacts.json" with {type:"json"}
 import { immutable } from "./publication.mjs";
 import { registerControl } from "./review-controls.mjs";
 import {appointMaintainer} from "./maintainer-credit.mjs";
-import { roleDecisions } from "./contribution-certificates.mjs";
 import { appointSenior } from "./senior-review.mjs";
 import { DurableObject } from "cloudflare:workers";
 import { canonical, sha, insist } from "./record.mjs";
@@ -66,7 +65,9 @@ export class AtlasWriter extends DurableObject {
   appoint(account, role, reason) {
     const db = this.ctx.storage.sql;
     return this.ctx.storage.transactionSync(() => {
-      db.exec(roleDecisions);
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS native_role_decisions(id INTEGER PRIMARY KEY,account TEXT NOT NULL REFERENCES desk_accounts,role TEXT NOT NULL,reason TEXT NOT NULL,appointed_at TEXT NOT NULL)",
+      );
       const changed = db
         .exec(
           "UPDATE desk_accounts SET role=? WHERE id=? AND disabled=0 RETURNING id,credit,role",
