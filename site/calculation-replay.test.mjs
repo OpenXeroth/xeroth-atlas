@@ -104,3 +104,10 @@ test("the reference values given to the assistant pass the replay and a changed 
   const off=JSON.stringify(declared.cases.map((c,i)=>c.expected.map(x=>Number(x)+(i?0:1e-6))));
   assert.equal((await compareReplay(spec,await row(off))).outcome,"differs");
 });
+
+test("a submission stored with the old circle replay cannot be accepted until it is revised",async()=>{
+  const legacy={milestone:{id:"m1",evidence_kind:"calculation"},target:{id:circle.id,revision:circle.revision},
+    artifacts:[{purpose:"calculation",sha256:"a".repeat(64)}],circle_replay:{version:1,source_sha256:"a".repeat(64),driver_sha256:"b".repeat(64)}};
+  await assert.rejects(requiredCalculation({},{id:"d",nonce:"c".repeat(64)},legacy),
+    e=>e.status===409 && e.code==="replay_superseded" && /Revise the submission/.test(e.message));
+});

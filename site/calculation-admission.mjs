@@ -2,7 +2,7 @@ import {compareReplay} from "./calculation-replay.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {experimentObservation} from "./preregistered-experiment.mjs";
 import {comparePrintedOutput} from "./printed-number.mjs";
-import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
+import {Failure,canonical,first,hex,insist,sha,sql} from "./record.mjs";
 
 const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL, body TEXT NOT NULL,
@@ -71,6 +71,8 @@ export async function calculationReplayResult(env,draft){
 }
 
 export async function requiredCalculation(env,draft,proposal) {
+  // Drafts stored before replays became declarations were never replayed under the current rules.
+  if(proposal.circle_replay)throw new Failure(409,"This submission was stored before the current input replay. Revise the submission so it is checked under the current replay.",{code:"replay_superseded",field:"calculation_replay",limit:null});
   if(!needsCalculation(proposal)) return null;
   const files=filesOf(proposal);
   insist(files.length>0,"Attach the calculation source before accepting a calculation milestone",409);
