@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { parseSanctions, refreshSanctionsIfDue } from "./finance/screening.mjs";
-import { birthDate, prepareClaims } from "./certificate-claim.mjs";
+import { parseSanctions, refreshOfac, refreshSanctionsIfDue } from "./finance/screening.mjs";
+import { birthDate, claimStatuses, prepareClaims } from "./certificate-claim.mjs";
 import territoryPolicy from "./certificate-territory-policy.json" with {type:"json"};
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -84,6 +84,43 @@ test("claims from the listed territories are refused, and missing data keeps a c
   assert.equal((await screen(env,{...claim,residence:"IR"})).result.territory,"territory_hold");
   assert.equal((await screenCertificate(env,claim,{policy,now:Date.UTC(2040,0,1)})).clear,true,"the policy has no expiry");
   assert.equal((await screenCertificate(env,claim,{policy:null,now})).clear,false);
+});
+
+test("a claim whose list is unavailable tells the operator once which list is missing, and the page can say Atlas is the one waiting",async()=>{
+  const {env}=await staged();
+  const db=new DatabaseSync(":memory:",{enableForeignKeyConstraints:false});
+  env.DB={
+    prepare(query){return {bind(...args){const st=()=>db.prepare(query);return {
+      first:()=>st().get(...args),all:()=>({results:st().all(...args)}),
+      run:()=>({results:st().all(...args),meta:{changes:db.prepare("SELECT changes() n").get().n}})};}};},
+    batch(statements){return statements.map(s=>s.run());},
+  };
+  await prepareClaims(env);
+  db.prepare(`INSERT INTO certificate_claims(id,contribution,account,manifest,origin,chain,contract,wallet,
+    terms_hash,legal_name,date_of_birth,residence,network_country,deadline,status) VALUES('w','w','a','m','https://example.test',84532,'c',?,'t','Controlled Test','1970-04-03','GB','GB',unixepoch()+3600,'awaiting_screening')`).run(clean);
+  const sent=[], send=async(_env,subject,body)=>{sent.push({subject,body});};
+  const objects=env.STAGING;
+  env.STAGING={head:objects.head,get:async k=>k.includes("ofac")?null:objects.get(k),put:objects.put};
+  assert.equal((await recheckClaim(env,"w",{send})).status,"awaiting_screening");
+  assert.equal(sent.length,1);
+  assert.match(sent[0].subject,/Screening list missing/);
+  assert.match(sent[0].body,/OFAC digital currency address list/);
+  assert.doesNotMatch(sent[0].body,/UK Sanctions List \(name/);
+  assert.ok((await claimStatuses(env,{id:"a"})).get("w").waiting_on_atlas);
+  await recheckClaim(env,"w",{send});
+  assert.equal(sent.length,1,"the operator is told once per claim");
+  assert.equal(JSON.parse(db.prepare("SELECT receipt FROM certificate_screenings ORDER BY seq DESC").get().receipt).missing_list_notified,true);
+  env.STAGING=objects;
+  assert.equal((await recheckClaim(env,"w",{send})).status,"ready_to_mint");
+  assert.equal((await claimStatuses(env,{id:"a"})).get("w").waiting_on_atlas,false);
+  assert.equal(sent.length,1,"nothing more is sent once the list is back");
+});
+
+test("a list download names itself to the server and a refusal says which server and status",async()=>{
+  const seen=[];
+  const refused=async(url,init)=>{seen.push(init.headers);return new Response("slow down",{status:429});};
+  await assert.rejects(refreshOfac({STAGING:{}},refused),/HTTP 429 from sanctionslistservice\.ofac\.treas\.gov/);
+  assert.match(seen[0]["user-agent"],/^Xeroth-Atlas/);
 });
 
 test("the committed policy refuses Xeroth's listed territories, never expires, and cites a source for each", async() => {

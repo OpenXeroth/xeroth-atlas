@@ -739,6 +739,7 @@ async function site(req, env, ctx) {
         const claim=claims.get(r.contribution);
         const open=!r.proof_award_hold && ((r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
           (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453"));
+        const lapsed=claim && ["prepared","awaiting_screening","ready_to_mint"].includes(claim.status) && claim.deadline*1000<=Date.now();
         const fields=hidden("contribution",r.contribution);
         return "<section><h2>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,r.title || "Read the accepted contribution")+"</h2>"+
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
@@ -747,8 +748,9 @@ async function site(req, env, ctx) {
           (transactions.get(r.contribution)||[]).map(tx=>"<p>"+link(explorerTx(tx.chain,tx.tx_hash),
             (tx.role==="recorder"?"Acceptance record":"Certificate claim")+" · "+tx.status)+"</p>").join("")+
           (env.ownerRehearsalScreening===true?"<p>Owner test screening uses synthetic names. Atlas Test Contributor clears the test. Atlas Test Hold places the claim on hold.</p>":"")+
-          (claim ? dl({claim:claim.status.replaceAll("_"," "),wallet:claim.wallet,expires:new Date(claim.deadline*1000).toISOString()}) : "")+
-          (open && (!claim || claim.status==="prepared" || (["awaiting_screening","ready_to_mint"].includes(claim.status) && claim.deadline*1000<=Date.now()))
+          (claim ? dl({claim:lapsed?"expired":claim.status.replaceAll("_"," "),wallet:claim.wallet,expires:new Date(claim.deadline*1000).toISOString()}) : "")+
+          (claim?.waiting_on_atlas && !lapsed ? "<p>Screening is waiting on Atlas, not on you. A sanctions list Atlas must keep up to date is unavailable. That is Atlas's to fix, and you need not do anything. Use Check screening status later.</p>" : "")+
+          (open && (!claim || claim.status==="prepared" || lapsed)
             ? '<form data-certificate-claim="prepare" method="post" action="/actions/certificate-prepare">'+fields+
               '<label>Legal name<input name="legal_name" required maxlength="200" autocomplete="name"></label>'+
               '<label>Date of birth (kept private, used only for sanctions screening)<input name="date_of_birth" type="date" required autocomplete="bday"></label>'+
@@ -756,10 +758,10 @@ async function site(req, env, ctx) {
               '<label>Residence region code, if applicable<input name="region" maxlength="12"></label>'+
               '<label><input type="checkbox" name="terms" value="yes" required> '+esc(claimTerms)+'</label>'+
               '<button>Connect wallet and sign claim</button><output role="status"></output></form>' : "")+
-          (open && claim?.status==="awaiting_screening" && claim.deadline*1000>Date.now() ?
+          (open && claim?.status==="awaiting_screening" && !lapsed ?
             '<form data-certificate-claim="screen" method="post" action="/actions/certificate-screen">'+fields+hidden("id",claim.id)+
             '<button>Check screening status</button><output role="status"></output></form>' : "")+
-          (open && claim && ["prepared","awaiting_screening","ready_to_mint"].includes(claim.status) ?
+          (open && claim && !lapsed && ["prepared","awaiting_screening","ready_to_mint"].includes(claim.status) ?
             '<form data-certificate-claim="cancel" method="post" action="/actions/certificate-cancel">'+fields+hidden("id",claim.id)+
             '<button>Cancel claim request</button><output role="status"></output></form>' : "")+
           (r.proof_award_hold ? "<p>This proof predates target qualification. Its original scientific decision is preserved. Certificate claims are on hold.</p>" : !open ? "<p>Claims on this network are closed. Your entitlement is recorded.</p>" : "")+"</section>";

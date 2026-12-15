@@ -51,8 +51,25 @@ test("An experiment records contrary predictions and rejects missing, early and 
   assert.equal((await requiredCalculation(env,draft,f)).receipt.experiment.outcome,"prediction_contradicted");
   db.prepare("DELETE FROM milestone_calculation_receipts").run();
   await receiveCalculation(env,{...msg,results:[await row("0.90")]});
-  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409,code:"experiment_runs_missing",field:"verdict"});
   assert.match((await technicalReturn(env,draft)).reason,/failed/);
+  db.close();
+});
+
+test("A printed number that Atlas's rerun did not reproduce is refused with its own code",async()=>{
+  const db=new DatabaseSync(":memory:");
+  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)})})}};
+  db.exec("CREATE TABLE drafts(id PRIMARY KEY,nonce,status,proposal)");
+  const file="a".repeat(64), draft={id:"p",nonce:"c".repeat(64)};
+  const f={milestone:{id:"m1",evidence_kind:"calculation"},target:{id:"t",revision:"b".repeat(64)},artifacts:[{purpose:"calculation",sha256:file}],printed_number:{file}};
+  db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(draft.id,draft.nonce,JSON.stringify(f));
+  const receipt=outcome=>JSON.stringify({checks:[{file,status:"succeeded",exit:0}],revision:draft.nonce,milestone:"m1",target:f.target,comparison:{outcome}});
+  db.exec("CREATE TABLE milestone_calculation_receipts(draft,revision,body,digest,excerpts,PRIMARY KEY(draft,revision))");
+  const store=async body=>{db.prepare("DELETE FROM milestone_calculation_receipts").run();db.prepare("INSERT INTO milestone_calculation_receipts VALUES(?,?,?,?,'{}')").run(draft.id,draft.nonce,body,await sha(body));};
+  await store(receipt("differs"));
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409,code:"printed_number_mismatch",field:"verdict"});
+  await store(receipt("matches"));
+  assert.equal((await requiredCalculation(env,draft,f)).receipt.comparison.outcome,"matches");
   db.close();
 });
 
