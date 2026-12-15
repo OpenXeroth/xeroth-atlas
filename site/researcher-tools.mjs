@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {query} from "./api.mjs";
 import {assistedInput,attachmentLimits,fieldLimits,milestoneConsent} from "./assisted-milestone.mjs";
-import {circleTask,isCircleCalculation} from "./circle-replay.mjs";
+import {calculationInterface} from "./calculation-replay.mjs";
 import {claimStatuses} from "./certificate-claim.mjs";
 import {myCertificates} from "./contribution-certificates.mjs";
 import {action} from "./desk.mjs";
@@ -56,13 +56,11 @@ async function taskText(env,{record,revision,milestone}){
   lines.push("PRESCRIBED INPUTS, EXAMPLES, REFERENCE VALUES AND TOLERANCE");
   const given=[];
   if(step.formal_challenge)given.push("Fixed Lean statement "+step.formal_challenge.theorem+":\n"+step.formal_challenge.source+(step.formal_challenge.worked_values?"\nWorked values: "+step.formal_challenge.worked_values.join(", "):""));
-  if(isCircleCalculation(m.record,milestone,"calculation")){
-    const c=circleTask();
-    given.push(packs.find(p=>p.calculation_interface)?.calculation_interface||"",
-      "Run your calculation on these prescribed inputs and no others. Atlas checks it on the same two examples and on one changed input.",
-      ...c.examples.map(e=>e.name+": angles "+e.angles.join(", ")+"\n  reference loss "+e.expected_loss),
-      "Tolerance: each submitted loss must match the reference within "+c.tolerance+" absolute.");
-  }
+  const replay=calculationInterface(m.record,step);
+  if(replay)given.push(replay.summary||"",
+    "Define "+replay.function+"("+replay.arguments.map(a=>a.name+": "+a.type).join(", ")+") returning "+replay.returns+". Run your calculation on these prescribed inputs and no others. Atlas calls your function on every one of them.",
+    ...replay.cases.map((c,i)=>(c.label||"Input "+(i+1))+": arguments "+JSON.stringify(c.arguments)+"\n  reference "+JSON.stringify(c.expected)),
+    "Tolerance: each submitted number must match its reference within "+replay.tolerance+" absolute.");
   lines.push(...(given.length?given:["None beyond the task and the sources above."]),"");
   lines.push("EVIDENCE KINDS (submit one kind per call to submit)");
   for(const p of packs)lines.push("- "+p.body.evidence_kind+": "+evidenceKinds[p.body.evidence_kind]+"\n  "+p.body.instructions+"\n  pack_sha256: "+p.sha256+"\n  Required fields: "+p.body.output_schema.required.join(", "));

@@ -1,4 +1,4 @@
-import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
+import {calculationInterface,interfaceText} from "./calculation-replay.mjs";
 import {proposedProofPlan} from "./proof-plan.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {sourceFidelity} from "./worked-instance.mjs";
@@ -483,6 +483,23 @@ async function crew(env, id) {
   );
 }
 
+// Imported source records cite a blob of a private repository through the GitHub API, which
+// a signed-out reader cannot open. Link them to the public Atlas record that holds the same
+// source (one of the mission's own relations), or else to the mission revision that cites it.
+const privateBlob=/^https:\/\/api\.github\.com\//;
+export async function publicSources(env, q) {
+  const sources = q.content.sources;
+  if (!sources.some((s) => privateBlob.test(s.url))) return sources;
+  const open = new Map();
+  for (const r of q.content.relations.filter((r) => r.id.startsWith("urn:xeroth-atlas:source:"))) {
+    const cited = (await aetherRecord(env, r.id, r.revision))?.record;
+    for (const s of cited?.content.sources || [])
+      open.set(s.url, "https://atlas.xeroth.ai/records/" + encodeURIComponent(r.id) + "/revisions/" + r.revision);
+  }
+  const own = "https://atlas.xeroth.ai/records/" + encodeURIComponent(q.id) + "/revisions/" + q.revision;
+  return sources.map((s) => (privateBlob.test(s.url) ? { ...s, url: open.get(s.url) || own } : s));
+}
+
 // The public state of one mission: its milestones with the accepted evidence
 // published against each, its crew, and how many submissions await review.
 export async function missionView(env, view) {
@@ -547,7 +564,7 @@ export async function missionView(env, view) {
     },
     origin: q.content.mission?.origin || "record",
     opportunity: q.content.opportunity,
-    sources: q.content.sources,
+    sources: await publicSources(env, q),
     relations: q.content.relations,
     milestones,
     other_contributions: accepted.filter((x) => !x.milestone),
@@ -752,7 +769,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     "Sources to inspect:", ...m.sources.map(source => [source.url,source.locator].filter(Boolean).join(" — ")),
     ...m.opportunity.prior_work_search.sources,
     "Evidence instructions for this revision:", ...packs,
-    ...(step.evidence.includes("calculation") && isCircleCalculation(m,id,"calculation")?[circleInstructions]:[]),
+    ...(calculationInterface(m,step)?[interfaceText(calculationInterface(m,step))]:[]),
     ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
     "Submit one evidence kind per contribution. Use the matching pack’s top-level sha256 as pack_sha256.",
     "Record corrections and unresolved limits. Atlas runs the Gemini check after submission and shows its assessment on your receipt. If your assistant is connected to Atlas, tell it to start. In a chat without the connector, give me the finished evidence to submit."

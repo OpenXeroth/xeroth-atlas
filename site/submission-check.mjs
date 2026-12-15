@@ -1,4 +1,4 @@
-import {circleReplayResult} from "./calculation-admission.mjs";
+import {calculationReplayResult} from "./calculation-admission.mjs";
 import {all,first,sql,insist,words} from "./record.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {esc} from "./views.mjs";
@@ -67,7 +67,7 @@ export async function checkResult(env,row,proposal) {
   return {status:c?.status || (active?"pending":"closed before checking"),verdict:c?.verdict||null,verdict_label:c?.verdict?verdictLabels[c.verdict]:null,report:c?.report||null,
     independence:!models?"The author’s model family was not declared.":models.some(m=>/gemini/i.test(m))?
       "Gemini also contributed to this submission. This check shares a model family with its author.":null,
-    ...(proposal.circle_replay ? {calculation_replay:await circleReplayResult(env,row) || {outcome:"Awaiting isolated execution"}} : {})};
+    ...(proposal.calculation_replay ? {calculation_replay:await calculationReplayResult(env,row) || {outcome:"Awaiting isolated execution"}} : {})};
 }
 
 export async function checkReceipt(env,row,proposal) {
@@ -76,8 +76,8 @@ export async function checkReceipt(env,row,proposal) {
   let replay="";
   if(result){
     replay="<h2>Assigned-input calculation replay</h2><p>"+esc(result.outcome)+"</p>";
-    if(result.cases)replay+="<ul>"+result.cases.map((x,i)=>"<li>"+["Prescribed six-site design","Regular nonagon","Perturbed design"][i]+
-      ": expected "+esc(x.expected)+", submitted original loss "+esc(x.original)+", submitted reduced loss "+esc(x.reduced)+"</li>").join("")+"</ul>";
+    if(result.cases)replay+="<ul>"+result.cases.map((x,i)=>"<li>"+esc(x.label || "Prescribed input "+(i+1))+
+      ": expected "+esc(JSON.stringify(x.expected))+", submitted "+esc(x.submitted)+(x.matches?"":" (differs)")+"</li>").join("")+"</ul>";
   }
   return replay+"<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(c.status)+"</p>"+
     (c.verdict?"<strong>"+esc(c.verdict_label)+"</strong>":"")+(c.report?"<p style='white-space:pre-wrap'>"+esc(c.report)+"</p>":"")+
