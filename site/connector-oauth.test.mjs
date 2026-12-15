@@ -7,6 +7,7 @@ import test from "node:test";
 import {emailLinks} from "./account-email.mjs";
 import {setMilestoneConsent,licenceConsent} from "./assisted-milestone.mjs";
 import {sha} from "./record.mjs";
+import {action} from "./desk.mjs";
 
 // Inside a Worker the runtime supplies `cloudflare:workers` and the bundler reads JSON imports. Give Node stand-ins for both.
 register("data:text/javascript,"+encodeURIComponent(`import {readFileSync} from "node:fs";
@@ -33,7 +34,7 @@ function keyValue(){
 // The key table is created when the first key is issued.
 const keysIssued=env=>{try{return env.db.prepare("SELECT COUNT(*) n FROM contributor_agent_keys").get().n;}catch{return 0;}};
 async function signedIn(env,age=0,account="a"){
-  const token=({a:"c",b:"d",c:"e",d:"f"})[account].repeat(64);
+  const token=({a:"c",b:"d",c:"e",d:"f",e:"1"})[account].repeat(64);
   env.db.exec("INSERT OR IGNORE INTO account_passkeys VALUES('pk"+account+"','"+account+"','atlas.example','phone','key',0,0,NULL)");
   env.db.prepare("DELETE FROM passkey_sessions WHERE credential=?").run("pk"+account);
   env.db.prepare("INSERT INTO passkey_sessions VALUES(?,'pk'||?,unixepoch()-?,unixepoch()+8000)").run(await sha(token),account,age);
@@ -496,4 +497,74 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   env.db.prepare("UPDATE revisions SET body=? WHERE id='dec1'").run(decision({verdict:"accept"}));
   assert.deepEqual([(await states()).m1,(await states()).m2],["evidence accepted","open"]);
   assert.match((await tool("get_task",m2)).content[0].text,/MILESTONE m2: General case/);
+});
+
+const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics",title:"Does the sample claim extend past n=1?",question:"Decide whether the sample claim holds for every n.",
+  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
+  prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
+  first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
+  milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
+  deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5"};
+const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
+  check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
+  reason:"The proposal is checkable and its milestones have tests.",...change});
+
+async function proposalSession(){
+  const {env}=await refereeSession();
+  env.db.prepare("DELETE FROM drafts").run();
+  env.db.prepare("INSERT INTO desk_accounts VALUES('e','Edna Editor','editor','ke',0)").run();
+  const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const {data:previewed}=await action(author,env,"mission-preview",proposalForm,ctx);
+  const {data}=await action(author,env,"mission-submit",{...proposalForm,preview:previewed.preview,attest:"yes"},ctx);
+  return {env,id:data.id,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),editor:new Request(origin,{headers:{cookie:await signedIn(env,0,"e")}})};
+}
+const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
+
+test("a mission proposal goes from proposal through two referees' submit_review verdicts to the editor's acceptance and m1 open",async()=>{
+  const {env,id,bea,cal,editor}=await proposalSession();
+  const packs=[];
+  for(const referee of [bea,cal]){
+    const next=await referee("next_review");
+    assert.ok(!next.isError,JSON.stringify(next));
+    const text=next.content[0].text;
+    for(const part of ["MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
+      assert.ok(text.includes(part),"the pack holds: "+part);
+    assert.doesNotMatch(text,/pack_sha256 none/,"a proposal's pin carries its pack");
+    assert.doesNotMatch(text,/Alice/);
+    packs.push(pinOf(text));
+  }
+  const sealed=await bea("submit_review",proposalVerdict(packs[0]));
+  assert.ok(!sealed.isError,JSON.stringify(sealed));
+  assert.deepEqual((await bea("submit_review",proposalVerdict(packs[0]))).structuredContent,sealed.structuredContent,"the same verdict returns the same receipt");
+  await assert.rejects(decide(editor,env,id),/retained assessment|accepting decision from the assigned referees/,"one verdict is not enough for the editor");
+  const second=await cal("submit_review",proposalVerdict(packs[1]));
+  assert.ok(!second.isError,JSON.stringify(second));
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,2);
+
+  const decided=await decide(editor,env,id);
+  assert.equal(decided.data.status??"accepted","accepted");
+  assert.equal(env.db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+  const listed=(await (await worker.fetch(new Request(origin+"/api/v1/missions"),env,ctx)).json()).results.find(m=>m.title===proposalForm.title);
+  assert.ok(listed,"the mission appears in the public list");
+  const open=await (await assistantFor(env,"a"))("get_task",{record:listed.id,revision:listed.revision,milestone:"m1"});
+  assert.ok(!open.isError && /MILESTONE m1: Base case/.test(open.content[0].text),"m1 is open to work");
+});
+
+test("submit_review refuses a mission proposal's verdict with the specific code and the field it concerns",async()=>{
+  const {bea}=await proposalSession();
+  const pack=pinOf((await bea("next_review")).content[0].text);
+  const refuse=async change=>(await bea("submit_review",proposalVerdict(pack,change))).structuredContent;
+  assert.deepEqual(await refuse({pack_sha256:"none"}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(await refuse({milestone:"m9"}),{code:"milestone_unknown",field:"milestone",limit:null});
+  assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null});
+  assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null});
+  assert.deepEqual(await refuse({check:""}),{code:"check_required",field:"check",limit:3000});
+  assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
+});
+
+test("next_review does not offer an assignment submit_review cannot seal",async()=>{
+  const {env,bea}=await proposalSession();
+  const proposal=JSON.parse(env.db.prepare("SELECT proposal FROM drafts").get().proposal);
+  env.db.prepare("UPDATE drafts SET proposal=?").run(JSON.stringify({...proposal,proof_plan:{sha256:"p".repeat(64)}}));
+  assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
 });

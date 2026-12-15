@@ -5,8 +5,9 @@ export class Failure extends Error {
     if (refusal) Object.assign(this, refusal);
   }
 }
-export function insist(ok, message, status = 422) {
-  if (!ok) throw new Failure(status, message);
+// A refusal may also carry its fixed code and field, which assistants read instead of the status.
+export function insist(ok, message, status = 422, refusal) {
+  if (!ok) throw new Failure(status, message, refusal);
 }
 // A refusal is a fixed code, the field it concerns and the limit it broke (null when there is none).
 export function refuse(code, field = null, limit = null, status = 422) {

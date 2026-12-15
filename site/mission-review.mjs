@@ -49,12 +49,12 @@ async function ordinaryMissionReview(p,d) {
   if (!task || (!p.mission_referee_pack && !d.review_milestone)) return null;
   const proposal = task === 24;
   const pack = proposal ? p.proposal_pack_sha256 : p.milestone.pack.sha256;
-  insist(d.review_input_pack === pack, "Inspect the current mission task pack", 409);
+  insist(d.review_input_pack === pack, "Inspect the current mission task pack", 409, {code:"pack_sha256_changed",field:"pack_sha256",limit:null});
   const milestone = proposal ? p.milestones.find(m => m.id === d.review_milestone) : p.milestone;
-  insist(milestone && d.review_milestone === milestone.id, "Choose a milestone from this submission", 409);
+  insist(milestone && d.review_milestone === milestone.id, "Choose a milestone from this submission", 409, {code:"milestone_unknown",field:"milestone",limit:null});
   const search = p.opportunity?.prior_work_search;
   if (proposal) insist(search.sources.includes(d.review_prior_source) && search.queries.includes(d.review_prior_query),
-    "Identify the cited source and search query you checked", 409);
+    "Identify the cited source and search query you checked", 409, {code:"prior_work_unknown",field:search.sources.includes(d.review_prior_source) ? "prior_query" : "prior_source",limit:null});
   const work = proposal ? [p.target,p.body,p.milestones] :
     [p.target,milestone.id,milestone.evidence_kind,p.body,p.method,p.source,p.locator,(p.artifacts||[]).map(f=>f.sha256)];
   const subject = await sha(canonical(["atlas.mission-review-input/1",task,work]));
