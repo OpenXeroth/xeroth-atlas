@@ -870,6 +870,7 @@ The site explains the mathematical purpose immediately: explore established foun
 | `/proofs` and `/proofs/<id>` | Formal results with original upstream identities, attribution and replay state |
 | `/missions/propose` | Mission proposal with milestones, completion tests and a prior-work search |
 | `/missions/<id>` | Mission, milestones, open tasks and accepted evidence |
+| `/account` | The researcher's submissions with the automatic check, the referees' outcome and the certificate |
 | `/account/certificates` | Certificates owed and claimed, and the claim flow |
 | `/contribute` | Eligible contribution types, preview and submission |
 | `/review-desk` | Authenticated pending submissions, scoped assessments and decisions |

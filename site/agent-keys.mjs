@@ -56,5 +56,5 @@ export async function agentPage(env,account) {
     "<p>Sign-in from your assistant issues a key here. If an assistant key appears in chat, revoke it here and add the connector again. Your sign-in passkey stays on your device.</p>"+
     keys.map(k=>"<section><h2>"+esc(k.label)+"</h2><p>"+esc(k.target)+" · issued "+esc(k.issued_at)+"</p>"+
       (k.revoked_at?"<p>Revoked "+esc(k.revoked_at)+"</p>":form("revoke-agent",hidden("agent_id",k.id),"Revoke assistant key"))+"</section>").join("")+
-    link("/contribute","Contribution desk"),200,{"cache-control":"private,no-store"});
+    link("/account","Your submissions")+" · "+link("/contribute","Contribution desk"),200,{"cache-control":"private,no-store"});
 }

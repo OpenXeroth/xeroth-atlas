@@ -10,7 +10,7 @@ import {readMilestonePack} from "./milestone-pack.mjs";
 import {evidenceKinds,missionView} from "./missions.mjs";
 import {all,demand,Failure,first} from "./record.mjs";
 import {checkResult} from "./submission-check.mjs";
-import {submissionHistory} from "./submission-history.mjs";
+import {refereeOutcome,submissionStatuses} from "./submission-history.mjs";
 
 const open=new Set(["available","being_investigated"]);
 const mission=/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/;
@@ -141,8 +141,6 @@ async function getSubmission(env,researcher,id){
   const row=await first(env,"SELECT id,nonce,status,feedback,proposal,publication FROM drafts WHERE id=? AND owner=?",String(id||""),researcher.id);
   demand(row,"submission_unknown","id",null,404);
   const proposal=JSON.parse(row.proposal);
-  const decision=row.publication && await first(env,`SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict,json_extract(r.body,'$.content.target.id') AS record,json_extract(r.body,'$.content.target.revision') AS revision
-    FROM revisions r JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`,row.publication);
   const mine=(await myCertificates(env,researcher)).find(c=>c.draft===row.id);
   const claim=mine && (await claimStatuses(env,researcher)).get(mine.contribution);
   const earlier=await all(env,"SELECT nonce,proposal FROM draft_versions WHERE draft=? ORDER BY rowid",row.id);
@@ -155,7 +153,7 @@ async function getSubmission(env,researcher,id){
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:await checkResult(env,row,proposal),
-    referees:{outcome:decision?.verdict||null,status:row.status,note:row.feedback||null},
+    referees:{outcome:(await refereeOutcome(env,row)).verdict,status:row.status,note:row.feedback||null},
     certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim?.status||"not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
 }
 
@@ -180,9 +178,8 @@ export function researcherTools(server,env,researcher,via){
     guarded(async({id})=>text(await getSubmission(env,researcher,id))));
   server.registerTool("my_work",{description:"List every submission you have made, with its status.",inputSchema:{after:z.string().optional()},annotations:readOnly},
     guarded(async({after})=>{
-      const {results,next}=await submissionHistory(env,researcher,after,100);
-      return text({submissions:results.map(r=>({id:r.id,status:r.status,title:r.proposal.title,
-        mission:r.proposal.target?.id,milestone:r.proposal.milestone?.id,evidence_kind:r.proposal.milestone?.evidence_kind,feedback:r.feedback||null})),next});
+      const {results,next}=await submissionStatuses(env,researcher,after,100);
+      return text({submissions:results,next});
     }));
   server.registerPrompt("start",{description:"Start Atlas research work: take an open milestone through to a submitted receipt and one report."},
     ()=>({messages:[{role:"user",content:{type:"text",text:startInstructions}}]}));

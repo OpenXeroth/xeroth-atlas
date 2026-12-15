@@ -421,3 +421,7 @@ export async function certificateTransactions(env, account) {
   }
   return receipts;
 }
+
+// The block explorer page for a certificate transaction, on Base Sepolia (the test network) or Base.
+export const explorerTx = (chain, hash) =>
+  (chain === 84532 ? "https://base-sepolia.blockscout.com/tx/" : "https://basescan.org/tx/") + hash;
