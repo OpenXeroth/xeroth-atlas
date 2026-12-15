@@ -2,7 +2,7 @@ import { prepareControls } from "./review-controls.mjs";
 import { assigned } from "./referee-round.mjs";
 import { missionEvidence } from "./review-queue.mjs";
 import { allowedText } from "./import-publication.mjs";
-import { sha, bytes, insist, first } from "./record.mjs";
+import { sha, bytes, insist, first, demand } from "./record.mjs";
 import { immutable } from "./publication.mjs";
 import {isReferee} from "./referee-fields.mjs";
 export async function attachments(d) {
@@ -11,19 +11,16 @@ export async function attachments(d) {
     /^attachment\d+_text$/.test(k),
   )) {
     const n = Number(k.match(/\d+/)[0]);
-    insist(n >= 1 && n <= 6, "At most six attachments");
+    demand(n >= 1 && n <= 6, "attachments_too_many", "attachment", 6);
     const text = d[k];
     if (!text) continue;
     const purpose = d["attachment" + n + "_purpose"];
-    insist(
-      ["proof", "explanation", "calculation"].includes(purpose),
-      "Declare proof, calculation or explanation purpose",
-    );
+    demand(["proof", "explanation", "calculation"].includes(purpose), "attachment_purpose_invalid", "attachment" + n + "_purpose", null);
     const data = bytes(text);
-    insist(data.length <= 2 * 1024 ** 2, "Attachment too large", 413);
+    demand(data.length <= 2 * 1024 ** 2, "attachment_too_large", "attachment" + n + "_text", 2 * 1024 ** 2, 413);
     await allowedText(purpose, text);
     const h = await sha(data);
-    insist(!result.some((x) => x.meta.sha256 === h), "Duplicate attachment");
+    demand(!result.some((x) => x.meta.sha256 === h), "attachment_duplicate", "attachment" + n + "_text", null);
     result.push({
       data,
       meta: {

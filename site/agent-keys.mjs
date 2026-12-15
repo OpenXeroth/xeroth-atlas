@@ -4,7 +4,7 @@ import {esc,form,heading,hidden,link,page} from "./views.mjs";
 const schema=`CREATE TABLE IF NOT EXISTS contributor_agent_keys(
   id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES desk_accounts(id),label TEXT NOT NULL,
   target TEXT NOT NULL,key_hash TEXT NOT NULL UNIQUE,issued_at TEXT NOT NULL,revoked_at TEXT)`;
-const writes=new Set(["/actions/assisted-milestone","/actions/preview","/actions/submit","/actions/mission-preview","/actions/mission-submit"]);
+const writes=new Set(["/actions/preview","/actions/submit","/actions/mission-preview","/actions/mission-submit"]);
 export function isAgentRequest(req) {
   return req.headers.get("authorization")?.startsWith("Bearer atlas_agent_");
 }
@@ -53,8 +53,7 @@ export async function agentPage(env,account) {
   personal(account);await sql(env,schema).run();
   const keys=await all(env,"SELECT id,label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=? ORDER BY issued_at DESC",account.id);
   return page("Research agent keys",heading("Research agent keys")+
-    "<p>Your assistant can preview and submit research under your public credit. If an assistant key appears in chat, revoke it here and issue a replacement. Your sign-in passkey stays on your device.</p>"+
-    form("issue-agent",hidden("issue_request",crypto.randomUUID())+'<label>Assistant name<input name="agent_label" maxlength=100 required></label><label>Permitted work<input name="agent_target" value="new" required></label><p>Enter an Atlas record ID, <code>new</code> for new sources, or <code>*</code> for all research contributions.</p>',"Create agent key")+
+    "<p>Sign-in from your assistant issues a key here. If an assistant key appears in chat, revoke it here and add the connector again. Your sign-in passkey stays on your device.</p>"+
     keys.map(k=>"<section><h2>"+esc(k.label)+"</h2><p>"+esc(k.target)+" · issued "+esc(k.issued_at)+"</p>"+
       (k.revoked_at?"<p>Revoked "+esc(k.revoked_at)+"</p>":form("revoke-agent",hidden("agent_id",k.id),"Revoke assistant key"))+"</section>").join("")+
     link("/contribute","Contribution desk"),200,{"cache-control":"private,no-store"});

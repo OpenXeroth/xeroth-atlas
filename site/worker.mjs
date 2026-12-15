@@ -1,6 +1,6 @@
 import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
-import {assistantWorkPage,assistedInput,milestoneConsent,setMilestoneConsent} from "./assisted-milestone.mjs";
+import {assistantWorkPage,milestoneConsent,setMilestoneConsent} from "./assisted-milestone.mjs";
 import {savePreview,savedPreview,previewPage} from "./contribution-preview.mjs";
 import {inspectPullReview} from "./pull-review.mjs";
 import {documentPack} from "./document-credit.mjs";
@@ -530,7 +530,7 @@ async function site(req, env, ctx) {
     }
     let d = await fields(
         req,
-        ["/actions/preview", "/actions/submit","/actions/assisted-milestone"].includes(p),
+        ["/actions/preview", "/actions/submit"].includes(p),
       ),
       name = p.slice(9);
     if(name==="submit" && d.saved_preview){
@@ -542,18 +542,8 @@ async function site(req, env, ctx) {
       await setMilestoneConsent(env,await account(req,env),d);
       return new Response(null,{status:303,headers:{location:"/assistant-work","cache-control":"no-store"}});
     }
-    let authorized=null;
-    if(name==="assisted-milestone"){
-      const a=await account(req,env);
-      insist(a?.role==="contributor","An authorized contributor is required",403);
-      authorized=await milestoneConsent(env,a.id);
-      insist(authorized?.enabled,"Enable delegated milestone submissions on your account first",403);
-      d=assistedInput(d);
-      const checked=await action(req,env,"preview",d,ctx);
-      d={...d,preview:checked.data.preview,attest:"yes"};
-    }
-    const { data, cookie } = await action(req, env, authorized?"submit":name, d, ctx,authorized?.grant_id);
-    if(["submit","assisted-milestone"].includes(name) && data.id){
+    const { data, cookie } = await action(req, env, name, d, ctx);
+    if(name==="submit" && data.id){
       data.receipt_url="/contributions/"+url(data.id);
       if(!req.headers.get("accept")?.includes("application/json"))return new Response(null,{status:303,headers:{location:data.receipt_url,"cache-control":"no-store"}});
     }
@@ -612,9 +602,7 @@ async function site(req, env, ctx) {
     return page(
       "Contribution desk",
       heading(name === "register" ? "Your account key" : "Contribution desk") +
-        (data.agent_key
-          ? "<p>Copy this assistant key to a local secret store. Never paste it into a chat. If it was shared, revoke the assistant key on Manage research agent keys. Keep your sign-in passkey.</p>"+pre(data.agent_key)+link("/account/agents","Manage keys")
-          : data.personal_key
+        (data.personal_key
           ? "<p>Keep this key privately to sign in again.</p>" +
             pre(data.personal_key)
           : dl(data)) +
@@ -636,7 +624,7 @@ async function site(req, env, ctx) {
     return archive(req, env, p.slice(1));
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nFor a delegated start-to-receipt run use /assistant-work in the signed-in browser. Read the mission and pinned task pack and submit the evidence. Atlas automatically runs Gemini on Vertex and posts the check to the private receipt. Follow the authorization and retry instructions on that page. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nThe researcher adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The connector offers the prompt start, which takes an open milestone to a submitted receipt, and the tools next_milestone, get_task, submit, get_submission and my_work. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. Never ask to see or print a secret. If a key was pasted into chat, the researcher revokes only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -1935,7 +1923,7 @@ async function site(req, env, ctx) {
   if(p==="/assistants")return page("Start researching with Claude",heading("Start researching with Claude")+
     "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
     link("/missions","Choose a research mission")+"<p>"+link("/assistant-work","Let my assistant submit milestone work")+"</p>"+
-    "<details><summary>Already using a connected assistant?</summary><p>"+link("/llms.txt","Connection and submission instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
+    "<details><summary>Already using a connected assistant?</summary><p>Say <strong>start</strong>. "+link("/llms.txt","Connection instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
   const pages = {
     about: [
       "About Xeroth Atlas",
@@ -2025,12 +2013,15 @@ const worker = {
           ? "The requested service is temporarily unavailable."
           : e.message;
       if (status === 503) console.error(e.name, e.message?.slice(0, 240));
+      // A refusal carries its fixed code, the field and the limit.
+      const refusal = e.code ? { code: e.code, field: e.field, limit: e.limit } : null;
       return new URL(req.url).pathname.startsWith("/api/") ||
         req.headers.get("accept")?.includes("application/json")
-        ? json({ error: msg }, status)
+        ? json({ error: msg, ...refusal }, status)
         : page(
             "Request unavailable",
-            heading("Request unavailable") + "<p>" + esc(msg) + "</p>",
+            heading("Request unavailable") + "<p>" + esc(msg) + "</p>" +
+              (refusal ? "<p>Field: " + esc(refusal.field ?? "none") + (refusal.limit == null ? "" : " · Limit: " + esc(refusal.limit)) + "</p>" : ""),
             status,
           );
     }

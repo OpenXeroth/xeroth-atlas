@@ -2,7 +2,7 @@ import {isCircleCalculation,circleInstructions} from "./circle-replay.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import { query } from "./api.mjs";
 import { milestonesOf } from "./missions.mjs";
-import { canonical, hex, insist, pin, sha } from "./record.mjs";
+import { canonical, demand, hex, insist, pin, sha } from "./record.mjs";
 
 const guidance = {
   lean_proof: "Submit Lean source proving the exact fixed theorem in the specified environment. Include all premises. An unrelated theorem with the same name fails.",
@@ -23,9 +23,10 @@ const obstacles = {
 };
 
 export async function milestonePack(target, milestoneID, kind) {
-  insist(target?.kind === "question", "Task packs require a mission revision", 404);
+  demand(target?.kind === "question", "mission_unknown", "record", null, 404);
   const m=milestonesOf(target).find(x=>x.id===milestoneID);
-  insist(m && m.evidence.includes(kind) && Object.hasOwn(guidance,kind), "Unknown evidence kind for this milestone", 404);
+  demand(m, "milestone_unknown", "milestone", null, 404);
+  demand(m.evidence.includes(kind) && Object.hasOwn(guidance,kind), "evidence_kind_not_accepted", "evidence_kind", null, 404);
   const proof=kind==="lean_proof";
   const plan=proof && target.content.mission?.proof_plan;
   const lemma=plan && m.id!==plan.root && plan.steps.some(s=>s.milestone===m.id && s.statement===m.formal_challenge?.sha256);
@@ -50,9 +51,10 @@ export async function milestonePack(target, milestoneID, kind) {
 }
 
 export async function readMilestonePack(env, fields) {
-  insist(typeof fields.record==="string" && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(fields.record) && hex(fields.revision),"Supply a mission and its full revision");
+  demand(typeof fields.record==="string" && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(fields.record),"record_invalid","record",null);
+  demand(hex(fields.revision),"revision_invalid","revision",64);
   const {record}=await query(env,"records/"+encodeURIComponent(fields.record)+"/revisions/"+fields.revision,new URLSearchParams());
-  insist(record?.revision===fields.revision,"The fixed mission revision is unavailable",404);
+  demand(record?.revision===fields.revision,"revision_unavailable","revision",null,404);
   const base=await milestonePack(record,fields.milestone,fields.evidence_kind);
   const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
   // The fixed pack body and its historic digest remain reproducible.

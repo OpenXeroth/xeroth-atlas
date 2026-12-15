@@ -57,24 +57,29 @@ export async function advanceCheck(env,d) {
   return {saved:true};
 }
 
-export async function checkReceipt(env,row,proposal) {
-  if (!proposal.milestone) return "";
+const verdictLabels={supported:"Supported within the stated limits",corrections_needed:"Corrections needed",inconclusive:"Inconclusive"};
+// The automatic Gemini check as data. The report holds each objection the checker raised.
+export async function checkResult(env,row,proposal) {
   await sql(env,schema).run();
   const c=await first(env,"SELECT status,verdict,report FROM submission_checks_v2 WHERE draft=? AND nonce=?",row.id,row.nonce);
   const active=["received","screening","review","revision requested"].includes(row.status);
-  const status=c?.status || (active?"pending":"closed before checking");
-  const labels={supported:"Supported within the stated limits",corrections_needed:"Corrections needed",inconclusive:"Inconclusive"};
   const models=proposal.author_models;
-  const independence=!models?"The author’s model family was not declared.":models.some(m=>/gemini/i.test(m))?
-    "Gemini also contributed to this submission. This check shares a model family with its author.":"";
+  return {status:c?.status || (active?"pending":"closed before checking"),verdict:c?.verdict||null,verdict_label:c?.verdict?verdictLabels[c.verdict]:null,report:c?.report||null,
+    independence:!models?"The author’s model family was not declared.":models.some(m=>/gemini/i.test(m))?
+      "Gemini also contributed to this submission. This check shares a model family with its author.":null,
+    ...(proposal.circle_replay ? {calculation_replay:await circleReplayResult(env,row) || {outcome:"Awaiting isolated execution"}} : {})};
+}
+
+export async function checkReceipt(env,row,proposal) {
+  if (!proposal.milestone) return "";
+  const c=await checkResult(env,row,proposal),result=c.calculation_replay;
   let replay="";
-  if(proposal.circle_replay){
-    const result=await circleReplayResult(env,row);
-    replay="<h2>Assigned-input calculation replay</h2><p>"+esc(result?.outcome || "Awaiting isolated execution")+"</p>";
-    if(result?.cases)replay+="<ul>"+result.cases.map((c,i)=>"<li>"+["Prescribed six-site design","Regular nonagon","Perturbed design"][i]+
-      ": expected "+esc(c.expected)+", submitted original loss "+esc(c.original)+", submitted reduced loss "+esc(c.reduced)+"</li>").join("")+"</ul>";
+  if(result){
+    replay="<h2>Assigned-input calculation replay</h2><p>"+esc(result.outcome)+"</p>";
+    if(result.cases)replay+="<ul>"+result.cases.map((x,i)=>"<li>"+["Prescribed six-site design","Regular nonagon","Perturbed design"][i]+
+      ": expected "+esc(x.expected)+", submitted original loss "+esc(x.original)+", submitted reduced loss "+esc(x.reduced)+"</li>").join("")+"</ul>";
   }
-  return replay+"<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(status)+"</p>"+
-    (c?.verdict?"<strong>"+esc(labels[c.verdict])+"</strong>":"")+(c?.report?"<p style='white-space:pre-wrap'>"+esc(c.report)+"</p>":"")+
-    (independence?"<p>"+esc(independence)+"</p>":"")+"<p>Atlas runs this check automatically. The scientific review decision is recorded separately.</p>";
+  return replay+"<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(c.status)+"</p>"+
+    (c.verdict?"<strong>"+esc(c.verdict_label)+"</strong>":"")+(c.report?"<p style='white-space:pre-wrap'>"+esc(c.report)+"</p>":"")+
+    (c.independence?"<p>"+esc(c.independence)+"</p>":"")+"<p>Atlas runs this check automatically. The scientific review decision is recorded separately.</p>";
 }

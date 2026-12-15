@@ -1,11 +1,11 @@
-import {first,insist} from "./record.mjs";
+import {first,insist,demand} from "./record.mjs";
 import {milestonesOf} from "./missions.mjs";
 
 // Resolve each declared prerequisite against the public-format archive, including
 // older completions that predate per-milestone packs and contributor certificates.
 export async function milestoneDependencies(env,mission,milestone) {
   const fixed=milestonesOf(mission).find(m=>m.id===milestone);
-  insist(fixed,"Unknown milestone in the pinned mission",409);
+  demand(fixed,"milestone_unknown","milestone",null,409);
   const result=[];
   for(const id of fixed.depends_on || []) {
     const completion=await first(env,`SELECT r.id,r.revision FROM relations e
@@ -17,7 +17,7 @@ export async function milestoneDependencies(env,mission,milestone) {
         AND json_extract(v.body,'$.content.target.id')=r.id AND json_extract(v.body,'$.content.target.revision')=r.revision
         AND json_extract(v.body,'$.content.referee_round.verdict')='accept'
       ORDER BY r.seq,r.id LIMIT 1`,mission.id,mission.revision,id);
-    insist(completion,"Milestone "+milestone+" requires an archived accepted completion of "+id+" on this mission revision",409);
+    demand(completion,"prerequisite_unmet","depends_on",id,409);
     result.push({milestone:id,...completion});
   }
   return result;

@@ -3,7 +3,7 @@ import test from "node:test";
 import {DatabaseSync} from "node:sqlite";
 import {action} from "./desk.mjs";
 import {sha} from "./record.mjs";
-import {compareCircleReplay} from "./circle-replay.mjs";
+import {circleReplaySpec,circleTask,compareCircleReplay} from "./circle-replay.mjs";
 import {calculationImage,receiveCalculation,requiredCalculation} from "./calculation-admission.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 
@@ -54,4 +54,13 @@ test("submitted circle calculations need authenticated replay on the prescribed 
     }else assert.equal((await requiredCalculation(env,draft,proposal)).receipt.circle_replay.outcome,"matches");
   }
   db.close();
+});
+
+test("the task tells the assistant the prescribed examples, reference values and tolerance Atlas replays",async()=>{
+  const task=circleTask(),spec=await circleReplaySpec([{purpose:"calculation",sha256:"a".repeat(64)}]);
+  assert.deepEqual(task.examples.map(e=>e.angles),spec.inputs.slice(0,2));
+  const stdout=JSON.stringify([...task.examples.map(e=>[Number(e.expected_loss),Number(e.expected_loss)]),[0,0]]);
+  const result=await compareCircleReplay(spec,{input_sha256:spec.driver_sha256,ran:true,exit:0,stdout,stdout_bytes:stdout.length,stdout_sha256:await sha(stdout)});
+  assert.deepEqual(result.cases.slice(0,2).map(c=>c.matches),[true,true],"the stated reference values pass the replay");
+  assert.equal(task.tolerance,1e-9);
 });
