@@ -2,11 +2,11 @@ import territoryPolicy from "./certificate-territory-policy.json" with {type:"js
 import { screenName, screenWallet } from "./finance/screening.mjs";
 import { canonical, first, insist, sql } from "./record.mjs";
 
-function territory(policy, residence, region, network, networkRegion, now) {
+function territory(policy, residence, region, network, networkRegion) {
   if (!policy || !Array.isArray(policy.countries) || !Array.isArray(policy.subdivisions) ||
       !policy.countries.every(c=>typeof c==="string" && /^[A-Z]{2}$/.test(c)) ||
       !policy.subdivisions.every(c=>typeof c==="string" && /^[A-Z]{2}-[A-Z0-9-]{1,9}$/.test(c)) ||
-      typeof policy.version!=="string" || !policy.version || !(Date.parse(policy.valid_until)>now)) return "policy_unavailable";
+      typeof policy.version!=="string" || !policy.version) return "policy_unavailable";
   if (!residence || !network) return "location_unknown";
   for(const [country,area] of [[residence,region],[network,networkRegion]]) {
     if(policy.countries.includes(country)) return "territory_hold";
@@ -25,7 +25,7 @@ export async function screenCertificate(env,row,{name=screenName,wallet=screenWa
       territory:"simulated",name:clear?"simulated_clear":"simulated_hold",wallet:"simulated"}};
   }
   const result={checked_at:new Date(now).toISOString(),policy:policy?.version || null,
-    territory:territory(policy,row.residence,row.region,row.network_country,row.network_region,now),
+    territory:territory(policy,row.residence,row.region,row.network_country,row.network_region),
     name:"unavailable",wallet:"unavailable"};
   try {
     const match=await name(env,row.legal_name,row.date_of_birth);

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { recheckClaim, screenCertificate } from "./certificate-screening.mjs";
 
-const policy={version:"test-policy",valid_until:"2030-01-01",countries:["IR"],subdivisions:["UA-43"]};
+const policy={version:"test-policy",countries:["IR"],subdivisions:["UA-43"]};
 const now=Date.UTC(2026,11,4);
 const listed="0x098B716B8Aaf21512996dC57EB0615e2383E2f96";
 const clean="0x0000000000000000000000000000000000000001";
@@ -82,12 +82,20 @@ test("claims from the listed territories are refused, and missing data keeps a c
   for(const values of [{residence:"IR"},{network_country:"UA",network_region:"43"},{residence:"UA"},{network_country:null}])
     assert.equal((await screen(env,{...claim,...values})).clear,false);
   assert.equal((await screen(env,{...claim,residence:"IR"})).result.territory,"territory_hold");
-  assert.equal((await screenCertificate(env,claim,{policy,now:Date.UTC(2031,0,1)})).clear,false);
+  assert.equal((await screenCertificate(env,claim,{policy,now:Date.UTC(2040,0,1)})).clear,true,"the policy has no expiry");
   assert.equal((await screenCertificate(env,claim,{policy:null,now})).clear,false);
 });
 
-test("the committed territory policy lists UK comprehensive territories, each with a source", () => {
-  assert.ok(territoryPolicy.subdivisions.length>0);
+test("the committed policy refuses Xeroth's listed territories, never expires, and cites a source for each", async() => {
+  const {env}=await staged();
+  assert.equal(territoryPolicy.valid_until,undefined);
+  for(const country of ["RU","IR","KP","SY","CU"]){
+    assert.equal((await screenCertificate(env,{...claim,residence:country},{now})).result.territory,"territory_hold",country);
+    assert.equal((await screenCertificate(env,{...claim,network_country:country},{now:Date.UTC(2045,0,1)})).result.territory,"territory_hold",country);
+  }
+  for(const [network_country,network_region] of [["UA","43"],["UA","40"],["UA","14"],["UA","09"],["UA","23"],["UA","65"]])
+    assert.equal((await screenCertificate(env,{...claim,network_country,network_region},{now})).result.territory,"territory_hold",network_region);
+  assert.equal((await screenCertificate(env,claim,{now})).clear,true);
   for(const code of [...territoryPolicy.countries,...territoryPolicy.subdivisions])
     assert.match(territoryPolicy.sources[code],/^\S.*\S$/);
   assert.equal(territoryPolicy.countries.length+territoryPolicy.subdivisions.length,Object.keys(territoryPolicy.sources).length);

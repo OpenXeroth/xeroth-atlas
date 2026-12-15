@@ -1,9 +1,26 @@
 {
-  "version": "2026-12-15",
-  "valid_until": "2027-12-15",
-  "countries": [],
-  "subdivisions": ["UA-43", "UA-40", "UA-14", "UA-09", "UA-23", "UA-65"],
+  "version": "2026-12-15-xeroth-policy",
+  "countries": [
+    "RU",
+    "IR",
+    "KP",
+    "SY",
+    "CU"
+  ],
+  "subdivisions": [
+    "UA-43",
+    "UA-40",
+    "UA-14",
+    "UA-09",
+    "UA-23",
+    "UA-65"
+  ],
   "sources": {
+    "RU": "Xeroth policy, which goes beyond what UK law requires. Related regime: the Russia (Sanctions) (EU Exit) Regulations 2019, https://www.legislation.gov.uk/uksi/2019/855",
+    "IR": "Xeroth policy, which goes beyond what UK law requires. Related regime: the Iran (Sanctions) Regulations 2023 and the Iran (Sanctions) (Nuclear) (EU Exit) Regulations 2019, https://www.gov.uk/government/collections/uk-sanctions-on-iran",
+    "KP": "Xeroth policy, which goes beyond what UK law requires. Related regime: the Democratic People's Republic of Korea (Sanctions) (EU Exit) Regulations 2019, https://www.gov.uk/government/collections/uk-sanctions-on-north-korea",
+    "SY": "Xeroth policy, which goes beyond what UK law requires. Related regime: the Syria sanctions regulations, https://www.gov.uk/government/collections/uk-sanctions-on-syria",
+    "CU": "Xeroth policy, which goes beyond what UK law requires. Related regime: the US Cuban Assets Control Regulations (31 CFR part 515), https://ofac.treasury.gov/sanctions-programs-and-country-information/cuba-sanctions. The UK has no Cuba sanctions regime.",
     "UA-43": "Crimea. The Russia (Sanctions) (EU Exit) Regulations 2019, regulation 2: https://www.legislation.gov.uk/uksi/2019/855/regulation/2 and https://www.gov.uk/government/publications/russia-sanctions-guidance/russia-sanctions-guidance",
     "UA-40": "Sevastopol, part of Crimea in the same regulation. Same sources as UA-43.",
     "UA-14": "The parts of Donetsk oblast outside Ukrainian government control. Same regulation and guidance as UA-43.",

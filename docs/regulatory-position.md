@@ -37,7 +37,7 @@ For each country the question is whether paying its residents tokens for work br
 | Mainland China | Notice No. 42 of 6 February 2026 makes all virtual-currency business illegal, including token issuance, and bars overseas entities from serving mainland residents ([Reed Smith](https://www.reedsmith.com/articles/china-s-new-regulatory-framework-on-rwa-tokenisation-stablecoins-and-other-virtual-currency-activities/)) | **Clear breach, little reach.** The researcher's own risk is high |
 | India | No ban. Recipients pay 30% tax when they dispose of tokens. The 1% withholding applies to payments made for a crypto-asset, not to tokens paid for services ([Income Tax Department](https://incometaxindia.gov.in/w/taxation-of-virtual-digital-asset-vda-)) | **Low** |
 | United Arab Emirates | Dubai's marketing rules reach foreign firms that market virtual assets to UAE residents, but not a firm that is not in Dubai, does no virtual-asset business there and does not target the UAE ([VARA](https://rulebooks.vara.ae/entiresection/419)) | **Low,** if Atlas does not target the UAE |
-| Countries under comprehensive sanctions (Russia, Iran, North Korea, Syria, Cuba, occupied regions of Ukraine) | Paying anyone there, or any listed person anywhere, breaches UK sanctions on a strict-liability basis | **High** |
+| Russia, Iran, North Korea, Syria, Cuba and the occupied areas of Ukraine | UK law prohibits dealing with designated persons anywhere, on a strict-liability basis. It does not bar everyone in these countries. Xeroth additionally refuses claims from them as its own policy | **High** for any listed person; the refusal lowers the risk |
 
 ## Why Xeroth cannot pay in fungible tokens
 
@@ -57,7 +57,7 @@ The SEC's March 2026 interpretation treats tokens given for a service or a task 
 
 ### 3. Sanctions
 
-Paying a designated person, or anyone in a comprehensively sanctioned territory, breaches UK financial sanctions, and OFSI's civil penalties do not require knowledge ([OFSI](https://ofsi.blog.gov.uk/2022/06/08/new-enforcement-powers-a-message-from-giles-thomson-director-of-ofsi/)). Screening a wallet address catches only addresses already listed; a listed person using a fresh wallet passes.
+Paying a designated person breaches UK financial sanctions wherever they are, and OFSI's civil penalties do not require knowledge ([OFSI](https://ofsi.blog.gov.uk/2022/06/08/new-enforcement-powers-a-message-from-giles-thomson-director-of-ofsi/)). Screening a wallet address catches only addresses already listed; a listed person using a fresh wallet passes. UK law does not bar everyone in a sanctioned country. Xeroth additionally refuses claims declared from, or connecting from, Russia, Iran, North Korea, Syria, Cuba and the occupied areas of Ukraine, as its own policy.
 
 ## UK: routes that keep fungible tokens, and why each fails
 
@@ -240,7 +240,7 @@ UK financial sanctions cover economic resources as well as funds, so a certifica
 | Control | What it catches | Status in the design |
 | --- | --- | --- |
 | Screen every wallet against the sanctioned digital currency addresses on OFAC's list, refreshed daily, at the certificate claim | Listed wallet addresses | In the claim step |
-| Block the claim for comprehensively sanctioned territories by declared residence and network location, from a committed policy that cites its sources | People in those territories who answer honestly or connect directly | In the claim step |
+| Refuse claims from Russia, Iran, North Korea, Syria, Cuba and the occupied areas of Ukraine, by declared residence and network location, as Xeroth policy beyond what UK law requires, from a committed file that cites a source for each | People in those territories who answer honestly or connect directly | In the claim step |
 | Screen each paid contributor's name, date of birth and country against the UK Sanctions List | A listed person using a fresh wallet | In the claim step. A name match with a different date of birth clears; any other match holds the claim |
 | Refuse payouts to wallets that have received funds from listed addresses | Wallets one step from a listed address | Not in the design; needs a screening service that traces funding history |
 | Record every screening result with each payout | Evidence of proportionate controls | In the claim step: each result is saved with the claim |
