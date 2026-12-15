@@ -107,12 +107,14 @@ export async function account(req, env) {
   return missionReader(req, signed && await appointedReferee(env,signed), env.MISSION_READER_ACCOUNT);
 }
 // A contributor appointed to a field keeps the contributor role and is also a referee.
-async function appointedReferee(env,signed){
+export async function isAppointed(env,id){
   const mode=identityMode(env);
-  if(!mode || signed.role!=="contributor" || signed.agentKey) return signed;
-  const appointed=await first(env,"SELECT 1 FROM sqlite_master WHERE name='reviewer_fields'") &&
-    await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND mode=?",signed.id,mode);
-  return appointed ? {...signed,referee:true} : signed;
+  return Boolean(mode && await first(env,"SELECT 1 FROM sqlite_master WHERE name='reviewer_fields'") &&
+    await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND mode=?",id,mode));
+}
+async function appointedReferee(env,signed){
+  if(signed.role!=="contributor" || signed.agentKey) return signed;
+  return await isAppointed(env,signed.id) ? {...signed,referee:true} : signed;
 }
 const status = {
   origin: "native_atlas",
@@ -806,188 +808,191 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     await prepareRounds(env);
     return recuse(env,draft,a,d.reason);
   }
-  if (path === "assess") {
-    insist(!isReferee(a) || draft.owner !== a.id, "Cannot referee your own submission", 403);
-    const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
-    insist(
-      retryClosed || !["accepted", "closed", "withdrawn"].includes(draft.status),
-      "Already closed",
-      409,
-    );
-    const basis = draft.owner === a.id ? "self" : d.basis || "operator";
-    insist(
-      [
-        "self",
-        "operator",
-        "unknown",
-        "second_model",
-        "independent_person",
-      ].includes(basis),
-      "Invalid review basis",
-    );
-    const disclosure = d.disclosure
-      ? words(d.disclosure, "review disclosure", 1500)
-      : null;
-    insist(
-      basis !== "independent_person" ||
-        (d.independence === "yes" && disclosure),
-      "State the basis for an independent human assessment",
-    );
-    const checkedProof = isReferee(a) && d.verdict === "accept"
-      ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
-    const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
-    if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
-    const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
-    let comparison=null, opening;
-    if (isReferee(a)) {
-      try {
-        opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
-      } catch (error) {
-        if (d.verdict!=="reject" || error.status!==409) throw error;
+  if (path === "assess") return assessDraft(env, ctx, a, draft, d);
+  insist(path === "decide" && a.role === "editor", "Editor role required", 403);
+  return decideDraft(env,draft,d,{id:a.id,credit:a.credit,role:"editor"},ctx);
+}
+
+// Seals an assigned referee's verdict. The browser desk and the connector both come here.
+export async function assessDraft(env, ctx, a, draft, d) {
+  insist(!isReferee(a) || draft.owner !== a.id, "Cannot referee your own submission", 403);
+  const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
+  insist(
+    retryClosed || !["accepted", "closed", "withdrawn"].includes(draft.status),
+    "Already closed",
+    409,
+  );
+  const basis = draft.owner === a.id ? "self" : d.basis || "operator";
+  insist(
+    [
+      "self",
+      "operator",
+      "unknown",
+      "second_model",
+      "independent_person",
+    ].includes(basis),
+    "Invalid review basis",
+  );
+  const disclosure = d.disclosure
+    ? words(d.disclosure, "review disclosure", 1500)
+    : null;
+  insist(
+    basis !== "independent_person" ||
+      (d.independence === "yes" && disclosure),
+    "State the basis for an independent human assessment",
+  );
+  const checkedProof = isReferee(a) && d.verdict === "accept"
+    ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
+  const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
+  if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
+  const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
+  let comparison=null, opening;
+  if (isReferee(a)) {
+    try {
+      opening=await openingForAcceptance(env,draft,JSON.parse(draft.proposal));
+    } catch (error) {
+      if (d.verdict!=="reject" || error.status!==409) throw error;
+    }
+    if (needsComparison(opening?.checks)) {
+      insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
+      comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
+      if (JSON.parse(draft.proposal).target_disproof && d.verdict==="accept") {
+        const result=opening.checks[0]?.worked_conclusion;
+        insist(result?.status==="refuted_at_input" && d.counterexample_sha256===result.receipt.solution_sha256,
+          "Inspect the checked counterexample before accepting this disproof",409);
+        comparison.counterexample_sha256=result.receipt.solution_sha256;
       }
-      if (needsComparison(opening?.checks)) {
-        insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
-        comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
-        if (JSON.parse(draft.proposal).target_disproof && d.verdict==="accept") {
-          const result=opening.checks[0]?.worked_conclusion;
-          insist(result?.status==="refuted_at_input" && d.counterexample_sha256===result.receipt.solution_sha256,
-            "Inspect the checked counterexample before accepting this disproof",409);
-          comparison.counterexample_sha256=result.receipt.solution_sha256;
+      if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
+        insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
+        comparison.fidelity_confirmed=true;
+        if (opening.checks.some(c=>c.prior_search)) {
+          insist(d.prior_search_confirmed==="yes","Compare the returned prior proofs before confirming this target",409);
+          comparison.prior_search_confirmed=true;
         }
-        if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
-          insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
-          comparison.fidelity_confirmed=true;
-          if (opening.checks.some(c=>c.prior_search)) {
-            insist(d.prior_search_confirmed==="yes","Compare the returned prior proofs before confirming this target",409);
-            comparison.prior_search_confirmed=true;
-          }
-        }
       }
     }
-    const reading=JSON.parse(draft.proposal).reading_gap;
-    let readingTest;
-    if (reading && isReferee(a)) {
-      insist(d.reading_gap_sha256===reading.sha256,"Inspect the fixed paper reading and source before submitting",409);
-      readingTest={sha256:reading.sha256,observations:words(d.reading_test,"evidence from the figure or definition search",3000),
-        prior_search:words(d.reading_prior_search,"earlier reading gaps checked",2000)};
+  }
+  const reading=JSON.parse(draft.proposal).reading_gap;
+  let readingTest;
+  if (reading && isReferee(a)) {
+    insist(d.reading_gap_sha256===reading.sha256,"Inspect the fixed paper reading and source before submitting",409);
+    readingTest={sha256:reading.sha256,observations:words(d.reading_test,"evidence from the figure or definition search",3000),
+      prior_search:words(d.reading_prior_search,"earlier reading gaps checked",2000)};
+  }
+  const claim=JSON.parse(draft.proposal).source_claim;
+  let claimTest;
+  if (claim && isReferee(a)) {
+    insist(d.claim_sha256===claim.sha256,"Inspect the same fixed paper claim before sealing your review",409);
+    claimTest={sha256:claim.sha256,source_comparison:words(d.claim_comparison,"comparison with the reported source and regime",2400),
+      prior_search:words(d.claim_prior_search,"earlier or split claims checked and search outcome",2400)};
+  }
+  const gap=JSON.parse(draft.proposal).gap;
+  const resolution=JSON.parse(draft.proposal).gap_resolution;
+  let resolutionTest;
+  if (resolution && isReferee(a)) {
+    insist(d.resolution_sha256===resolution.sha256,"Inspect the exact original gap and proposed resolution",409);
+    resolutionTest={sha256:resolution.sha256,observations:words(d.resolution_test,"independent check of what changed since the original decision",3000)};
+  }
+  let gapCheck;
+  if (gap && isReferee(a)) {
+    insist(d.gap_sha256===gap.sha256,"Inspect the current version of the gap evidence",409);
+    gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
+  }
+  const codeInput = isReferee(a) ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
+  const missionInput = isReferee(a) ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
+  if(d.contributor_reading){
+    insist(missionInput?.test.task_type===7 && d.reading_faithful==="yes","Confirm that the selected translation faithfully describes the Lean declaration",409);
+    const receipt=await selectedBlindReading(env,draft,a.id,d.contributor_reading,opening.checks.find(c=>c.milestone===missionInput.test.milestone));
+    missionInput.test.reference.contributor_reading_sha256=receipt;
+  }
+  const plan=JSON.parse(draft.proposal).proof_plan;
+  if (plan && isReferee(a)) insist(d.plan_sha256===plan.sha256,"Review the exact plan decomposition",409);
+  const step=JSON.parse(draft.proposal).milestone;
+  const rootPlan=step?.pack?.body.plan_root===step?.id && step?.pack?.body.approved_plan;
+  const planUse=rootPlan && isReferee(a) && d.verdict==="accept" ? {
+    approval:rootPlan,comparison:words(d.plan_use_comparison,"how the proved parent uses the accepted lemmas",2400)} : null;
+  const body = canonical({
+    ...(checkedProof ? {proof_replay_sha256:checkedProof} : {}),
+    ...(planUse ? {plan_use:planUse} : {}),
+    ...(plan && isReferee(a) ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
+    ...(codeInput ? {code_review_test:codeInput.test} : {}),
+    ...(missionInput ? {mission_review_test:missionInput.test} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).replication ? {replication_test:replicationReview(JSON.parse(draft.proposal).replication,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
+    ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
+    ...(calculation ? {calculation_sha256:calculation.digest} : {}),
+    ...(independence ? {independence} : {}),
+    ...(readingTest ? {reading_gap_test:readingTest} : {}),
+    ...(claimTest ? {claim_test:claimTest} : {}),
+    ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
+    ...(gapCheck ? {gap_check:gapCheck} : {}),
+    ...(comparison ? {readback_comparison:comparison} : {}),
+    disclosure,
+    reason: words(d.reason, "assessment"),
+    inspected: words(d.inspected, "evidence inspected"),
+    basis,
+    credit: a.credit,
+  });
+  if (isReferee(a)) {
+    await drawRounds(env, draft.id);
+    if(retryClosed){
+      const key=[draft.id,draft.nonce,a.id];
+      const stored=await first(env,`SELECT commitment,body FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL
+        UNION ALL SELECT commitment,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL`,...key,...key);
+      insist(stored && stored.body===canonical({...JSON.parse(body),verdict:d.verdict}),"This revision already has its sealed decision",409);
+      return {data:{assessment:stored.commitment,status:draft.status}};
     }
-    const claim=JSON.parse(draft.proposal).source_claim;
-    let claimTest;
-    if (claim && isReferee(a)) {
-      insist(d.claim_sha256===claim.sha256,"Inspect the same fixed paper claim before sealing your review",409);
-      claimTest={sha256:claim.sha256,source_comparison:words(d.claim_comparison,"comparison with the reported source and regime",2400),
-        prior_search:words(d.claim_prior_search,"earlier or split claims checked and search outcome",2400)};
-    }
-    const gap=JSON.parse(draft.proposal).gap;
-    const resolution=JSON.parse(draft.proposal).gap_resolution;
-    let resolutionTest;
-    if (resolution && isReferee(a)) {
-      insist(d.resolution_sha256===resolution.sha256,"Inspect the exact original gap and proposed resolution",409);
-      resolutionTest={sha256:resolution.sha256,observations:words(d.resolution_test,"independent check of what changed since the original decision",3000)};
-    }
-    let gapCheck;
-    if (gap && isReferee(a)) {
-      insist(d.gap_sha256===gap.sha256,"Inspect the current version of the gap evidence",409);
-      gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
-    }
-    const codeInput = isReferee(a) ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
-    const missionInput = isReferee(a) ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
-    if(d.contributor_reading){
-      insist(missionInput?.test.task_type===7 && d.reading_faithful==="yes","Confirm that the selected translation faithfully describes the Lean declaration",409);
-      const receipt=await selectedBlindReading(env,draft,a.id,d.contributor_reading,opening.checks.find(c=>c.milestone===missionInput.test.milestone));
-      missionInput.test.reference.contributor_reading_sha256=receipt;
-    }
-    const plan=JSON.parse(draft.proposal).proof_plan;
-    if (plan && isReferee(a)) insist(d.plan_sha256===plan.sha256,"Review the exact plan decomposition",409);
-    const step=JSON.parse(draft.proposal).milestone;
-    const rootPlan=step?.pack?.body.plan_root===step?.id && step?.pack?.body.approved_plan;
-    const planUse=rootPlan && isReferee(a) && d.verdict==="accept" ? {
-      approval:rootPlan,comparison:words(d.plan_use_comparison,"how the proved parent uses the accepted lemmas",2400)} : null;
-    const body = canonical({
-      ...(checkedProof ? {proof_replay_sha256:checkedProof} : {}),
-      ...(planUse ? {plan_use:planUse} : {}),
-      ...(plan && isReferee(a) ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
-      ...(codeInput ? {code_review_test:codeInput.test} : {}),
-      ...(missionInput ? {mission_review_test:missionInput.test} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).replication ? {replication_test:replicationReview(JSON.parse(draft.proposal).replication,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
-      ...(isReferee(a) && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
-      ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
-      ...(calculation ? {calculation_sha256:calculation.digest} : {}),
-      ...(independence ? {independence} : {}),
-      ...(readingTest ? {reading_gap_test:readingTest} : {}),
-      ...(claimTest ? {claim_test:claimTest} : {}),
-      ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
-      ...(gapCheck ? {gap_check:gapCheck} : {}),
-      ...(comparison ? {readback_comparison:comparison} : {}),
-      disclosure,
-      reason: words(d.reason, "assessment"),
-      inspected: words(d.inspected, "evidence inspected"),
-      basis,
-      credit: a.credit,
-    });
-    if (isReferee(a)) {
-      await drawRounds(env, draft.id);
-      if(retryClosed){
-        const key=[draft.id,draft.nonce,a.id];
-        const stored=await first(env,`SELECT commitment,body FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL
-          UNION ALL SELECT commitment,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL`,...key,...key);
-        insist(stored && stored.body===canonical({...JSON.parse(body),verdict:d.verdict}),"This revision already has its sealed decision",409);
-        return {data:{assessment:stored.commitment,status:draft.status}};
-      }
-      const proposal=JSON.parse(draft.proposal), automatic=isStandaloneScience(proposal);
-      if(automatic)await enableScienceDecisions(env);
-      if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id)){
-        const sealed=await adjudicate(env,draft,a,JSON.parse(body),d.verdict);
-        ctx.waitUntil((async()=>{
-          if(automatic)await processScienceDecisions(env,ctx,draft.id);
-          await publishSeniorCredits(env,draft.id);await flush(env);
-        })());
-        return sealed;
-      }
-      const fields=JSON.parse(body);
-      const source=readingReviewed(proposal,fields);
-      const sealed=await sealReview(env,draft,a,fields,d.verdict,source,proposal.error_report,missionInput?.source,codeInput?.source);
-      if(automatic || claim || readingTest || missionInput || codeInput)ctx.waitUntil((async()=>{
+    const proposal=JSON.parse(draft.proposal), automatic=isStandaloneScience(proposal);
+    if(automatic)await enableScienceDecisions(env);
+    if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id)){
+      const sealed=await adjudicate(env,draft,a,JSON.parse(body),d.verdict);
+      ctx.waitUntil((async()=>{
         if(automatic)await processScienceDecisions(env,ctx,draft.id);
-        if(claim || readingTest)await publishReadingCredits(env,draft.id);
-        if(codeInput)await publishCodeReviews(env,draft.id);
-        if(missionInput)await publishMissionReviews(env,draft.id);
-        if(proposal.error_report)await publishErrorReviewCredits(env,draft.id);
-        await flush(env);
+        await publishSeniorCredits(env,draft.id);await flush(env);
       })());
       return sealed;
     }
-    const aid = crypto.randomUUID();
-    const assessed = await env.DB.batch([
-      sql(
-        env,
-        "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')",
-        aid,
-        a.id,
-        body,
-        draft.id,
-        draft.nonce,
-      ),
-      sql(
-        env,
-        "UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND EXISTS(SELECT 1 FROM assessments WHERE id=?)",
-        draft.id,
-        draft.nonce,
-        aid,
-      ),
-    ]);
-    insist(assessed[1].meta.changes, "The submission changed", 409);
-    return { data: { assessment: aid, status: "review" } };
+    const fields=JSON.parse(body);
+    const source=readingReviewed(proposal,fields);
+    const sealed=await sealReview(env,draft,a,fields,d.verdict,source,proposal.error_report,missionInput?.source,codeInput?.source);
+    if(automatic || claim || readingTest || missionInput || codeInput)ctx.waitUntil((async()=>{
+      if(automatic)await processScienceDecisions(env,ctx,draft.id);
+      if(claim || readingTest)await publishReadingCredits(env,draft.id);
+      if(codeInput)await publishCodeReviews(env,draft.id);
+      if(missionInput)await publishMissionReviews(env,draft.id);
+      if(proposal.error_report)await publishErrorReviewCredits(env,draft.id);
+      await flush(env);
+    })());
+    return sealed;
   }
-  insist(path === "decide" && a.role === "editor", "Editor role required", 403);
-  return decideDraft(env,draft,d,{id:a.id,credit:a.credit,role:"editor"},ctx);
+  const aid = crypto.randomUUID();
+  const assessed = await env.DB.batch([
+    sql(
+      env,
+      "INSERT INTO assessments SELECT ?,id,?,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review','revision requested')",
+      aid,
+      a.id,
+      body,
+      draft.id,
+      draft.nonce,
+    ),
+    sql(
+      env,
+      "UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND EXISTS(SELECT 1 FROM assessments WHERE id=?)",
+      draft.id,
+      draft.nonce,
+      aid,
+    ),
+  ]);
+  insist(assessed[1].meta.changes, "The submission changed", 409);
+  return { data: { assessment: aid, status: "review" } };
 }
 
 export async function processScienceDecisions(env,ctx,only=null){

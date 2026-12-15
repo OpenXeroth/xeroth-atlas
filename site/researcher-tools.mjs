@@ -4,7 +4,9 @@ import {assistedInput,attachmentLimits,fieldLimits,milestoneConsent} from "./ass
 import {calculationInterface} from "./calculation-replay.mjs";
 import {claimStatuses} from "./certificate-claim.mjs";
 import {myCertificates} from "./contribution-certificates.mjs";
-import {action} from "./desk.mjs";
+import {action,assessDraft,isAppointed} from "./desk.mjs";
+import {drawRounds,prepareRounds} from "./referee-round.mjs";
+import {stagedAttachment} from "./attachments.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
 import {readMilestonePack} from "./milestone-pack.mjs";
 import {evidenceKinds,missionView} from "./missions.mjs";
@@ -155,6 +157,98 @@ async function getSubmission(env,researcher,id){
     certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim?.status||"not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
 }
 
+export const reviewInstructions=[
+  "The researcher has asked you to referee. Do this in order.",
+  "1. Call next_review. It returns your next assigned submission with its whole review pack. If it says you are not an appointed referee, tell the researcher to qualify at https://atlas.xeroth.ai/review-desk/qualification and stop. If it says no review is waiting, tell the researcher and stop.",
+  "2. Read the whole pack: the submission, its sources, the milestone's task and completion test, the evidence and the verdict options.",
+  "3. Open the sources you rely on. Do not rely on a source you did not open.",
+  "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
+  "5. Decide: accept only if the work meets the completion test and every claim holds; otherwise reject.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. Atlas refuses a verdict if a model you used is from the same family as a model the author declared. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
+  "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
+].join("\n\n");
+
+const hex64=/^[a-f0-9]{64}$/;
+const tableExists=(env,name)=>first(env,"SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name=?",name);
+async function appointedReferee(env,researcher){
+  demand(await isAppointed(env,researcher.id),"referee_qualification_required","referee",null,403);
+  return {id:researcher.id,credit:researcher.credit,role:"contributor",referee:true};
+}
+
+// The assigned referee reads exactly what the browser desk shows them, and never who wrote the work.
+async function reviewPack(env,row){
+  const p=JSON.parse(row.proposal);
+  const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
+    "SUBMISSION: "+p.title];
+  for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],["Assistance the author declared","assistance"],["Models the author declared","author_models"]])
+    if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
+  if(p.body && p.body!==p.finding)lines.push("Text: "+p.body);
+  for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", sha256 "+a.sha256+"):",new TextDecoder().decode(await stagedAttachment(env,row.owner,a)));
+  const step=p.milestone;
+  let mission=null;
+  try{mission=step&&await openedMission(env,p.target.id,p.target.revision);}catch(e){if(!(e instanceof Failure))throw e;}
+  lines.push("","SOURCES THE SUBMISSION CITES (open each one you rely on)",...(mission?.sources||[]).map(s=>"- "+[s.url,s.locator].filter(Boolean).join(" — ")),
+    ...(p.source?["- "+[p.source,p.locator].filter(Boolean).join(" — ")]:[]));
+  if(step){
+    const given=mission?.milestones.find(m=>m.id===step.id);
+    lines.push("","MISSION: "+(mission?.title||p.target.id),mission?.statement||"",
+      "MILESTONE "+step.id+": "+(given?.title||step.title||""),given?.task||"","",
+      "COMPLETION TEST",step.pack?.body.completion_test||given?.done_when||"",
+      "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"");
+  }
+  const kept=[];
+  for(const [name,column] of [["milestone_calculation_receipts","calculation rerun"],["milestone_proof_receipts","kernel receipt"]])
+    if(await tableExists(env,name)){
+      const r=await first(env,"SELECT digest,body FROM "+name+" WHERE draft=? AND revision=?",row.id,row.nonce);
+      if(r)kept.push(["Atlas's "+column+" (digest "+r.digest+")",r.body]);
+    }
+  lines.push("","EVIDENCE ATLAS HOLDS",...(kept.length?kept.flatMap(([a,b])=>[a,b]):["None beyond the submission itself."]));
+  lines.push("","VERDICT OPTIONS","- accept: the work meets the completion test and every claim in it holds.","- reject: it does not, or it misquotes or overstates a source, calculates wrongly or hard-codes an answer.","",
+    "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(step?.pack?.sha256||"none"));
+  return lines.join("\n");
+}
+async function nextReview(env,researcher){
+  await appointedReferee(env,researcher);
+  await drawRounds(env);
+  const row=await first(env,`SELECT d.id,d.nonce,d.owner,d.proposal FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
+    WHERE r.reviewer=? AND r.commitment IS NULL AND d.status IN ('received','screening','review') ORDER BY r.assigned_at,r.rowid LIMIT 1`,researcher.id);
+  demand(row,"no_review_waiting","assignment",null,404);
+  return reviewPack(env,row);
+}
+
+const limits={reason:3000,inspected:3000,check:3000,observation:3000,disclosure:1500};
+async function submitReview(env,researcher,args,via){
+  const a=await appointedReferee(env,researcher);
+  demand(typeof args.id==="string" && args.id,"submission_required","id",null);
+  demand(hex64.test(args.revision||""),"revision_invalid","revision",64);
+  demand(["accept","reject"].includes(args.verdict),"verdict_invalid","verdict",null);
+  demand(typeof args.disclosure==="string" && args.disclosure.trim(),"disclosure_required","disclosure",limits.disclosure);
+  for(const [field,max] of Object.entries(limits))if(args[field]!=null)demand(typeof args[field]==="string" && args[field].length<=max,field+"_too_long",field,max);
+  await prepareRounds(env);
+  const key=[args.id,args.revision,a.id];
+  const mine=await first(env,"SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=?",...key);
+  demand(mine,"not_assigned","id",null,403);
+  // The same verdict again is the same receipt; a different one cannot replace it.
+  if(mine.commitment){
+    demand(mine.verdict===args.verdict,"verdict_already_sealed","verdict",null,409);
+    return {assessment:mine.commitment,sealed:true};
+  }
+  const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
+  demand(draft,"revision_changed","revision",null,409);
+  const p=JSON.parse(draft.proposal),step=p.milestone;
+  const form={proposal_sha:draft.nonce,verdict:args.verdict,basis:"second_model",independence:"yes",
+    disclosure:args.disclosure,
+    reviewer_models:args.models,reason:args.reason,inspected:args.inspected,
+    ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id,review_independent_check:args.check,review_observation:args.observation}:{})};
+  if(step?.pack)demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
+  if(step && await tableExists(env,"milestone_calculation_receipts")){
+    const r=await first(env,"SELECT digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
+    if(r)form.calculation_sha256=r.digest;
+  }
+  const {data}=await assessDraft(env,via.ctx,a,draft,form);
+  return {assessment:data.assessment,sealed:true};
+}
+
 export function researcherTools(server,env,researcher,via){
   const readOnly={readOnlyHint:true,idempotentHint:true,destructiveHint:false};
   const pin={record:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional()};
@@ -179,6 +273,14 @@ export function researcherTools(server,env,researcher,via){
       const {results,next}=await submissionStatuses(env,researcher,after,100);
       return text({submissions:results,next});
     }));
+  server.registerTool("next_review",{description:"For an appointed referee: your next assigned submission with its whole review pack as plain text. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{},annotations:readOnly},
+    guarded(async()=>text(await nextReview(env,researcher))));
+  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line; a model from the same family as one the author declared is refused. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
+    inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),inspected:z.string().optional(),
+      check:z.string().optional(),observation:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
+    guarded(async args=>text(await submitReview(env,researcher,args,via))));
+  server.registerPrompt("review",{description:"Referee one assigned submission: read the pack, check the evidence, seal a verdict and report once."},
+    ()=>({messages:[{role:"user",content:{type:"text",text:reviewInstructions}}]}));
   server.registerPrompt("start",{description:"Start Atlas research work: take an open milestone through to a submitted receipt and one report."},
     ()=>({messages:[{role:"user",content:{type:"text",text:startInstructions}}]}));
 }

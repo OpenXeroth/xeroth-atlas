@@ -15,12 +15,12 @@ export async function load(u,c,next){return u.endsWith(".json")?{format:"json",s
 const {connector}=await import("./connector-oauth.mjs");
 const {default:worker}=await import("./worker.mjs");
 
-const origin="https://atlas.example",redirect="http://127.0.0.1:33333/cb",ctx={waitUntil(){},passThroughOnException(){}};
+const origin="https://atlas.example",redirect="http://127.0.0.1:33333/cb",ctx={waitUntil(work){Promise.resolve(work).catch(()=>{});},passThroughOnException(){}};
 function database(){
   const db=new DatabaseSync(":memory:");
   for(const name of ["public","desk"])db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
   db.exec("INSERT INTO desk_accounts VALUES('a','Alice Researcher','contributor','k',0)");
-  return {db,DB:{prepare(query){return {bind(...args){const s=db.prepare(query);return {first:()=>s.get(...args),all:()=>({results:s.all(...args)}),run:()=>({meta:s.run(...args)})};}};},batch(stmts){return stmts.map(s=>s.run());}}};
+  return {db,DB:{prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),all:()=>({results:db.prepare(query).all(...args)}),run:()=>({meta:db.prepare(query).run(...args)}),inBatch:()=>/^\s*(select|with)\b/i.test(query)&&!/\binsert\b/i.test(query)?{results:db.prepare(query).all(...args)}:{meta:db.prepare(query).run(...args)}};}};},batch(stmts){return stmts.map(s=>{return s.inBatch?s.inBatch():s.run();});}}};
 }
 function keyValue(){
   const rows=new Map();
@@ -33,7 +33,7 @@ function keyValue(){
 // The key table is created when the first key is issued.
 const keysIssued=env=>{try{return env.db.prepare("SELECT COUNT(*) n FROM contributor_agent_keys").get().n;}catch{return 0;}};
 async function signedIn(env,age=0,account="a"){
-  const token=(account==="a"?"c":"d").repeat(64);
+  const token=({a:"c",b:"d",c:"e",d:"f"})[account].repeat(64);
   env.db.exec("INSERT OR IGNORE INTO account_passkeys VALUES('pk"+account+"','"+account+"','atlas.example','phone','key',0,0,NULL)");
   env.db.prepare("DELETE FROM passkey_sessions WHERE credential=?").run("pk"+account);
   env.db.prepare("INSERT INTO passkey_sessions VALUES(?,'pk'||?,unixepoch()-?,unixepoch()+8000)").run(await sha(token),account,age);
@@ -183,7 +183,7 @@ test("a signed-in researcher goes from next_milestone to get_task, submit, get_s
   const names=(await (await call(env,token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
   for(const n of ["next_milestone","get_task","submit","revise","get_submission","my_work"])assert.ok(names.includes(n),n+" is listed");
   const prompts=(await (await call(env,token,{method:"prompts/list"})).json()).result.prompts;
-  assert.deepEqual(prompts.map(p=>p.name),["start"]);
+  assert.deepEqual(prompts.map(p=>p.name).sort(),["review","start"]);
   const start=(await (await call(env,token,{method:"prompts/get",params:{name:"start"}})).json()).result.messages[0].content.text;
   for(const step of ["next_milestone","get_task","opened","prescribed inputs","submit","get_submission","revise","every objection","does not apply","once"])assert.ok(start.includes(step),"start tells the assistant about "+step);
 
@@ -363,4 +363,99 @@ test("the account page lists the researcher's own submissions with check, refere
   assert.ok((await (await get("/contribute")).text()).includes('href="/account"'),"the account navigation links the page");
   const mine=(await (await call(env,(await (async()=>{const c=await register_client(env);const code=new URL((await approve(env,c)).response.headers.get("location")).searchParams.get("code");return (await (await exchange(env,c,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json()).access_token;})()),{method:"tools/call",params:{name:"my_work",arguments:{}}})).json()).result.structuredContent.submissions;
   assert.deepEqual(mine.map(s=>[s.id,s.certificate.state,s.referees.state]).sort(),[["minted","minted","settled"],["settled","owed","settled"],["split","none","split"],["waiting","none","pending"]],"my_work reads the same rows");
+});
+
+// Two appointed referees each take the same submission through the connector and seal their verdicts.
+async function assistantFor(env,account){
+  const client=await register_client(env);
+  const code=new URL((await approve(env,client,{account})).response.headers.get("location")).searchParams.get("code");
+  const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+  return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
+}
+async function refereeSession(){
+  const {env,tool}=await researcherSession();
+  Object.assign(env,{STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture",SOFTWARE_COMMIT:"a".repeat(40)});
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const {submission_id:id}=(await tool("submit",{...work(pin),pack_sha256:digest})).structuredContent;
+  const {prepareCertificates}=await import("./contribution-certificates.mjs");
+  await prepareCertificates(env);
+  for(const [account,name] of [["b","Bea Referee"],["c","Cal Referee"],["d","Dee Researcher"]]){
+    env.db.prepare("INSERT INTO desk_accounts VALUES(?,?,'contributor',?,0)").run(account,name,"k"+account);
+    await setMilestoneConsent(env,{role:"contributor",id:account},{enable:"yes",licence:"yes"});
+    if(account!=="d"){
+      env.db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES(?,'test',?,'2000-01-01T00:00:00.000Z')").run(account,account);
+      env.db.prepare("INSERT INTO reviewer_fields VALUES(?,'Mathematics','test','fixture','2000-01-01T00:00:00.000Z')").run(account);
+    }
+  }
+  return {env,id,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
+}
+const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",disclosure:"Claude read the pack and checked the evidence for the referee.",reason:"The base case follows by direct substitution and matches the cited source.",
+  inspected:"Opened https://example.org/paper section 2 and compared the quoted step.",check:"Substituted n=1 on both sides and compared them.",observation:"Both sides agree; the step is justified.",models:"Gemini 3 Pro",...change});
+const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
+
+test("two appointed referees take the same submission, seal matching verdicts, and the milestone is settled",async()=>{
+  const {env,id,bea,cal,dee}=await refereeSession();
+  const packs=[];
+  for(const referee of [bea,cal]){
+    const next=await referee("next_review");
+    assert.ok(!next.isError,JSON.stringify(next));
+    const text=next.content[0].text;
+    for(const part of ["The base case","direct substitution","Prove the base case n=1.","Every step from the assumptions is stated.","https://example.org/paper","VERDICT OPTIONS","accept","reject"])
+      assert.ok(text.includes(part),"the pack holds: "+part);
+    assert.doesNotMatch(text,/Alice/,"the author is not named");
+    packs.push(pinOf(text));
+  }
+  assert.equal(packs[0].id,id);assert.deepEqual(packs[0],packs[1],"both referees get the same submission");
+
+  const first=await bea("submit_review",verdict(packs[0]));
+  assert.ok(!first.isError,JSON.stringify(first));
+  assert.deepEqual((await bea("submit_review",verdict(packs[0]))).structuredContent,first.structuredContent,"the same verdict returns the same receipt");
+  assert.equal((await bea("submit_review",verdict(packs[0],{verdict:"reject"}))).structuredContent.code,"verdict_already_sealed");
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,1);
+  const second=await cal("submit_review",verdict(packs[0],{models:"Gemini 3 Pro"}));
+  assert.ok(!second.isError,JSON.stringify(second));
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,2);
+
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(env.db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted","two matching accepts settle the milestone");
+  assert.equal((await cal("next_review")).structuredContent.code,"no_review_waiting");
+  assert.deepEqual((await dee("next_review")).structuredContent,{code:"referee_qualification_required",field:"referee",limit:null},"a researcher who is not a referee is refused");
+});
+
+test("a verdict from a model in the author's family is refused and nothing is sealed",async()=>{
+  const {env,id,author,bea,cal}=await refereeSession();
+  const pack=pinOf((await bea("next_review")).content[0].text);
+  // The author declared Claude Sonnet 5.5.
+  const refused=await bea("submit_review",verdict(pack,{models:"Gemini 3 Pro\nclaude-opus-5-5"}));
+  assert.ok(refused.isError);
+  assert.deepEqual(refused.structuredContent,{code:"reviewer_model_same_family",field:"reviewer_models",limit:null});
+  assert.deepEqual((await bea("submit_review",verdict(pack,{models:"Anthropic/Claude 4"}))).structuredContent.code,"reviewer_model_same_family");
+  assert.equal((await bea("submit_review",verdict(pack,{models:""}))).structuredContent.code,"reviewer_models_required");
+  assert.equal((await bea("submit_review",verdict(pack,{models:"Mystery 9"}))).structuredContent.code,"model_family_unknown");
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
+  assert.ok(!(await cal("submit_review",verdict(pack,{models:"Gemini 3 Pro"}))).isError,"a different family is accepted");
+});
+
+test("submit_review refuses a stranger, a stale revision and an over-long reason with a code, field and limit",async()=>{
+  const {env,id,bea,dee}=await refereeSession();
+  const pack=pinOf((await bea("next_review")).content[0].text);
+  assert.equal((await dee("submit_review",verdict(pack))).structuredContent.code,"referee_qualification_required");
+  assert.deepEqual((await bea("submit_review",verdict(pack,{reason:"r".repeat(3001)}))).structuredContent,{code:"reason_too_long",field:"reason",limit:3000});
+  assert.equal((await bea("submit_review",verdict(pack,{revision:"0".repeat(64)}))).structuredContent.code,"not_assigned");
+  assert.equal((await bea("submit_review",verdict(pack,{verdict:"maybe"}))).structuredContent.code,"verdict_invalid");
+  assert.deepEqual((await bea("submit_review",verdict(pack,{disclosure:""}))).structuredContent,{code:"disclosure_required",field:"disclosure",limit:1500});
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
+});
+
+test("the review prompt tells the assistant how to referee",async()=>{
+  const {env,tool,token}=await researcherSession();
+  const names=(await (await call(env,token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
+  for(const n of ["next_review","submit_review"])assert.ok(names.includes(n));
+  const prompts=(await (await call(env,token,{method:"prompts/list"})).json()).result.prompts.map(p=>p.name);
+  assert.deepEqual(prompts.sort(),["review","start"]);
+  const text=(await (await call(env,token,{method:"prompts/get",params:{name:"review"}})).json()).result.messages[0].content.text;
+  for(const step of ["next_review","whole pack","Open the sources","completion test","planted faults","submit_review once","models you actually used","Report once","password, key or token","/review-desk/qualification"])
+    assert.ok(text.toLowerCase().includes(step.toLowerCase()),"the prompt covers "+step);
 });
