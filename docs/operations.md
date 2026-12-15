@@ -120,7 +120,6 @@ The private Cloud Run backup reads native writer and case snapshots under the de
 
 To recover the scientific writer, deploy an isolated replacement namespace and private staging bucket, set `NATIVE_STATE=frozen` and `NATIVE_IMPORT=enabled`, and run `python scripts/restore_writer.py --config CONFIG --recovery CHECKPOINT.zip --sha256 VERIFIED_DIGEST` with the generation and checksum from the independent checkpoint. It restores each private attachment under its original owner, then reads back the complete writer schema and ordered rows. A different existing writer is refused. Remove the import flag and set the restored namespace active on its restricted route. Check an account, its private draft and an accepted publication before switching traffic. The case writer has its own recovery command above.
 
-
 ## Hosted inference
 
 For hosted inference policy and pre-launch cost estimates, see [operating costs and hosted inference](specification.md#213-operating-costs-and-hosted-inference). Check the billed SKU alongside the returned service tier when qualifying a new model route. On 3 December 2026 the global Vertex endpoint completed a Hydrogen Deferred interaction and rejected Hydrogen on synchronous Flex. Google's Deferred guide and the footnote on its pricing table differed on Hydrogen availability at the time.
@@ -141,7 +140,6 @@ The [worked proof](../examples/benford-replay/CountBounds.lean) computes each gr
 
 The [4.36.0 replay](../examples/benford-replay/port-4.36.0.json) checks the same proof and fixed statement again with Lean and Nanoda. The input hashes and allowed axioms match the earlier receipt. The compiler exports and pinned runtime image differ. The weakened statement and the unresolved proof both failed. The release records the build IDs, Linux archive digest and hashes of the three check logs. The public comparison is available at `/api/v1/checks/lean/ports`.
 
-
 After a successful comparison, a separate read-only process runs the adjacent `Dependencies.lean` inspector on the two exports. It uses the parser bundled with the pinned Lean release. The [record format](record-format.md#direct-references-in-checked-lean-proofs) describes its output.
 
 The optional `mathlib` profile uses a pinned Mathlib image and admits a maintainer-supplied support module shared by the two elaborators. The judge still reads only the exports. To repeat the muon integral calculation, take the protocol and repaired proof at the GCS generations recorded in the [receipt](../examples/g2-mathlib-replay/receipt.json) and the support source at its named research commit. Run `python3 examples/g2-mathlib-replay/prepare.py PROTOCOL PROOF SUPPORT NEW_DIRECTORY`. From the new directory, run `ATLAS_LEAN_PROFILE=mathlib bash /path/to/check.sh IMAGE@sha256:DIGEST g2_heavy_mediator_limit Challenge.lean Solution.lean AetherFormal.ObservableProperties ObservableProperties.lean`. The preparation checks all three input hashes and also writes the changed-coefficient challenge and the unproved solution. Replacing the corresponding input with either control must produce the rejection recorded in the receipt. The profile caps each exported file at 1 GiB, each container at 12 GiB and four CPUs, each elaboration at 15 minutes and the final comparison at 20 minutes. Image retrieval precedes those timers. Both public replay receipts are available at [Atlas](https://atlas.xeroth.ai/checks/lean).
@@ -152,11 +150,9 @@ The private account route `/review-desk/identity` starts Stripe Checkout for the
 
 Atlas reads the current status directly from Stripe, verifies the account and attempt, and stores the Stripe references and timestamp in the backed-up private writer. Test and live rows use different keys. A verified identity does not grant a review role. Field qualification, duplicate-account checks and independent assignment precede the first scientific judgement. [Stripe Identity sessions](https://docs.stripe.com/api/identity/verification_sessions/create)
 
-
 ### Paired editorial review
 
 When the desk has two eligible appointed referee accounts, it draws a pair at random for each open revision. The author, the machine reader and accounts that already assessed that revision are excluded. Each assigned account can retrieve the evidence and seal one accept or reject report. Before both commitments arrive the editor sees neither report. After reveal the editor can recompute each SHA-256 over the canonical JSON array containing draft ID, revision, salt and the full report. A split holds the decision for an independently appointed senior referee. For standalone source claims, reading gaps, printed reproductions, measurements, error reports, corrections and explanations, agreeing seals settle the revision through the ordinary scientific publication checks. A senior seal settles a split. A failed publication remains on the private desk with feedback and a durable retry. For milestone submissions, agreeing seals settle the revision in the same way, and a senior seal settles a split. Editors retain the mission approval route. An editorial assessment alone cannot award a scientific certificate.
-
 
 The referee desk offers a ten-table qualification in checking pooled integer counts from rounded proportions. The account privately lodges the minimum count, maximum count and compatibility judgement together for each table. All three must agree with integer rounding bounds for the item to score. Nine correct tables qualify for this method. Failed attempts and their successors retain their own receipts. Qualification is independent of appointment and Stripe identity.
 
@@ -170,7 +166,6 @@ The senior reviewer opens the normal review desk, reads each original report and
 
 An assigned reviewer who recognises prior involvement can decline in the review desk before sealing their report. Atlas retains the reason privately, withdraws access and excludes that reviewer from subsequent draws on the submission. The other referee’s sealed report survives a replacement. A vacancy waits for an eligible person. A senior appointment requires a prior verified field appointment and is subject to the same recusal. An already sealed report remains in the record for challenge.
 
-
 ## Rehearse certificate issuance on Base Sepolia
 
 From `site`, run `node finance/rehearse-certificates.mjs` using the existing Base Sepolia deployment and relay identities. It creates separate test wallets for recording, claiming and receiving the transfer. Its private transaction journal under the operator's existing test-network configuration permits exact signed-transaction replay after an interruption. Keep this journal outside the repository.
@@ -180,7 +175,6 @@ The [public test receipts](../examples/certificate-sepolia.json) cover one synth
 ## Certificate entitlements on the native desk
 
 A reading referee (tasks 3 and 4), an error referee (task 19) or the adjudicator of a split (task 27) can earn a separate service certificate. The public receipt identifies the signed work. The original private discussion stays on the desk. In a split, compare the two initial commitments and the senior commitment with the recovered private reports for the same revision. The senior account must be independent of the original pair and the author. The signed decision earns one certificate whichever way it goes. [Senior task pack](https://atlas.xeroth.ai/api/v1/task-packs/senior-review)
-
 
 A researcher becomes a referee without an operator step. At `/review-desk/identity` they pay the fee and pass Stripe Identity. At `/review-desk/qualification` they sit the qualification for a broad field and, with at least 9 of 10 right, are appointed to that field in this deployment's mode, with the receipt recorded as the evidence in `reviewer_fields`. Their account role does not change: a contributor who qualifies stays a contributor, keeps everything a contributor can do and is also drawn as a referee. Referee draws, senior appointments, certificate eligibility and audits pick accounts by their appointment in the broad field, whether the role is contributor or reviewer.
 
@@ -226,15 +220,11 @@ The deployment-private `REVIEW_PAIR_POLICY` sets the version, minimum reciprocal
 
 Deploy with `cd site && npm ci && npm test && npx wrangler deploy --config <installation config>`, with `SOFTWARE_COMMIT` set to the merged commit.
 
-For a developer contribution, run `python3 scripts/released_pull_evidence.py DEPLOYMENT_MANIFEST PR_NUMBER REPOSITORY_PATH` from a checkout with the release tag and an authenticated GitHub CLI. The deployment manifest is the operator’s saved GCP build and production Worker byte comparison. The command checks the tag locally, tests whether the merge is an ancestor of the installed revision and compares the Git object and file mode at the two revisions. It records GitHub's closing-issue references, dated label and closure events, commits affecting the path, declared coauthors and submitted review IDs. A later edit can preserve a contributor’s work even if the file bytes have changed. The remaining assessment establishes which changes survived, the applicable issue or maintainer decision, and the claimant’s identity. Ancestry alone does not establish any of those conditions.
-
-
 The GitHub reader supports the Worker secret `GITHUB_PUBLIC_CLIENT`, containing the organisation-owned OAuth application's client ID and secret separated by a colon. Atlas uses HTTP Basic authentication only on GET requests to GitHub’s public API. The app can read public data without asking for repository or user grants. Keep this credential in the deployment secret stores. [GitHub public-data authentication and limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-oauth-apps)
 
 Contributors can open a qualified standard Lean proof and select **Port this proof to Lean 4.36.0**. The proof attachment, earlier result, original author's certificate and approved destination are pinned before the GCP controller runs. The controller retrieves the statement from the earlier result. Atlas accepts the submitted proof only after both kernels check it and the independent assessments pass. Archive restore checks both receipts and rejects a second port of the same proof to the same destination.
 
 Task 40 accepts a Python implementation of the rounded pooled-count class at the contribution desk. The published pack specifies the input, output, runtime and test-set commitment. The private GCP controller checks the casebook against that commitment, then passes the inputs into a network-isolated calculation. Expected answers stay in the controller. The authenticated receipt binds the build, source and aggregate score to the submitted revision. All 48 cases must pass before the editor can accept the program. The archived source and receipt identify the work credited to the contributor.
-
 
 ### Maintainer reviews of Atlas software
 
