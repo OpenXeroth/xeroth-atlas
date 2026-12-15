@@ -38,11 +38,11 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
-import { researcherTools } from "./researcher-tools.mjs";
+import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 export async function mcp(req, env, researcher, via) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
-  const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" });
+  const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" }, { instructions: serverInstructions });
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
   const size=z.number().int().min(1).max(100).optional();

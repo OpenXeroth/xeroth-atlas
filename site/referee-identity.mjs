@@ -62,6 +62,12 @@ export async function refereeIdentity(req, env, account, request = fetch) {
     const response = await request("https://api.stripe.com/v1/"+path,{
       method:fields?"POST":"GET", headers, body:fields ? new URLSearchParams(fields) : undefined, redirect:"manual",
     });
+    if (!response.ok) {
+      // Record why Stripe refused. Only its error fields are logged, never the key or what we sent.
+      const failure = (await response.json().catch(() => null))?.error ?? {};
+      console.error("Stripe refused "+(fields ? "POST " : "GET ")+path.split("/").slice(0,2).join("/")+": HTTP "+response.status+
+        " type="+failure.type+" code="+failure.code+" message="+failure.message);
+    }
     insist(response.ok,"Stripe could not complete this step. You can retry.",502);
     const result = await response.json();
     insist(result.livemode === (mode === "live") && result.client_reference_id === account.id &&
