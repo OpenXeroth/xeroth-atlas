@@ -1,4 +1,9 @@
-import { insist, demand } from "./record.mjs";
+import { insist, demand, Failure } from "./record.mjs";
+
+// The browser shows the message; the connector returns the fixed code, field and limit.
+function rule(ok, message, code, field) {
+  if (!ok) throw new Failure(422, message, { code, field, limit: null });
+}
 
 // Provider aliases and model variants within a family cannot be used as two independent readings.
 const families = [
@@ -21,13 +26,13 @@ export function declaredModels(value) {
   return [...new Set(names)];
 }
 
-function familyOf(name) {
+function familyOf(name, field = "reviewer_models") {
   const family=families.find(([,pattern])=>pattern.test(name));
-  insist(family,"Atlas cannot establish the model family of "+name+". A referee can review the evidence without a model.",422);
+  rule(family,"Atlas cannot establish the model family of "+name+". A referee can review the evidence without a model.","model_family_unknown",field);
   // A name containing a second family could be a fine-tune or a combined reading.
   const words=name.split(/[ /:_-]+/).slice(1);
-  insist(!families.some(([other,pattern])=>other!==family[0] && words.some(word=>pattern.test(word))),
-    "Ambiguous model family. Record each model separately.",422);
+  rule(!families.some(([other,pattern])=>other!==family[0] && words.some(word=>pattern.test(word))),
+    "Ambiguous model family. Record each model separately.","model_family_ambiguous",field);
   return family[0];
 }
 export function independentReview(proposal, form) {
@@ -41,9 +46,9 @@ export function independentReview(proposal, form) {
     insist(!reviewers?.length,"Select a model-assisted assessment when you used a model",422);
     return {author_models:authors,reviewer_models:[],basis:form.basis};
   }
-  insist(Array.isArray(authors),"The author has not declared the models used for this revision. Review it directly or request a revised declaration.",422);
-  insist(reviewers?.length,"Identify each model used for this review",422);
-  const used=new Set(authors.map(familyOf));
-  for(const reviewer of reviewers) insist(!used.has(familyOf(reviewer)),"The reviewer and author used the same model family",422);
+  rule(Array.isArray(authors),"The author has not declared the models used for this revision. Review it directly or request a revised declaration.","author_models_undeclared","author_models");
+  rule(reviewers?.length,"Identify each model used for this review","reviewer_models_required","reviewer_models");
+  const used=new Set(authors.map(name=>familyOf(name,"author_models")));
+  for(const reviewer of reviewers) rule(!used.has(familyOf(reviewer)),"The reviewer and author used the same model family","reviewer_model_same_family","reviewer_models");
   return {author_models:authors,reviewer_models:reviewers,basis:form.basis};
 }
