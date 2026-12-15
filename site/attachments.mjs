@@ -5,6 +5,7 @@ import { allowedText } from "./import-publication.mjs";
 import { sha, bytes, insist, first, demand } from "./record.mjs";
 import { immutable } from "./publication.mjs";
 import {isReferee} from "./referee-fields.mjs";
+import {notPython} from "./calculation-replay.mjs";
 export async function attachments(d) {
   const result = [];
   for (const k of Object.keys(d).filter((k) =>
@@ -19,6 +20,9 @@ export async function attachments(d) {
     const data = bytes(text);
     demand(data.length <= 2 * 1024 ** 2, "attachment_too_large", "attachment" + n + "_text", 2 * 1024 ** 2, 413);
     await allowedText(purpose, text);
+    // Atlas reruns Python 3 only, so a calculation in another language is refused before it is stored.
+    if (purpose === "calculation")
+      demand(!notPython(text, d.evidence_kind === "calculation"), "calculation_not_python", "attachment" + n + "_text", null);
     const h = await sha(data);
     demand(!result.some((x) => x.meta.sha256 === h), "attachment_duplicate", "attachment" + n + "_text", null);
     result.push({
