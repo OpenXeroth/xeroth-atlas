@@ -390,7 +390,7 @@ async function refereeSession(){
   }
   return {env,id,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
 }
-const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",reason:"The base case follows by direct substitution and matches the cited source.",
+const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",disclosure:"Claude read the pack and checked the evidence for the referee.",reason:"The base case follows by direct substitution and matches the cited source.",
   inspected:"Opened https://example.org/paper section 2 and compared the quoted step.",check:"Substituted n=1 on both sides and compared them.",observation:"Both sides agree; the step is justified.",models:"Gemini 3 Pro",...change});
 const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
 
@@ -445,6 +445,7 @@ test("submit_review refuses a stranger, a stale revision and an over-long reason
   assert.deepEqual((await bea("submit_review",verdict(pack,{reason:"r".repeat(3001)}))).structuredContent,{code:"reason_too_long",field:"reason",limit:3000});
   assert.equal((await bea("submit_review",verdict(pack,{revision:"0".repeat(64)}))).structuredContent.code,"not_assigned");
   assert.equal((await bea("submit_review",verdict(pack,{verdict:"maybe"}))).structuredContent.code,"verdict_invalid");
+  assert.deepEqual((await bea("submit_review",verdict(pack,{disclosure:""}))).structuredContent,{code:"disclosure_required",field:"disclosure",limit:1500});
   assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
 });
 

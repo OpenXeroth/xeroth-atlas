@@ -164,7 +164,7 @@ export const reviewInstructions=[
   "3. Open the sources you rely on. Do not rely on a source you did not open.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
   "5. Decide: accept only if the work meets the completion test and every claim holds; otherwise reject.",
-  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, and the models you actually used, one per line. Atlas refuses a verdict if a model you used is from the same family as a model the author declared. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. Atlas refuses a verdict if a model you used is from the same family as a model the author declared. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
   "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -222,6 +222,7 @@ async function submitReview(env,researcher,args,via){
   demand(typeof args.id==="string" && args.id,"submission_required","id",null);
   demand(hex64.test(args.revision||""),"revision_invalid","revision",64);
   demand(["accept","reject"].includes(args.verdict),"verdict_invalid","verdict",null);
+  demand(typeof args.disclosure==="string" && args.disclosure.trim(),"disclosure_required","disclosure",limits.disclosure);
   for(const [field,max] of Object.entries(limits))if(args[field]!=null)demand(typeof args[field]==="string" && args[field].length<=max,field+"_too_long",field,max);
   await prepareRounds(env);
   const key=[args.id,args.revision,a.id];
@@ -236,7 +237,7 @@ async function submitReview(env,researcher,args,via){
   demand(draft,"revision_changed","revision",null,409);
   const p=JSON.parse(draft.proposal),step=p.milestone;
   const form={proposal_sha:draft.nonce,verdict:args.verdict,basis:"second_model",independence:"yes",
-    disclosure:args.disclosure||"I am an AI assistant. I read the whole pack, opened the sources I relied on and checked the evidence myself.",
+    disclosure:args.disclosure,
     reviewer_models:args.models,reason:args.reason,inspected:args.inspected,
     ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id,review_independent_check:args.check,review_observation:args.observation}:{})};
   if(step?.pack)demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
