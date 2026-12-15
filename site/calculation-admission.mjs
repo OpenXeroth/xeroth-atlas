@@ -80,9 +80,14 @@ export async function requiredCalculation(env,draft,proposal) {
   const files=filesOf(proposal);
   insist(files.length>0,"Attach the calculation source before accepting a calculation milestone",409);
   await sql(env,table).run();
-  const row=await first(env,"SELECT body,digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  const row=await first(env,"SELECT body,digest,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
   insist(row && await sha(row.body)===row.digest,"Acceptance awaits the isolated calculation rerun for this revision",409);
   const receipt=JSON.parse(row.body);
+  const unrun=receipt.checks.find(c=>c.status==="did_not_run");
+  if(unrun){
+    const detail=JSON.parse(row.excerpts||"{}")[unrun.file]?.detail;
+    throw new Failure(409,"Atlas could not rerun this calculation"+(detail?" ("+detail+")":"")+", so an accept cannot be sealed. Atlas reruns Python 3 only. Reject the work, or wait for the author to revise it.",{code:"calculation_not_rerun",field:"verdict",limit:null});
+  }
   insist(canonical(receipt.checks.map(c=>c.file))===canonical(files) &&
     receipt.revision===draft.nonce && receipt.milestone===proposal.milestone?.id && canonical(receipt.target)===canonical(proposal.target) &&
     receipt.checks.every(c=>c.status==="succeeded" && c.exit===0),"Submitted calculation did not complete successfully",409);

@@ -24,7 +24,7 @@ export const startInstructions=[
   "1. Call next_milestone. It picks an open milestone and returns the whole task. Call get_task with the same record, revision and milestone if you need to read it again.",
   "2. Read the whole task before you begin: the mission, what is already known, the sources, the prescribed inputs and examples, the reference values and tolerance, what counts as done, and every field limit.",
   "3. Do the work. Open each source you rely on. Keep a list of the sources you actually opened and the models you actually used. Do not report a source you did not open.",
-  "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance.",
+  "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance. A calculation program must be Python 3 (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python) and must define the function the task declares. Atlas reruns Python only, and refuses any other language.",
   "5. Call submit once per evidence kind. Put the evidence kind's pack_sha256 from the task in the call. Describe your real assistance and prior exposure in assistance, within its limit. If submit refuses, it returns a code, the field and the limit. Fix that field and call submit again.",
   "6. Call get_submission with the receipt's submission_id. It returns what you submitted as well as the Gemini check, so in a new session you can revise from it. Read the Gemini check. The check report is one block of text: read it whole, from the first line to the last, and go through every objection in it.",
   "7. For each objection, either fix the work and call revise with the submission_id and the corrected fields, or state in your report why the objection does not apply. Send the submission_id and the complete corrected fields, as in submit, with any attached files again. Do not send the mission target, revision, milestone, evidence kind or pack_sha256: Atlas takes them from the submission. Atlas keeps the revision beside the original, checks it again, and returns a new receipt. Call get_submission again and read the new check the same way.",
@@ -38,7 +38,7 @@ const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSO
 function refusal(e){
   if(!(e instanceof Failure) || e.status>=500)throw e;
   // A refusal always has a fixed code, the field and the limit. Failures without their own use the status.
-  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(e.family?{family:e.family}:{})} :
+  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(e.family?{family:e.family}:{}),...(e.explanation?{message:e.explanation}:{})} :
     {code:({401:"sign_in_required",403:"not_permitted",404:"not_found",409:"conflict",413:"too_large"})[e.status]||"refused",field:null,limit:null};
   return {isError:true,content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
 }
@@ -68,6 +68,7 @@ async function taskText(env,{record,revision,milestone}){
     "Define "+replay.function+"("+replay.arguments.map(a=>a.name+": "+a.type).join(", ")+") returning "+replay.returns+". Run your calculation on these prescribed inputs and no others. Atlas calls your function on every one of them.",
     ...replay.cases.map((c,i)=>(c.label||"Input "+(i+1))+": arguments "+JSON.stringify(c.arguments)+"\n  reference "+JSON.stringify(c.expected)),
     "Tolerance: each submitted number must match its reference within "+replay.tolerance+" absolute.");
+  if(step.evidence.includes("calculation"))given.push("Language: a calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python)"+(replay?" that defines "+replay.function+".":" that defines the function the task declares.")+" Atlas reruns Python only and refuses other languages.");
   lines.push(...(given.length?given:["None beyond the task and the sources above."]),"");
   lines.push("EVIDENCE KINDS (submit one kind per call to submit)");
   for(const p of packs)lines.push("- "+p.body.evidence_kind+": "+evidenceKinds[p.body.evidence_kind]+"\n  "+p.body.instructions+"\n  pack_sha256: "+p.sha256+"\n  Required fields: "+p.body.output_schema.required.join(", "));
@@ -205,7 +206,7 @@ async function reviewPack(env,row){
   for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],["Assistance the author declared","assistance"],["Models the author declared","author_models"]])
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding)lines.push("Text: "+p.body);
-  for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", sha256 "+a.sha256+"):",new TextDecoder().decode(await stagedAttachment(env,row.owner,a)));
+  for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
   const proposing=missionTask(p)===24;
   if(proposing){
     const o=p.opportunity;
@@ -282,10 +283,13 @@ async function submitReview(env,researcher,args,via){
     disclosure:args.disclosure,
     reviewer_models:args.models,reason:args.reason,inspected:args.inspected,
     ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id,review_independent_check:args.check,review_observation:args.observation}:{})};
-  if(step?.pack)demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
+  const sentPack=()=>demand(hex64.test(args.pack_sha256||""),"pack_sha256_required","pack_sha256",64);
+  if(step?.pack){sentPack();demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);}
   if(proposing){
     // The browser form sends these three from the page; the connector sends the same values from the pack.
+    sentPack();
     demand(args.pack_sha256===p.proposal_pack_sha256,"pack_sha256_changed","pack_sha256",null,409);
+    demand(typeof args.milestone==="string" && args.milestone,"milestone_required","milestone",null);
     demand(p.milestones.some(m=>m.id===args.milestone),"milestone_unknown","milestone",null,409);
     Object.assign(form,{review_input_pack:p.proposal_pack_sha256,review_milestone:args.milestone,review_independent_check:args.check,review_observation:args.observation,
       review_prior_source:args.prior_source,review_prior_query:args.prior_query});
@@ -296,7 +300,11 @@ async function submitReview(env,researcher,args,via){
   }
   const {data}=await assessDraft(env,via.ctx,a,draft,form).catch(e=>{
     // A refusal that names no field of its own is still given a code, never only its status.
-    if(e instanceof Failure && !e.code && e.status<500)refuse("review_refused","verdict",null,e.status);
+    if(e instanceof Failure && e.status<500){
+      // The desk's own message says why, and reaches the referee beside the code.
+      if(!e.code)throw new Failure(e.status,e.message,{code:"review_refused",field:"verdict",limit:null,explanation:e.message});
+      if(e.message!==e.code)e.explanation=e.message;
+    }
     throw e;
   });
   return {assessment:data.assessment,sealed:true};
@@ -309,7 +317,7 @@ export function researcherTools(server,env,researcher,via){
     guarded(async()=>text(await taskText(env,await nextMilestone(env,researcher)))));
   server.registerTool("get_task",{description:"Read one milestone's whole task as plain text: mission, known results, inputs, reference values, tolerance, sources, completion test, evidence kinds and every field limit.",inputSchema:pin,annotations:readOnly},
     guarded(async args=>text(await taskText(env,args))));
-  server.registerTool("submit",{description:"Submit finished milestone work. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("submit",{description:"Submit finished milestone work. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines the function the task declares; other languages such as JavaScript are refused. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       assistance:z.string().optional(),author_models:z.string().optional()}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},

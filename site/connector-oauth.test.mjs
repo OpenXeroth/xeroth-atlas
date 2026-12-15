@@ -373,12 +373,12 @@ async function assistantFor(env,account){
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
 }
-async function refereeSession(){
+async function refereeSession(extra={}){
   const {env,tool}=await researcherSession();
   Object.assign(env,{STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture",SOFTWARE_COMMIT:"a".repeat(40)});
   const pin={record:missionId,revision:missionRevision,milestone:"m1"};
   const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
-  const {submission_id:id}=(await tool("submit",{...work(pin),pack_sha256:digest})).structuredContent;
+  const {submission_id:id}=(await tool("submit",{...work(pin),pack_sha256:digest,...extra})).structuredContent;
   const {prepareCertificates}=await import("./contribution-certificates.mjs");
   await prepareCertificates(env);
   for(const [account,name] of [["b","Bea Referee"],["c","Cal Referee"],["d","Dee Researcher"]]){
@@ -431,7 +431,7 @@ test("a verdict from a model in the author's family is refused and nothing is se
   // The author declared Claude Sonnet 5.5.
   const refused=await bea("submit_review",verdict(pack,{models:"Gemini 3 Pro\nclaude-opus-5-5"}));
   assert.ok(refused.isError);
-  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude"},"the refusal has its own code and names the family");
+  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude",message:"The reviewer used claude-opus-5-5 and the author declared a model from the same model family, Anthropic Claude"},"the refusal has its own code and names the family");
   assert.deepEqual((await bea("submit_review",verdict(pack,{models:"Anthropic/Claude 4"}))).structuredContent.code,"model_family_conflict");
   assert.equal((await bea("submit_review",verdict(pack,{models:""}))).structuredContent.code,"reviewer_models_required");
   assert.equal((await bea("submit_review",verdict(pack,{models:"Mystery 9"}))).structuredContent.code,"model_family_unknown");
@@ -564,7 +564,7 @@ test("a mission proposal keeps the line breaks of its Resources, and a verdict f
   const text=(await bea("next_review")).content[0].text;
   assert.ok(text.includes("Resources: Run on a laptop:\r\n  lake build\r\n  ./replay.sh --all"),"the referee reads the lines as written");
   const refused=await bea("submit_review",proposalVerdict(pinOf(text),{models:"claude-opus-5-5"}));
-  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude"});
+  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude",message:"The reviewer used claude-opus-5-5 and the author declared a model from the same model family, Anthropic Claude"});
 });
 
 test("get_submission returns the submitted fields and attached files to the author only, and revise needs no mission pin",async()=>{
@@ -608,10 +608,12 @@ test("submit_review refuses a mission proposal's verdict with the specific code 
   const {bea}=await proposalSession();
   const pack=pinOf((await bea("next_review")).content[0].text);
   const refuse=async change=>(await bea("submit_review",proposalVerdict(pack,change))).structuredContent;
-  assert.deepEqual(await refuse({pack_sha256:"none"}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(await refuse({pack_sha256:"none"}),{code:"pack_sha256_required",field:"pack_sha256",limit:64});
+  assert.deepEqual(await refuse({pack_sha256:"0".repeat(64)}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(await refuse({milestone:undefined}),{code:"milestone_required",field:"milestone",limit:null});
   assert.deepEqual(await refuse({milestone:"m9"}),{code:"milestone_unknown",field:"milestone",limit:null});
-  assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null});
-  assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null});
+  assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null,message:"Identify the cited source and search query you checked"});
+  assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({check:""}),{code:"check_required",field:"check",limit:3000});
   assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
 });
@@ -621,4 +623,53 @@ test("next_review does not offer an assignment submit_review cannot seal",async(
   const proposal=JSON.parse(env.db.prepare("SELECT proposal FROM drafts").get().proposal);
   env.db.prepare("UPDATE drafts SET proposal=?").run(JSON.stringify({...proposal,proof_plan:{sha256:"p".repeat(64)}}));
   assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
+});
+
+test("a calculation attachment that is plainly not Python is refused before it is stored, and the task says Python",async()=>{
+  const {env,tool,token}=await researcherSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m3"};
+  const task=(await tool("get_task",pin)).content[0].text;
+  assert.match(task,/must be a Python 3 program \(numpy, scipy, sympy, mpmath, networkx/);
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec(task)[1];
+  const start=(await (await call(env,token,{method:"prompts/get",params:{name:"start"}})).json()).result.messages[0].content.text;
+  assert.match(start,/must be Python 3/);
+  const submit=(await (await call(env,token,{method:"tools/list"})).json()).result.tools.find(t=>t.name==="submit");
+  assert.match(submit.description,/must be a Python 3 program/);
+  const send=text=>tool("submit",{...work(pin),evidence_kind:"calculation",pack_sha256:digest,attachment1_purpose:"calculation",attachment1_text:text});
+  const wrong={code:"calculation_not_python",field:"attachment1_text",limit:null};
+  assert.deepEqual((await send("function solve(x) { return x; }\n")).structuredContent,wrong);
+  assert.deepEqual((await send("const x = 1;\nconsole.log(x)\n")).structuredContent,wrong);
+  assert.deepEqual((await send("let y = 2\nconsole.log(y)\n")).structuredContent,wrong);
+  assert.deepEqual((await send("print(1+1)\n")).structuredContent,wrong,"a calculation milestone needs a def");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,0,"nothing is stored");
+  assert.ok(!(await send("def solve(x):\n    return x\n")).isError);
+});
+
+test("the review pack gives an attached file's text exactly as stored",async()=>{
+  const text="\uFEFFdef f():  \r\n\treturn 1\n\n\n  # last line  \n\n";
+  const {bea}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:text});
+  const pack=(await bea("next_review")).content[0].text;
+  const at=pack.indexOf("ATTACHED FILE");
+  const body=pack.slice(pack.indexOf("\n",at)+1);
+  assert.ok(body.startsWith(text+"\n"),"the file's bytes are not trimmed, joined or stripped of a byte-order mark");
+  assert.match(pack.slice(at,pack.indexOf("\n",at)),new RegExp(new TextEncoder().encode(text).length+" bytes"));
+});
+
+test("a referee who accepts a calculation Atlas could not rerun is told why",async()=>{
+  const {env,id,bea}=await refereeSession();
+  const pack=pinOf((await bea("next_review")).content[0].text);
+  const row=env.db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
+  const file="f".repeat(64),proposal=JSON.parse(row.proposal);
+  proposal.milestone.evidence_kind="calculation";
+  proposal.artifacts=[{purpose:"calculation",sha256:file,bytes:1}];
+  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(proposal),id);
+  const {canonical,sha}=await import("./record.mjs");
+  const body=canonical({revision:row.nonce,milestone:"m1",target:proposal.target,checks:[{file,status:"did_not_run"}]});
+  env.db.exec("CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(draft TEXT NOT NULL, revision TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))");
+  env.db.prepare("INSERT INTO milestone_calculation_receipts VALUES(?,?,?,?,?)").run(id,row.nonce,body,await sha(body),JSON.stringify({[file]:{detail:"not Python: invalid decimal literal"}}));
+  const refused=(await bea("submit_review",verdict(pack))).structuredContent;
+  assert.equal(refused.code,"calculation_not_rerun");
+  assert.equal(refused.field,"verdict");
+  assert.match(refused.message,/Atlas could not rerun this calculation \(not Python: invalid decimal literal\), so an accept cannot be sealed/);
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
 });
