@@ -26,8 +26,8 @@ export const startInstructions=[
   "3. Do the work. Open each source you rely on. Keep a list of the sources you actually opened and the models you actually used. Do not report a source you did not open.",
   "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance.",
   "5. Call submit once per evidence kind. Put the evidence kind's pack_sha256 from the task in the call. Describe your real assistance and prior exposure in assistance, within its limit. If submit refuses, it returns a code, the field and the limit. Fix that field and call submit again.",
-  "6. Call get_submission with the receipt's submission_id and read the Gemini check. The check report is one block of text: read it whole, from the first line to the last, and go through every objection in it.",
-  "7. For each objection, either fix the work and call revise with the submission_id and the corrected fields, or state in your report why the objection does not apply. Atlas keeps the revision beside the original, checks it again, and returns a new receipt. Call get_submission again and read the new check the same way.",
+  "6. Call get_submission with the receipt's submission_id. It returns what you submitted as well as the Gemini check, so in a new session you can revise from it. Read the Gemini check. The check report is one block of text: read it whole, from the first line to the last, and go through every objection in it.",
+  "7. For each objection, either fix the work and call revise with the submission_id and the corrected fields, or state in your report why the objection does not apply. Send the submission_id and the complete corrected fields, as in submit, with any attached files again. Do not send the mission target, revision, milestone, evidence kind or pack_sha256: Atlas takes them from the submission. Atlas keeps the revision beside the original, checks it again, and returns a new receipt. Call get_submission again and read the new check the same way.",
   "8. Report to the researcher once: what you did, what you found, which sources you opened, the receipt, and the check's verdict. Use my_work to list their submissions. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -38,7 +38,7 @@ const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSO
 function refusal(e){
   if(!(e instanceof Failure) || e.status>=500)throw e;
   // A refusal always has a fixed code, the field and the limit. Failures without their own use the status.
-  const value=e.code ? {code:e.code,field:e.field,limit:e.limit} :
+  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(e.family?{family:e.family}:{})} :
     {code:({401:"sign_in_required",403:"not_permitted",404:"not_found",409:"conflict",413:"too_large"})[e.status]||"refused",field:null,limit:null};
   return {isError:true,content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
 }
@@ -118,8 +118,12 @@ async function revise(env,researcher,{id,...args},via){
   demand(consent?.enabled,"delegation_off","delegated_submission",null,403);
   const row=await first(env,"SELECT id,nonce,proposal FROM drafts WHERE id=? AND owner=?",String(id||""),researcher.id);
   demand(row,"submission_unknown","id",null,404);
-  const was=JSON.parse(row.proposal),d=assistedInput({...args});
+  const was=JSON.parse(row.proposal);
   demand(was.milestone,"submission_not_milestone","id",null);
+  // The submission id pins the mission, revision, milestone and evidence kind, so a revision need not repeat them.
+  const pinned={target:was.target.id,revision:was.target.revision,milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind,
+    ...(was.milestone.pack?.sha256?{pack_sha256:was.milestone.pack.sha256}:{})};
+  const d=assistedInput({...pinned,...args});
   for(const [field,old] of [["target",was.target.id],["revision",was.target.revision],["milestone",was.milestone.id],["evidence_kind",was.milestone.evidence_kind]])
     demand(d[field]===old,"revision_pin_changed",field,null);
   // Sending the revision a second time finds the stored revision made from the one before it and returns its receipt.
@@ -142,7 +146,7 @@ async function receipt(env,via,consent,d,checked){
 }
 
 async function getSubmission(env,researcher,id){
-  const row=await first(env,"SELECT id,nonce,status,feedback,proposal,publication FROM drafts WHERE id=? AND owner=?",String(id||""),researcher.id);
+  const row=await first(env,"SELECT id,owner,nonce,status,feedback,proposal,publication FROM drafts WHERE id=? AND owner=?",String(id||""),researcher.id);
   demand(row,"submission_unknown","id",null,404);
   const proposal=JSON.parse(row.proposal);
   const mine=(await myCertificates(env,researcher)).find(c=>c.draft===row.id);
@@ -153,7 +157,16 @@ async function getSubmission(env,researcher,id){
     const p=JSON.parse(v.proposal);
     revisions.push({revision:i+1,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p)});
   }
-  return {id:row.id,status:row.status,title:proposal.title,revisions,
+  // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.
+  // Only the signed-in author reaches this point: the row above is selected by owner.
+  const attachments=[];
+  for(const [i,a] of (proposal.artifacts||[]).entries())
+    attachments.push({n:i+1,purpose:a.purpose,sha256:a.sha256,
+      text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)return {failed:e.message};throw e;})});
+  const submitted={title:proposal.title,finding:proposal.body,method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
+    evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
+    ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
+  return {id:row.id,status:row.status,title:proposal.title,submitted,revisions,
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:await checkResult(env,row,proposal),
@@ -301,12 +314,12 @@ export function researcherTools(server,env,researcher,via){
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       assistance:z.string().optional(),author_models:z.string().optional()}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submit(env,researcher,args,via))));
-  server.registerTool("revise",{description:"Send a corrected version of one of your own submissions, by id, with the same fields as submit. Atlas keeps it beside the original, runs the Gemini check on it and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("revise",{description:"Send a corrected version of one of your own submissions, by id, with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Atlas keeps it beside the original, runs the Gemini check on it and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       assistance:z.string().optional(),author_models:z.string().optional()}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
-  server.registerTool("get_submission",{description:"Read one of your submissions: status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{id:z.string().optional()},annotations:readOnly},
+  server.registerTool("get_submission",{description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{id:z.string().optional()},annotations:readOnly},
     guarded(async({id})=>text(await getSubmission(env,researcher,id))));
   server.registerTool("my_work",{description:"List every submission you have made, with its status.",inputSchema:{after:z.string().optional()},annotations:readOnly},
     guarded(async({after})=>{

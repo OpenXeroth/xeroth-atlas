@@ -431,8 +431,8 @@ test("a verdict from a model in the author's family is refused and nothing is se
   // The author declared Claude Sonnet 5.5.
   const refused=await bea("submit_review",verdict(pack,{models:"Gemini 3 Pro\nclaude-opus-5-5"}));
   assert.ok(refused.isError);
-  assert.deepEqual(refused.structuredContent,{code:"reviewer_model_same_family",field:"reviewer_models",limit:null});
-  assert.deepEqual((await bea("submit_review",verdict(pack,{models:"Anthropic/Claude 4"}))).structuredContent.code,"reviewer_model_same_family");
+  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude"},"the refusal has its own code and names the family");
+  assert.deepEqual((await bea("submit_review",verdict(pack,{models:"Anthropic/Claude 4"}))).structuredContent.code,"model_family_conflict");
   assert.equal((await bea("submit_review",verdict(pack,{models:""}))).structuredContent.code,"reviewer_models_required");
   assert.equal((await bea("submit_review",verdict(pack,{models:"Mystery 9"}))).structuredContent.code,"model_family_unknown");
   assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
@@ -548,6 +548,60 @@ test("a mission proposal goes from proposal through two referees' submit_review 
   assert.ok(listed,"the mission appears in the public list");
   const open=await (await assistantFor(env,"a"))("get_task",{record:listed.id,revision:listed.revision,milestone:"m1"});
   assert.ok(!open.isError && /MILESTONE m1: Base case/.test(open.content[0].text),"m1 is open to work");
+});
+
+test("a mission proposal keeps the line breaks of its Resources, and a verdict from the author's model family is refused as a family conflict",async()=>{
+  const {env}=await refereeSession();
+  env.db.prepare("DELETE FROM drafts").run();
+  const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const resources="Run on a laptop:\r\n  lake build\r\n  ./replay.sh --all\r\nThen compare the output.";
+  const form={...proposalForm,resources};
+  const {data:previewed}=await action(author,env,"mission-preview",form,ctx);
+  const {data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
+  const stored=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(data.id).proposal).opportunity.resources;
+  assert.equal(stored,resources,"every line break is stored");
+  const bea=await assistantFor(env,"b");
+  const text=(await bea("next_review")).content[0].text;
+  assert.ok(text.includes("Resources: Run on a laptop:\r\n  lake build\r\n  ./replay.sh --all"),"the referee reads the lines as written");
+  const refused=await bea("submit_review",proposalVerdict(pinOf(text),{models:"claude-opus-5-5"}));
+  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude"});
+});
+
+test("get_submission returns the submitted fields and attached files to the author only, and revise needs no mission pin",async()=>{
+  const {env,tool}=await researcherSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const input={...work(pin),pack_sha256:digest,attachment1_purpose:"calculation",attachment1_text:"print(1+1)\nprint(2+2)\n"};
+  const {submission_id:id}=(await tool("submit",input)).structuredContent;
+  const seen=(await tool("get_submission",{id})).structuredContent.submitted;
+  for(const k of ["title","finding","method","limits","next","evidence","locator","assistance","author_models"])assert.equal(seen[k],input[k==="evidence"?"evidence":k],k+" is returned as submitted");
+  assert.deepEqual(seen.attachments.map(a=>[a.n,a.purpose,a.text]),[[1,"calculation","print(1+1)\nprint(2+2)\n"]],"the attached file's text comes back");
+  const {target,revision,milestone,evidence_kind,pack_sha256,...fields}=input;
+  const revised=await tool("revise",{...fields,id,method:"A fuller method.",attachment1_purpose:"calculation",attachment1_text:"print(3)"});
+  assert.ok(!revised.isError,"revise with only the id and the changed fields: "+JSON.stringify(revised));
+  const now=(await tool("get_submission",{id})).structuredContent.submitted;
+  assert.equal(now.method,"A fuller method.");assert.equal(now.attachments[0].text,"print(3)","the current revision is returned");
+  const wrong=await tool("revise",{...fields,id,milestone:"m3"});
+  assert.equal(wrong.structuredContent.code,"revision_pin_changed","a pin that is sent must still match");
+  // Another researcher is told the submission does not exist and sees none of it.
+  env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
+  await setMilestoneConsent(env,{role:"contributor",id:"b"},{enable:"yes",licence:"yes"});
+  const client=await register_client(env);
+  const code=new URL((await approve(env,client,{account:"b"})).response.headers.get("location")).searchParams.get("code");
+  const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+  const other=await (await call(env,issued.access_token,{method:"tools/call",params:{name:"get_submission",arguments:{id}}})).json();
+  assert.deepEqual(other.result.structuredContent,{code:"submission_unknown",field:"id",limit:null});
+  assert.doesNotMatch(JSON.stringify(other),/A fuller method|print\(3\)/);
+});
+
+test("the start instructions and the revise tool say the mission pin is not needed",async()=>{
+  const {token,env}=await researcherSession();
+  const start=(await (await call(env,token,{method:"prompts/get",params:{name:"start"}})).json()).result.messages[0].content.text;
+  assert.match(start,/Do not send the mission target, revision, milestone, evidence kind or pack_sha256/);
+  const revise=(await (await call(env,token,{method:"tools/list"})).json()).result.tools.find(t=>t.name==="revise");
+  assert.match(revise.description,/need not send them/);
+  assert.match(revise.description,/same fields as submit/);
+  assert.match(start,/returns what you submitted/);
 });
 
 test("submit_review refuses a mission proposal's verdict with the specific code and the field it concerns",async()=>{

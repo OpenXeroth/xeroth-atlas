@@ -123,7 +123,8 @@ test("the proposal page renders every required field visibly with a label", asyn
   const html = await (await proposePage({ id: "a" }, null)).text();
   const required = ["source", "locator", "field", "title", "question", "importance", "known", "classification_basis", "prior_queries", "prior_sources",
     "prior_scope", "prior_conclusion", "first_action", "distinguishing", "deliverable", "review_criteria", "prerequisites", "resources", "limits", "assistance",
-    "milestone1_title", "milestone2_title"];
+    "milestone1_title", "milestone2_title",
+    ...[1, 2].flatMap(n => ["task", "evidence", "done"].map(k => "milestone" + n + "_" + k))];
   const controls = new Map(), labelled = new Set(), open = [];
   for (const m of html.matchAll(/<(\/?)(details|label|input|textarea|select)\b([^>]*)>/g)) {
     const [, close, tag, attrs] = m;
@@ -140,6 +141,7 @@ test("the proposal page renders every required field visibly with a label", asyn
     assert.ok(!c.hidden, name + " is not a hidden input");
     assert.ok(!c.closed, name + " is not inside a closed details block");
     assert.ok(/\brequired\b/.test(c.attrs), name + " is marked required");
+    if (name === "resources") assert.ok(c.attrs !== undefined && /<textarea[^>]*name="resources"/.test(html), "resources is a multi-line field");
     assert.ok((c.id && labelled.has(c.id)) || wrapped(name), name + " has a label");
   }
 });

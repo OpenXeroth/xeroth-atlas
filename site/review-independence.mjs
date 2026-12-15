@@ -1,8 +1,8 @@
 import { insist, demand, Failure } from "./record.mjs";
 
 // The browser shows the message; the connector returns the fixed code, field and limit.
-function rule(ok, message, code, field) {
-  if (!ok) throw new Failure(422, message, { code, field, limit: null });
+function rule(ok, message, code, field, extra) {
+  if (!ok) throw new Failure(422, message, { code, field, limit: null, ...extra });
 }
 
 // Provider aliases and model variants within a family cannot be used as two independent readings.
@@ -49,6 +49,9 @@ export function independentReview(proposal, form) {
   rule(Array.isArray(authors),"The author has not declared the models used for this revision. Review it directly or request a revised declaration.","author_models_undeclared","author_models");
   rule(reviewers?.length,"Identify each model used for this review","reviewer_models_required","reviewer_models");
   const used=new Set(authors.map(name=>familyOf(name,"author_models")));
-  for(const reviewer of reviewers) rule(!used.has(familyOf(reviewer)),"The reviewer and author used the same model family","reviewer_model_same_family","reviewer_models");
+  for(const reviewer of reviewers){
+    const family=familyOf(reviewer);
+    rule(!used.has(family),"The reviewer used "+reviewer+" and the author declared a model from the same model family, "+family,"model_family_conflict","models",{family});
+  }
   return {author_models:authors,reviewer_models:reviewers,basis:form.basis};
 }

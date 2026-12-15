@@ -905,9 +905,9 @@ export function missionPage(m, a) {
       esc(o.distinguishing_result) +
       "</p><h2>Prerequisites and resources</h2>" +
       ul(o.prerequisites) +
-      "<p>" +
+      "<pre>" +
       esc(o.resources) +
-      "</p>" +
+      "</pre>" +
       (o.attempts?.length ? "<h2>Earlier attempts</h2>" + ul(o.attempts) : "") +
       "<h2>Prior-work search</h2><p>" +
       esc(o.prior_work_search.scope) +
@@ -1083,13 +1083,19 @@ export async function proposePage(a, anchor) {
               "></label>" +
               '<label>Task<textarea name="milestone' +
               n +
-              '_task"></textarea></label>' +
+              '_task"' +
+              (n <= 2 ? " required" : "") +
+              "></textarea></label>" +
               '<label>Evidence kinds (comma separated)<input name="milestone' +
               n +
-              '_evidence"></label>' +
+              '_evidence"' +
+              (n <= 2 ? " required" : "") +
+              "></label>" +
               '<label>Done when<textarea name="milestone' +
               n +
-              '_done"></textarea></label>' +
+              '_done"' +
+              (n <= 2 ? " required" : "") +
+              "></textarea></label>" +
               '<label>Start after milestones (optional, for example 1, 2)<input name="milestone' +
               n +
               '_after"></label>' +
@@ -1107,7 +1113,7 @@ export async function proposePage(a, anchor) {
           textField("deliverable", "What the finished mission produces") +
           textField("review_criteria", "How a reviewer should check the work") +
           textField("prerequisites", "Prerequisites", "one per line") +
-          field("resources", "Compute and data needed") +
+          textField("resources", "Compute and data needed", "line breaks are kept, so a command can be written on several lines") +
           optionalText(
             "attempts",
             "Earlier attempts and failures",
