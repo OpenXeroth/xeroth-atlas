@@ -162,7 +162,7 @@ async function getSubmission(env,researcher,id){
   const attachments=[];
   for(const [i,a] of (proposal.artifacts||[]).entries())
     attachments.push({n:i+1,purpose:a.purpose,sha256:a.sha256,
-      text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)null;throw e;})});
+      text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)return {failed:e.message};throw e;})});
   const submitted={title:proposal.title,finding:proposal.body,method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
     evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
