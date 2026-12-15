@@ -3,7 +3,6 @@ import errorImpactsSQL from "./.generated/error-impacts.json" with {type:"json"}
 import { immutable } from "./publication.mjs";
 import { registerControl } from "./review-controls.mjs";
 import {appointMaintainer} from "./maintainer-credit.mjs";
-import { appointField } from "./contribution-certificates.mjs";
 import { appointSenior } from "./senior-review.mjs";
 import { DurableObject } from "cloudflare:workers";
 import { canonical, sha, insist } from "./record.mjs";
@@ -233,7 +232,6 @@ export async function manage(req, env, operation) {
   if (operation === "backup") return obj.snapshot();
   if (operation === "review-control") return registerControl(bindings(env),await req.json());
   if (operation === "maintainer-appointment") return appointMaintainer(bindings(env),await req.json());
-  if (operation === "reviewer-field") return appointField(bindings(env),await req.json());
   if (operation === "senior-review") return appointSenior(bindings(env),await req.json());
   if (operation === "role") {
     const { account, role, reason } = await req.json();

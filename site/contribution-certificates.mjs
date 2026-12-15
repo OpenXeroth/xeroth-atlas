@@ -1,5 +1,6 @@
 import { all, first, insist, sha, sql, words } from "./record.mjs";
 import { identitySchema } from "./referee-identity.mjs";
+import { broadField } from "./referee-fields.mjs";
 
 const fields = `CREATE TABLE IF NOT EXISTS reviewer_fields(
   reviewer TEXT NOT NULL REFERENCES desk_accounts(id), field TEXT NOT NULL COLLATE NOCASE,
@@ -18,15 +19,17 @@ export function identityMode(env) {
 export function prepareCertificates(env) {
   return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, awards)]);
 }
+// A researcher or referee with verified identity who has passed a field qualification is appointed to
+// that broad field. The appointment keeps the account's role: a contributor stays a contributor.
 export async function appointField(env, data) {
-  const field = words(data.field, "field", 120), standing = words(data.standing, "field qualification evidence", 1500);
+  const field = broadField(words(data.field, "field", 120)), standing = words(data.standing, "field qualification evidence", 1500);
   const mode = identityMode(env);
   insist(mode,"Referee identity verification is closed",409);
   await prepareCertificates(env);
   await sql(env,`INSERT INTO reviewer_fields(reviewer,field,mode,standing,appointed_at)
     SELECT a.id,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM desk_accounts a
     JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
-    WHERE a.id=? AND a.role='reviewer' AND a.disabled=0 AND a.id<>?
+    WHERE a.id=? AND a.role IN ('contributor','reviewer') AND a.disabled=0 AND a.id<>?
     ON CONFLICT(reviewer,field,mode) DO NOTHING`,field,mode,standing,mode,data.reviewer,env.MISSION_READER_ACCOUNT || "").run();
   const appointment=await first(env,"SELECT field,standing,appointed_at FROM reviewer_fields WHERE reviewer=? AND field=? AND mode=?",data.reviewer,field,mode);
   insist(appointment?.standing===standing,"No matching verified field appointment",409);
@@ -48,7 +51,7 @@ export async function contributionAward(env,draft,record,round) {
   const eligible = `FROM drafts d WHERE d.id=? AND d.nonce=?
     AND (SELECT COUNT(*) FROM referee_assignments r
       JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.field=? AND f.mode=?
-      JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
+      JOIN desk_accounts a ON a.id=r.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
       JOIN referee_identity i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
       WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner ${independentOfGap}
         AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
@@ -58,11 +61,11 @@ export async function contributionAward(env,draft,record,round) {
           AND json_array_length(r.body,'$.independence.reviewer_models')>0)))=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?
-        JOIN desk_accounts a ON a.id=s.reviewer AND a.role='reviewer' AND a.disabled=0
+        JOIN desk_accounts a ON a.id=s.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
         JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
         WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL ${independentOfGap}
           AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`;
-  const args=[draft.id,draft.nonce,field,mode,field,mode];
+  const args=[draft.id,draft.nonce,broadField(field),mode,broadField(field),mode];
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
   // A change of standing between the preflight and the transaction makes the
   // required account NULL and rolls back both the publication and entitlement.

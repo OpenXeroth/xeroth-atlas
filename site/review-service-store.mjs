@@ -1,6 +1,7 @@
 import {all,canonical,first,insist,make,pin,sha,sql} from "./record.mjs";
 import {identityMode} from "./contribution-certificates.mjs";
 import {publish} from "./publication.mjs";
+import {broadField} from "./referee-fields.mjs";
 
 const queue=(table,unit)=>`CREATE TABLE IF NOT EXISTS ${table}(
   commitment TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
@@ -28,10 +29,12 @@ export async function prepareServiceCredits(env,{table,unit,unique,pending}){
 export function accrueService(env,{table,unit,match,assignment},draft,reviewer,source,commitment,key,fingerprint){
   const mode=identityMode(env);
   if(!mode)return [];
+  // The credit is for the broad field the referee is appointed in.
+  source={...source,field:broadField(source.field)};
   return [sql(env,`INSERT OR IGNORE INTO ${table}(commitment,draft,revision,reviewer,field,mode,${unit},source,granted_at)
     SELECT r.commitment,r.draft,r.revision,r.reviewer,f.field,f.mode,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
     FROM ${assignment} r JOIN drafts d ON d.id=r.draft AND d.owner<>r.reviewer
-    JOIN desk_accounts a ON a.id=r.reviewer AND a.role='reviewer' AND a.disabled=0
+    JOIN desk_accounts a ON a.id=r.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
     JOIN referee_identity i ON i.account=r.reviewer AND i.mode=? AND i.verified_at<=r.assigned_at
     JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.mode=i.mode AND f.field=? AND f.appointed_at<=r.assigned_at
     WHERE r.draft=? AND r.revision=? AND r.reviewer=? AND r.commitment=?

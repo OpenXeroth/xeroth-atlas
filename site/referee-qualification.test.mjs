@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {DatabaseSync} from "node:sqlite";
+import {qualification} from "./referee-qualification.mjs";
+import {refereeIdentity} from "./referee-identity.mjs";
+import {drawRounds,prepareRounds,sealReview} from "./referee-round.mjs";
+import {adjudicate,appointSenior} from "./senior-review.mjs";
+import {enableScienceDecisions,settleScienceDecisions} from "./science-decision.mjs";
+import {broadField,broadFields,broadSQL} from "./referee-fields.mjs";
+import {account as signedIn} from "./desk.mjs";
+import {sha} from "./record.mjs";
+import {isReferee} from "./referee-fields.mjs";
+
+const origin="https://preview.example";
+const label="Machine learning — representation alignment";   // a mission label that is not the broad field
+// The real items are private and arrive from the staging bucket. This small bank has the same shape.
+const faults=["misquotation","weakened statement","hard-coded answer","wrong arithmetic"];
+const bank=Object.fromEntries(["Statistics","Machine learning theory"].map(field=>[field,Array.from({length:10},(_,i)=>({
+  mission:"urn:xeroth-atlas:question:"+i,revision:"a".repeat(64),source:"https://example.test/source/"+i,
+  passage:"Passage "+i+" of "+field,work:"Work "+i,verdict:i<4?"reject":"accept",...(i<4?{fault:faults[i]}:{})}))]));
+const staging=items=>({get:async key=>key==="referee-qualification/items.json" ? {json:async()=>items} : null});
+
+function fixture(){
+  const db=new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE desk_accounts(id TEXT PRIMARY KEY,credit TEXT,role TEXT,key_hash TEXT,disabled INTEGER DEFAULT 0);
+    CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback);
+    CREATE TABLE assessments(id TEXT PRIMARY KEY,draft,reviewer,proposal_sha,body);
+    CREATE TABLE revisions(id,revision,body); CREATE TABLE publications(id TEXT PRIMARY KEY);`);
+  const statement=(q,args)=>({
+    first:async()=>db.prepare(q).get(...args),
+    all:async()=>({results:db.prepare(q).all(...args)}),
+    run:async()=>({meta:{changes:Number(db.prepare(q).run(...args).changes)}}),
+  });
+  const DB={prepare:q=>({bind:(...args)=>statement(q,args)}),
+    async batch(statements){db.exec("BEGIN");try{const out=[];for(const s of statements)out.push(await s.all());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}}};
+  const env={DB,NATIVE_ORIGIN:origin,STRIPE_IDENTITY_KEY:"fixture",STRIPE_REFEREE_PRICE:"price_test",STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture",STAGING:staging(bank)};
+  // Stripe in test mode: the fee is paid and the document and selfie check passes.
+  let actor,attempt;
+  const stripe=async(url,options)=>{
+    const path=new URL(url).pathname;
+    if(options.method==="POST"){actor=options.body.get("client_reference_id");attempt=options.body.get("metadata[atlas_attempt]");}
+    const common={client_reference_id:actor,metadata:{atlas_attempt:attempt},livemode:false};
+    return Response.json(path.startsWith("/v1/checkout/") ?
+      {...common,object:"checkout.session",mode:"payment",id:"cs_test_"+actor,status:"complete",payment_status:"paid"} :
+      {...common,object:"identity.verification_session",type:"document",options:{document:{require_matching_selfie:true}},status:"verified",id:"vs_"+actor});
+  };
+  const people=new Map();
+  const researcher=(id)=>{db.prepare("INSERT INTO desk_accounts(id,credit,role) VALUES(?,?,'contributor')").run(id,id);people.set(id,{id,role:"contributor"});return people.get(id);};
+  // The account as the desk loads it from a sign-in key.
+  const signIn=async id=>{
+    const key=(id.length.toString(16)+"0".repeat(64)).slice(0,64);
+    db.prepare("UPDATE desk_accounts SET key_hash=? WHERE id=?").run(await sha(key),id);
+    return signedIn(new Request(origin+"/",{headers:{authorization:"Bearer "+key}}),env);
+  };
+  const verify=async account=>{
+    const response=await refereeIdentity(new Request(origin+"/review-desk/identity",{method:"POST",headers:{origin}}),env,account,stripe);
+    assert.equal(response.status,303);
+    assert.ok(db.prepare("SELECT verified_at FROM referee_identity WHERE account=?").get(account.id).verified_at);
+  };
+  const ask=(account,method,body)=>qualification(new Request(origin+"/review-desk/qualification"+(method==="GET"?"?"+body:""),
+    method==="POST"?{method,headers:{origin},body:new URLSearchParams(body)}:{method}),env,account);
+  const attempt_=id=>db.prepare("SELECT * FROM referee_qualifications WHERE account=? ORDER BY rowid DESC").get(id);
+  // Sit one field, starting a new assessment after a finished one. A caller can spoil answers to fail.
+  const sit=async(account,field,wrong=0)=>{
+    await ask(account,"GET","field="+encodeURIComponent(field));
+    let row=attempt_(account.id);
+    if(row?.score!=null||!row){await ask(account,"POST",{field,previous:row?.id||""});row=attempt_(account.id);}
+    const items=JSON.parse(row.items);
+    const answers={field,attempt:row.id};
+    items.forEach((item,i)=>{answers["verdict"+i]=i<wrong ? (item.verdict==="accept"?"reject":"accept") : item.verdict;});
+    return {html:await (await ask(account,"POST",answers)).text(),answers};
+  };
+  return {db,env,researcher,verify,ask,sit,stripe,signIn};
+}
+
+test("a new researcher pays, passes identity, qualifies and is appointed referee without an operator call",async()=>{
+  const {db,researcher,verify,ask,sit,signIn}=fixture();
+  const ana=researcher("ana"),late=researcher("late"),dan=researcher("dan");
+  // Not verified yet: no assessment can be started.
+  assert.match(await (await ask(late,"POST",{field:"Machine learning theory",previous:""})).text(),/Verify your identity/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM referee_qualifications").get().n,0);
+  await verify(ana);
+  const page=await (await ask(ana,"POST",{field:"Machine learning theory",previous:""})).text();
+  const items=JSON.parse(db.prepare("SELECT items FROM referee_qualifications WHERE account='ana'").get().items);
+  assert.equal(items.length,10);
+  assert.ok(page.includes(items[0].passage.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")));
+  assert.doesNotMatch(page,/hard-coded answer|wrong arithmetic|weakened statement|misquotation/);
+  // Eight of ten is below the mark: nothing is granted.
+  assert.match((await sit(ana,"Machine learning theory",2)).html,/Scored below the qualifying mark with 8\/10/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reviewer_fields").get().n,0);
+  assert.equal(db.prepare("SELECT role FROM desk_accounts WHERE id='ana'").get().role,"contributor");
+  // A fresh assessment passes with nine of ten.
+  const second=await sit(ana,"Machine learning theory",1);
+  assert.match(second.html,/Passed with 9\/10/);
+  assert.match(second.html,/appointed as a referee in Machine learning theory/);
+  assert.deepEqual(db.prepare("SELECT reviewer,field,mode FROM reviewer_fields").all().map(r=>({...r})),[{reviewer:"ana",field:"Machine learning theory",mode:"test"}]);
+  assert.match(db.prepare("SELECT standing FROM reviewer_fields WHERE reviewer='ana'").get().standing,/receipt [0-9a-f]{64}/);
+  // The appointment does not change the account's role. It is still a contributor and is also a referee.
+  assert.equal(db.prepare("SELECT role FROM desk_accounts WHERE id='ana'").get().role,"contributor");
+  const loaded=await signIn("ana");
+  assert.equal(loaded.role,"contributor");assert.ok(isReferee(loaded));
+  assert.ok(!isReferee(await signIn("late")));
+  // The same answers sent again change nothing.
+  await ask(ana,"POST",second.answers);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reviewer_fields").get().n,1);
+  // Each broad field is qualified on its own items.
+  await verify(dan);
+  assert.match((await sit(dan,"Statistics")).html,/Passed with 10\/10/);
+  assert.equal(db.prepare("SELECT field FROM reviewer_fields WHERE reviewer='dan'").get().field,"Statistics");
+  // An editor cannot take the researcher route.
+  db.prepare("INSERT INTO desk_accounts(id,role) VALUES('ed','editor')").run();
+  await assert.rejects(ask({id:"ed",role:"editor"},"GET","field=Statistics"),{status:403});
+});
+
+test("two matching sealed verdicts settle a milestone and a split goes to the senior referee",async()=>{
+  const {db,env,researcher,verify,sit}=fixture();
+  const author=researcher("author"),dan=researcher("dan");
+  const referees=["ana","ben","cara"].map(researcher);
+  for(const account of [...referees,dan]){await verify(account);}
+  for(const account of referees)assert.match((await sit(account,"Machine learning theory")).html,/Passed with 10\/10/);
+  await verify(author);
+  await sit(dan,"Statistics");                       // a referee in another field
+  const bystander=researcher("eve");await verify(bystander); // verified but never qualified
+  await prepareRounds(env);
+  await enableScienceDecisions(env);
+  const milestone=id=>{
+    db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'')").run(id,"author","n-"+id,
+      JSON.stringify({mode:"investigation",field:label,milestone:{id:"m1"}}));
+    return {id,nonce:"n-"+id};
+  };
+  const seat=draft=>db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=? ORDER BY seat").all(draft.id).map(r=>r.reviewer);
+  const fields={basis:"independent_person",reason:"Checked against the pinned source.",inspected:"The milestone evidence."};
+  const queued=()=>db.prepare("SELECT draft,verdict FROM pending_science_decisions ORDER BY draft").all().map(r=>({...r}));
+
+  const agreed=milestone("agreed");
+  await drawRounds(env,agreed.id);
+  const pair=seat(agreed);
+  assert.equal(pair.length,2);
+  assert.ok(pair.every(id=>referees.some(r=>r.id===id)),"only qualified referees in the broad field are drawn, although the mission label differs");
+  await sealReview(env,agreed,{id:pair[0]},fields,"accept");
+  assert.deepEqual(queued(),[]);
+  await sealReview(env,agreed,{id:pair[1]},fields,"accept");
+  assert.deepEqual(queued(),[{draft:"agreed",verdict:"accept"}]);
+  const decided=[];
+  await settleScienceDecisions(env,async(draft,verdict)=>{decided.push([draft.id,verdict]);});
+  assert.deepEqual(decided,[["agreed","accept"]]);
+
+  const split=milestone("split");
+  await drawRounds(env,split.id);
+  const [first,second]=seat(split),senior=referees.find(r=>!seat(split).includes(r.id)).id;
+  await sealReview(env,split,{id:first},fields,"accept");
+  await sealReview(env,split,{id:second},fields,"reject");
+  assert.deepEqual(queued(),[],"a split is not settled by the two referees");
+  await appointSenior(env,{draft:split.id,revision:split.nonce,reviewer:senior,field:label,standing:"Qualified referee in the field"});
+  assert.equal(db.prepare("SELECT field FROM senior_reviews WHERE draft='split'").get().field,"Machine learning theory");
+  await adjudicate(env,split,{id:senior},{...fields,disclosure:"No earlier exposure"},"reject");
+  assert.deepEqual(queued(),[{draft:"split",verdict:"reject"}]);
+  await settleScienceDecisions(env,async(draft,verdict)=>{decided.push([draft.id,verdict]);});
+  assert.deepEqual(decided.at(-1),["split","reject"]);
+  // Neither the other field's referee nor the unqualified account was ever drawn.
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM referee_assignments WHERE reviewer IN ('dan','eve','author')").get().n,0);
+});
+
+test("every mission label maps to one of at most six broad fields and unknown labels stand for themselves",()=>{
+  assert.ok(broadFields.length>=1 && broadFields.length<=6);
+  assert.equal(broadField(" causal INFERENCE "),"Statistics");
+  assert.equal(broadField(label),"Machine learning theory");
+  assert.equal(broadField("Ultrasonic scattering and inverse problems"),"Signals, optics and imaging");
+  assert.equal(broadField("Geometry"),"Geometry");
+  const db=new DatabaseSync(":memory:");
+  for(const text of [label,"Seismic interferometry","Geometry","  Papers "])
+    assert.equal(db.prepare("SELECT "+broadSQL("?")+" AS f").get(text).f,broadField(text));
+});
+
+test("the private items are read from staging, and a missing or malformed file closes the qualification",async()=>{
+  const {env,researcher,verify,ask}=fixture();
+  const ana=researcher("ana");await verify(ana);
+  const get="field=Statistics";
+  env.STAGING=staging(null);env.STAGING.get=async()=>null;
+  await assert.rejects(ask(ana,"GET",get),{status:503});
+  env.STAGING=staging({"Statistics":bank.Statistics.slice(1)});
+  await assert.rejects(ask(ana,"GET",get),{status:503});
+  env.STAGING=staging({"Statistics":bank.Statistics.map(({fault,...item})=>item)});
+  await assert.rejects(ask(ana,"GET",get),{status:503},"a set with no planted faults is refused");
+  env.STAGING=staging({"Geometry":bank.Statistics});
+  await assert.rejects(ask(ana,"GET",get),{status:503});
+  env.STAGING=staging({"Statistics":bank.Statistics});
+  assert.match(await (await ask(ana,"GET",get)).text(),/Start assessment/);
+  await assert.rejects(ask(ana,"GET","field=Machine learning theory"),{status:404},"a field the file does not cover");
+});
