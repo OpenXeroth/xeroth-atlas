@@ -61,7 +61,7 @@ async function approve(env,client,{age=0,licence="yes",decision="approve"}={}){
   return {page,html,cookie,response:await connector(new Request(origin+"/authorize",{method:"POST",headers:{origin,cookie:cookie+"; "+binding,"content-type":"application/x-www-form-urlencoded"},body}),env,ctx)};
 }
 
-test("an assistant discovers the sign-in, registers, and is told to sign in before using the one protected tool",async()=>{
+test("an assistant discovers the sign-in, registers, and is refused every connector request until signed in",async()=>{
   const env=await setup();
   const resource=await (await connector(new Request(origin+"/.well-known/oauth-protected-resource/mcp"),env,ctx)).json();
   assert.deepEqual([resource.resource,resource.authorization_servers],[origin+"/mcp",[origin]]);
@@ -72,15 +72,15 @@ test("an assistant discovers the sign-in, registers, and is told to sign in befo
   assert.ok(client.client_id);
   const other=await connector(new Request(origin+"/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name:"Bad",redirect_uris:["https://evil.example/cb"],token_endpoint_auth_method:"none"})}),env,ctx);
   assert.equal(other.status,201,"registration is open to any assistant; approval is what is protected");
-  const list=await (await call(env,null,{method:"tools/list"})).json();
-  const names=list.result.tools.map(t=>t.name);
-  assert.ok(names.includes("search_atlas") && names.includes("get_record"),"read-only tools need no sign-in");
-  const whoami=await call(env,null,{method:"tools/call",params:{name:"whoami",arguments:{}}});
-  assert.equal(whoami.status,401);
-  assert.match(whoami.headers.get("www-authenticate"),/resource_metadata="https:\/\/atlas\.example\/\.well-known\/oauth-protected-resource\/mcp"/);
-  const jobs=await call(env,"a".repeat(64),{method:"tools/list"},{"x-atlas-preview":"p"});
-  assert.equal(jobs.status,200,"an account key sent by Atlas's own jobs is not treated as a connector sign-in");
-  assert.equal((await call(env,"junk:x:y",{method:"tools/list"})).status,401);
+  const metadata=/resource_metadata="https:\/\/atlas\.example\/\.well-known\/oauth-protected-resource\/mcp"/;
+  for(const body of [{method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"t",version:"1"}}},{method:"tools/list"},{method:"tools/call",params:{name:"search_atlas",arguments:{}}}]){
+    const refused=await call(env,null,body);
+    assert.equal(refused.status,401,body.method+" needs sign-in");
+    assert.match(refused.headers.get("www-authenticate"),metadata);
+  }
+  for(const token of ["junk:x:y","a".repeat(64)])assert.equal((await call(env,token,{method:"tools/list"})).status,401,"only connector tokens are accepted");
+  const noStore=await connector(new Request(origin+"/mcp",{method:"POST"}),{...env,OAUTH_KV:undefined},ctx).catch(e=>e);
+  assert.equal(noStore.status,404,"without the KV namespace the connector is off, never anonymous");
 });
 
 test("approval needs the researcher's own fresh passkey and licence consent, then the token acts as an all-work assistant key",async()=>{
@@ -116,6 +116,11 @@ test("approval needs the researcher's own fresh passkey and licence consent, the
   assert.ok(issued.access_token && issued.refresh_token);
   const who=await (await call(env,issued.access_token,{method:"tools/call",params:{name:"whoami",arguments:{}}})).json();
   assert.deepEqual(who.result.structuredContent,{credit:"Alice Researcher"});
+  const names=(await (await call(env,issued.access_token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
+  assert.ok(["search_atlas","get_record","whoami"].every(n=>names.includes(n)),"a signed-in researcher keeps every read-only tool");
+  const keys=env.db.prepare("SELECT id,revoked_at FROM contributor_agent_keys ORDER BY issued_at,rowid").all();
+  assert.equal(keys.length,2);
+  assert.ok(keys[0].revoked_at && !keys[1].revoked_at,"approving the same client again revokes the key its earlier grant issued");
   const refreshed=await (await exchange(env,client,{grant_type:"refresh_token",refresh_token:issued.refresh_token})).json();
   assert.ok(refreshed.access_token);
 
@@ -128,7 +133,7 @@ test("approval needs the researcher's own fresh passkey and licence consent, the
     const after=await call(env,token,{method:"tools/call",params:{name:"whoami",arguments:{}}});
     assert.equal(after.status,401);assert.match(after.headers.get("www-authenticate"),/error="invalid_token"/);
   }
-  assert.equal((await call(env,null,{method:"tools/list"})).status,200);
+  assert.equal((await call(env,null,{method:"tools/list"})).status,401);
 });
 
 test("the restricted preview is open to visitors, unlisted by search engines, and registers only invited researchers",async()=>{

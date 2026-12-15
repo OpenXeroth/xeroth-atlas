@@ -25,12 +25,6 @@ function oauth(origin){
   });
   return {server,resourceServer,challenge};
 }
-// Atlas jobs send account keys and the preview key to public routes. Only other bearer tokens are connector sign-ins.
-const ignored=(env,token)=>!token || token===env.PREVIEW_KEY || /^[a-f0-9]{64}$/.test(token);
-async function asksWhoAmI(req){
-  const body=await req.clone().json().catch(()=>null);
-  return [].concat(body||[]).some(m=>m?.method==="tools/call" && m.params?.name==="whoami");
-}
 const text=(message,status)=>new Response(message,{status,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
 // Parse failures that name a trusted redirect go back to the client. Everything else is shown here.
 function failure(error){
@@ -78,7 +72,15 @@ async function decide(req,env,api){
     const client=await api.describeConsent(approved.request);
     const key=await agentAction(env,{id:researcher.id,credit:researcher.credit,role:"contributor"},"issue-agent",
       {agent_label:("Connector: "+(client?.clientName||"assistant")).slice(0,100),agent_target:"*"});
+    // Approving a client again replaces its earlier grants, so the assistant keys those grants issued must stop working too.
+    const earlier=[];
+    for(let page;;){
+      const grants=await api.listUserGrants(researcher.id,{cursor:page});
+      earlier.push(...grants.items.filter(g=>g.clientId===approved.request.clientId && g.metadata?.key).map(g=>g.metadata.key));
+      if(!(page=grants.cursor))break;
+    }
     const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope:approved.request.scope,props:{key:key.agent_key,id:key.id}});
+    for(const agent_id of earlier)await agentAction(env,{id:researcher.id,credit:researcher.credit,role:"contributor"},"revoke-agent",{agent_id});
     approved.headers.set("location",redirectTo);
     return new Response(null,{status:302,headers:approved.headers});
   }catch(e){return failure(e);}
@@ -88,13 +90,11 @@ export async function connector(req,env,ctx){
   const u=new URL(req.url),p=u.pathname;
   const isOauth=p==="/authorize" || p.startsWith("/oauth/") || p.startsWith("/.well-known/oauth-");
   if(p!=="/mcp" && !isOauth)return null;
-  if(p==="/mcp" && !env.OAUTH_KV)return mcp(req,env,null);
   insist(env.OAUTH_KV,"Connector sign-in is not enabled on this installation",404);
   const {server,resourceServer,challenge}=oauth(u.origin);
   if(p==="/mcp"){
-    const token=req.headers.get("authorization")?.replace(/^Bearer /,"");
-    if(ignored(env,token))return await asksWhoAmI(req) ? challenge() : mcp(req,env,null);
-    return resourceServer.fetch(req,env,ctx);
+    // Every request needs a token. Without one the 401 points the assistant to sign-in.
+    return req.headers.get("authorization")?.startsWith("Bearer ") ? resourceServer.fetch(req,env,ctx) : challenge();
   }
   if(p.startsWith("/.well-known/oauth-protected-resource"))return resourceServer.fetch(req,env,ctx);
   if(p!=="/authorize")return server.fetch(req,env,ctx);

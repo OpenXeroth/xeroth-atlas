@@ -38,7 +38,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
-export async function mcp(req, env, researcher = null) {
+export async function mcp(req, env, researcher) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
   const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" });
@@ -213,9 +213,8 @@ export async function mcp(req, env, researcher = null) {
         };
       },
     );
-  server.registerTool("whoami",{description:"Say which signed-in Atlas researcher this assistant is acting for. Needs the connector to be signed in.",inputSchema:{},
+  server.registerTool("whoami",{description:"Say which signed-in Atlas researcher this assistant is acting for.",inputSchema:{},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
-    if(!researcher)return {isError:true,content:[{type:"text",text:"Not signed in. Sign in to the Atlas connector first."}]};
     const value={credit:researcher.credit};return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_reading_gap_pack",{description:"Read the fixed task for a figure-only value or undefined symbol in a published paper.",inputSchema:{},
