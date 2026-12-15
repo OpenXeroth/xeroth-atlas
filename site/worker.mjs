@@ -18,7 +18,7 @@ import {statementPack} from "./formal-statement.mjs";
 import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
 import {calculationReviewPack,publishCodeReviews} from "./calculation-review.mjs";
 import {missionTask,missionReviewPack,publishMissionReviews} from "./mission-review.mjs";
-import { submissionHistory } from "./submission-history.mjs";
+import { submissionHistory, submissionsPage } from "./submission-history.mjs";
 import {publishSeniorCredits,seniorReviewPack} from "./senior-service.mjs";
 import {errorReviewPack,publishErrorReviewCredits} from "./error-review-service.mjs";
 import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
@@ -46,7 +46,7 @@ import { receiveCalculation, nextCodeReviewProgram } from "./calculation-admissi
 import { reportedTestPage } from "./reported-test.mjs";
 import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
-import { certificateTransactions, ledgerOperation } from "./certificate-ledger.mjs";
+import { certificateTransactions, explorerTx, ledgerOperation } from "./certificate-ledger.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { refreshSanctionsIfDue } from "./finance/screening.mjs";
 import { claimStatuses, claimTerms } from "./certificate-claim.mjs";
@@ -744,7 +744,7 @@ async function site(req, env, ctx) {
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
           link("/api/v1/certificates/"+r.contribution+"/manifest.json","Certificate acceptance manifest")+" · "+
           link("/releases/"+r.publication+"/manifest.json","Publication receipt")+
-          (transactions.get(r.contribution)||[]).map(tx=>"<p>"+link((tx.chain===84532?"https://base-sepolia.blockscout.com/tx/":"https://basescan.org/tx/")+tx.tx_hash,
+          (transactions.get(r.contribution)||[]).map(tx=>"<p>"+link(explorerTx(tx.chain,tx.tx_hash),
             (tx.role==="recorder"?"Acceptance record":"Certificate claim")+" · "+tx.status)+"</p>").join("")+
           (env.ownerRehearsalScreening===true?"<p>Owner test screening uses synthetic names. Atlas Test Contributor clears the test. Atlas Test Hold places the claim on hold.</p>":"")+
           (claim ? dl({claim:claim.status.replaceAll("_"," "),wallet:claim.wallet,expires:new Date(claim.deadline*1000).toISOString()}) : "")+
@@ -1295,6 +1295,7 @@ async function site(req, env, ctx) {
         link("/account/github/challenge.txt","Download the challenge")+pre("ssh-keygen -Y sign -n atlas-github-account-v1 -f ~/.ssh/id_ed25519 atlas-github-challenge.txt")+
         form("finish-github-link",'<label>Paste the contents of atlas-github-challenge.txt.sig<textarea name="signature" required></textarea></label>',"Verify GitHub account") : "")+start),200,headers);
   }
+  if (p === "/account") return submissionsPage(await account(req,env),env,sp.get("after"),login(env));
   if (p === "/account/agents") return agentPage(env,await account(req,env));
   if (p === "/contribute") {
     const a = await account(req, env);
@@ -1358,7 +1359,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Start your first research task with Claude")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
+      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Start your first research task with Claude")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
         (!id ? "<p>"+link("/missions","Choose a mission and milestone")+" · "+link("/contribute?record=new","Start from a new source")+"</p>" : (
         (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),r.content.title)+" · "+esc(selectedStep.id)+"</p>":"")+
         (r

@@ -1,4 +1,11 @@
 import { all, first, insist } from "./record.mjs";
+import { claimStatuses } from "./certificate-claim.mjs";
+import { certificateTransactions } from "./certificate-ledger.mjs";
+import { myCertificates } from "./contribution-certificates.mjs";
+import { dl, heading, link, page, url } from "./views.mjs";
+import { explorerTx } from "./certificate-ledger.mjs";
+import { prepareRounds } from "./referee-round.mjs";
+import { checkResult } from "./submission-check.mjs";
 
 export async function submissionHistory(env, account, after, limit, desk = false) {
   insist(account && account.role !== "mission_reader", "Sign in to view your submissions", 401);
@@ -17,4 +24,64 @@ export async function submissionHistory(env, account, after, limit, desk = false
   const results = rows.slice(0, limit);
   if (!desk) for (const row of results) row.proposal = JSON.parse(row.proposal);
   return { results, next: rows.length > limit ? results.at(-1).id : null };
+}
+
+// The referees' outcome for one submission: pending, settled with the verdict, or split between the two referees (with the senior reviewer, once appointed).
+export async function refereeOutcome(env, row) {
+  const decision = row.publication && await first(env, `SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict FROM revisions r
+    JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`, row.publication);
+  await prepareRounds(env);
+  const sealed = (await all(env, "SELECT body FROM referee_assignments WHERE draft=? AND revision=? AND commitment IS NOT NULL", row.id, row.nonce)).map(x => JSON.parse(x.body).verdict);
+  const split = sealed.length === 2 && sealed[0] !== sealed[1];
+  const senior = split && await first(env, "SELECT commitment FROM senior_reviews WHERE draft=? AND revision=?", row.id, row.nonce);
+  return { state: decision?.verdict ? "settled" : split ? "split" : "pending", verdict: decision?.verdict || null,
+    senior: senior ? (senior.commitment ? "ruled" : "appointed") : null };
+}
+
+// Every submission with its mission and milestone, current revision, automatic check, referees' outcome and certificate.
+// The certificate is none (nothing owed), owed, claimed (a claim is under way) or minted with its transaction.
+export async function submissionStatuses(env, account, after, limit) {
+  const { results, next } = await submissionHistory(env, account, after, limit);
+  const certificates = new Map((await myCertificates(env, account)).map(c => [c.draft, c]));
+  const claims = certificates.size ? await claimStatuses(env, account) : new Map();
+  const transactions = certificates.size ? await certificateTransactions(env, account) : new Map();
+  const submissions = [];
+  for (const r of results) {
+    const c = certificates.get(r.id), claim = c && claims.get(c.contribution);
+    const tx = c && (transactions.get(c.contribution) || []).find(t => t.role !== "recorder");
+    submissions.push({ id: r.id, status: r.status, title: r.proposal.title, feedback: r.feedback || null, revision: r.nonce,
+      mission: r.proposal.target?.id, milestone: r.proposal.milestone?.id, evidence_kind: r.proposal.milestone?.evidence_kind,
+      check: await checkResult(env, r, r.proposal), referees: await refereeOutcome(env, r),
+      certificate: !c ? { state: "none" } : claim?.status === "minted" ? { state: "minted", contribution: c.contribution, chain: tx?.chain || null, tx_hash: tx?.tx_hash || null }
+        : { state: claim ? "claimed" : "owed", contribution: c.contribution, claim: claim?.status || null } });
+  }
+  return { results: submissions, next };
+}
+
+const outcomeText = o => o.state === "settled" ? "Settled: " + o.verdict
+  : o.state === "split" ? "Split between the two referees. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "A senior reviewer will be appointed.")
+  : "Pending: the referees have not both finished";
+const certificateText = c => c.state === "none" ? "None owed"
+  : c.state === "owed" ? "Owed. " : c.state === "claimed" ? "Claimed. The claim is under way. " : "Minted";
+
+// The researcher's account page: one entry for each submission they have made.
+export async function submissionsPage(account, env, after, signIn) {
+  const headers = { "cache-control": "private,no-store" };
+  if (!account || account.role === "mission_reader") return page("Your submissions", heading("Your submissions") + signIn, 200, headers);
+  const { results, next } = await submissionStatuses(env, account, after, 30);
+  return page("Your submissions", heading("Your submissions") +
+    link("/my-certificates", "Your certificates") + " · " + link("/account/passkeys", "Manage passkeys") + " · " + link("/account/agents", "Manage research agent keys") +
+    (results.length ? results.map(s => {
+      const c = s.certificate;
+      return "<section><h2>" + link("/contributions/" + url(s.id), s.title || s.id) + "</h2>" +
+        (s.mission ? "<p>" + link("/missions/" + url(s.mission), "Mission") + " · " +
+          link("/contribute?record=" + url(s.mission) + "&milestone=" + url(s.milestone || ""), "Milestone " + (s.milestone || "")) + "</p>" : "") +
+        dl({ revision: s.revision, status: s.status,
+          "automatic check": s.check.verdict ? s.check.verdict_label : s.check.status,
+          referees: outcomeText(s.referees), certificate: certificateText(c) }) +
+        (c.state === "owed" || c.state === "claimed" ? "<p>" + link("/my-certificates", c.state === "owed" ? "Claim your certificate" : "Continue your claim") + "</p>" : "") +
+        (c.state === "minted" && c.tx_hash ? "<p>" + link(explorerTx(c.chain, c.tx_hash), "Certificate transaction on the " + (c.chain === 84532 ? "Base test network" : "Base") + " explorer") + "</p>" : "") +
+        "</section>";
+    }).join("") : "<p>You have not made a submission yet.</p>") +
+    (next ? "<p>" + link("/account?after=" + url(next), "Older submissions") + "</p>" : ""), 200, headers);
 }
