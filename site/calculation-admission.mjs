@@ -81,18 +81,24 @@ export async function requiredCalculation(env,draft,proposal) {
   insist(files.length>0,"Attach the calculation source before accepting a calculation milestone",409);
   await sql(env,table).run();
   const row=await first(env,"SELECT body,digest,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
-  insist(row && await sha(row.body)===row.digest,"Acceptance awaits the isolated calculation rerun for this revision",409);
+  if(!row || await sha(row.body)!==row.digest)throw new Failure(409,"Atlas has not yet received its own rerun of this calculation for this revision, so an accept cannot be sealed. Wait and call next_review again later, or reject the work if it cannot be accepted without the rerun.",{code:"calculation_rerun_pending",field:"verdict",limit:null});
   const receipt=JSON.parse(row.body);
   const unrun=receipt.checks.find(c=>c.status==="did_not_run");
   if(unrun){
     const detail=JSON.parse(row.excerpts||"{}")[unrun.file]?.detail;
     throw new Failure(409,"Atlas could not rerun this calculation"+(detail?" ("+detail+")":"")+", so an accept cannot be sealed. Atlas reruns Python 3 only. Reject the work, or wait for the author to revise it.",{code:"calculation_not_rerun",field:"verdict",limit:null});
   }
-  insist(canonical(receipt.checks.map(c=>c.file))===canonical(files) &&
+  if(!(canonical(receipt.checks.map(c=>c.file))===canonical(files) &&
     receipt.revision===draft.nonce && receipt.milestone===proposal.milestone?.id && canonical(receipt.target)===canonical(proposal.target) &&
-    receipt.checks.every(c=>c.status==="succeeded" && c.exit===0),"Submitted calculation did not complete successfully",409);
+    receipt.checks.every(c=>c.status==="succeeded" && c.exit===0))){
+    const bad=receipt.checks.find(c=>c.status!=="succeeded" || c.exit!==0);
+    const tail=bad && JSON.parse(row.excerpts||"{}")[bad.file]?.stderr_tail?.trim().split("\n").pop();
+    throw new Failure(409,"Atlas reran this calculation and it failed"+(bad?" (exit "+bad.exit+(tail?": "+tail.slice(0,200):"")+")":"")+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:"calculation_rerun_failed",field:"verdict",limit:null});
+  }
   if(proposal.milestone?.evidence_kind==="experiment")insist(proposal.experiment && receipt.experiment?.plan_sha256===proposal.experiment.sha256 && ["prediction_supported","prediction_contradicted"].includes(receipt.experiment.outcome),"Acceptance requires a lodged prediction and two reproducible runs",409);
-  if(proposal.calculation_replay)insist(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256,"Calculation did not reproduce the assigned inputs",409);
-  if(proposal.printed_number)insist(receipt.comparison?.outcome==="matches","The rerun did not reproduce the cited quantity, units and printed value",409);
+  const mismatch=what=>new Failure(409,"Atlas reran this calculation and its output did not match: "+what+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:"calculation_output_mismatch",field:"verdict",limit:null});
+  if(proposal.calculation_replay && !(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256))
+    throw mismatch("it did not reproduce the assigned inputs ("+(receipt.calculation_replay?.outcome||"no replay outcome")+")");
+  if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value");
   return {digest:row.digest,receipt};
 }
