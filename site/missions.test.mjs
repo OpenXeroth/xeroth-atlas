@@ -104,3 +104,15 @@ test("a mission can reach every milestone even with forward references",async()=
   await assert.rejects(readMilestones({...graph,milestone3_after:"2"}),/cycle/);
   await assert.rejects(readMilestones({...form,milestone1_evidence:"constructor"}),/evidence kinds/);
 });
+
+test("a Lean milestone can name the records whose definitions its fixed statement links",async()=>{
+  const form={milestone2_title:"Compare",milestone2_task:"Compare them",milestone2_evidence:"argument",milestone2_done:"Reviewed"};
+  const statement="namespace Atlas.Scout\ntheorem same (n : Nat) : n + 0 = n := by sorry\nend Atlas.Scout\n";
+  const lean={milestone1_title:"Prove the link",milestone1_task:"Prove it",milestone1_evidence:"lean_proof",milestone1_done:"The proof checks",
+    milestone1_challenge:statement,milestone1_theorem:"Atlas.Scout.same"};
+  const id="urn:xeroth-atlas:source:532bfc19-041c-f875-6953-05277e71e210";
+  const [m]=await readMilestones({...form,...lean,milestone1_links:"equivalent_to "+id+"\nreduces_to "+id});
+  assert.deepEqual(m.links,[{type:"equivalent_to",id},{type:"reduces_to",id}]);
+  await assert.rejects(readMilestones({...form,...lean,milestone1_links:"same_as "+id}),/linked record is a line/);
+  await assert.rejects(readMilestones({...form,...lean,milestone1_challenge:"",milestone1_theorem:"",milestone1_links:"equivalent_to "+id}),/fixed Lean statement/);
+});

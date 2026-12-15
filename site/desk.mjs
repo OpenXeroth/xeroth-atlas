@@ -1305,6 +1305,10 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.measurement ? [edge(t,"requires","prediction used for the measured comparison")] : []),
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
+      ...(f.milestone?.evidence_kind==="lean_proof" && !f.gap
+        ? (milestonesOf(t).find(m=>m.id===f.milestone.id)?.links||[]).map(l=>({id:l.id,revision:l.revision,type:l.type,
+            role:"definitions linked by the accepted proof of the fixed statement of milestone "+f.milestone.id}))
+        : []),
       ...earlier.records.filter(r=>!prerequisites.some(p=>p.id===r.id && p.revision===r.revision)).map((r) =>
         edge(r, "requires", "earlier result this evidence builds on"),
       ),
