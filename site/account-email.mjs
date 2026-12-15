@@ -4,17 +4,19 @@ const identities=`CREATE TABLE IF NOT EXISTS account_email_identities(
   subject TEXT PRIMARY KEY,owner TEXT NOT NULL UNIQUE REFERENCES desk_accounts(id),email TEXT NOT NULL)`;
 const pending=`CREATE TABLE IF NOT EXISTS email_enrolments(digest TEXT PRIMARY KEY,subject TEXT NOT NULL,email TEXT NOT NULL,
   account_id TEXT NOT NULL,credit TEXT NOT NULL,expires INTEGER NOT NULL)`;
+// The restricted preview opens accounts by invitation only, never by open email link.
+export const emailLinks=env=>Boolean(env.ATLAS_EMAIL_AUTH_KEY && !env.PREVIEW_KEY);
 const random=()=>[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
 async function prepare(env){await env.DB.batch([sql(env,identities),sql(env,pending)]);}
 export async function emailEnrolment(req,env){
   const token=/(?:^|;\s*)__Host-atlas_enrol=([a-f0-9]{64})(?:;|$)/.exec(req.headers.get("cookie")||"")?.[1];
-  if(!token || !(env.ATLAS_EMAIL_AUTH_KEY || env.ATLAS_RESEARCH_INVITES))return null;
+  if(!token || !(emailLinks(env) || env.ATLAS_RESEARCH_INVITES))return null;
   await prepare(env);
   const row=await first(env,"SELECT account_id AS id,credit,digest AS enrolment,subject,email FROM email_enrolments WHERE digest=? AND expires>unixepoch()",await sha(token));
   if(row?.subject.startsWith("invite:")){
     if(!activeInvite(env,row.subject.slice(7),row.email))return null;
-  }else if(!env.ATLAS_EMAIL_AUTH_KEY)return null;
+  }else if(!emailLinks(env))return null;
   return row;
 }
 export function createEmailAccount(env,a,flowGuard,flowArgs){
@@ -41,7 +43,7 @@ function activeInvite(env,digest,email){
 }
 export async function accountEmail(req,env){
   const invitation=new URL(req.url).pathname==="/account/invite";
-  insist(invitation ? env.ATLAS_RESEARCH_INVITES : env.ATLAS_EMAIL_AUTH_KEY,"Email enrolment is closed on this installation",404);
+  insist(invitation ? env.ATLAS_RESEARCH_INVITES : emailLinks(env),"Email enrolment is closed on this installation",404);
   const {origin,pathname}=new URL(req.url);insist(origin===env.NATIVE_ORIGIN,"Use your Atlas hostname",403);
   if(invitation && req.method==="GET")return page("Researcher invitation",heading("Accept your researcher invitation")+
     '<form id="atlas-invite"><label>Invited email address<input type="email" name="email" required></label><label>Invitation code<input name="code" required autocomplete="off" maxlength="64"></label><label>Public credit<input name="credit" required maxlength="100"></label><button>Continue to passkey registration</button></form><p role="status" id="status"></p><script src="/account-email.mjs" type="module"></script>',200,

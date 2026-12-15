@@ -100,12 +100,12 @@ import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import {recoveryPage} from "./researcher-recovery.mjs";
-import {accountEmail} from "./account-email.mjs";
+import {accountEmail,emailLinks} from "./account-email.mjs";
 import {passkeys} from "./passkeys.mjs";
 import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
 import { flush } from "./publication.mjs";
-import { mcp } from "./mcp.mjs";
+import { connector } from "./connector-oauth.mjs";
 import {
   missionView,
   missionBrief,
@@ -214,7 +214,7 @@ const choices = (values, selected = "") =>
     .join("");
 const login = (env,record = "", passkeyUrl = "/account/passkeys") =>
   heading("Contributor account") + "<p>" + link(passkeyUrl,"Sign in with a passkey") + "</p>" +
-  (env.NATIVE_STATE==="active" ? (env.ATLAS_EMAIL_AUTH_KEY ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : env.ATLAS_RESEARCH_INVITES ? "<p>"+link("/account/invite","Accept a researcher invitation")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
+  (env.NATIVE_STATE==="active" ? (emailLinks(env) ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : env.ATLAS_RESEARCH_INVITES ? "<p>"+link("/account/invite","Accept a researcher invitation")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
     "register",
     field("credit", "Public credit") + hidden("record", record),
     "Create contributor account",
@@ -294,12 +294,6 @@ async function site(req, env, ctx) {
     await requireGoogleJob(req,env["CERTIFICATE_"+role.toUpperCase()+"_SUBJECT"],origin+"/internal/certificate-ledger/"+role);
     return json(await ledgerOperation(bindings(env),role,action,await req.json()));
   }
-  if (
-    env.PREVIEW_KEY &&
-    req.headers.get("authorization") !== "Bearer " + env.PREVIEW_KEY &&
-    req.headers.get("x-atlas-preview") !== env.PREVIEW_KEY
-  )
-    return new Response("Restricted preview", { status: 403 });
   if (p.startsWith("/internal/proof-return/")) {
     insist(
       !env.PREVIEW_KEY && env.CASE_DESK,
@@ -343,6 +337,8 @@ async function site(req, env, ctx) {
       { "retry-after": "60" },
     );
   env = bindings(env);
+  const signIn = await connector(req, env, ctx);
+  if (signIn) return signIn;
   if (
     ["/internal/flush", "/internal/observe", "/internal/publication"].includes(
       p,
@@ -522,7 +518,6 @@ async function site(req, env, ctx) {
       );
     else if (!req.headers.has("authorization") && p !== "/mcp")
       throw new Failure(403, "Origin or account authorization required");
-    if (p === "/mcp") return mcp(req, env);
     const taskReturn = /^\/work\/([a-z0-9-]+)\/return$/.exec(p);
     if (taskReturn) return importTaskReturn(req, env, taskReturn[1]);
     insist(p.startsWith("/actions/"), "Unknown write route", 404);
@@ -639,7 +634,6 @@ async function site(req, env, ctx) {
   );
   if (u.hostname === "archive.atlas.xeroth.ai" || archivePath.test(p.slice(1)))
     return archive(req, env, p.slice(1));
-  if (p === "/mcp") return mcp(req, env);
   if (p === "/llms.txt")
     return txt(
       "Xeroth Atlas\nFor a delegated start-to-receipt run use /assistant-work in the signed-in browser. Read the mission and pinned task pack and submit the evidence. Atlas automatically runs Gemini on Vertex and posts the check to the private receipt. Follow the authorization and retry instructions on that page. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. No connector or assistant key is needed for this path. For optional automated access, connect the read-only MCP without credentials. For submissions the researcher creates a delegated key at /account/agents and sets ATLAS_AGENT_KEY locally. Never ask to see or print a secret. If a key was pasted into chat, revoke only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
@@ -1976,7 +1970,14 @@ async function site(req, env, ctx) {
   }
   throw new Failure(404, "Unknown public resource");
 }
-export default {
+// The restricted preview is open to visitors but must stay out of search results.
+function unlisted(env, res) {
+  if (!env.PREVIEW_KEY) return res;
+  const marked = new Response(res.body, res);
+  marked.headers.set("x-robots-tag", "noindex");
+  return marked;
+}
+const worker = {
   async fetch(req, env, ctx) {
     try {
       return await site(req, env, ctx);
@@ -2041,4 +2042,8 @@ export default {
       ctx.waitUntil(refreshSanctionsIfDue(env));
     ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishAudits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
+};
+export default {
+  fetch: async (req, env, ctx) => unlisted(env, await worker.fetch(req, env, ctx)),
+  scheduled: worker.scheduled,
 };

@@ -33,5 +33,11 @@
   ],
   "vars": {
     "SOFTWARE_COMMIT": "local-development"
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "00000000000000000000000000000001"
+    }
+  ]
 }

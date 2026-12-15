@@ -7,6 +7,7 @@
     "postinstall": "node compile-schemas.cjs"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.2",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@noble/hashes": "2.4.0",
     "@remix-run/tar-parser": "1.0.1",

@@ -6,6 +6,7 @@ async function post(path,body){
   return data;
 }
 form.addEventListener("submit",async e=>{
+  if(e.submitter?.value==="deny")return;
   e.preventDefault();
   const button=form.querySelector("button");
   button.disabled=true;
@@ -13,7 +14,9 @@ form.addEventListener("submit",async e=>{
     const {id,options}=await post("options",{operation:"milestone-consent"});
     const credential=await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
     await post("verify",{id,response:credential.toJSON()});
-    location.reload();
+    if(!form.getAttribute("action"))return location.reload();
+    const decision=document.createElement("input");decision.type="hidden";decision.name="decision";decision.value="approve";
+    form.append(decision);form.submit();
   }catch(error){document.getElementById("status").textContent=error.message;}
   finally{button.disabled=false;}
 });
