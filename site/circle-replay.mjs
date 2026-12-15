@@ -1,4 +1,4 @@
-import {bytes, hex, insist, sha} from "./record.mjs";
+import {bytes, demand, hex, insist, sha} from "./record.mjs";
 
 const targetId="urn:xeroth-atlas:question:5ba85d31-5b5e-8bbd-a0f7-7a5f6bf245a9";
 const revision="a8ad7fb83bb99818e11ceecfa52467965a9728a6025e46b3e5fca0076a8db5d0";
@@ -8,13 +8,21 @@ export function isCircleCalculation(target,milestone,kind){
   return target.id===targetId && target.revision===revision && milestone==="m1" && kind==="calculation";
 }
 
+const circleTolerance=1e-9;
+const prescribed=(()=>{
+  const a=1.40920588,b=0.59454642,pi=Math.PI;
+  return {six:[0,0,a,a,-a,-a,pi,pi+b,pi-b],nonagon:Array.from({length:9},(_,i)=>2*pi*i/9)};
+})();
+// The prescribed examples with their reference losses, as the assistant is told them before it works.
+export function circleTask(){
+  return {tolerance:circleTolerance,examples:[["Prescribed six-site design",prescribed.six],["Regular nonagon",prescribed.nonagon]]
+    .map(([name,angles])=>({name,angles:angles.map(String),expected_loss:String(referenceLoss(angles))}))};
+}
 export async function circleReplaySpec(files) {
   const programs=files.filter(x=>x.purpose==="calculation");
-  insist(programs.length===1 && hex(programs[0].sha256),circleInstructions);
+  demand(programs.length===1 && hex(programs[0].sha256),"calculation_attachment_required","attachment",1);
   const source=programs[0].sha256;
-  const a=1.40920588,b=0.59454642,pi=Math.PI;
-  const six=[0,0,a,a,-a,-a,pi,pi+b,pi-b];
-  const nonagon=Array.from({length:9},(_,i)=>2*pi*i/9);
+  const {six,nonagon}=prescribed;
   const changed=[...six];
   changed[0]=0.1+parseInt(source.slice(0,8),16)/2**32;
   // Exact decimal strings survive the Atlas canonical serializer and round-trip to binary64.
@@ -57,7 +65,7 @@ export async function compareCircleReplay(spec,row) {
   const cases=spec.inputs.map((angles,i)=>{
     const expected=referenceLoss(angles),[original,reduced]=values[i];
     return {angles,expected:String(expected),original:String(original),reduced:String(reduced),
-      matches:Math.abs(original-expected)<=1e-9 && Math.abs(reduced-expected)<=1e-9 && Math.abs(original-reduced)<=1e-9};
+      matches:Math.abs(original-expected)<=circleTolerance && Math.abs(reduced-expected)<=circleTolerance && Math.abs(original-reduced)<=circleTolerance};
   });
   return {outcome:cases.every(c=>c.matches)?"matches":"differs",driver_sha256:spec.driver_sha256,cases};
 }

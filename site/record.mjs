@@ -1,11 +1,19 @@
 export class Failure extends Error {
-  constructor(status, message) {
+  constructor(status, message, refusal) {
     super(message);
     this.status = status;
+    if (refusal) Object.assign(this, refusal);
   }
 }
 export function insist(ok, message, status = 422) {
   if (!ok) throw new Failure(status, message);
+}
+// A refusal is a fixed code, the field it concerns and the limit it broke (null when there is none).
+export function refuse(code, field = null, limit = null, status = 422) {
+  throw new Failure(status, code, { code, field, limit });
+}
+export function demand(ok, code, field, limit, status) {
+  if (!ok) refuse(code, field, limit, status);
 }
 export const enc = new TextEncoder();
 export const bytes = (v) => (typeof v === "string" ? enc.encode(v) : v);
@@ -49,31 +57,26 @@ export const all = async (env, q, ...a) =>
   (await sql(env, q, ...a).all()).results;
 export const first = (env, q, ...a) => sql(env, q, ...a).first();
 export const now = () => new Date().toISOString();
-export function words(value, label, max = 8000) {
-  insist(
-    typeof value === "string" && value.trim() && value.length <= max,
-    "Invalid " + label,
-  );
+export function words(value, label, max = 8000, field = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")) {
+  demand(typeof value === "string" && value.trim(), field + "_required", field, max);
+  demand(value.length <= max, field + "_too_long", field, max);
   const text = value.trim();
-  insist(
+  demand(
     !/^\s*[[{]/.test(text) &&
       !/(?:^|\n)\s*[-+\d.]+\s*(?:[,\t]\s*[-+\d.]+){2,}/.test(text) &&
       !text.includes("\0"),
-    "Put numerical collections and datasets in an external archive",
+    field + "_holds_dataset", field, null,
   );
   return text;
 }
-export function external(value) {
+export function external(value, field = "source") {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new Failure(422, "Supply a public HTTPS source");
+    refuse(field + "_not_public_https", field);
   }
-  insist(
-    url.protocol === "https:" && !url.username && !url.password,
-    "Supply a public HTTPS source",
-  );
+  demand(url.protocol === "https:" && !url.username && !url.password, field + "_not_public_https", field);
   return url.href;
 }
 export async function fields(req, withFiles = false) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {register} from "node:module";
+import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
 import {emailLinks} from "./account-email.mjs";
@@ -17,7 +18,8 @@ const {default:worker}=await import("./worker.mjs");
 const origin="https://atlas.example",redirect="http://127.0.0.1:33333/cb",ctx={waitUntil(){},passThroughOnException(){}};
 function database(){
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,key_hash,disabled DEFAULT 0); INSERT INTO desk_accounts VALUES('a','Alice Researcher','contributor','k',0)");
+  for(const name of ["public","desk"])db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
+  db.exec("INSERT INTO desk_accounts VALUES('a','Alice Researcher','contributor','k',0)");
   return {db,DB:{prepare(query){return {bind(...args){const s=db.prepare(query);return {first:()=>s.get(...args),all:()=>({results:s.all(...args)}),run:()=>({meta:s.run(...args)})};}};},batch(stmts){return stmts.map(s=>s.run());}}};
 }
 function keyValue(){
@@ -148,4 +150,110 @@ test("the restricted preview is open to visitors, unlisted by search engines, an
   assert.equal(production.headers.get("x-robots-tag"),null);
   const email=await worker.fetch(new Request(origin+"/account/email/send",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({email:"a@example.invalid"})}),env,ctx);
   assert.equal(email.status,404,"open email sign-up is closed on the preview");
+});
+
+// A signed-in researcher takes a milestone from selection to a receipt through the connector's own tools.
+const missionId="urn:xeroth-atlas:question:"+"1".repeat(8)+"-1111-1111-1111-"+"1".repeat(12),missionRevision="d".repeat(64);
+function seedMission(db){
+  const content={provenance:{origin:"native_atlas"},title:"A sample mission",body:"Decide whether the sample claim holds.",field:"Mathematics",sources:[{url:"https://example.org/paper",version:"v1",locator:"Section 2",correspondence:"as published"}],
+    opportunity:{known_results:["The claim holds for n=1."],first_action:"x",deliverable:"y",distinguishing_result:"z",review_criteria:"w",prior_work_search:{sources:[]}},
+    mission:{milestones:[
+      {id:"m1",title:"Base case",task:"Prove the base case n=1.",evidence:["argument"],done_when:"Every step from the assumptions is stated."},
+      {id:"m2",title:"General case",task:"Extend to all n.",evidence:["argument"],done_when:"The induction closes.",depends_on:["m1"]},
+      {id:"m3",title:"Numerical check",task:"Compute the quantity for n=3.",evidence:["calculation"],done_when:"The value matches to the stated tolerance."}]}};
+  db.prepare("INSERT INTO publications VALUES(1,'p1','{}',1)").run();
+  db.prepare("INSERT INTO revisions VALUES(?,?,'question','A sample mission',?,?,1)").run(missionId,missionRevision,JSON.stringify({id:missionId,revision:missionRevision,kind:"question",title:"A sample mission",content}),JSON.stringify({question_disposition:"available"}));
+  db.prepare("INSERT INTO heads VALUES(?,?)").run(missionId,missionRevision);
+}
+async function researcherSession(){
+  const objects=new Map();
+  const env={...(await setup()),STAGING:{put:async(k,v)=>{if(objects.has(k))return null;objects.set(k,v);return {};},get:async k=>objects.has(k)?{arrayBuffer:async()=>objects.get(k).slice().buffer}:null}};
+  seedMission(env.db);
+  const client=await register_client(env);
+  const code=new URL((await approve(env,client)).response.headers.get("location")).searchParams.get("code");
+  const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+  const tool=async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
+  return {env,tool,token:issued.access_token};
+}
+const work=pin=>({target:pin.record,revision:pin.revision,milestone:pin.milestone,evidence_kind:"argument",title:"The base case",finding:"The claim holds for n=1 by direct substitution.",method:"Substitute n=1 into both sides and compare.",
+  limits:"Only n=1 is covered.",next:"Extend the argument to all n.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An AI assistant drafted this and I checked it.",author_models:"Claude Sonnet 5.5"});
+
+test("a signed-in researcher goes from next_milestone to get_task, submit, get_submission and my_work",async()=>{
+  const {env,tool,token}=await researcherSession();
+  const names=(await (await call(env,token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
+  for(const n of ["next_milestone","get_task","submit","get_submission","my_work"])assert.ok(names.includes(n),n+" is listed");
+  const prompts=(await (await call(env,token,{method:"prompts/list"})).json()).result.prompts;
+  assert.deepEqual(prompts.map(p=>p.name),["start"]);
+  const start=(await (await call(env,token,{method:"prompts/get",params:{name:"start"}})).json()).result.messages[0].content.text;
+  for(const step of ["next_milestone","get_task","opened","prescribed inputs","submit","get_submission","once"])assert.ok(start.includes(step),"start tells the assistant about "+step);
+
+  const next=await tool("next_milestone");
+  assert.ok(!next.isError,JSON.stringify(next));
+  const task=next.content[0].text;
+  assert.match(task,/MILESTONE m1: Base case/,"the first open milestone whose prerequisites are met");
+  assert.doesNotMatch(task,/MILESTONE m2/);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  assert.equal((await tool("get_task",pin)).content[0].text,task,"get_task returns the task next_milestone returned");
+  for(const part of ["Decide whether the sample claim holds.","The claim holds for n=1.","https://example.org/paper — Section 2","Every step from the assumptions is stated.","assistance: at most 1000","title: at most 180","revision "+missionRevision])
+    assert.ok(task.includes(part),"the task states: "+part);
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec(task)[1];
+
+  const input={...work(pin),pack_sha256:digest};
+  const first=await tool("submit",input);
+  assert.ok(!first.isError,JSON.stringify(first));
+  const again=await tool("submit",input);
+  assert.deepEqual(again.structuredContent,first.structuredContent,"the same submission returns the same receipt");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,1);
+  const receipt=first.structuredContent;
+
+  const seen=(await tool("get_submission",{id:receipt.submission_id})).structuredContent;
+  assert.equal(seen.status,"received");
+  assert.deepEqual(seen.mission,{record:missionId,revision:missionRevision,milestone:"m1",evidence_kind:"argument"});
+  assert.equal(seen.gemini_check.status,"pending");
+  env.db.prepare("INSERT INTO submission_checks_v2(draft,nonce,status,due,verdict,report) SELECT id,nonce,'completed',0,'corrections_needed','Objection 1: the step from n=1 to n=2 is not justified.' FROM drafts WHERE id=?").run(receipt.submission_id);
+  const checked=(await tool("get_submission",{id:receipt.submission_id})).structuredContent;
+  assert.deepEqual([checked.gemini_check.verdict,checked.gemini_check.report],["corrections_needed","Objection 1: the step from n=1 to n=2 is not justified."]);
+  assert.deepEqual(checked.referees,{outcome:null,status:"received",note:null});
+  assert.deepEqual(checked.certificate,{owed:false});
+
+  const mine=(await tool("my_work")).structuredContent.submissions;
+  assert.deepEqual(mine.map(s=>[s.id,s.status,s.milestone]),[[receipt.submission_id,"received","m1"]]);
+  const afterwards=(await tool("next_milestone")).content[0].text;
+  assert.match(afterwards,/MILESTONE m3: Numerical check/,"a milestone already submitted is not offered again, and one with unmet prerequisites is skipped");
+  assert.equal((await tool("get_submission",{id:"nobody"})).structuredContent.code,"submission_unknown");
+});
+
+test("a field over its limit is refused with a fixed code, the field and the limit",async()=>{
+  const {env,tool}=await researcherSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const input={...work(pin),pack_sha256:digest};
+  const refused=async change=>{const r=await tool("submit",{...input,...change});assert.ok(r.isError);return r.structuredContent;};
+  assert.deepEqual(await refused({assistance:"x".repeat(1001)}),{code:"assistance_too_long",field:"assistance",limit:1000});
+  assert.deepEqual(await refused({assistance:""}),{code:"assistance_required",field:"assistance",limit:1000});
+  assert.deepEqual(await refused({title:"t".repeat(181)}),{code:"title_too_long",field:"title",limit:180});
+  assert.deepEqual(await refused({finding:"f".repeat(8001)}),{code:"finding_too_long",field:"finding",limit:8000});
+  assert.deepEqual(await refused({pack_sha256:"0".repeat(64)}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(await refused({attachment7_text:"x"}),{code:"attachments_too_many",field:"attachment",limit:6});
+  assert.deepEqual(await refused({gap_reason:"x"}),{code:"delegation_original_only",field:"gap_reason",limit:null});
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,0,"nothing is stored for a refused submission");
+  env.db.prepare("UPDATE milestone_submission_consent SET enabled=0").run();
+  assert.equal((await tool("submit",input)).structuredContent.code,"delegation_off");
+});
+
+test("the replaced key page, JSON box, route and instructions are gone",async()=>{
+  const {env}=await researcherSession();
+  const cookie=await signedIn(env);
+  const get=path=>worker.fetch(new Request(origin+path,{headers:{cookie}}),env,ctx);
+  const keys=await (await get("/account/agents")).text();
+  assert.ok(!keys.includes('action="/actions/issue-agent"') && keys.includes("Research agent keys"));
+  const box=await (await get("/assistant-work")).text();
+  assert.ok(!box.includes("/actions/assisted-milestone") && !box.includes('name="submission"') && !box.includes("When I say start"));
+  const post=(path,body)=>worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,accept:"application/json","content-type":"application/x-www-form-urlencoded",cookie},body}),env,ctx);
+  assert.ok((await post("/actions/assisted-milestone","x=1")).status>=400);
+  assert.ok((await post("/actions/issue-agent","agent_label=x&agent_target=*")).status>=400,"keys are issued by connector sign-in only");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM contributor_agent_keys WHERE label='x'").get().n,0);
+  assert.doesNotMatch(await (await get("/llms.txt")).text(),/ATLAS_AGENT_KEY/);
+  const long=await post("/actions/preview",new URLSearchParams({assistance:"x".repeat(1001)}).toString());
+  assert.deepEqual([long.status,await long.json()],[422,{error:"assistance_too_long",code:"assistance_too_long",field:"assistance",limit:1000}],"the desk's own refusals carry the same code");
 });

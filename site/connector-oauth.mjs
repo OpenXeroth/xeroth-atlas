@@ -20,7 +20,9 @@ function oauth(origin){
     handler:{async fetch(req,env,ctx){
       // The token resolves to an assistant key; revoking that key from the account's key list ends the sign-in.
       const researcher=await agentAccount(new Request(origin,{headers:{authorization:"Bearer "+ctx.props.key}}),env).catch(()=>null);
-      return researcher ? mcp(req,env,researcher) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
+      // Delegated submissions act through the same assistant key as an ordinary request from it.
+      const via={request:new Request(origin,{headers:{authorization:"Bearer "+ctx.props.key}}),ctx,origin};
+      return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
   });
   return {server,resourceServer,challenge};

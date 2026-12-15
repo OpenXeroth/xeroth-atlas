@@ -1,7 +1,7 @@
 import { checkSourcePassage } from "./source-passage.mjs";
 import { checker as numericalChecker, checkNumericalArtifact } from "./numerical-evidence.mjs";
 import validators from "./.generated/validators.cjs";
-import { canonical, sha, hex, insist, bytes } from "./record.mjs";
+import { canonical, sha, hex, insist, bytes, demand } from "./record.mjs";
 import { immutable, publish, flush } from "./publication.mjs";
 export function verifyRecord(r, base, status) {
   insist(
@@ -23,11 +23,11 @@ export function verifyRecord(r, base, status) {
   );
 }
 export function allowedText(purpose, text) {
-  insist(
+  demand(
     !text.includes("\0") &&
       !/^\s*\[/.test(text) &&
       !/(^|\n)\s*[-+\d.eE]+(?:[,\t]\s*[-+\d.eE]+){2,}/.test(text),
-    "Numerical collections and archives are external",
+    "attachment_holds_dataset", "attachment", null,
   );
   if (purpose === "checker_receipt") {
     const parsed = JSON.parse(text);
@@ -54,18 +54,11 @@ export function allowedText(purpose, text) {
       "Unexpected receipt fields",
     );
   } else if (purpose === "calculation")
-    insist(!/^\s*\{/.test(text), "Structured collections require external references");
+    demand(!/^\s*\{/.test(text), "attachment_holds_dataset", "attachment", null);
   else if (purpose === "explanation")
-    insist(
-      !/^\s*\{/.test(text) &&
-        !looksTabular(text),
-      "Unsupported structured attachment",
-    );
+    demand(!/^\s*\{/.test(text) && !looksTabular(text), "attachment_holds_dataset", "attachment", null);
   else
-    insist(
-      /^(?:import |(?:noncomputable )?(?:def|theorem|lemma) )/m.test(text),
-      "Expected Lean source",
-    );
+    demand(/^(?:import |(?:noncomputable )?(?:def|theorem|lemma) )/m.test(text), "attachment_not_lean_source", "attachment", null);
 }
 export async function internalPublication(req, env) {
   const reader = req.body.getReader();

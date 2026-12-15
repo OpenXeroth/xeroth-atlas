@@ -17,6 +17,7 @@ import {
   external,
   first,
   insist,
+  demand,
   make,
   now,
   pin,
@@ -433,13 +434,10 @@ export async function acceptedMission(
 // Milestone named by an evidence submission against a mission.
 export function submittedMilestone(target, d) {
   if (!d.milestone) return null;
-  insist(target.kind === "question", "Milestones belong to missions");
+  demand(target.kind === "question", "milestone_not_in_mission", "milestone", null);
   const m = milestonesOf(target).find((x) => x.id === d.milestone);
-  insist(m, "Unknown milestone for this mission");
-  insist(
-    m.evidence.includes(d.evidence_kind),
-    "This milestone accepts: " + m.evidence.join(", "),
-  );
+  demand(m, "milestone_unknown", "milestone", null);
+  demand(m.evidence.includes(d.evidence_kind), "evidence_kind_not_accepted", "evidence_kind", null);
   return { id: m.id, evidence_kind: d.evidence_kind };
 }
 
@@ -757,13 +755,13 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     ...(step.evidence.includes("calculation") && isCircleCalculation(m,id,"calculation")?[circleInstructions]:[]),
     ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
     "Submit one evidence kind per contribution. Use the matching pack’s top-level sha256 as pack_sha256.",
-    "Record corrections and unresolved limits. Atlas runs the Gemini check after submission and shows its assessment on your receipt. In a connected, authorized browser use /assistant-work to submit, fix recoverable errors and report the receipt once. In a read-only chat give me the finished evidence to submit."
+    "Record corrections and unresolved limits. Atlas runs the Gemini check after submission and shows its assessment on your receipt. If your assistant is connected to Atlas, tell it to start. In a chat without the connector, give me the finished evidence to submit."
   ].join("\n\n");
   return page("Work on " + step.title, heading(step.title) +
     '<p>Copy the task, then paste it into your usual Claude chat.</p><button id="copy-task" hidden>Copy task</button> <span id="copy-status" role="status"></span>' +
     '<details id="task-text" open><summary>Task to share</summary><textarea id="research-brief" readonly rows="9" aria-label="Task to share with Claude">' + esc(brief) + '</textarea></details>' +
     '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a></p><h2>When you have a result</h2><p>Return here to enter your finding and attach your evidence. Atlas shows you a preview before you submit.</p>' +
-    link(submission,"Review and submit my work")+" · "+link("/assistant-work","Use delegated submission") + '<script type="module" src="/copy-task.mjs"></script>',200,
+    link(submission,"Review and submit my work")+" · "+link("/assistant-work","Manage delegated submission") + '<script type="module" src="/copy-task.mjs"></script>',200,
     {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
 

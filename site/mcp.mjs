@@ -38,7 +38,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
-export async function mcp(req, env, researcher) {
+import { researcherTools } from "./researcher-tools.mjs";
+export async function mcp(req, env, researcher, via) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
   const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" });
@@ -217,6 +218,7 @@ export async function mcp(req, env, researcher) {
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
     const value={credit:researcher.credit};return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
+  researcherTools(server,env,researcher,via);
   server.registerTool("get_reading_gap_pack",{description:"Read the fixed task for a figure-only value or undefined symbol in a published paper.",inputSchema:{},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
     const value=await readingGapPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

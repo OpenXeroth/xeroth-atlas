@@ -1,4 +1,4 @@
-import {first,insist,sql} from "./record.mjs";
+import {demand,first,insist,sql} from "./record.mjs";
 import {form,heading,hidden,link,page,esc} from "./views.mjs";
 
 const consentSchema="CREATE TABLE IF NOT EXISTS milestone_submission_consent(owner TEXT PRIMARY KEY REFERENCES desk_accounts(id),grant_id TEXT NOT NULL,enabled INTEGER NOT NULL,changed TEXT NOT NULL)";
@@ -15,23 +15,25 @@ export async function setMilestoneConsent(env,account,d){
     account.id,crypto.randomUUID(),Number(d.enable==="yes")).run();
 }
 export const licenceConsent="I authorize my assistant to submit milestone research under my name and to confirm on my behalf that I may share the submitted prose under CC BY 4.0 and code and proofs under Apache-2.0. I can turn this off here.";
+// The limits every milestone submission field is held to. The task text shows these and the desk enforces them.
+export const fieldLimits={title:180,finding:8000,method:8000,limits:8000,next:8000,locator:500,assistance:1000,author_models:720};
+export const attachmentLimits={count:6,bytes:2*1024**2,purposes:["proof","calculation","explanation"]};
 export function assistantWorkPage(a,enabled){
-  const instructions="When I say start, use the signed-in Atlas browser to choose an open milestone and read the mission page, its pinned task pack and accessible original sources. Work through the task. Check your assumptions, sources and examples. Atlas sends your submitted evidence to Gemini on Vertex for a separate science check. Record the models actually used and sources actually inspected. Use the completed-work form on /assistant-work to submit under my saved permission. Repair validation errors and retry. Report once with the mission, milestone, receipt, fixes and unresolved limits. Never invent evidence or claim acceptance from a received receipt.";
   return page("Work with your assistant",heading("Let your assistant submit milestone work")+
-    "<p>Use an assistant that can operate the browser where you are signed in, or a connected assistant with a scoped Atlas key. A chat with read-only access can prepare work for you to submit.</p>"+
-    (enabled ? form("milestone-consent",hidden("enable","no"),"Turn off delegated submission"):
+    (enabled ? "<p>Your assistant may submit milestone research under your name. Add <code>https://atlas.xeroth.ai/mcp</code> to Claude or Codex as a connector, approve it with your passkey, then say <strong>start</strong>.</p>"+form("milestone-consent",hidden("enable","no"),"Turn off delegated submission"):
       '<form id="assist-consent"><label><input required type="checkbox" name="licence" value="yes"> '+esc(licenceConsent)+'</label><button>Allow with my passkey</button><p role="status" id="status"></p></form><script type="module" src="/authorize-milestones.mjs"></script>')+
-    (enabled ? "<h2>Start a run</h2><p>Give your assistant these instructions once, then say <strong>start</strong>.</p><textarea readonly rows=7 aria-label='Instructions for your assistant'>"+esc(instructions)+"</textarea>"+
-    "<h2>Submit completed milestone work</h2><p>The assistant enters one evidence kind per submission. Use the fields in that milestone’s task pack. Include each file as an attachment field containing its exact text. Include author_models and describe your actual assistance in assistance (up to 1,000 characters).</p>"+
-    '<form method="post" enctype="multipart/form-data" action="/actions/assisted-milestone"><label>Completed task (JSON)<textarea required name="submission" rows="5"></textarea></label><button>Submit with saved permission</button></form>' : "")+
     link("/missions","Browse missions"),200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; connect-src 'self'; script-src 'self'; form-action 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
+// Delegated work covers original milestone submissions. Every field is text.
 export function assistedInput(d){
-  if(d.submission){
-    try{d=JSON.parse(d.submission);}catch{insist(false,"Completed task must be valid JSON",422);}
-  }
-  insist(d && !Array.isArray(d) && typeof d==="object" && Object.values(d).every(v=>typeof v==="string"),"Use the named task fields with text values",422);
-  insist(/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && /^[a-f0-9]{64}$/.test(d.revision) && d.milestone && d.evidence_kind && /^[a-f0-9]{64}$/.test(d.pack_sha256),"Select a fixed mission, milestone, evidence kind and pack digest",422);
-  insist(!d.task_type && !d.revise && !d.gap_reason && !d.gap_outcome && (!d.mode || d.mode==="investigation"),"Delegation covers original milestone submissions only",422);
+  demand(d && !Array.isArray(d) && typeof d==="object","fields_invalid","submission",null);
+  for(const [k,v] of Object.entries(d))demand(typeof v==="string",k+"_not_text",k,null);
+  demand(/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target),"target_invalid","target",null);
+  demand(/^[a-f0-9]{64}$/.test(d.revision),"revision_invalid","revision",64);
+  demand(d.milestone,"milestone_required","milestone",null);
+  demand(d.evidence_kind,"evidence_kind_required","evidence_kind",null);
+  demand(/^[a-f0-9]{64}$/.test(d.pack_sha256),"pack_sha256_invalid","pack_sha256",64);
+  for(const k of ["task_type","revise","gap_reason","gap_outcome"])demand(!d[k],"delegation_original_only",k,null);
+  demand(!d.mode || d.mode==="investigation","delegation_original_only","mode",null);
   return d;
 }

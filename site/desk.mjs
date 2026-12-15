@@ -53,6 +53,7 @@ import { recuse } from "./review-recusal.mjs";
 import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
 import { missionReader } from "./review-queue.mjs";
 import { fromResearchRegister } from "./record.mjs";
+import { fieldLimits } from "./assisted-milestone.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -67,6 +68,7 @@ import {
   words,
   external,
   insist,
+  demand,
   now,
   canonical,
   make,
@@ -242,9 +244,9 @@ async function submissionTarget(env, f) {
   };
 }
 async function prepared(env, d, a) {
-  insist(typeof d.assistance==="string" && d.assistance.trim().length>0 && d.assistance.length<=1000,"Describe assistance and prior exposure in 1 to 1,000 characters.",422);
-  const evidence = external(d.evidence || (d.milestone && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && Object.keys(d).some(k=>/^attachment[1-6]_text$/.test(k)&&d[k]) ? "https://atlas.xeroth.ai/missions/"+encodeURIComponent(d.target) : ""));
-  const locator = words(d.locator, "source locator", 500);
+  const assistance=words(d.assistance,"assistance",fieldLimits.assistance);
+  const evidence = external(d.evidence || (d.milestone && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && Object.keys(d).some(k=>/^attachment[1-6]_text$/.test(k)&&d[k]) ? "https://atlas.xeroth.ai/missions/"+encodeURIComponent(d.target) : ""),"evidence");
+  const locator = words(d.locator, "source locator", fieldLimits.locator, "locator");
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
@@ -260,18 +262,18 @@ async function prepared(env, d, a) {
   const fields = {
     ...(passage ? {source_passage:JSON.parse(d.source_passage),source_passage_sha256:passage.meta.sha256} : {}),
     ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
-    title: words(d.title, "title", 180),
-    body: words(d.finding, "conclusion"),
-    method: words(d.method, "method and assumptions"),
-    limits: words(d.limits, "limitations"),
-    next_inference: words(d.next, "next action"),
+    title: words(d.title, "title", fieldLimits.title),
+    body: words(d.finding, "conclusion", fieldLimits.finding, "finding"),
+    method: words(d.method, "method and assumptions", fieldLimits.method, "method"),
+    limits: words(d.limits, "limitations", fieldLimits.limits, "limits"),
+    next_inference: words(d.next, "next action", fieldLimits.next, "next"),
     credit: a.credit,
     source: evidence,
     locator,
     ...(newSource
-      ? { new_source: true, field: words(d.field, "research field", 120) }
+      ? { new_source: true, field: words(d.field, "research field", 120, "field") }
       : {field: target.content.field}),
-    assistance: words(d.assistance, "assistance", 1000),
+    assistance,
     target: pin(target),
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
@@ -320,7 +322,7 @@ async function prepared(env, d, a) {
       "Submit milestone evidence as an investigation",
     );
     const pack = await milestonePack(target,milestone.id,milestone.evidence_kind);
-    insist(!d.pack_sha256 || d.pack_sha256===pack.sha256,"The fixed task pack differs from this submission",409);
+    demand(!d.pack_sha256 || d.pack_sha256===pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
     const fixed=target.content.mission?.milestones.find(m=>m.id===milestone.id)?.formal_challenge;
     const gap=await gapReturn(d,milestone,Boolean(fixed));
     if (gap) {
@@ -417,7 +419,7 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     await prepareRounds(env);
     return {data:await recordPairAudit(env,a,d)};
   }
-  if (["issue-agent","revoke-agent"].includes(path)) return {data:await agentAction(env,a,path,d)};
+  if (path==="revoke-agent") return {data:await agentAction(env,a,path,d)};
   if (["certificate-prepare","certificate-sign","certificate-cancel","certificate-screen"].includes(path))
     return {data:await claimAction(req,env,a,path.slice("certificate-".length),d)};
   if (path === "join-mission" || path === "leave-mission")
@@ -461,11 +463,8 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
       );
     }
     if (path === "preview") return { data: { preview, public_fields: fields } };
-    insist(
-      d.preview === preview,
-      "The contribution changed after preview. Preview the updated work before submitting.",
-    );
-    insist(d.attest==="yes","Confirm your right to share this work before submitting.",422);
+    demand(d.preview === preview, "preview_changed", "preview", null);
+    demand(d.attest==="yes", "attest_required", "attest", null);
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
     const id = crypto.randomUUID();
     await stage(env, a.id, files);

@@ -1,4 +1,4 @@
-import { insist } from "./record.mjs";
+import { insist, demand } from "./record.mjs";
 
 // Provider aliases and model variants within a family cannot be used as two independent readings.
 const families = [
@@ -12,11 +12,12 @@ const families = [
 ];
 export function declaredModels(value) {
   if (value == null || value === "") return null;
-  insist(typeof value === "string" && value.length <= 720,"Supply a short list of model names",422);
+  demand(typeof value === "string", "author_models_invalid", "author_models", null);
+  demand(value.length <= 720, "author_models_too_long", "author_models", 720);
   if (value.trim().toLowerCase() === "none") return [];
   const names = value.trim().split(/\r?\n/).map(name=>name.trim());
-  insist(names.length <= 8 && names.every(name=>/^[a-z0-9][a-z0-9 ._:/-]{0,89}$/i.test(name) && name.toLowerCase() !== "none"),
-    "Enter one model per line, or none on its own",422);
+  demand(names.length <= 8, "author_models_too_many", "author_models", 8);
+  demand(names.every(name=>/^[a-z0-9][a-z0-9 ._:/-]{0,89}$/i.test(name) && name.toLowerCase() !== "none"), "author_models_invalid", "author_models", 90);
   return [...new Set(names)];
 }
 

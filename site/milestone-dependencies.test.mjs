@@ -23,9 +23,9 @@ test("a dependent milestone consumes the archived acceptance for each exact prer
   lodge("old","sample",{mission:"v1"});lodge("gap","sample",{gap:true});
   lodge("pending","sample",{archived:0});lodge("unrelated","sample",{reviewed:"other"});
   lodge("rejected","sample",{verdict:"reject"});
-  await assert.rejects(milestoneDependencies(env,mission,"result"),/completion of sample/);
+  await assert.rejects(milestoneDependencies(env,mission,"result"),{code:"prerequisite_unmet",field:"depends_on",limit:"sample"});
   lodge("observations","sample");
-  await assert.rejects(milestoneDependencies(env,mission,"result"),/completion of method/);
+  await assert.rejects(milestoneDependencies(env,mission,"result"),{code:"prerequisite_unmet",field:"depends_on",limit:"method"});
   lodge("protocol","method");
   assert.deepEqual(await milestoneDependencies(env,mission,"result"),[
     {milestone:"sample",id:"observations",revision:"rev-observations"},
