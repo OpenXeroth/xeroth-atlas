@@ -116,3 +116,30 @@ test("a Lean milestone can name the records whose definitions its fixed statemen
   await assert.rejects(readMilestones({...form,...lean,milestone1_links:"same_as "+id}),/linked record is a line/);
   await assert.rejects(readMilestones({...form,...lean,milestone1_challenge:"",milestone1_theorem:"",milestone1_links:"equivalent_to "+id}),/fixed Lean statement/);
 });
+
+// Every field the server insists on is a visible, labelled control: not a hidden input and not inside a closed details block.
+test("the proposal page renders every required field visibly with a label", async () => {
+  const { proposePage } = await import("./missions.mjs");
+  const html = await (await proposePage({ id: "a" }, null)).text();
+  const required = ["source", "locator", "field", "title", "question", "importance", "known", "classification_basis", "prior_queries", "prior_sources",
+    "prior_scope", "prior_conclusion", "first_action", "distinguishing", "deliverable", "review_criteria", "prerequisites", "resources", "limits", "assistance",
+    "milestone1_title", "milestone2_title"];
+  const controls = new Map(), labelled = new Set(), open = [];
+  for (const m of html.matchAll(/<(\/?)(details|label|input|textarea|select)\b([^>]*)>/g)) {
+    const [, close, tag, attrs] = m;
+    if (tag === "details") { close ? open.pop() : open.push(true); continue; }
+    const name = /name="?([\w]+)"?/.exec(attrs)?.[1];
+    if (tag === "label" && !close) { const f = /for="([^"]+)"/.exec(attrs)?.[1]; if (f) labelled.add(f); continue; }
+    if (close || tag === "label") continue;
+    if (name) controls.set(name, { hidden: /type=["']?hidden/.test(attrs), closed: open.length > 0, id: /\bid="([^"]+)"/.exec(attrs)?.[1], attrs });
+  }
+  const wrapped = n => new RegExp("<label>[^<]*(?:<span[^>]*>[^<]*</span>)?<(?:input|textarea|select)[^>]*name=\"?" + n + "\\b").test(html);
+  for (const name of required) {
+    const c = controls.get(name);
+    assert.ok(c, name + " has a control");
+    assert.ok(!c.hidden, name + " is not a hidden input");
+    assert.ok(!c.closed, name + " is not inside a closed details block");
+    assert.ok(/\brequired\b/.test(c.attrs), name + " is marked required");
+    assert.ok((c.id && labelled.has(c.id)) || wrapped(name), name + " has a label");
+  }
+});

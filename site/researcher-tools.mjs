@@ -10,7 +10,8 @@ import {stagedAttachment} from "./attachments.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
 import {readMilestonePack} from "./milestone-pack.mjs";
 import {evidenceKinds,missionView} from "./missions.mjs";
-import {all,demand,Failure,first} from "./record.mjs";
+import {all,demand,Failure,first,refuse} from "./record.mjs";
+import {missionTask} from "./mission-review.mjs";
 import {checkResult} from "./submission-check.mjs";
 import {refereeOutcome,submissionStatuses} from "./submission-history.mjs";
 
@@ -167,7 +168,7 @@ export const reviewInstructions=[
   "3. Open the sources you rely on. Do not rely on a source you did not open.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
   "5. Decide: accept only if the work meets the completion test and every claim holds; otherwise reject.",
-  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. Atlas refuses a verdict if a model you used is from the same family as a model the author declared. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. Atlas refuses a verdict if a model you used is from the same family as a model the author declared. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
   "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -178,6 +179,11 @@ async function appointedReferee(env,researcher){
   return {id:researcher.id,credit:researcher.credit,role:"contributor",referee:true};
 }
 
+// Work that needs a referee's extra inputs (a rerun receipt, a plan comparison, a source passage) is sealed at the review desk.
+const deskOnly=["reading_gap","source_claim","gap","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
+  "scientific_correction","scientific_challenge","error_report","explanation","printed_number","experiment","target_disproof","formal_statement"];
+const sealable=p=>!deskOnly.some(k=>p[k]);
+
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work.
 async function reviewPack(env,row){
   const p=JSON.parse(row.proposal);
@@ -187,6 +193,15 @@ async function reviewPack(env,row){
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", sha256 "+a.sha256+"):",new TextDecoder().decode(await stagedAttachment(env,row.owner,a)));
+  const proposing=missionTask(p)===24;
+  if(proposing){
+    const o=p.opportunity;
+    lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)","Why it matters: "+o.importance,
+      "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
+      "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
+      "First action: "+o.first_action,"Deliverable: "+o.deliverable,"Review criteria: "+o.review_criteria,"Prerequisites: "+o.prerequisites.join("; "),
+      "Resources: "+o.resources,"Limits: "+o.limits,"","MILESTONES",...p.milestones.map(m=>"- "+m.id+": "+m.title+" — task: "+m.task+" — done when: "+m.done_when));
+  }
   const step=p.milestone;
   let mission=null;
   try{mission=step&&await openedMission(env,p.target.id,p.target.revision);}catch(e){if(!(e instanceof Failure))throw e;}
@@ -207,14 +222,18 @@ async function reviewPack(env,row){
     }
   lines.push("","EVIDENCE ATLAS HOLDS",...(kept.length?kept.flatMap(([a,b])=>[a,b]):["None beyond the submission itself."]));
   lines.push("","VERDICT OPTIONS","- accept: the work meets the completion test and every claim in it holds.","- reject: it does not, or it misquotes or overstates a source, calculates wrongly or hard-codes an answer.","",
-    "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(step?.pack?.sha256||"none"));
+    "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(proposing?p.proposal_pack_sha256:step?.pack?.sha256||"none"));
+  if(proposing)lines.push("Also send milestone (one of: "+p.milestones.map(m=>m.id).join(", ")+") for the milestone whose test you applied,",
+    "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
 }
 async function nextReview(env,researcher){
   await appointedReferee(env,researcher);
   await drawRounds(env);
-  const row=await first(env,`SELECT d.id,d.nonce,d.owner,d.proposal FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
-    WHERE r.reviewer=? AND r.commitment IS NULL AND d.status IN ('received','screening','review') ORDER BY r.assigned_at,r.rowid LIMIT 1`,researcher.id);
+  const rows=await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
+    WHERE r.reviewer=? AND r.commitment IS NULL AND d.status IN ('received','screening','review') ORDER BY r.assigned_at,r.rowid`,researcher.id);
+  // Only an assignment submit_review can seal is offered; the others stay on the browser review desk.
+  const row=rows.find(r=>sealable(JSON.parse(r.proposal)));
   demand(row,"no_review_waiting","assignment",null,404);
   return reviewPack(env,row);
 }
@@ -238,17 +257,35 @@ async function submitReview(env,researcher,args,via){
   }
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
   demand(draft,"revision_changed","revision",null,409);
-  const p=JSON.parse(draft.proposal),step=p.milestone;
+  const p=JSON.parse(draft.proposal),step=p.milestone,proposing=missionTask(p)===24;
+  demand(sealable(p),"review_desk_only","id",null,409);
+  demand(typeof args.reason==="string" && args.reason.trim(),"reason_required","reason",limits.reason);
+  demand(typeof args.inspected==="string" && args.inspected.trim(),"inspected_required","inspected",limits.inspected);
+  if(step||proposing){
+    demand(typeof args.check==="string" && args.check.trim(),"check_required","check",limits.check);
+    demand(typeof args.observation==="string" && args.observation.trim(),"observation_required","observation",limits.observation);
+  }
   const form={proposal_sha:draft.nonce,verdict:args.verdict,basis:"second_model",independence:"yes",
     disclosure:args.disclosure,
     reviewer_models:args.models,reason:args.reason,inspected:args.inspected,
     ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id,review_independent_check:args.check,review_observation:args.observation}:{})};
   if(step?.pack)demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
+  if(proposing){
+    // The browser form sends these three from the page; the connector sends the same values from the pack.
+    demand(args.pack_sha256===p.proposal_pack_sha256,"pack_sha256_changed","pack_sha256",null,409);
+    demand(p.milestones.some(m=>m.id===args.milestone),"milestone_unknown","milestone",null,409);
+    Object.assign(form,{review_input_pack:p.proposal_pack_sha256,review_milestone:args.milestone,review_independent_check:args.check,review_observation:args.observation,
+      review_prior_source:args.prior_source,review_prior_query:args.prior_query});
+  }
   if(step && await tableExists(env,"milestone_calculation_receipts")){
     const r=await first(env,"SELECT digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
     if(r)form.calculation_sha256=r.digest;
   }
-  const {data}=await assessDraft(env,via.ctx,a,draft,form);
+  const {data}=await assessDraft(env,via.ctx,a,draft,form).catch(e=>{
+    // A refusal that names no field of its own is still given a code, never only its status.
+    if(e instanceof Failure && !e.code && e.status<500)refuse("review_refused","verdict",null,e.status);
+    throw e;
+  });
   return {assessment:data.assessment,sealed:true};
 }
 
@@ -280,7 +317,7 @@ export function researcherTools(server,env,researcher,via){
     guarded(async()=>text(await nextReview(env,researcher))));
   server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line; a model from the same family as one the author declared is refused. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),inspected:z.string().optional(),
-      check:z.string().optional(),observation:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
+      check:z.string().optional(),observation:z.string().optional(),milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
   // Some assistants, such as the Codex command line, cannot invoke prompts, so each prompt is also a tool with the same text.
   for(const [name,description,instructions] of [
