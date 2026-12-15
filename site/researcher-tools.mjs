@@ -146,6 +146,15 @@ async function receipt(env,via,consent,d,checked){
     next:"Call get_submission with submission_id to read the Gemini check and the referees' outcome."};
 }
 
+// Atlas's own rerun of an attached calculation: the same record the referee pack shows, with its status and any reason it did not run.
+async function atlasRerun(env,draft,revision){
+  if(!await tableExists(env,"milestone_calculation_receipts"))return null;
+  const r=await first(env,"SELECT digest,body,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft,revision);
+  if(!r)return {status:"not received",detail:"Atlas has no rerun of this revision yet."};
+  const excerpts=JSON.parse(r.excerpts||"{}");
+  return {status:"received",digest:r.digest,receipt:JSON.parse(r.body),detail:Object.fromEntries(Object.entries(excerpts).map(([f,e])=>[f,e.detail||e.stderr_tail||""]))};
+}
+
 async function getSubmission(env,researcher,id){
   const row=await first(env,"SELECT id,owner,nonce,status,feedback,proposal,publication FROM drafts WHERE id=? AND owner=?",String(id||""),researcher.id);
   demand(row,"submission_unknown","id",null,404);
@@ -156,7 +165,8 @@ async function getSubmission(env,researcher,id){
   const revisions=[];
   for(const [i,v] of [...earlier.map(v=>({...v,status:"superseded"})),{nonce:row.nonce,proposal:row.proposal,status:row.status}].entries()){
     const p=JSON.parse(v.proposal);
-    revisions.push({revision:i+1,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p)});
+    revisions.push({revision:i+1,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
+      atlas_rerun:await atlasRerun(env,row.id,v.nonce)});
   }
   // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.
   // Only the signed-in author reaches this point: the row above is selected by owner.
@@ -177,7 +187,7 @@ async function getSubmission(env,researcher,id){
 
 export const reviewInstructions=[
   "The researcher has asked you to referee. Do this in order.",
-  "1. Call next_review. It returns your next assigned submission with its whole review pack. If it says you are not an appointed referee, tell the researcher to qualify at https://atlas.xeroth.ai/review-desk/qualification and stop. If it says no review is waiting, tell the researcher and stop.",
+  "1. Call next_review. It lists your open assignments and returns the oldest with its whole review pack; if one cannot be sealed, call next_review again with the id of another. If it says you are not an appointed referee, tell the researcher to qualify at https://atlas.xeroth.ai/review-desk/qualification and stop. If it says no review is waiting, tell the researcher and stop.",
   "2. Read the whole pack: the submission, its sources, the milestone's task and completion test, the evidence and the verdict options.",
   "3. Open the sources you rely on. Do not rely on a source you did not open.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
@@ -241,15 +251,18 @@ async function reviewPack(env,row){
     "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
 }
-async function nextReview(env,researcher){
+async function nextReview(env,researcher,id){
   await appointedReferee(env,researcher);
   await drawRounds(env);
   const rows=await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
     WHERE r.reviewer=? AND r.commitment IS NULL AND d.status IN ('received','screening','review') ORDER BY r.assigned_at,r.rowid`,researcher.id);
   // Only an assignment submit_review can seal is offered; the others stay on the browser review desk.
-  const row=rows.find(r=>sealable(JSON.parse(r.proposal)));
-  demand(row,"no_review_waiting","assignment",null,404);
-  return reviewPack(env,row);
+  const open=rows.filter(r=>sealable(JSON.parse(r.proposal)));
+  const listing=open.map(r=>{const p=JSON.parse(r.proposal);return {id:r.id,title:p.title,kind:missionTask(p)===24?"mission proposal":p.milestone?.evidence_kind||"submission"};});
+  if(id==null || id==="")demand(open.length,"no_review_waiting","assignment",null,404);
+  const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
+  demand(row,"assignment_unknown","id",null,404);
+  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+await reviewPack(env,row);
 }
 
 const limits={reason:3000,inspected:3000,check:3000,observation:3000,disclosure:1500};
@@ -334,8 +347,8 @@ export function researcherTools(server,env,researcher,via){
       const {results,next}=await submissionStatuses(env,researcher,after,100);
       return text({submissions:results,next});
     }));
-  server.registerTool("next_review",{description:"For an appointed referee: your next assigned submission with its whole review pack as plain text. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{},annotations:readOnly},
-    guarded(async()=>text(await nextReview(env,researcher))));
+  server.registerTool("next_review",{description:"For an appointed referee: your open assignments (id, title, kind), then the oldest one with its whole review pack as plain text. Send an id to open a different assignment instead, for example when one cannot be sealed. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{id:z.string().optional()},annotations:readOnly},
+    guarded(async({id})=>text(await nextReview(env,researcher,id))));
   server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line; a model from the same family as one the author declared is refused. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),inspected:z.string().optional(),
       check:z.string().optional(),observation:z.string().optional(),milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},

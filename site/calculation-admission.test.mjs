@@ -12,7 +12,7 @@ test("Milestone calculations require one immutable successful execution of every
   const file="a".repeat(64), draft={id:"d",nonce:"c".repeat(64)};
   const f={milestone:{id:"m1",evidence_kind:"calculation"},target:{id:"t",revision:"b".repeat(64)},artifacts:[{purpose:"calculation",sha256:file}]};
   db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(draft.id,draft.nonce,JSON.stringify(f));
-  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409,code:"calculation_rerun_pending"});
   const result={ran:true,exit:0,input_sha256:file,stdout:"3\n",stdout_bytes:2,stdout_sha256:await sha("3\n")};
   const msg={draft:draft.id,revision:draft.nonce,build:"00000000-0000-0000-0000-000000000001",image:calculationImage,result_sha256:"e".repeat(64),results:[result]};
   await assert.rejects(receiveCalculation(env,{...msg,results:[]}),{status:409});
@@ -23,9 +23,9 @@ test("Milestone calculations require one immutable successful execution of every
   await assert.rejects(receiveCalculation(env,{...msg,results:[{...result,exit:7}]}),{status:409});
   draft.nonce="8".repeat(64);
   db.prepare("UPDATE drafts SET nonce=?").run(draft.nonce);
-  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409,code:"calculation_rerun_pending"});
   await receiveCalculation(env,{...msg,revision:draft.nonce,results:[{...result,exit:7}]});
-  await assert.rejects(requiredCalculation(env,draft,f),{status:409});
+  await assert.rejects(requiredCalculation(env,draft,f),{status:409,code:"calculation_rerun_failed"});
   assert.match((await technicalReturn(env,draft)).reason,/calculation/);
   assert.equal(await requiredCalculation(env,draft,{...f,gap:{}}),null);
   db.close();

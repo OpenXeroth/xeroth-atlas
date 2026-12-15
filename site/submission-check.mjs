@@ -5,11 +5,17 @@ import {esc} from "./views.mjs";
 
 const schema = `CREATE TABLE IF NOT EXISTS submission_checks_v2(
   draft TEXT NOT NULL, nonce TEXT NOT NULL, status TEXT NOT NULL, due INTEGER NOT NULL,
-  lease TEXT, interaction TEXT, verdict TEXT, report TEXT, PRIMARY KEY(draft,nonce))`;
+  lease TEXT, interaction TEXT, verdict TEXT, report TEXT, attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(draft,nonce))`;
+
+async function ready(env) {
+  await sql(env,schema).run();
+  const columns=await all(env,"PRAGMA table_info(submission_checks_v2)");
+  if(!columns.some(c=>c.name==="attempts"))await sql(env,"ALTER TABLE submission_checks_v2 ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run();
+}
 
 async function claim(env) {
   // The received draft itself is the durable queue entry, including pre-existing submissions.
-  const row=await first(env,`SELECT d.id,d.owner,d.nonce,d.proposal,c.interaction FROM drafts d
+  const row=await first(env,`SELECT d.id,d.owner,d.nonce,d.proposal,c.interaction,c.attempts FROM drafts d
     LEFT JOIN submission_checks_v2 c ON c.draft=d.id AND c.nonce=d.nonce
     WHERE d.status IN ('received','screening','review','revision requested') AND json_type(d.proposal,'$.milestone')='object'
     AND (c.draft IS NULL OR (c.status='running' AND c.due<=unixepoch()))
@@ -20,7 +26,7 @@ async function claim(env) {
     ON CONFLICT(draft,nonce) DO UPDATE SET due=excluded.due,lease=excluded.lease
     WHERE submission_checks_v2.status='running' AND submission_checks_v2.due<=unixepoch()`,row.id,row.nonce,lease).run();
   if (!lock.meta.changes) return {};
-  const job={id:row.id,nonce:row.nonce,lease,interaction:row.interaction};
+  const job={id:row.id,nonce:row.nonce,lease,interaction:row.interaction,attempts:row.attempts || 0};
   if (row.interaction) return job;
   const p=JSON.parse(row.proposal);
   const mission=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",p.target.id,p.target.revision);
@@ -43,16 +49,18 @@ async function claim(env) {
 }
 
 export async function advanceCheck(env,d) {
-  await sql(env,schema).run();
+  await ready(env);
   if (d.action==="claim") return claim(env);
   insist(d.action==="save" && ["retry","running","failed","completed"].includes(d.status),"Invalid check update");
   if(d.interaction) insist(/^[a-zA-Z0-9_-]{1,180}$/.test(d.interaction),"Invalid Vertex interaction");
   if(d.status==="completed") insist(d.interaction && ["supported","corrections_needed","inconclusive"].includes(d.verdict),"Missing model verdict");
   if(d.status==="running") insist(d.interaction,"Missing model interaction");
   const report=["failed","completed"].includes(d.status)?words(d.report,"assessment",30000):null;
+  // A retry with fresh set drops the finished interaction so the next claim starts a new one, and counts the attempt.
+  const fresh=d.status==="retry" && d.fresh===true;
   const result=await sql(env,`UPDATE submission_checks_v2 SET status=?,due=unixepoch()+60,lease=NULL,
-    interaction=COALESCE(?,interaction),verdict=?,report=? WHERE draft=? AND nonce=? AND lease=?`,
-    d.status==="retry"?"running":d.status,d.interaction || null,d.verdict || null,report,d.id,d.nonce,d.lease).run();
+    interaction=CASE WHEN ? THEN NULL ELSE COALESCE(?,interaction) END,attempts=attempts+?,verdict=?,report=? WHERE draft=? AND nonce=? AND lease=?`,
+    d.status==="retry"?"running":d.status,fresh?1:0,d.interaction || null,fresh?1:0,d.verdict || null,report,d.id,d.nonce,d.lease).run();
   insist(result.meta.changes,"Check lease expired",409);
   return {saved:true};
 }
@@ -60,7 +68,7 @@ export async function advanceCheck(env,d) {
 const verdictLabels={supported:"Supported within the stated limits",corrections_needed:"Corrections needed",inconclusive:"Inconclusive"};
 // The automatic Gemini check as data. The report holds each objection the checker raised.
 export async function checkResult(env,row,proposal) {
-  await sql(env,schema).run();
+  await ready(env);
   const c=await first(env,"SELECT status,verdict,report FROM submission_checks_v2 WHERE draft=? AND nonce=?",row.id,row.nonce);
   const active=["received","screening","review","revision requested"].includes(row.status);
   const models=proposal.author_models;

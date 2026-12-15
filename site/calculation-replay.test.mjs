@@ -83,7 +83,7 @@ test("replay of "+name+" passes a correct program and fails one that solves a di
     await receiveCalculation(env,msg);
     if(correct)assert.equal((await requiredCalculation(env,draft,proposal)).receipt.calculation_replay.outcome,"matches");
     else{
-      await assert.rejects(requiredCalculation(env,draft,proposal),{status:409});
+      await assert.rejects(requiredCalculation(env,draft,proposal),{status:409,code:"calculation_output_mismatch"});
       assert.match((await technicalReturn(env,draft)).reason,/input replay failed: differs/);
     }
   }

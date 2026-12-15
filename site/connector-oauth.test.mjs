@@ -673,3 +673,41 @@ test("a referee who accepts a calculation Atlas could not rerun is told why",asy
   assert.match(refused.message,/Atlas could not rerun this calculation \(not Python: invalid decimal literal\), so an accept cannot be sealed/);
   assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
 });
+
+test("next_review lists the referee's open assignments and opens a chosen one when the oldest cannot be sealed",async()=>{
+  const {env,id,bea}=await refereeSession();
+  const first=(await bea("next_review")).content[0].text;
+  assert.match(first,/YOUR OPEN ASSIGNMENTS/);
+  assert.ok(first.includes("- "+id+" · argument · "),"the listing names id, kind and title");
+  const was=env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
+  env.db.exec("CREATE TEMP TABLE copy AS SELECT * FROM drafts WHERE id='"+id+"'");
+  env.db.exec("UPDATE copy SET id='second',nonce='"+"9".repeat(64)+"'");
+  env.db.exec("INSERT INTO drafts SELECT * FROM copy");
+  const mine=env.db.prepare("SELECT seat FROM referee_assignments WHERE draft=? AND reviewer='b'").get(id);
+  env.db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at) VALUES('second',?,?,'b','9999-01-01T00:00:00.000Z')").run("9".repeat(64),mine.seat);
+  const both=(await bea("next_review")).content[0].text;
+  assert.ok(both.includes("- "+id+" ·") && both.includes("- second ·"),"both open assignments are listed");
+  assert.match(both,/REVIEW OF SUBMISSION [^\n]*\b/);
+  assert.equal(pinOf(both).id,id,"with no id the oldest is returned");
+  const chosen=(await bea("next_review",{id:"second"})).content[0].text;
+  assert.equal(pinOf(chosen).id,"second");
+  assert.doesNotMatch(chosen,/YOUR OPEN ASSIGNMENTS/);
+  assert.equal((await bea("next_review",{id:"nobody"})).structuredContent.code,"assignment_unknown");
+  // The oldest cannot be sealed, yet the chosen one still opens.
+  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify({...JSON.parse(was.proposal),proof_plan:{sha256:"p".repeat(64)}}),id);
+  assert.equal(pinOf((await bea("next_review")).content[0].text).id,"second");
+});
+
+test("get_submission shows Atlas's own rerun of each revision and why it did not run",async()=>{
+  const {env,id,author}=await refereeSession();
+  const row=env.db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id);
+  env.db.exec("CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(draft TEXT NOT NULL, revision TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))");
+  const waiting=(await author("get_submission",{id})).structuredContent.revisions[0].atlas_rerun;
+  assert.equal(waiting.status,"not received");
+  const file="f".repeat(64);
+  env.db.prepare("INSERT INTO milestone_calculation_receipts VALUES(?,?,?,?,?)").run(id,row.nonce,JSON.stringify({checks:[{file,status:"did_not_run"}]}),"d".repeat(64),JSON.stringify({[file]:{detail:"JavaScript is not Python"}}));
+  const seen=(await author("get_submission",{id})).structuredContent.revisions[0].atlas_rerun;
+  assert.equal(seen.status,"received");
+  assert.equal(seen.receipt.checks[0].status,"did_not_run");
+  assert.equal(seen.detail[file],"JavaScript is not Python");
+});
