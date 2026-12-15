@@ -8,6 +8,9 @@ const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL, body TEXT NOT NULL,
  digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))`;
 export const calculationImage = "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:cfa73c42a0a0f75a2a9948afb52a960acf70e61ef2084879d795477f589a6fc1";
+// The same Python environment with GNU Octave added, for calculations that rerun published MATLAB code.
+export const octaveCalculationImage = "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:6501e2ddf91e90ee243a8825e06c4969d3b98560b7b094e443a65b8ad481e251";
+export const calculationImages = [calculationImage, octaveCalculationImage];
 const filesOf = f => (f.artifacts || []).filter(a=>a.purpose==="calculation").map(a=>a.sha256).sort();
 export const needsCalculation = f => Boolean(f.printed_number || (f.milestone && !f.gap && (filesOf(f).length || ["calculation","experiment"].includes(f.milestone.evidence_kind))));
 
@@ -34,7 +37,7 @@ export async function receiveCalculation(env, data) {
   insist(draft && draft.nonce===data.revision,"Calculation revision changed",409);
   const f=JSON.parse(draft.proposal), files=filesOf(f);
   insist(needsCalculation(f) && files.length>0,"No pending calculation files",409);
-  insist(data.image===calculationImage && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.build) && hex(data.result_sha256),"Unknown calculation environment or run");
+  insist(calculationImages.includes(data.image) && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.build) && hex(data.result_sha256),"Unknown calculation environment or run");
   insist(Array.isArray(data.results) && data.results.length===files.length &&
     canonical(data.results.map(r=>r?.input_sha256).sort())===canonical(files),"Calculation files differ from submitted revision",409);
   const excerpts={};
