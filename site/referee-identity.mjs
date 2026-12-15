@@ -44,9 +44,9 @@ export async function refereeIdentity(req, env, account, request = fetch) {
   const load = () => first(env,"SELECT * FROM referee_identity WHERE account=? AND mode=?",account.id,mode);
   let row = await load();
   if (req.method === "GET") {
-    if (row?.verified_at) return view(mode === "live" ?
-      "Stripe verified your identity. Field qualification and independence checks are required before you can referee." :
-      "Your test-mode verification is complete.");
+    if (row?.verified_at) return view((mode === "live" ?
+      "Stripe verified your identity. Qualify in a field to become a referee." :
+      "Your test-mode verification is complete.") + " " + link("/review-desk/qualification","Qualify as a referee"));
     return view("Referees pay the verification fee shown at Stripe Checkout. Stripe then checks your document and matching selfie. Atlas retains the verification reference and outcome. Return here to check progress.", row ? "Continue verification" : "Start verification");
   }
   insist(req.method === "POST","Use POST",405);

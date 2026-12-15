@@ -8,6 +8,7 @@ import { prepareCertificates } from "./contribution-certificates.mjs";
 import { recusals } from "./review-recusal.mjs";
 import { prepareControls } from "./review-controls.mjs";
 import { canonical, first, insist, sha, sql, words } from "./record.mjs";
+import { broadField, broadSQL } from "./referee-fields.mjs";
 
 export const seniorTable = `CREATE TABLE IF NOT EXISTS senior_reviews (
   draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL, reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
@@ -15,10 +16,10 @@ export const seniorTable = `CREATE TABLE IF NOT EXISTS senior_reviews (
   PRIMARY KEY(draft,revision), CHECK ((body IS NULL AND salt IS NULL AND commitment IS NULL) OR
     (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
 
-// A named field specialist is appointed by the operator for one disputed revision.
+// A named field specialist is appointed by the operator for one disputed revision, in the broad field of its mission.
 export async function appointSenior(env, appointment) {
   const {draft,revision,reviewer} = appointment;
-  const field = words(appointment.field,"research field",120);
+  const field = broadField(words(appointment.field,"research field",120));
   const standing = words(appointment.standing,"evidence of field standing",1500);
   const mode = env.STRIPE_IDENTITY_MODE;
   insist(mode === "live" || (mode === "test" && env.PREVIEW_KEY), "Verified referee identity required", 409);
@@ -39,9 +40,9 @@ export async function appointSenior(env, appointment) {
         AND NOT EXISTS(SELECT 1 FROM author_exchanges x WHERE x.id=json_extract(d.proposal,'$.author_response.exchange') AND x.recipient=a.id)
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
-    AND lower(trim(COALESCE(json_extract(d.proposal,'$.field'),
+    AND ${broadSQL(`COALESCE(json_extract(d.proposal,'$.field'),
       (SELECT json_extract(r.body,'$.content.field') FROM revisions r WHERE r.id=json_extract(d.proposal,'$.target.id')
-       AND r.revision=json_extract(d.proposal,'$.target.revision')))))=lower(trim(?))
+       AND r.revision=json_extract(d.proposal,'$.target.revision')))`)}=? COLLATE NOCASE
     AND NOT EXISTS (SELECT 1 FROM review_recusals WHERE draft=d.id AND reviewer=a.id)
     AND NOT EXISTS (SELECT 1 FROM review_holds WHERE reviewer=a.id AND cleared_score IS NULL)
     AND NOT EXISTS (SELECT 1 FROM review_controls WHERE owner=d.owner AND revision=d.nonce)

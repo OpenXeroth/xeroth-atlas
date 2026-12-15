@@ -482,7 +482,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/review-desk/qualification") {
     const a = await account(req,env);
-    if (!a && req.method === "GET") return page("Numerical referee qualification",login(env));
+    if (!a && req.method === "GET") return page("Referee qualification",login(env));
     return qualification(req,env,a);
   }
   if (p === "/review-desk/identity") {
@@ -1646,7 +1646,7 @@ async function site(req, env, ctx) {
           "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
           link("/history/review-desk", "Open the case review desk"),
       );
-    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify to check pooled counts") + "</p>");
+    if (a.role === "contributor") return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify as a referee") + "</p>");
     const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
     const questionPage =
       a.role === "editor"
@@ -1680,7 +1680,7 @@ async function site(req, env, ctx) {
       "Review desk",
       heading("Review desk") + (a.role==="reviewer" ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
         (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
-        link("/review-desk/qualification","Qualify to check pooled counts") +
+        link("/review-desk/qualification","Qualify as a referee") +
         (a.role === "reviewer" && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
           .map(

@@ -1,0 +1,38 @@
+// A referee is matched to a submission by broad field, chosen by what a referee can judge.
+// Every mission field label in use maps to one of three broad fields. A label not listed here
+// stands for itself. Mission records keep the label their proposer gave.
+const table = {
+  "Statistics": "Statistics",
+  "High-dimensional statistics": "Statistics",
+  "Computational statistics": "Statistics",
+  "Multivariate statistics": "Statistics",
+  "Causal inference": "Statistics",
+  "Optimal experimental design and active learning": "Statistics",
+  "Metascience and computational reproducibility": "Statistics",
+
+  "Machine learning theory": "Machine learning theory",
+  "Machine learning — representation alignment": "Machine learning theory",
+  "Information theory and representation learning": "Machine learning theory",
+  "Representation learning theory": "Machine learning theory",
+  "Reinforcement learning theory": "Machine learning theory",
+  "Computer vision and open-set recognition": "Machine learning theory",
+  "Papers": "Machine learning theory",
+
+  "Astronomical instrumentation and high-contrast imaging": "Signals, optics and imaging",
+  "Astronomical interferometry": "Signals, optics and imaging",
+  "Mathematical optics": "Signals, optics and imaging",
+  "Mathematical signal processing": "Signals, optics and imaging",
+  "Polarimetric radar remote sensing": "Signals, optics and imaging",
+  "Seismic interferometry": "Signals, optics and imaging",
+  "Ultrasonic scattering and inverse problems": "Signals, optics and imaging",
+};
+const lookup = new Map(Object.entries(table).map(([label, broad]) => [label.toLowerCase(), broad]));
+
+export const broadFields = [...new Set(Object.values(table))];
+export const broadField = label => typeof label === "string" ? lookup.get(label.trim().toLowerCase()) ?? label.trim() : label;
+
+// The same lookup for a SQL expression that holds a field label.
+const quote = text => "'" + text.replaceAll("'", "''") + "'";
+const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THEN " + quote(broad)).join(" ");
+export const broadSQL = expression =>
+  `(SELECT CASE lower(x) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;

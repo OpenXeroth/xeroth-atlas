@@ -1,10 +1,14 @@
 import { all, first, insist, sha, sql, words } from "./record.mjs";
 import { identitySchema } from "./referee-identity.mjs";
+import { broadField } from "./referee-fields.mjs";
 
 const fields = `CREATE TABLE IF NOT EXISTS reviewer_fields(
   reviewer TEXT NOT NULL REFERENCES desk_accounts(id), field TEXT NOT NULL COLLATE NOCASE,
   mode TEXT NOT NULL, standing TEXT NOT NULL, appointed_at TEXT NOT NULL,
   PRIMARY KEY(reviewer,field,mode))`;
+export const roleDecisions = `CREATE TABLE IF NOT EXISTS native_role_decisions(
+  id INTEGER PRIMARY KEY, account TEXT NOT NULL REFERENCES desk_accounts, role TEXT NOT NULL,
+  reason TEXT NOT NULL, appointed_at TEXT NOT NULL)`;
 const awards = `CREATE TABLE IF NOT EXISTS contribution_certificates(
   contribution TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES desk_accounts(id),
   draft TEXT NOT NULL REFERENCES drafts(id), draft_revision TEXT NOT NULL,
@@ -16,18 +20,28 @@ export function identityMode(env) {
     env.STRIPE_IDENTITY_MODE === "test" && env.PREVIEW_KEY ? "test" : null;
 }
 export function prepareCertificates(env) {
-  return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, awards)]);
+  return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, roleDecisions), sql(env, awards)]);
 }
+// A researcher with verified identity who has passed a field qualification becomes a referee in
+// that broad field. The same appointment is recorded for an account that is already a reviewer.
 export async function appointField(env, data) {
-  const field = words(data.field, "field", 120), standing = words(data.standing, "field qualification evidence", 1500);
+  const field = broadField(words(data.field, "field", 120)), standing = words(data.standing, "field qualification evidence", 1500);
   const mode = identityMode(env);
   insist(mode,"Referee identity verification is closed",409);
   await prepareCertificates(env);
-  await sql(env,`INSERT INTO reviewer_fields(reviewer,field,mode,standing,appointed_at)
-    SELECT a.id,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM desk_accounts a
-    JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
-    WHERE a.id=? AND a.role='reviewer' AND a.disabled=0 AND a.id<>?
-    ON CONFLICT(reviewer,field,mode) DO NOTHING`,field,mode,standing,mode,data.reviewer,env.MISSION_READER_ACCOUNT || "").run();
+  const verified = `EXISTS(SELECT 1 FROM referee_identity i WHERE i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL)`;
+  const eligible = `a.id=? AND a.disabled=0 AND a.id<>? AND ${verified}`;
+  const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+  await env.DB.batch([
+    sql(env,`INSERT INTO native_role_decisions(account,role,reason,appointed_at)
+      SELECT a.id,'reviewer',?,${now} FROM desk_accounts a WHERE a.role='contributor' AND ${eligible}`,
+      "Passed the qualification for "+field,data.reviewer,env.MISSION_READER_ACCOUNT || "",mode),
+    sql(env,`UPDATE desk_accounts AS a SET role='reviewer' WHERE a.role='contributor' AND ${eligible}`,
+      data.reviewer,env.MISSION_READER_ACCOUNT || "",mode),
+    sql(env,`INSERT INTO reviewer_fields(reviewer,field,mode,standing,appointed_at)
+      SELECT a.id,?,?,?,${now} FROM desk_accounts a WHERE a.role='reviewer' AND ${eligible}
+      ON CONFLICT(reviewer,field,mode) DO NOTHING`,field,mode,standing,data.reviewer,env.MISSION_READER_ACCOUNT || "",mode),
+  ]);
   const appointment=await first(env,"SELECT field,standing,appointed_at FROM reviewer_fields WHERE reviewer=? AND field=? AND mode=?",data.reviewer,field,mode);
   insist(appointment?.standing===standing,"No matching verified field appointment",409);
   return appointment;
@@ -62,7 +76,7 @@ export async function contributionAward(env,draft,record,round) {
         JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
         WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL ${independentOfGap}
           AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`;
-  const args=[draft.id,draft.nonce,field,mode,field,mode];
+  const args=[draft.id,draft.nonce,broadField(field),mode,broadField(field),mode];
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
   // A change of standing between the preflight and the transaction makes the
   // required account NULL and rolls back both the publication and entitlement.

@@ -5,6 +5,7 @@ import {publish} from "./publication.mjs";
 import {identityMode,prepareCertificates} from "./contribution-certificates.mjs";
 import {prepareRounds} from "./referee-round.mjs";
 import {noPairHold} from "./referee-draws.mjs";
+import {broadSQL} from "./referee-fields.mjs";
 
 export const auditPack=async()=>({body:pack,sha256:await sha(canonical(pack))});
 const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"unreviewed",novelty:"not_assessed"};
@@ -66,7 +67,7 @@ const independentAuditor=`NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r
 const eligibleAssignment=`EXISTS(
   SELECT 1 FROM contribution_certificates c
   JOIN referee_identity i ON i.account=random_audits.auditor AND i.mode=c.mode AND i.verified_at IS NOT NULL
-  JOIN reviewer_fields f ON f.reviewer=i.account AND f.mode=i.mode AND f.field=c.field
+  JOIN reviewer_fields f ON f.reviewer=i.account AND f.mode=i.mode AND f.field=${broadSQL("c.field")}
   JOIN drafts d ON d.id=c.draft
   WHERE c.contribution=random_audits.subject AND c.mode=? AND c.account<>i.account AND d.owner<>i.account
   AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
@@ -99,7 +100,7 @@ export async function drawAudit(env,a,d){
   let pool=randomIndex(5)===0?"earlier_audits":"all_acceptances";
   const eligible=`FROM contribution_certificates c JOIN publications p ON p.id=c.publication AND p.archived=1
     JOIN referee_identity i ON i.account=? AND i.mode=c.mode AND i.verified_at IS NOT NULL
-    JOIN reviewer_fields f ON f.reviewer=i.account AND f.mode=i.mode AND f.field=c.field
+    JOIN reviewer_fields f ON f.reviewer=i.account AND f.mode=i.mode AND f.field=${broadSQL("c.field")}
     JOIN drafts d ON d.id=c.draft
     WHERE c.mode=? AND p.seq<=? AND c.account<>i.account AND d.owner<>i.account AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
     AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=i.account AND h.cleared_score IS NULL)

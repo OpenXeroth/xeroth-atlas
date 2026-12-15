@@ -1,4 +1,5 @@
 import { first, hex, insist, sha, sql, words } from "./record.mjs";
+import { broadField } from "./referee-fields.mjs";
 
 // A control is registered against its owner's exact desk preview before submission.
 // There is no flag in the contributor form, public record or referee's queue.
@@ -35,7 +36,7 @@ export async function prepareControls(env) {
 export async function registerControl(env,data) {
   insist(hex(data.owner_key) && hex(data.revision),"Supply the control author's key and its exact preview",422);
   insist(["monitor","requalification"].includes(data.kind) && ["accept","reject"].includes(data.expected),"Invalid control rubric",422);
-  const field=words(data.field,"field",120), evidence=words(data.evidence,"independently checked answer and evidence",5000);
+  const field=broadField(words(data.field,"field",120)), evidence=words(data.evidence,"independently checked answer and evidence",5000);
   await prepareControls(env);
   const key=await sha(data.owner_key);
   await sql(env,`INSERT INTO review_controls(owner,revision,field,kind,expected,evidence)

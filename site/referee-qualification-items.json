@@ -1,0 +1,174 @@
+{
+ "Machine learning theory": [
+  {
+   "mission": "urn:xeroth-atlas:question:5ba85d31-5b5e-8bbd-a0f7-7a5f6bf245a9",
+   "revision": "a8ad7fb83bb99818e11ceecfa52467965a9728a6025e46b3e5fca0076a8db5d0",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/c21af6ce5100a996603cfa6747cdfa40e15bf7fd",
+   "passage": "sum the loss over all 1,140 unordered size-three multisets of example indices with repetition",
+   "work": "The batches are the size-three multisets, with repetition, of the 18 example indices. Their number is C(18+3−1,3) = C(20,3) = 1,140, which agrees with the statement.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:5ba85d31-5b5e-8bbd-a0f7-7a5f6bf245a9",
+   "revision": "a8ad7fb83bb99818e11ceecfa52467965a9728a6025e46b3e5fca0076a8db5d0",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/c21af6ce5100a996603cfa6747cdfa40e15bf7fd",
+   "passage": "prints 36 pure-label, 432 mixed 2+1 and 672",
+   "work": "Each label has two examples. Pure-label batches: 9 labels × C(4,3) = 36. Mixed 2+1 batches: 9 × 3 × 8 × 2 = 432. Three different labels: C(9,3) × 2³ = 672. Together 36 + 432 + 672 = 1,140, so the three counts cover every batch once.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:5ba85d31-5b5e-8bbd-a0f7-7a5f6bf245a9",
+   "revision": "a8ad7fb83bb99818e11ceecfa52467965a9728a6025e46b3e5fca0076a8db5d0",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/c21af6ce5100a996603cfa6747cdfa40e15bf7fd",
+   "passage": "The prediction is (2/3,2/3).",
+   "work": "The mission predicts that the smallest and largest accuracies among global minimizers are both 3/4. The attached minimizer attains accuracy 3/4 on all 18 embeddings, so the prediction holds.",
+   "verdict": "reject",
+   "fault": "misquotation"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:2c5a3ab4-03f8-886e-a84a-0d420e8ce447",
+   "revision": "e9713c74e7fe1dc63880c8e0691263da47a344939c8271526c1927b76b7a7d19",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/7b987180fce6daa5678843a09f8706a88be36158",
+   "passage": "wⱼ=(5/8)cⱼgⱼ, with c₋₈=c₈=1/2 and all other cⱼ=1",
+   "work": "The weights are the trapezoid rule with step 5/8 on [−5, 5] applied to exp(−t²/2). Their sum is 2.50663, which agrees with √(2π) = 2.50663 to five decimal places, as a Gaussian integral should.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:58fc2cf6-4efb-8640-a490-078ff0ab43f5",
+   "revision": "99adfed57f78b22e0be6d7719fa53c50e1bcb121da855980a7df53c36d3ad62f",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/83beb41bc40c6add750a8d128457849fc7bc7325",
+   "passage": "t=I(X;Y)=1−h₂(0.1)",
+   "work": "For a fair bit through a channel that flips it 10% of the time, h₂(0.1) = 0.4690 bits, so t = 1 − 0.4690 = 0.5310 bits.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:58fc2cf6-4efb-8640-a490-078ff0ab43f5",
+   "revision": "99adfed57f78b22e0be6d7719fa53c50e1bcb121da855980a7df53c36d3ad62f",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/83beb41bc40c6add750a8d128457849fc7bc7325",
+   "passage": "t=I(X;Y)=1−h₂(0.1)",
+   "work": "Binary entropy at 0.1 is 0.1 bits, so t = 1 − 0.1 = 0.9 bits. Every shared-information budget below is then measured against 0.9 bits.",
+   "verdict": "reject",
+   "fault": "wrong arithmetic"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:52d70c21-77b7-8d5a-a8ec-6f1b843a951b",
+   "revision": "bd632773e16dca06ed9be8596f8ce70d82e1eb9e38620223386d89a67af2836c",
+   "source": "https://arxiv.org/abs/1906.02736v1",
+   "passage": "for every such model in every finite Euclidean dimension",
+   "work": "Yes, a finite A exists. For latent dimension d = 1 the nearest-neighbour extension of q is Lipschitz and gives η ≤ 2KE. The answer to the question is therefore positive.",
+   "verdict": "reject",
+   "fault": "weakened statement"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:2c5a3ab4-03f8-886e-a84a-0d420e8ce447",
+   "revision": "e9713c74e7fe1dc63880c8e0691263da47a344939c8271526c1927b76b7a7d19",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/7b987180fce6daa5678843a09f8706a88be36158",
+   "passage": "Determine the least N*=1,…,1024 with G_N<S_N.",
+   "work": "def least_batch_size():\n    return 128\n\nprint(least_batch_size())  # N* = 128, certified",
+   "verdict": "reject",
+   "fault": "hard-coded answer"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:80c0a95b-5735-88c6-accb-39b6f1cc125f",
+   "revision": "54b693091758e5cb3b709e24f2c882b257a6c5333ee68394c174831f70fd92ab",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/53581d50d369a675e61cf5bb8863d5935c189729",
+   "passage": "B count broken undirected cube edges",
+   "work": "The d-cube has d·2^(d−1) undirected edges. Each broken edge accounts for two of the d·2^d pairs (x, i) in the definition of ε(f), so ε(f) = 2B/(d·2^d) = B/(d·2^(d−1)). Hence ε(f) ≥ 1/d holds exactly when B ≥ 2^(d−1).",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:701647c9-cc0c-82ad-a08c-c1bddcdcd0c7",
+   "revision": "ecf6f908600da9efeb1337c90fb6744876c253e5ae50200c05c56be055e0e034",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/206e0788f2d6eb6fcc968aba185630ba85b3556a",
+   "passage": "35,458 T gallery entries and 10,179 T queries",
+   "work": "The released split puts 35,458 photographs in the gallery and 10,179 in the queries. 35,458 + 10,179 = 45,637, which is the full photograph count in the statement.",
+   "verdict": "accept"
+  }
+ ],
+ "Signals, optics and imaging": [
+  {
+   "mission": "urn:xeroth-atlas:question:e8d46130-05bc-8268-aa4f-332327e2fee4",
+   "revision": "8f5161ce997b126710e83d7b6890d00029677042b900fdd2d407126f737446dc",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/637de0a795e6cf3bcfd2dccc09671106570fd842",
+   "passage": "The receivers are A = (0,400) m and B = (0,2400) m.",
+   "work": "At closest approach (s = 0) the source is at the origin, 400 m from A and 2,400 m from B. The extra path of 2,000 m at 1,000 m/s is a lag of 2.0 s, matching the 2.00 ± 0.01 s the first milestone asks to reproduce.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:e8d46130-05bc-8268-aa4f-332327e2fee4",
+   "revision": "8f5161ce997b126710e83d7b6890d00029677042b900fdd2d407126f737446dc",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/637de0a795e6cf3bcfd2dccc09671106570fd842",
+   "passage": "At emission time s in I = [−150,150] s the monopole is at (25s,0) m.",
+   "work": "At s = ±150 s the source is at x = ±3,750 m, so the passage is 7,500 m long and the closest approach to both receivers is at s = 0.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:e8d46130-05bc-8268-aa4f-332327e2fee4",
+   "revision": "8f5161ce997b126710e83d7b6890d00029677042b900fdd2d407126f737446dc",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/637de0a795e6cf3bcfd2dccc09671106570fd842",
+   "passage": "retain only the emission pairs (s,s′) in I² with |s−s′| < 2T",
+   "work": "For the cutoff spectrum I kept the emission pairs with |s−s′| < T = 2.5 s, as the statement specifies, and compared its earliest peak with the gated spectrum.",
+   "verdict": "reject",
+   "fault": "misquotation"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:fd07dc70-7c62-8e5f-a6be-8e9d87ea9d05",
+   "revision": "83cd6b4b35125a4b687b62413546d4cd73875ae0a308f23a3e4b2fa37cb3f7c5",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/c7d21bb845ae717021db46747e00928a33edd603",
+   "passage": "n=2f+1 and order the coefficients from −f to f",
+   "work": "For the smallest allowed f = 128 there are n = 257 coefficients, k = −128, …, 128. The minimum separation 2.5/f = 0.0195 is then well inside the circle of length 1.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:323fce9e-2d03-8976-afbb-1e2b1aba13c3",
+   "revision": "4b35d607038bfd44ebb958474a67786ace29043ea09995886ee2d2cedefd59aa",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/a7e3688b71af1909ea3e6e477353e9daebb2c241",
+   "passage": "rows and columns 2–149",
+   "work": "Rows 2 to 149 and columns 2 to 149 give 148 × 148 = 21,904 interior pixels, which is the denominator the statement uses for N/21,904.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:323fce9e-2d03-8976-afbb-1e2b1aba13c3",
+   "revision": "4b35d607038bfd44ebb958474a67786ace29043ea09995886ee2d2cedefd59aa",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/a7e3688b71af1909ea3e6e477353e9daebb2c241",
+   "passage": "A claim that every interior label was preserved requires N = 21,904 and C = 0.",
+   "work": "Of the interior pixels, 19,000 had a finite unique winner in both runs and none changed (C = 0). Every interior label was therefore preserved.",
+   "verdict": "reject",
+   "fault": "weakened statement"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:5dd48ebb-8e49-8cb9-abd5-aa640eadc1b6",
+   "revision": "08c795ba0fdbad841c4ef8ea5371be9366d606dac78b1732c7c6e83500f07a96",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/e72d95d6c47b3c5b40e2d312f18703ae4581a469",
+   "passage": "A zero excess is a complete negative answer for that channel, ring and threshold.",
+   "work": "excess = {(channel, ring, a): 0 for channel in channels for ring in (5, 8) for a in (0.01, 0.05)}\nprint(excess)  # no PynPoint run needed: a fixed rank flags everything",
+   "verdict": "reject",
+   "fault": "hard-coded answer"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:5dd48ebb-8e49-8cb9-abd5-aa640eadc1b6",
+   "revision": "08c795ba0fdbad841c4ef8ea5371be9366d606dac78b1732c7c6e83500f07a96",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/e72d95d6c47b3c5b40e2d312f18703ae4581a469",
+   "passage": "21,600 finite probabilities",
+   "work": "Per channel there are 360 azimuths × 2 rings × 30 ranks = 21,600 false-positive fractions, which is the count the second milestone requires.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:c6245f76-2f8a-8a70-ad4d-99728e5e2916",
+   "revision": "7fde4d1ee673a07e397d3a21b0616e00af54c00e3700255e9f86c81cdebd6d66",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/33e8195a895b01e80804b523b7f2b6b84d36485a",
+   "passage": "r is 1/√2 with probability 4/5 and √3 with probability 1/5",
+   "work": "E|d|² = E|p|² · E[r²] = 1 × (4/5 · 1/2 + 1/5 · 3) = 1 × 1 = 1, so each mask entry has unit second moment and the mask law is correctly normalized.",
+   "verdict": "accept"
+  },
+  {
+   "mission": "urn:xeroth-atlas:question:8dd77f38-bd7a-80ec-a7e4-8ea3491b8780",
+   "revision": "a029ea73bf356c8abf225d794767b1b1aec8dbc0102a7a660d40957acaa80851",
+   "source": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/ddc57d5ab0a648ffbd260cb7edd926b671590f6d",
+   "passage": "K_w(x,y)=(d⁴/dx⁴ exp(−x²)) exp(−y²/(2w²))",
+   "work": "The fourth derivative is d⁴/dx⁴ exp(−x²) = (16x⁴ − 24x² + 12) exp(−x²), so K_w(x,y) = (16x⁴ − 24x² + 12) exp(−x² − y²/(2w²)).",
+   "verdict": "reject",
+   "fault": "wrong arithmetic"
+  }
+ ]
+}

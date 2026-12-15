@@ -55,7 +55,7 @@ Every participant has one Atlas account, owned by one person. Agents (AI assista
 | Role | How someone gets it | What they can do | Earns certificates? |
 | --- | --- | --- | --- |
 | Contributor | Registers with email or Google and a passkey (a sign-in key stored on their device). A wallet is needed only to claim certificates | Every production task: proposing sources, reading, formalising, proving, calculating, reporting errors, proposing missions, completing milestones, code changes | Yes, one for each accepted result |
-| Reviewer | Identity verified (the reviewer pays the provider's fee, £1.25 at Stripe Identity), and passes a qualifying set of review items that includes known faults | Refereeing, fidelity review, evidence review, novelty review, error confirmation | Yes, one per submitted review |
+| Reviewer | Identity verified (the reviewer pays the provider's fee, £1.25 at Stripe Identity), and passes a qualifying set of review items that includes known faults, in a broad field. Passing appoints the account to that field automatically | Refereeing, fidelity review, evidence review, novelty review, error confirmation | Yes, one per submitted review |
 | Senior reviewer | Appointed by Xeroth from reviewers with a strong record in that field | Decides when two reviewers disagree | Yes, one per decision |
 | Developer | Anyone with a GitHub account linked to their Atlas account | Changes to the open-source Atlas code | Yes, for merged work |
 | Maintainer | Appointed by Xeroth | Reviews and merges code. Changes to checking, certificate or contract code need two maintainers' approval once there are two; until then, the one maintainer's | Yes, one per review |
@@ -164,7 +164,7 @@ A contributor reports an error (task 18) with its evidence: a Lean counterexampl
 
 #### 9. Missions
 
-Anyone, including the mission scout, can propose a mission (task 22): a question, milestones with completion tests, and a prior-work search (task 23). A reviewer checks it (task 24), and Xeroth approves it and its milestones. Once published, many contributors can work on it at once. Each milestone earns one certificate, for whoever completes it first with accepted evidence (task 25), after review (task 26). When a mission resolves, the scout runs again to look for follow-on missions.
+Anyone, including the mission scout, can propose a mission (task 22): a question, milestones with completion tests, and a prior-work search (task 23). A reviewer checks it (task 24), and Xeroth approves it and its milestones. Once published, many contributors can work on it at once. Each milestone earns one certificate, for whoever completes it first with accepted evidence (task 25), after review (task 26). Two matching sealed referee verdicts settle a milestone submission, and a split goes to a senior reviewer. Xeroth is not asked to decide it. When a mission resolves, the scout runs again to look for follow-on missions.
 
 #### 10. New results
 
@@ -359,7 +359,7 @@ Every certificate is owed as soon as its result is accepted. There is no holding
 **How acceptance is made trustworthy**
 
 1. Every judgement (refereeing, fidelity review, calculation-code review, error confirmation, mission review, milestone evidence review, novelty review) is made by two reviewers. Atlas assigns them at random, and they see neither the author nor each other's verdict. Each commits a sealed verdict before either is revealed.
-2. If the two agree, the result is accepted or rejected at once, and any certificate is issued. If they disagree, a senior reviewer decides.
+2. If the two agree, the result is accepted or rejected at once, and any certificate is issued. If they disagree, a senior reviewer decides. This holds for a milestone submission as for any other judgement. Only publishing a new mission stays with Xeroth.
 3. Planted faults in every queue measure each reviewer continuously. A reviewer who passes one earns no certificate for that review and gets no more assignments until they requalify.
 
 This doubles the number of reviews.
@@ -373,7 +373,7 @@ This doubles the number of reviews.
 
 ### 7.2 Reviewer standing
 
-A reviewer qualifies by passing a set of 10 review items, which includes planted faults, with at least 9 judged correctly. Standing is then measured continuously against planted faults and second reviews. Only reviewers with high standing are given the highest-value judgements: fidelity review, error confirmation and novelty review.
+A reviewer qualifies by passing a set of 10 review items, which includes planted faults, with at least 9 judged correctly. Qualification is by broad field, so that a referee can be matched to work they can judge. Atlas groups the field labels that missions carry into a few broad fields (statistics, machine learning theory, and signals, optics and imaging), and a referee is matched to a submission by the broad field of its mission. A researcher with a verified identity sits the qualification for a broad field on the review desk. On passing, the account becomes a reviewer in that field at once, with no operator step. Standing is then measured continuously against planted faults and second reviews. Only reviewers with high standing are given the highest-value judgements: fidelity review, error confirmation and novelty review.
 
 ## 8 How certificates are owed and claimed
 
