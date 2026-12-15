@@ -48,7 +48,7 @@ import { fisherCheck } from "./fisher.mjs";
 import { certificateRegister } from "./certificate-register.mjs";
 import { certificateTransactions, explorerTx, ledgerOperation } from "./certificate-ledger.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
-import { refreshSanctionsIfDue } from "./finance/screening.mjs";
+import { receiveOfac, refreshSanctionsIfDue } from "./finance/screening.mjs";
 import { claimStatuses, claimTerms } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
@@ -315,6 +315,7 @@ async function site(req, env, ctx) {
   if (p === "/history" || p.startsWith("/history/"))
     return historicalDesk(req, env);
   if (p === "/internal/cloud-collections") return storeCloud(req, env);
+  if (p === "/internal/screening/ofac") return receiveOfac(req, env);
   if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));

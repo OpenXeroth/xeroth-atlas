@@ -1,9 +1,12 @@
 // Screening against the UK Sanctions List (names and dates of birth) and the sanctioned digital
 // currency addresses on the US OFAC list, both refreshed by the Worker's scheduled run.
-import { sha } from "../record.mjs";
+import { sha, insist } from "../record.mjs";
+import { requireGoogleJob } from "../google-job.mjs";
 
 export const SANCTIONS_SOURCE =
   "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml";
+// OFAC's servers refuse requests from Cloudflare (HTTP 525 on every route), so a Google Cloud job
+// downloads this list and sends it to /internal/screening/ofac; see receiveOfac.
 export const OFAC_SOURCE =
   "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV";
 const KEY = "screening/uk-sanctions.json";
@@ -145,14 +148,13 @@ async function stale(env, key) {
 export async function refreshSanctionsIfDue(env, request = fetch) {
   const outcomes = await Promise.allSettled([
     stale(env, KEY).then((due) => due && refreshSanctions(env, request)),
-    stale(env, OFAC_KEY).then((due) => due && refreshOfac(env, request)),
   ]);
   const failed = outcomes.find((o) => o.status === "rejected");
   if (failed) throw failed.reason;
 }
 
 async function download(source, request) {
-  // OFAC refuses a request that names no client (HTTP 403), and a Worker sends none unless asked.
+  // Some list servers refuse a request that names no client, and a Worker sends none unless asked.
   const r = await request(source, {
     headers: { "user-agent": "Xeroth-Atlas-sanctions-screening/0.1 (https://atlas.xeroth.ai)" },
     signal: AbortSignal.timeout(60000),
@@ -177,8 +179,14 @@ export async function refreshSanctions(env, request = fetch) {
   return { digest: record.digest, generated: record.generated, names: names.length };
 }
 
-export async function refreshOfac(env, request = fetch) {
-  const csv = await download(OFAC_SOURCE, request);
+/// The list as the Google Cloud copy job sends it; the job's Google identity is checked first.
+export async function receiveOfac(req, env, authorize = requireGoogleJob) {
+  insist(req.method === "POST", "Method not allowed", 405);
+  await authorize(req, env.OFAC_COPY_GOOGLE_SUB, new URL("/internal/screening/ofac", env.NATIVE_ORIGIN).href);
+  return Response.json(await storeOfac(env, await req.text()));
+}
+
+async function storeOfac(env, csv) {
   const list = parseOfacAddresses(csv);
   const record = {
     source: OFAC_SOURCE,

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { parseSanctions, refreshOfac, refreshSanctionsIfDue } from "./finance/screening.mjs";
+import { parseSanctions, receiveOfac, refreshSanctions, refreshSanctionsIfDue } from "./finance/screening.mjs";
 import { birthDate, claimStatuses, prepareClaims } from "./certificate-claim.mjs";
 import territoryPolicy from "./certificate-territory-policy.json" with {type:"json"};
 import { test } from "node:test";
@@ -28,19 +28,20 @@ async function staged(){
     head:async k=>objects.has(k)?{uploaded:new Date()}:null,
     get:async k=>objects.has(k)?{json:async()=>JSON.parse(objects.get(k))}:null,
     put:async(k,v)=>{objects.set(k,v);}}};
-  const request=async url=>{requests.push(String(url));return new Response(String(url).includes("ofac")?ofacCsv():ukXml());};
+  const request=async url=>{requests.push(String(url));return new Response(ukXml());};
   await refreshSanctionsIfDue(env,request);
+  const job=new Request("https://preview.test/internal/screening/ofac",{method:"POST",body:ofacCsv()});
+  await receiveOfac(job,{...env,NATIVE_ORIGIN:"https://preview.test"},async()=>{});
   return {env,requests};
 }
 const claim={id:"c1",legal_name:"Controlled Test",date_of_birth:"1990-01-01",residence:"GB",network_country:"GB",wallet:clean};
 const screen=(env,row)=>screenCertificate(env,row,{policy,now});
 
-test("the daily refresh fetches both lists, and a clear claim passes name, wallet and territory", async()=>{
+test("the daily refresh fetches the UK list, the copy job sends the OFAC list, and a clear claim passes name, wallet and territory", async()=>{
   const {env,requests}=await staged();
   // Before the lists have been fetched nothing can be checked, so the claim waits.
   assert.equal((await screen({STAGING:{head:async()=>null,get:async()=>null}},claim)).clear,false);
-  assert.equal(requests.length,2);
-  assert.ok(requests.some(u=>u.includes("sanctionslist.fcdo.gov.uk")) && requests.some(u=>u.includes("sanctionslistservice.ofac.treas.gov")));
+  assert.deepEqual(requests.map(u=>new URL(u).host),["sanctionslist.fcdo.gov.uk"]);
   const {clear,result}=await screen(env,claim);
   assert.equal(clear,true);
   assert.deepEqual([result.territory,result.name,result.wallet],["clear","clear","clear"]);
@@ -119,8 +120,21 @@ test("a claim whose list is unavailable tells the operator once which list is mi
 test("a list download names itself to the server and a refusal says which server and status",async()=>{
   const seen=[];
   const refused=async(url,init)=>{seen.push(init.headers);return new Response("slow down",{status:429});};
-  await assert.rejects(refreshOfac({STAGING:{}},refused),/HTTP 429 from sanctionslistservice\.ofac\.treas\.gov/);
+  await assert.rejects(refreshSanctions({STAGING:{}},refused),/HTTP 429 from sanctionslist\.fcdo\.gov\.uk/);
   assert.match(seen[0]["user-agent"],/^Xeroth-Atlas/);
+});
+
+test("the OFAC list is stored only from the copy job's Google identity",async()=>{
+  const put=new Map();
+  const env={NATIVE_ORIGIN:"https://preview.test",OFAC_COPY_GOOGLE_SUB:"123",STAGING:{put:async(k,v)=>{put.set(k,v);}}};
+  const post=()=>new Request("https://preview.test/internal/screening/ofac",{method:"POST",body:ofacCsv()});
+  await assert.rejects(receiveOfac(post(),env),/Job identity required/);
+  assert.equal(put.size,0);
+  let asked;
+  const res=await receiveOfac(post(),env,async(req,subject,audience)=>{asked=[subject,audience];});
+  assert.deepEqual(asked,["123","https://preview.test/internal/screening/ofac"]);
+  assert.equal((await res.json()).addresses,62);
+  assert.ok(put.has("screening/ofac-digital-currency.json"));
 });
 
 test("the committed policy refuses Xeroth's listed territories, never expires, and cites a source for each", async() => {
