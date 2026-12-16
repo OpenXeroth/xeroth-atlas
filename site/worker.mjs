@@ -49,7 +49,7 @@ import { certificateRegister } from "./certificate-register.mjs";
 import { certificateTransactions, explorerTx, ledgerOperation } from "./certificate-ledger.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { receiveOfac, refreshSanctionsIfDue } from "./finance/screening.mjs";
-import { claimStatuses, claimTerms } from "./certificate-claim.mjs";
+import { claimProgress, claimStatuses, claimTerms } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
 import { sourceSnapshot, proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
@@ -740,7 +740,7 @@ async function site(req, env, ctx) {
         const claim=claims.get(r.contribution);
         const open=!r.proof_award_hold && ((r.mode==="test" && env.PREVIEW_KEY && env.CERTIFICATE_CHAIN_ID==="84532") ||
           (r.mode==="live" && env.CERTIFICATE_CHAIN_ID==="8453"));
-        const lapsed=claim && ["prepared","awaiting_screening","ready_to_mint"].includes(claim.status) && claim.deadline*1000<=Date.now();
+        const lapsed=claim?.status==="expired";
         const fields=hidden("contribution",r.contribution);
         return "<section><h2>"+link("/records/"+url(r.record)+"/revisions/"+r.revision,r.title || "Read the accepted contribution")+"</h2>"+
           dl({field:r.field,contribution:r.contribution,revision:r.revision,network:r.mode==="test"?"Base Sepolia":"Base"})+
@@ -750,6 +750,7 @@ async function site(req, env, ctx) {
             (tx.role==="recorder"?"Acceptance record":"Certificate claim")+" · "+tx.status)+"</p>").join("")+
           (env.ownerRehearsalScreening===true?"<p>Owner test screening uses synthetic names. Atlas Test Contributor clears the test. Atlas Test Hold places the claim on hold.</p>":"")+
           (claim ? dl({claim:lapsed?"expired":claim.status.replaceAll("_"," "),wallet:claim.wallet,expires:new Date(claim.deadline*1000).toISOString()}) : "")+
+          (claim && !lapsed ? "<p>"+esc(claimProgress(claim,(transactions.get(r.contribution)||[]).find(t=>t.role!=="recorder")))+"</p>" : "")+
           (claim?.waiting_on_atlas && !lapsed ? "<p>Screening is waiting on Atlas, not on you. A sanctions list Atlas must keep up to date is unavailable. That is Atlas's to fix, and you need not do anything. Use Check screening status later.</p>" : "")+
           (open && (!claim || claim.status==="prepared" || lapsed)
             ? '<form data-certificate-claim="prepare" method="post" action="/actions/certificate-prepare">'+fields+

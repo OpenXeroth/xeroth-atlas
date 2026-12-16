@@ -24,7 +24,18 @@ export async function immutable(bucket, path, data) {
     );
   }
 }
-export async function publish(
+/// Two publications can be prepared at once, for instance a referee's credit and an editor's acceptance. The archive accepts
+/// only one for each parent, so the one that lost is prepared again on the new latest publication.
+export async function publish(...args) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await publishOnce(...args);
+    } catch (error) {
+      if (attempt >= 10 || !/publication checkpoint conflict/.test(String(error?.message ?? error))) throw error;
+    }
+  }
+}
+async function publishOnce(
   env,
   changes,
   observations,
