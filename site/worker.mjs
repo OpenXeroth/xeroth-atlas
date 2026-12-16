@@ -84,7 +84,7 @@ import { formalTarget } from "./library.mjs";
 import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
-import { admin, receiveFeed } from "./admin.mjs";
+import { admin, ownerLink, receiveFeed } from "./admin.mjs";
 import { caseOperation } from "./case-store.mjs";
 export { AtlasCases } from "./case-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
@@ -274,6 +274,7 @@ async function site(req, env, ctx) {
   if (p === "/checks/pooled-counts") return pooledCounts(req);
   if (p === refereeReturnPath && req.method === "GET") return refereeReturn();
   if (p === "/admin" || p.startsWith("/admin/")) return admin(req, bindings(env));
+  if (p === "/internal/admin-sign-in") return ownerLink(req, bindings(env));
   if (p.startsWith("/internal/admin-feed/")) return receiveFeed(req, env, p.slice("/internal/admin-feed/".length));
   if(p==="/internal/submission-check"){
     insist(req.method==="POST" && env.NATIVE_STATE==="active" && env.NATIVE_ORIGIN===u.origin,"Check service unavailable",403);
