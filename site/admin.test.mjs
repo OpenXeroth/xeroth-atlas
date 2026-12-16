@@ -117,3 +117,21 @@ test("xen1 can deliver its own state file with its key, and nothing else", async
   assert.match(reader, /70 read Anytime-valid inference/);
   assert.match(reader, /reader done 1912.06116/);
 });
+
+test("a one-time owner sign-in link, issued with the store operator key, signs the owner in once", async () => {
+  const {db} = await store();
+  const env = envFor(db, {STORE_ADMIN_KEY: "s".repeat(64)});
+  const {ownerLink} = await import("./admin.mjs");
+  const ask = (account, key) => ownerLink(new Request("https://atlas.example/internal/admin-sign-in", {method: "POST", headers: {authorization: "Bearer " + key}, body: JSON.stringify({account})}), env);
+  await assert.rejects(ask("owner", "x".repeat(64)), /Storage operator required/);
+  await assert.rejects(ask("res", "s".repeat(64)), /Only an owner account/);
+  const {url} = await (await ask("owner", "s".repeat(64))).json();
+  const opened = await admin(new Request(url), env);
+  assert.equal(opened.status, 200);
+  const cookie = opened.headers.get("set-cookie").split(";")[0];
+  assert.equal((await admin(new Request("https://atlas.example/admin", {headers: {cookie}}), env)).status, 200);
+  await assert.rejects(admin(new Request(url), env), /used or has expired/);
+  const researcherKey = "r".repeat(64);
+  db.prepare("UPDATE desk_accounts SET key_hash=? WHERE id='res'").run(await sha(researcherKey));
+  await assert.rejects(admin(new Request("https://atlas.example/admin", {headers: {cookie: "atlas_key=" + "a".repeat(64)}}), env).then(async (r) => { if (r.status === 401) throw Error("not signed in"); }), /not signed in/);
+});
