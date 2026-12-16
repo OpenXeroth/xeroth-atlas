@@ -1,7 +1,7 @@
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
 // Only accounts listed in ADMIN_ACCOUNTS, signed in with their own passkey, can open it.
-import {all, first, insist} from "./record.mjs";
+import {all, first, insist, sha} from "./record.mjs";
 import {esc, page} from "./views.mjs";
 import {passkeySession} from "./passkeys.mjs";
 import {milestonesOf} from "./missions.mjs";
@@ -15,11 +15,43 @@ export function admins(env) {
   return String(env.ADMIN_ACCOUNTS || "").split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+// The owner signs in with a passkey, or with the account key set in the browser by a one-time owner sign-in link.
 async function owner(req, env) {
-  const a = await passkeySession(req, env);
+  const key = /(?:^|;\s*)atlas_key=([a-f0-9]{64})(?:;|$)/.exec(req.headers.get("cookie") || "")?.[1];
+  const a = await passkeySession(req, env) ||
+    (key ? await first(env, "SELECT id,credit,role FROM desk_accounts WHERE key_hash=? AND disabled=0", await sha(key)) : null);
   if (!a) return null;
   insist(admins(env).includes(a.id), "This page is for the Atlas owner only", 403);
   return a;
+}
+
+const hex64 = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const signins = "CREATE TABLE IF NOT EXISTS admin_signin(digest TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER)";
+
+// Issued with the store operator key: a link that signs one owner account in once, within 30 minutes.
+export async function ownerLink(req, env) {
+  insist(req.method === "POST" && env.STORE_ADMIN_KEY && req.headers.get("authorization") === "Bearer " + env.STORE_ADMIN_KEY, "Storage operator required", 403);
+  const {account} = await req.json();
+  insist(admins(env).includes(account), "Only an owner account can be given a sign-in link", 403);
+  const code = hex64();
+  await env.DB.prepare(signins).bind().run();
+  await env.DB.prepare("INSERT INTO admin_signin(digest,account,expires) VALUES(?,?,unixepoch()+1800)").bind(await sha(code), account).run();
+  return Response.json({url: new URL(req.url).origin + "/admin/sign-in?code=" + code, expires_in_seconds: 1800});
+}
+
+// Opening the link gives the account a new key, held only in this browser, and ends any earlier key.
+async function signIn(env, code) {
+  insist(/^[0-9a-f]{64}$/.test(code || ""), "This sign-in link is invalid", 400);
+  await env.DB.prepare(signins).bind().run();
+  const digest = await sha(code);
+  const row = await first(env, "SELECT account FROM admin_signin WHERE digest=? AND used IS NULL AND expires>unixepoch()", digest);
+  insist(row && admins(env).includes(row.account), "This sign-in link has been used or has expired", 403);
+  const key = hex64();
+  await env.DB.prepare("UPDATE admin_signin SET used=unixepoch() WHERE digest=?").bind(digest).run();
+  await env.DB.prepare("UPDATE desk_accounts SET key_hash=? WHERE id=?").bind(await sha(key), row.account).run();
+  return page("Signed in", "<h1>Signed in</h1><p>This browser is now signed in to your account. " + a("/admin", "Open the admin section") +
+    ". To sign in from other devices without a link, " + a("/account/passkeys", "add a passkey") + ".</p>", 200,
+  {"set-cookie": "atlas_key=" + key + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=31536000"});
 }
 
 // ---------- small renderers ----------
@@ -145,6 +177,7 @@ export async function receiveFeed(req, env, name) {
 export async function admin(req, env) {
   const u = new URL(req.url);
   const p = u.pathname.replace(/\/+$/, "") || "/admin";
+  if (p === "/admin/sign-in") return signIn(env, u.searchParams.get("code"));
   const me = await owner(req, env);
   if (!me) return page("Sign in", "<h1>Sign in</h1><p>The admin section needs your own passkey sign-in. " + a("/account", "Sign in") + ", then return to " + a("/admin", "the admin section") + ".</p>", 401);
   const q = u.searchParams;
