@@ -47,7 +47,7 @@ export async function submissionStatuses(env, account, after, limit) {
   const transactions = certificates.size ? await certificateTransactions(env, account) : new Map();
   const submissions = [];
   for (const r of results) {
-    const c = certificates.get(r.id), claim = c && claims.get(c.contribution);
+    const c = certificates.get(r.id), found = c && claims.get(c.contribution), claim = found?.status === "expired" ? null : found;
     const tx = c && (transactions.get(c.contribution) || []).find(t => t.role !== "recorder");
     submissions.push({ id: r.id, status: r.status, title: r.proposal.title, feedback: r.feedback || null, revision: r.nonce,
       mission: r.proposal.target?.id, milestone: r.proposal.milestone?.id, evidence_kind: r.proposal.milestone?.evidence_kind,

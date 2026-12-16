@@ -395,6 +395,59 @@ test("the certificates page shows a lapsed claim as expired with only a fresh fo
   assert.doesNotMatch(await get(),/waiting on Atlas/,"a claim with no unavailable list is not blamed on Atlas");
 });
 
+test("an expired claim shows the certificate as owed again on the account page and in my_work, and screening results and minting are shown plainly",async()=>{
+  const {env}=await researcherSession();
+  env.PREVIEW_KEY="k";env.CERTIFICATE_CHAIN_ID="84532";
+  const cookie=await signedIn(env);
+  const get=p=>worker.fetch(new Request(origin+p,{headers:{cookie}}),env,ctx).then(r=>r.text());
+  const {prepareClaims}=await import("./certificate-claim.mjs");
+  await prepareClaims(env);
+  const {db}=env,contribution="d".repeat(64);
+  await get("/my-certificates");
+  db.prepare("INSERT INTO publications VALUES(3,'pub3',?,0)").run(JSON.stringify({parent:"p1",request:"r3"}));
+  db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status,publication) VALUES('t','a','c','t-rev','{}','accepted','pub3')").run();
+  db.prepare("INSERT INTO contribution_certificates VALUES(?,'a','t','t-rev','t-record','t-rev','pub3','Maths','test')").run(contribution);
+  const claim=(deadline,status,receipt)=>{db.prepare("DELETE FROM certificate_screenings").run();db.prepare("DELETE FROM certificate_claims").run();
+    db.prepare("INSERT INTO certificate_claims(id,contribution,account,manifest,origin,chain,contract,wallet,terms_hash,legal_name,residence,deadline,status) VALUES('k2',?,'a','m','o',84532,'x','w','t','n','GB',?,?)").run(contribution,deadline,status);
+    if(receipt)db.prepare("INSERT INTO certificate_screenings(claim,receipt) VALUES('k2',?)").run(JSON.stringify(receipt));};
+  const later=Math.floor(Date.now()/1000)+3000,past=Math.floor(Date.now()/1000)-60;
+  claim(later,"awaiting_screening");
+  let account=await get("/account");
+  assert.match(account,/Claimed\. The claim is under way/);
+  claim(past,"awaiting_screening");
+  account=await get("/account");
+  assert.match(account,/Owed\./);assert.doesNotMatch(account,/under way|Continue your claim/);
+  assert.match(account,/Claim your certificate/);
+  const bot=await assistantFor(env,"a");
+  const mine=(await bot("my_work")).structuredContent.submissions.find(s=>s.id==="t");
+  assert.equal(mine.certificate.state,"owed");
+  const shown=async(status,receipt)=>{claim(later,status,receipt);return get("/my-certificates");};
+  assert.match(await shown("awaiting_screening",{territory:"clear",name:"clear",wallet:"unavailable"}),/Screening result: waiting on Atlas/);
+  const held=await shown("awaiting_screening",{territory:"clear",name:"possible-match",wallet:"clear",name_matches:[{id:"SECRET-ENTRY",name:"Hidden Name"}]});
+  assert.match(held,/Screening result: held for review/);
+  assert.ok(!held.includes("SECRET-ENTRY") && !held.includes("Hidden Name"),"never names the matching entry");
+  const ready=await shown("ready_to_mint",{territory:"clear",name:"clear",wallet:"clear"});
+  assert.match(ready,/Screening result: cleared\. Waiting for the next minting run/);
+  assert.match(await shown("minted",null),/Screening result: cleared\. Minted/);
+});
+
+test("a publication prepared while another one commits is prepared again on the new latest publication",async()=>{
+  const {publish}=await import("./publication.mjs");
+  const base=database(),{db}=base;
+  let raced=false;
+  const env={SOFTWARE_COMMIT:"a".repeat(40),db,DB:{...base.DB,prepare(query){const q=base.DB.prepare(query);
+    return {bind(...args){const b=q.bind(...args);
+      return {...b,first:()=>{const row=b.first();
+        // A rival publication commits just after this one has read the latest publication.
+        if(!raced && /ORDER BY seq DESC/.test(query)){raced=true;db.prepare("INSERT INTO publications(id,payload) VALUES('rival',?)").run(JSON.stringify({parent:null,request:"rival"}));}
+        return row;}};}};}}};
+  const id=await publish(env,[],[],"mine");
+  assert.ok(raced);
+  const rows=db.prepare("SELECT id,json_extract(payload,'$.parent') parent FROM publications ORDER BY seq").all();
+  assert.deepEqual(rows.map(r=>r.id),["rival",id]);
+  assert.equal(rows[1].parent,"rival");
+});
+
 test("an action posted without a submission is refused as unknown instead of failing in the database",async()=>{
   const {env}=await researcherSession();
   const cookie=await signedIn(env);

@@ -182,7 +182,7 @@ async function getSubmission(env,researcher,id){
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:await checkResult(env,row,proposal),
     referees:{outcome:(await refereeOutcome(env,row)).verdict,status:row.status,note:row.feedback||null},
-    certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim?.status||"not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
+    certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim && claim.status!=="expired" ? claim.status : "not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
 }
 
 export const reviewInstructions=[

@@ -158,9 +158,31 @@ export async function claimStatuses(env,account) {
   await prepareClaims(env);
   const rows=await sql(env,`SELECT id,contribution,wallet,status,deadline FROM certificate_claims
     WHERE account=? AND status NOT IN ('cancelled','expired') ORDER BY created_at DESC`,account.id).all();
-  // Whether the latest screening could not run because Atlas lacks a sanctions list, which is not the claimant's doing.
+  // The latest screening of each claim, to tell the claimant plainly where it stands.
   const latest=await sql(env,`SELECT claim,receipt FROM certificate_screenings WHERE seq IN
     (SELECT max(seq) FROM certificate_screenings GROUP BY claim)`).all();
-  const waiting=new Set(latest.results.filter(r=>{const x=JSON.parse(r.receipt);return x.name==="unavailable" || x.wallet==="unavailable";}).map(r=>r.claim));
-  return new Map(rows.results.map(row=>[row.contribution,{...row,waiting_on_atlas:row.status==="awaiting_screening" && waiting.has(row.id)}]));
+  const receipts=new Map(latest.results.map(r=>[r.claim,JSON.parse(r.receipt)]));
+  const now=Date.now()/1000;
+  return new Map(rows.results.map(row=>{
+    // A claim nobody finished before its deadline is expired, so the certificate is owed again.
+    const lapsed=["prepared","awaiting_screening","ready_to_mint"].includes(row.status) && row.deadline<=now;
+    const x=receipts.get(row.id);
+    // Atlas lacking a sanctions list is not the claimant's doing. A match is never named here.
+    const screening=lapsed || row.status==="prepared" ? null
+      : row.status!=="awaiting_screening" ? "cleared"
+      : !x ? null
+      : x.territory==="territory_hold" || x.name==="possible-match" || x.wallet==="possible-match" ? "held"
+      : x.name==="unavailable" || x.wallet==="unavailable" ? "waiting_on_atlas" : "held";
+    return [row.contribution,{...row,status:lapsed?"expired":row.status,screening,waiting_on_atlas:screening==="waiting_on_atlas"}];
+  }));
+}
+
+/// One plain sentence on how a claim stands: the screening result, then the minting state once cleared.
+export function claimProgress(claim,tx) {
+  const result={cleared:"Screening result: cleared.",waiting_on_atlas:"Screening result: waiting on Atlas, because a sanctions list is unavailable.",
+    held:"Screening result: held for review."}[claim.screening];
+  const minting=claim.status==="minted" ? "Minted"+(tx?.tx_hash?": see the transaction link below.":".")
+    : claim.status==="ready_to_mint" ? "Waiting for the next minting run."
+    : claim.status==="broadcasting" ? "Minting is under way." : "";
+  return [result||(claim.status==="awaiting_screening"?"Awaiting screening.":""),minting].filter(Boolean).join(" ");
 }
