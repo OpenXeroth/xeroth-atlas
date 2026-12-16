@@ -354,7 +354,8 @@ async function missionRows(env) {
 function targetOf(d) {
   const p = json(d.proposal, {});
   const t = typeof p.target === "string" ? json(p.target, {id: p.target}) : p.target || {};
-  return {p, mission: t.id, milestone: p.milestone};
+  const ms = typeof p.milestone === "string" ? json(p.milestone, p.milestone) : p.milestone;
+  return {p, mission: t.id, milestone: ms && typeof ms === "object" ? ms.id : ms};
 }
 
 async function missions(env) {
@@ -411,7 +412,7 @@ async function draftTable(env, have, map, drafts) {
   const calc = new Set((await rows(env, have, "milestone_calculation_receipts", "SELECT draft FROM milestone_calculation_receipts")).map((r) => r.draft));
   return table([
     ["Submission", (d) => a("/admin/submissions/" + enc(d.id), targetOf(d).p.title || d.id)],
-    ["By", (d) => who(map, d.owner)], ["Kind", (d) => h(targetOf(d).p.mode)],
+    ["By", (d) => who(map, d.owner)], ["Kind", (d) => h(targetOf(d).p.mode === "mission" ? "proposal for a new mission" : targetOf(d).p.mode)],
     ["Mission / milestone", (d) => { const t = targetOf(d); return t.mission ? a("/admin/missions/" + enc(t.mission), t.mission.split(":").pop().slice(0, 8)) + " " + h(t.milestone || "") : ""; }],
     ["Status", (d) => h(d.status)],
     ["Automatic check", (d) => { const c = checks.get(d.id + d.nonce); return c ? h(c.status) + (c.verdict ? ": " + h(c.verdict) : "") : "none"; }],
@@ -609,6 +610,7 @@ const AGENTS = {
   "atlas-private-restore": "Checks that the private backup restores.",
   "atlas-public-recovery": "Keeps a recoverable copy of the public record.",
   "atlas-source-inventory": "Lists the archived paper sources.",
+  "atlas-admin-feed": "Collects everything on this page that runs outside the site: Cloud job runs and logs, agents' working files, spending and the Google Cloud bill.",
 };
 
 async function agents(env) {
