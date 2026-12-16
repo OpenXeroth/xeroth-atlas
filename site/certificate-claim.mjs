@@ -18,6 +18,8 @@ const claims = `CREATE TABLE IF NOT EXISTS certificate_claims (
   network_country TEXT, network_region TEXT, deadline INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'prepared', wallet_signature TEXT, mint_signature TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`;
+/// How long a signed claim stays open: Atlas must record the accepted work and mint within it.
+export const claimWindow = 3600;
 export async function prepareClaims(env) {
   await sql(env,claims).run();
   const columns=await sql(env,"PRAGMA table_info(certificate_claims)").all();
@@ -110,7 +112,7 @@ export async function claimAction(req,env,account,action,input) {
       sql(env,`INSERT INTO certificate_claims(id,contribution,account,manifest,origin,chain,contract,wallet,terms_hash,
         legal_name,date_of_birth,residence,region,network_country,network_region,deadline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO NOTHING`,id,...key,receipt.digest,origin,net.chain,net.contract,wallet,terms,legalName,dateOfBirth,residence,region||null,
-        country(req.cf?.country),req.cf?.regionCode||null,now+3600),
+        country(req.cf?.country),req.cf?.regionCode||null,now+claimWindow),
       sql(env,"SELECT * FROM certificate_claims WHERE contribution=? AND account=? AND status NOT IN ('expired','cancelled')",...key),
     ]);
     const row=result[2].results[0];

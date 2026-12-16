@@ -49,7 +49,7 @@ import { certificateRegister } from "./certificate-register.mjs";
 import { certificateTransactions, explorerTx, ledgerOperation } from "./certificate-ledger.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { receiveOfac, refreshSanctionsIfDue } from "./finance/screening.mjs";
-import { claimProgress, claimStatuses, claimTerms } from "./certificate-claim.mjs";
+import { claimProgress, claimStatuses, claimTerms, claimWindow } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
 import { sourceSnapshot, proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
@@ -762,6 +762,7 @@ async function site(req, env, ctx) {
               '<label>Date of birth (kept private, used only for sanctions screening)<input name="date_of_birth" type="date" required autocomplete="bday"></label>'+
               '<label>Country of residence (two-letter code)<input name="residence" required maxlength="2" autocomplete="country"></label>'+
               '<label>Residence region code, if applicable<input name="region" maxlength="12"></label>'+
+              '<p>A claim stays open for '+claimWindow/60+' minutes after you sign it. Atlas records your accepted work and mints the certificate into your wallet within that time. If it lapses, nothing is lost: prepare a new claim.</p>'+
               '<label><input type="checkbox" name="terms" value="yes" required> '+esc(claimTerms)+'</label>'+
               '<button>Connect wallet and sign claim</button><output role="status"></output></form>' : "")+
           (open && claim?.status==="awaiting_screening" && !lapsed ?

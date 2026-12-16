@@ -421,6 +421,7 @@ test("an expired claim shows the certificate as owed again on the account page a
   const bot=await assistantFor(env,"a");
   const mine=(await bot("my_work")).structuredContent.submissions.find(s=>s.id==="t");
   assert.equal(mine.certificate.state,"owed");
+  assert.match(await get("/my-certificates"),/A claim stays open for 60 minutes after you sign it/);
   const shown=async(status,receipt)=>{claim(later,status,receipt);return get("/my-certificates");};
   assert.match(await shown("awaiting_screening",{territory:"clear",name:"clear",wallet:"unavailable"}),/Screening result: waiting on Atlas/);
   const held=await shown("awaiting_screening",{territory:"clear",name:"possible-match",wallet:"clear",name_matches:[{id:"SECRET-ENTRY",name:"Hidden Name"}]});
