@@ -1,3 +1,4 @@
+import {logConnector} from "./admin.mjs";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResourceServer} from "@cloudflare/workers-oauth-provider";
 import {agentAccount,agentAction} from "./agent-keys.mjs";
 import {licenceConsent,milestoneConsent} from "./assisted-milestone.mjs";
@@ -22,6 +23,7 @@ function oauth(origin){
       const researcher=await agentAccount(new Request(origin,{headers:{authorization:"Bearer "+ctx.props.key}}),env).catch(()=>null);
       // Delegated submissions act through the same assistant key as an ordinary request from it.
       const via={request:new Request(origin,{headers:{authorization:"Bearer "+ctx.props.key}}),ctx,origin};
+      if(researcher) await logConnector(env,researcher,req.clone());
       return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
   });
