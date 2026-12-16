@@ -34,7 +34,7 @@ async function store() {
   const mission = {content: {field: "Statistics", mission: {milestones: [{id: "m1", title: "First step", task: "Compute the bound", done_when: "The bound is shown", evidence: ["calculation"]}]}}};
   db.prepare("INSERT INTO heads VALUES('urn:q:1','r1')").run();
   db.prepare("INSERT INTO revisions VALUES('urn:q:1','r1','question','Bound on recall',?, ?,1)").run(JSON.stringify(mission), JSON.stringify({question_disposition: "available"}));
-  const proposal = {title: "Recall bound worked out", mode: "investigation", milestone: "m1", target: {id: "urn:q:1", revision: "r1"}, body: "The full argument text.", artifacts: [{purpose: "calculation", sha256: "a".repeat(64), bytes: 10}]};
+  const proposal = {title: "Recall bound worked out", mode: "investigation", milestone: {id: "m1", evidence_kind: "calculation"}, target: {id: "urn:q:1", revision: "r1"}, body: "The full argument text.", artifacts: [{purpose: "calculation", sha256: "a".repeat(64), bytes: 10}]};
   db.prepare("INSERT INTO drafts VALUES('d1','res','jackie@example.invalid','n1',?,'received','Please add the derivation.',NULL)").run(JSON.stringify(proposal));
   db.prepare("INSERT INTO submission_checks_v2 VALUES('d1','n1','completed',1765900000,NULL,'int-1','supported','The calculation reproduces the printed bound.')").run();
   db.prepare("INSERT INTO referee_assignments VALUES('d1','n1',0,'ref','2026-12-15T10:00:00Z',?, 's', 'c')").run(JSON.stringify({verdict: "accept", reason: "Rerun matches."}));
