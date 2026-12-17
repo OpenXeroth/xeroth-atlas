@@ -797,7 +797,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     '<p>Copy the task, then paste it into your usual Claude chat.</p><button id="copy-task" hidden>Copy task</button> <span id="copy-status" role="status"></span>' +
     '<details id="task-text" open><summary>Task to share</summary><textarea id="research-brief" readonly rows="9" aria-label="Task to share with Claude">' + esc(brief) + '</textarea></details>' +
     '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a></p><h2>When you have a result</h2><p>Return here to enter your finding and attach your evidence. Atlas shows you a preview before you submit.</p>' +
-    link(submission,"Review and submit my work")+" · "+link("/assistant-work","Manage delegated submission") + '<script type="module" src="/copy-task.mjs"></script>',200,
+    link(submission,"Review and submit my work")+"" + '<script type="module" src="/copy-task.mjs"></script>',200,
     {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
 

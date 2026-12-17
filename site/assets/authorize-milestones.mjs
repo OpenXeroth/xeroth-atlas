@@ -11,7 +11,7 @@ form.addEventListener("submit",async e=>{
   const button=form.querySelector("button");
   button.disabled=true;
   try{
-    const {id,options}=await post("options",{operation:"milestone-consent"});
+    const {id,options}=await post("options",{operation:"approve-assistant"});
     const credential=await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
     await post("verify",{id,response:credential.toJSON()});
     if(!form.getAttribute("action"))return location.reload();

@@ -1,7 +1,7 @@
 import {logConnector} from "./admin.mjs";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResourceServer} from "@cloudflare/workers-oauth-provider";
 import {agentAccount,agentAction} from "./agent-keys.mjs";
-import {licenceConsent,milestoneConsent} from "./assisted-milestone.mjs";
+import {licenceConsent} from "./assisted-milestone.mjs";
 import {mcp} from "./mcp.mjs";
 import {passkeySession} from "./passkeys.mjs";
 import {insist} from "./record.mjs";
@@ -70,7 +70,7 @@ async function decide(req,env,api){
     const researcher=await passkeySession(req,env);
     insist(researcher?.role==="contributor","Sign in with your researcher account",403);
     // The page has just verified a passkey, which also records the licence confirmation shown on it.
-    insist(researcher.passkeySignedAt>Math.floor(Date.now()/1000)-300 && form.get("licence")==="yes" && (await milestoneConsent(env,researcher.id))?.enabled,
+    insist(researcher.passkeySignedAt>Math.floor(Date.now()/1000)-300 && form.get("licence")==="yes",
       "Confirm with your passkey to approve",403);
     const approved=await api.approveConsent(req,handle,{scope:[]});
     const client=await api.describeConsent(approved.request);

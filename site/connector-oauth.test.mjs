@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
 import {emailLinks} from "./account-email.mjs";
-import {setMilestoneConsent,licenceConsent} from "./assisted-milestone.mjs";
+import {licenceConsent} from "./assisted-milestone.mjs";
 import {sha} from "./record.mjs";
 import {action} from "./desk.mjs";
 
@@ -43,7 +43,6 @@ async function signedIn(env,age=0,account="a"){
 async function setup(){
   const env={...database(),OAUTH_KV:keyValue(),NATIVE_ORIGIN:origin};
   const {passkeySession}=await import("./passkeys.mjs");await passkeySession(new Request(origin,{headers:{cookie:"__Host-atlas_session="+"0".repeat(64)}}),env);
-  await setMilestoneConsent(env,{role:"contributor",id:"a"},{enable:"yes",licence:"yes"});
   return env;
 }
 const call=(env,token,body,extra={})=>connector(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",...(token?{authorization:"Bearer "+token}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,...body})}),env,ctx);
@@ -238,8 +237,6 @@ test("a field over its limit is refused with a fixed code, the field and the lim
   assert.deepEqual(await refused({attachment7_text:"x"}),{code:"attachments_too_many",field:"attachment",limit:6});
   assert.deepEqual(await refused({gap_reason:"x"}),{code:"delegation_original_only",field:"gap_reason",limit:null});
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,0,"nothing is stored for a refused submission");
-  env.db.prepare("UPDATE milestone_submission_consent SET enabled=0").run();
-  assert.equal((await tool("submit",input)).structuredContent.code,"delegation_off");
 });
 
 test("the replaced key page, JSON box, route and instructions are gone",async()=>{
@@ -248,8 +245,7 @@ test("the replaced key page, JSON box, route and instructions are gone",async()=
   const get=path=>worker.fetch(new Request(origin+path,{headers:{cookie}}),env,ctx);
   const keys=await (await get("/account/agents")).text();
   assert.ok(!keys.includes('action="/actions/issue-agent"') && keys.includes("Research agent keys"));
-  const box=await (await get("/assistant-work")).text();
-  assert.ok(!box.includes("/actions/assisted-milestone") && !box.includes('name="submission"') && !box.includes("When I say start"));
+  assert.equal((await get("/assistant-work")).status,404);
   const post=(path,body)=>worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,accept:"application/json","content-type":"application/x-www-form-urlencoded",cookie},body}),env,ctx);
   assert.ok((await post("/actions/assisted-milestone","x=1")).status>=400);
   assert.ok((await post("/actions/issue-agent","agent_label=x&agent_target=*")).status>=400,"keys are issued by connector sign-in only");
@@ -305,7 +301,6 @@ test("another researcher cannot revise a submission that is not theirs",async()=
   const input={...work(pin),pack_sha256:digest};
   const {submission_id:id}=(await tool("submit",input)).structuredContent;
   env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
-  await setMilestoneConsent(env,{role:"contributor",id:"b"},{enable:"yes",licence:"yes"});
   const client=await register_client(env);
   const code=new URL((await approve(env,client,{account:"b"})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
@@ -477,7 +472,6 @@ async function refereeSession(extra={}){
   await prepareCertificates(env);
   for(const [account,name] of [["b","Bea Referee"],["c","Cal Referee"],["d","Dee Researcher"]]){
     env.db.prepare("INSERT INTO desk_accounts VALUES(?,?,'contributor',?,0)").run(account,name,"k"+account);
-    await setMilestoneConsent(env,{role:"contributor",id:account},{enable:"yes",licence:"yes"});
     if(account!=="d"){
       env.db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES(?,'test',?,'2000-01-01T00:00:00.000Z')").run(account,account);
       env.db.prepare("INSERT INTO reviewer_fields VALUES(?,'Mathematics','test','fixture','2000-01-01T00:00:00.000Z')").run(account);
@@ -674,7 +668,6 @@ test("get_submission returns the submitted fields and attached files to the auth
   assert.equal(wrong.structuredContent.code,"revision_pin_changed","a pin that is sent must still match");
   // Another researcher is told the submission does not exist and sees none of it.
   env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
-  await setMilestoneConsent(env,{role:"contributor",id:"b"},{enable:"yes",licence:"yes"});
   const client=await register_client(env);
   const code=new URL((await approve(env,client,{account:"b"})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();

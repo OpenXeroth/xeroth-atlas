@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {query} from "./api.mjs";
-import {assistedInput,attachmentLimits,fieldLimits,milestoneConsent} from "./assisted-milestone.mjs";
+import {assistedInput,attachmentLimits,fieldLimits} from "./assisted-milestone.mjs";
 import {calculationInterface} from "./calculation-replay.mjs";
 import {claimStatuses} from "./certificate-claim.mjs";
 import {myCertificates} from "./contribution-certificates.mjs";
@@ -107,16 +107,12 @@ async function nextMilestone(env,researcher){
 }
 
 async function submit(env,researcher,args,via){
-  const consent=await milestoneConsent(env,researcher.id);
-  demand(consent?.enabled,"delegation_off","delegated_submission",null,403);
   const d=assistedInput({...args});
-  return receipt(env,via,consent,d,await action(via.request,env,"preview",d,via.ctx));
+  return receipt(env,via,d,await action(via.request,env,"preview",d,via.ctx));
 }
 
 // A correction goes through the desk's own revise path: the original stays on record and the new revision is checked again.
 async function revise(env,researcher,{id,...args},via){
-  const consent=await milestoneConsent(env,researcher.id);
-  demand(consent?.enabled,"delegation_off","delegated_submission",null,403);
   const row=await first(env,"SELECT id,nonce,proposal FROM drafts WHERE id=? AND owner=?",String(id||""),researcher.id);
   demand(row,"submission_unknown","id",null,404);
   const was=JSON.parse(row.proposal);
@@ -132,14 +128,14 @@ async function revise(env,researcher,{id,...args},via){
   if(earlier){
     const again={...d,revise:row.id,previous:earlier.nonce};
     const found=await action(via.request,env,"preview",again,via.ctx).catch(e=>{if(e instanceof Failure && e.status===409)return null;throw e;});
-    if(found?.data.preview===row.nonce)return receipt(env,via,consent,again,found);
+    if(found?.data.preview===row.nonce)return receipt(env,via,again,found);
   }
   const next={...d,revise:row.id,previous:row.nonce};
-  return receipt(env,via,consent,next,await action(via.request,env,"preview",next,via.ctx));
+  return receipt(env,via,next,await action(via.request,env,"preview",next,via.ctx));
 }
 
-async function receipt(env,via,consent,d,checked){
-  const {data}=await action(via.request,env,"submit",{...d,preview:checked.data.preview,attest:"yes"},via.ctx,consent.grant_id);
+async function receipt(env,via,d,checked){
+  const {data}=await action(via.request,env,"submit",{...d,preview:checked.data.preview,attest:"yes"},via.ctx);
   // The receipt holds only what a repeat of the same submission cannot change. Status is read with get_submission.
   const {id,status,...rest}=data;
   return {submission_id:id,receipt_fingerprint:checked.data.preview,receipt_url:new URL("/contributions/"+encodeURIComponent(id),via.origin).href,...rest,
