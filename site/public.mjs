@@ -38,6 +38,7 @@ const FIELDS = {
   "astro-ph.SR": "Stars", "astro-ph.EP": "Planets", "astro-ph.HE": "High-energy astrophysics", "q-bio.NC": "Neuroscience",
   "nlin.CD": "Chaos", "econ.EM": "Econometrics",
 };
+const SEVERITY = { "headline result": 0, "main result": 0, "secondary result": 1, "supporting result": 2 };
 export const fieldName = (code) => FIELDS[code] || code || "Unclassified";
 
 let ledgerCache = null;
@@ -106,8 +107,9 @@ export async function paperPage(env, slug) {
   for (const t of feed.rows)
     for (const p of t.papers || [])
       if (base(p.paper) === base(g.paper_version || g.slug) && p.result) proofs.set(p.result, t.status);
-  const claims = rows.filter((r) => r.kind === "claim");
-  const results = rows.filter((r) => r.key.startsWith("results/"));
+  const byId = (a, b) => a.key.localeCompare(b.key, "en", { numeric: true });
+  const claims = rows.filter((r) => r.kind === "claim").sort(byId);
+  const results = rows.filter((r) => r.key.startsWith("results/")).sort(byId);
   const gaps = rows.filter((r) => r.kind === "gap");
   const errors = mine.filter((f) => f.kind === "error"), discoveries = mine.filter((f) => f.kind !== "error");
   const record = (r) => "/collections/" + url(g.slug) + "?record=" + url(r.key);
@@ -157,7 +159,7 @@ export async function papersPage(env, sp) {
   const fields = [...new Set(groups.map((g) => fieldName(g.category)))].sort();
   const shown = groups.filter((g) => (!field || fieldName(g.category) === field) &&
     (!q || (g.title + " " + (g.authors || []).join(" ") + " " + g.slug).toLowerCase().includes(q)))
-    .sort((a, b) => (errorsBy.get(base(b.paper_version || b.slug)) || 0) - (errorsBy.get(base(a.paper_version || a.slug)) || 0) || a.title.localeCompare(b.title));
+    .sort((a, b) => String(b.published || "").localeCompare(String(a.published || "")) || a.title.localeCompare(b.title));
   return page("Papers", "<h1>Papers Atlas has read</h1><p class=lead>For each paper, Atlas records every claim it makes, where it is in the paper, and what checking it showed.</p>" +
     "<form class=filter action=/papers><label>Title, author or arXiv number<input type=search name=q value=\"" + esc(sp.get("q") || "") + "\"></label>" +
     "<label>Field<select name=field><option value=\"\">All fields</option>" + fields.map((f) => "<option" + (f === field ? " selected" : "") + ">" + esc(f) + "</option>").join("") + "</select></label><button>Show papers</button></form>" +
@@ -193,7 +195,9 @@ export async function homePage(env) {
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0), 0);
   const errors = all.filter((f) => f.kind === "error");
   const open = (missions.results || []).filter((m) => m.disposition === "available");
-  const latest = errors.filter(machineChecked).sort((a, b) => String(b.admitted || "").localeCompare(String(a.admitted || ""))).slice(0, 4);
+  const weight = (f) => SEVERITY[f.severity] ?? 3;
+  const latest = errors.filter(machineChecked)
+    .sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || ""))).slice(0, 4);
   return page("Atlas checks published science",
     "<section class=hero><h1>Atlas checks published science, one claim at a time.</h1>" +
     "<p class=lead>Atlas reads research papers, writes down exactly what each one claims, and checks the claims with Lean proofs, calculations and measurements. It records what holds, what is wrong and what nobody can yet say. Researchers and their AI assistants do the work and earn a research certificate for each accepted result.</p>" +
