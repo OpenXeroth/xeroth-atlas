@@ -438,8 +438,7 @@ async function site(req, env, ctx) {
       (a?pre(a.declaration)+form("submit-blind-reading",hidden("token",a.token)+hidden("declaration_sha",a.declaration_sha)+
       ["reading","assumptions","conclusion","limits"].map(k=>field(k,({reading:"Plain-English statement",assumptions:"Domain and assumptions",conclusion:"Conclusion",limits:"Limits"})[k],true)).join("")+
       '<label><input required type="checkbox" name="unseen" value="yes"> I have not seen the paper or its Atlas record for this task</label>'+
-      '<label><select name="basis"><option value="independent_person">I read the declaration directly</option><option value="second_model">I used a model in a fresh session</option></select></label>'+
-      field("reviewer_models","Models used, one per line (for a model-assisted reading)",true,"",false)+field("disclosure","Assistance and previous exposure",true)+hidden("independence","yes")+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading and assistance disclosure under CC BY 4.0</label>',"Submit reading")+
+      field("reviewer_models","Models used, one per line (leave empty if you used none)",true,"",false)+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading under CC BY 4.0</label>',"Submit reading")+
       form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
       form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
   }
@@ -1775,10 +1774,8 @@ async function site(req, env, ctx) {
                       field("reason", "Assessment", true) +
                       field("inspected", "Evidence inspected", true) +
                       (isReferee(a) ?
-                        '<label>Review basis<select name=basis required><option value="">Choose your method</option><option value=independent_person>Independent review without a model</option><option value=second_model>Independent review with a model</option></select></label>'+
-                        field("reviewer_models","Models used for this review (one identifier per line)",true,"",false) :
-                        '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>')+
-                      '<label>Review assistance, relationships and prior exposure<textarea name=disclosure></textarea></label><label><input type=checkbox name=independence value=yes> I am a separate person and have disclosed any relationship or prior exposure.</label>' ,
+                        field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) :
+                        '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>') ,
                     d.round?.senior_assignment ? "Resolve the disputed review" : isReferee(a) ? "Submit final assessment for this revision" : "Retain assessment",
                   )) +
               (a.role === "editor"

@@ -823,7 +823,8 @@ export async function assessDraft(env, ctx, a, draft, d) {
     "Already closed",
     409,
   );
-  const basis = draft.owner === a.id ? "self" : d.basis || "operator";
+  const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
+  const basis = draft.owner === a.id ? "self" : independence ? independence.basis : d.basis || "operator";
   insist(
     [
       "self",
@@ -837,16 +838,10 @@ export async function assessDraft(env, ctx, a, draft, d) {
   const disclosure = d.disclosure
     ? words(d.disclosure, "review disclosure", 1500)
     : null;
-  insist(
-    basis !== "independent_person" ||
-      (d.independence === "yes" && disclosure),
-    "State the basis for an independent human assessment",
-  );
   const checkedProof = isReferee(a) && d.verdict === "accept"
     ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
   const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
   if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
-  const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
   let comparison=null, opening;
   if (isReferee(a)) {
     try {
@@ -1071,10 +1066,9 @@ async function writeDecision(env,draft,d,actor,ctx){
     ...(adjudicated ? {senior_commitment:senior.id} : {}),
   } : null;
   const evidenceReports = [...reports,...(adjudicated ? [senior] : [])].map(r=>JSON.parse(r.body));
-  // Older directly checked reports retain their sealed bases. A model-assisted report
-  // without the two model declarations cannot establish independence for a new publication.
+  // A model-assisted report must name the models used.
   for (const report of evidenceReports) {
-    insist(report.basis==="independent_person" && report.disclosure || report.basis==="second_model" && report.independence?.reviewer_models?.length,
+    insist(report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});

@@ -1,4 +1,4 @@
-import { insist, demand } from "./record.mjs";
+import { demand } from "./record.mjs";
 
 export function declaredModels(value, field = "author_models") {
   if (value == null || value === "") return null;
@@ -11,17 +11,8 @@ export function declaredModels(value, field = "author_models") {
   return [...new Set(names)];
 }
 
+// A referee is independent because Atlas assigned a different verified person. The basis records whether a model helped.
 export function independentReview(proposal, form) {
-  insist(form.basis==="independent_person" || form.basis==="second_model",
-    "An assigned referee must independently inspect the evidence",422);
-  insist(form.independence==="yes" && typeof form.disclosure==="string" && form.disclosure.trim(),
-    "Confirm personal independence and disclose assistance or prior exposure",422);
-  const authors=proposal.author_models ?? null;
-  const reviewers=declaredModels(form.reviewer_models, "reviewer_models");
-  if (form.basis==="independent_person") {
-    insist(!reviewers?.length,"Select a model-assisted assessment when you used a model",422);
-    return {author_models:authors,reviewer_models:[],basis:form.basis};
-  }
-  demand(reviewers?.length,"reviewer_models_required","reviewer_models",null);
-  return {author_models:authors,reviewer_models:reviewers,basis:form.basis};
+  const reviewers=declaredModels(form.reviewer_models, "reviewer_models") ?? [];
+  return {author_models:proposal.author_models ?? null,reviewer_models:reviewers,basis:reviewers.length ? "second_model" : "independent_person"};
 }
