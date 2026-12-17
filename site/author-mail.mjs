@@ -207,6 +207,8 @@ export async function state(env) {
 
 export async function authorMailRoute(req, env, rest) {
   await job(req, env);
+  // AUTHOR_MAIL_DAILY=0 switches all sending to authors off: no first emails and no answers.
+  if (req.method === "POST") insist(daily(env) > 0, "Email to authors is switched off", 503);
   if (rest === "state" && req.method === "GET") return Response.json(await state(env));
   insist(req.method === "POST", "Use POST", 405);
   const body = await req.json();
