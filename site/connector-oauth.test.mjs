@@ -139,8 +139,8 @@ test("approval needs the researcher's own fresh passkey and licence consent, the
 });
 
 test("the restricted preview is open to visitors, unlisted by search engines, and registers only invited researchers",async()=>{
-  const env={PREVIEW_KEY:"preview-secret",ATLAS_EMAIL_AUTH_KEY:"email-key",NATIVE_ORIGIN:origin};
-  assert.equal(emailLinks(env),false);assert.equal(emailLinks({ATLAS_EMAIL_AUTH_KEY:"email-key"}),true);
+  const env={PREVIEW_KEY:"preview-secret",CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"atlas@example",ATLAS_EMAIL_ENROLMENT:"open",NATIVE_ORIGIN:origin};
+  assert.equal(emailLinks(env),false);assert.equal(emailLinks({CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"atlas@example",ATLAS_EMAIL_ENROLMENT:"open"}),true);
   const open=await worker.fetch(new Request(origin+"/llms.txt"),env,ctx);
   assert.equal(open.status,200,"no preview key is needed to read pages");
   assert.equal(open.headers.get("x-robots-tag"),"noindex");
