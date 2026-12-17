@@ -12,7 +12,6 @@ from urllib.request import Request, urlopen
 
 import dependencies
 import sync_aether as corpus
-import sync_work_history as history
 
 ORIGIN = "https://atlas.xeroth.ai"
 PUBLIC = "https://archive.atlas.xeroth.ai/"
@@ -82,14 +81,6 @@ def refresh(folder, publish):
             receipt = {"published": latest["snapshot"], "objects": len(latest["objects"])}
         else:
             receipt = verify(root, head)
-    catalogue = history.collect(ORIGIN)
-    if publish:
-        endpoint = ORIGIN + "/internal/work-history"
-        result = json.loads(read(endpoint, method="POST", data=json.dumps(catalogue).encode(),
-                                 headers={**identity(endpoint), "Content-Type": "application/json"}))
-        receipt["history"] = result
-    elif catalogue != json.loads(read(PUBLIC + "migration/work-history.json")):
-        raise ValueError("Public history and catalogue differ")
     print(json.dumps({"commit": commit, **receipt}), flush=True)
 
 

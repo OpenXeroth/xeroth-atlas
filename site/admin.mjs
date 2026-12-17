@@ -636,7 +636,6 @@ const AGENTS = {
   "atlas-certificate-relayer": "Mints claimed certificates to the researcher's wallet and pays the network fee.",
   "atlas-corpus": "Publishes the research repository's records to the site.",
   "atlas-current-formal-index": "Keeps the index of formal Lean statements current.",
-  "atlas-case-returns": "Returns results of old case files.",
   "atlas-ofac-copy": "Copies the US sanctions list for wallet screening.",
   "atlas-private-backup": "Backs up the site's private store.",
   "atlas-private-restore": "Checks that the private backup restores.",

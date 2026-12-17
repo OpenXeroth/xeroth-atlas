@@ -28,7 +28,6 @@ import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
-import { findTasks } from "./work.mjs";
 import { corpus } from "./aether.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
@@ -126,11 +125,6 @@ export async function mcp(req, env, researcher, via) {
         },
       },
       async (args) => {
-        const task =
-          name === "get_task_brief" &&
-          findTasks(new URLSearchParams()).find((t) => t.id === args.id);
-        if (task)
-          return { content: [{ type: "text", text: JSON.stringify(task) }] };
         if (path.startsWith("missions")) {
           let value;
           if (path === "missions") {
@@ -188,8 +182,6 @@ export async function mcp(req, env, researcher, via) {
             value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
           }
         }
-        if (name === "find_work")
-          value = {...value,tasks:args.after ? [] : findTasks(new URLSearchParams(args))};
         return {
           content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: value,

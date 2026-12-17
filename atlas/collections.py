@@ -115,11 +115,6 @@ def restore(upstream, disk):
     ids = [r["id"] for r in feed["rows"]]
     if not ids or len(set(ids)) != len(ids) or not feed["checked_at"]:
         raise ValueError("Invalid theorem feed")
-    work_bytes = upstream.get("migration/work-history.json")
-    history = json.loads(work_bytes)
-    if not history["catalogue"] or not isinstance(history["reviews"], dict):
-        raise ValueError("Invalid historical catalogue")
-    replace("migration/work-history.json", work_bytes)
     cloud_pointer = upstream.get("collections/cloud/current.json")
     cloud = json.loads(cloud_pointer)
     if cloud["snapshot"] not in cloud["versions"]:

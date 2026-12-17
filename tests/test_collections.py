@@ -56,9 +56,6 @@ class CorpusRecovery(unittest.TestCase):
                 ).encode(),
             )
             source.put(
-                "migration/work-history.json", b'{"catalogue":[{}],"reviews":{}}'
-            )
-            source.put(
                 collections.FEED,
                 b'{"rows":[{"id":"abc","status":"Open"}],"checked_at":"2026-11-28"}',
             )

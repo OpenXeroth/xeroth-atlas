@@ -45,7 +45,7 @@ async function approvalPage(req,env,api){
   if(researcher?.role!=="contributor")
     return page("Connect your assistant",heading("Sign in to connect your assistant")+"<p><strong>"+esc(details.clientName)+"</strong> wants to act for you on Atlas. Sign in first.</p>"+
       "<p>"+link("/account/passkeys?next="+encodeURIComponent("/authorize"+search),"Sign in with a passkey")+"</p>"+
-      (env.ATLAS_RESEARCH_INVITES ? "<p>"+link("/account/invite","Accept a researcher invitation")+"</p>" : ""),200,{"cache-control":"private,no-store"});
+      "<p>No account yet? "+link("/account/email","Create one with your email address")+", then come back to this page.</p>",200,{"cache-control":"private,no-store"});
   const consent=await api.beginConsent(request);
   const shown=page("Connect your assistant",heading("Let "+details.clientName+" act for you")+
     "<p>"+(details.clientDomain ? "Published by <strong>"+esc(details.clientDomain)+"</strong>." : "This app named itself. Atlas has not verified the name.")+

@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import zipfile
 
-from case_snapshot import identifier, write_sql
+from case_snapshot import identifier
 
 
 def digest(data):
@@ -98,7 +98,7 @@ def collect(fetch):
         files = sorted(set(attachments(db)))
     finally:
         db.close()
-    parts = {"writer.sql.gz": packed, "cases.sql.gz": write_sql(json.loads(fetch("cases")))}
+    parts = {"writer.sql.gz": packed}
     for owner, h in files:
         data = fetch("files/" + owner + "/" + h)
         if digest(data) != h:

@@ -610,7 +610,7 @@ export function missionBrief(m) {
       ".",
     m.statement,
     "## Why it matters",
-    o.importance,
+    withoutLadder(o.importance),
     "## What is already known",
     ...o.known_results.map((x) => "- " + x),
     "## Prior-work search (" + o.prior_work_search.searched_at + ")",
@@ -699,6 +699,8 @@ const basisLabel = (b) =>
     independent_person: "checked by an independent person",
     unknown: "review basis unknown",
   })[b] || "";
+// Early scout missions named a position on Atlas's internal research ladder ("rung 2, Sharpen"); that label means nothing to a reader, so the sentence carrying it is left out.
+export const withoutLadder = (t) => String(t || "").split(/(?<=\.)\s+/).filter((x) => !/\brung \d\b/i.test(x)).join(" ");
 const dispositionLabel = (d) => (d || "candidate").replaceAll("_", " ");
 
 export function missionsPage(list, sp, next, signedIn) {
@@ -841,7 +843,7 @@ export function missionPage(m, a) {
           ")</span></p>"
         : "") +
       "<h2>Why it matters</h2><p>" +
-      richText(o.importance) +
+      richText(withoutLadder(o.importance)) +
       "</p><h2>What is already known</h2>" +
       ul(o.known_results) +
       "<h2>Milestones</h2><ol>" +
@@ -862,7 +864,7 @@ export function missionPage(m, a) {
               ? " · start after " + esc(x.depends_on.join(", "))
               : "") +
             "</p>" +
-            "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Task pack for "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
+            "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Assistant instructions: "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
             '<p>'+link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:x.evidence[0],gap:"1"}),"Evidence required to report an obstacle")+"</p>"+
             (x.source_fidelity ? "<blockquote>"+esc(x.source_fidelity.quote)+"</blockquote><p>"+link("https://arxiv.org/abs/"+x.source_fidelity.paper,x.source_fidelity.paper)+" · "+esc(x.source_fidelity.file)+" · byte "+esc(String(x.source_fidelity.offset))+"</p>" : "") +
             (x.formal_challenge
