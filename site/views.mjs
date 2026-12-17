@@ -76,7 +76,7 @@ export function page(title, body, code = 200, headers = {}) {
       esc(title) +
       " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/ class=brand>Atlas<span> by Xeroth</span></a><nav aria-label=Main><a href=/papers>Papers</a><a href=/findings>Findings</a><a href=/missions>Missions</a><a href=/take-part>Take part</a><a href=/about>About</a></nav><a href=/account class=account>Your account</a></header><main id=main>" +
       body +
-      "</main><footer><nav aria-label=More><a href=/about>About</a><a href=/take-part>Take part</a><a href=/llms.txt>For AI assistants</a><a href=/certificates>Certificates</a><a href=/review-desk>Referees</a><a href=/governance>Governance</a><a href=/licensing>Licensing</a><a href=/downloads>Downloads</a></nav><p>Xeroth AI Limited, company number 15994337</p></footer></body></html>",
+      "</main><footer><nav aria-label=More><a href=/about>About</a><a href=/take-part>Take part</a><a href=/llms.txt>For AI assistants</a><a href=/certificates>Certificates</a><a href=/review-desk>Referees</a></nav><p>Xeroth AI Limited, company number 15994337</p></footer></body></html>",
     {
       status: code,
       headers: {
@@ -190,7 +190,8 @@ export function prerequisiteChecks(items = []) {
 const RECORD_KIND = { source: "Claim from a paper", statement: "Statement", definition: "Definition", interpretation: "Interpretation",
   evidence: "Evidence", question: "Research question", investigation: "Investigation", contribution: "Contribution", review: "Review" };
 const BODY_LABELS = { applies: "Checks that apply", definition: "Detail", location: "Where in the paper", paper: "Paper", premises: "Premises",
-  regime: "Where it applies", statement: "Statement", quote: "Quotation", note: "Note", conclusion: "Conclusion" };
+  regime: "Where it applies", statement: "Statement", quote: "Quotation", note: "Note", conclusion: "Conclusion",
+  quantity: "Quantity", units: "Units", supersedes: "Replaces the earlier reading", reported_value: "Value the paper reports", computed: "Value Atlas computed" };
 // A record body written as "name: text" paragraphs is shown as labelled fields; any other body is shown as text.
 function recordBody(body) {
   const parts = String(body || "").split(/\n{2,}/).map((x) => /^([a-z_]+): ([\s\S]*)$/.exec(x.trim()));
@@ -236,7 +237,7 @@ export function showRecord(v) {
         : v.snapshot
           ? "?import_snapshot=" + url(v.snapshot)
           : "");
-  const authors = [...c.authors, ...c.contributors];
+  const authors = [...c.authors, ...c.contributors].filter((a) => a.role !== "Source collection");
   return (
     "<article><div class=dim>" +
     esc((c.field ? c.field + " · " : "") + (RECORD_KIND[r.kind] || r.kind)) +

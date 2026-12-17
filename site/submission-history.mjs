@@ -67,7 +67,7 @@ const certificateText = c => c.state === "none" ? "None owed"
 // The researcher's account page: one entry for each submission they have made.
 export async function submissionsPage(account, env, after, signIn) {
   const headers = { "cache-control": "private,no-store" };
-  if (!account || account.role === "mission_reader") return page("Your submissions", heading("Your submissions") + signIn, 200, headers);
+  if (!account || account.role === "mission_reader") return page("Sign in to Atlas", signIn, 200, headers);
   const { results, next } = await submissionStatuses(env, account, after, 30);
   return page("Your submissions", heading("Your submissions") +
     link("/my-certificates", "Your certificates") + " · " + link("/account/passkeys", "Manage passkeys") + " · " + link("/account/agents", "Manage research agent keys") +
