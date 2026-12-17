@@ -4,6 +4,7 @@ import { esc, link, mathText, page, url } from "./views.mjs";
 import { paperGroups, paperRows } from "./aether.mjs";
 import { proofFeed } from "./proof-returns.mjs";
 import { query } from "./api.mjs";
+import { missionList } from "./missions.mjs";
 import { insist } from "./record.mjs";
 
 const LEDGER = "admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json";
@@ -189,7 +190,7 @@ export async function findingsPage(env, sp) {
 
 export async function homePage(env) {
   const [groups, all, feed, missions] = await Promise.all([paperGroups(env), findings(env), proofFeed(env),
-    query(env, "missions", new URLSearchParams({ limit: "100" })).catch(() => ({ results: [] }))]);
+    query(env, "questions", new URLSearchParams({ limit: "100" })).then(async (r) => ({ results: await missionList(env, r.results) })).catch((e) => { console.error("home: missions unreadable", e.stack || e); return { results: [] }; })]);
   const papers = new Set(groups.map((g) => base(g.paper_version || g.slug)));
   const proved = feed.rows.filter((t) => t.status === "Proved" && (t.papers || []).some((p) => papers.has(base(p.paper)))).length;
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0), 0);
