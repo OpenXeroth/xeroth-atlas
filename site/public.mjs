@@ -187,7 +187,7 @@ export async function findingsPage(env, sp) {
 
 export async function homePage(env) {
   const [groups, all, feed, missions] = await Promise.all([paperGroups(env), findings(env), proofFeed(env),
-    query(env, "missions", new URLSearchParams({ limit: "100" }))]);
+    query(env, "missions", new URLSearchParams({ limit: "100" })).catch(() => ({ results: [] }))]);
   const papers = new Set(groups.map((g) => base(g.paper_version || g.slug)));
   const proved = feed.rows.filter((t) => t.status === "Proved" && (t.papers || []).some((p) => papers.has(base(p.paper)))).length;
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0), 0);
