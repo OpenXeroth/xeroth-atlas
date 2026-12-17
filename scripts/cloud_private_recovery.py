@@ -64,13 +64,9 @@ def attachments(db):
 def verify(bundle):
     with zipfile.ZipFile(io.BytesIO(bundle)) as z:
         writer = restore_db(z.read("writer.sql.gz"))
-        cases = restore_db(z.read("cases.sql.gz"))
         try:
-            cases.execute("INSERT INTO catalogue_fts(catalogue_fts,rank) VALUES('integrity-check',1)")
-            for (view,) in cases.execute("SELECT name FROM sqlite_master WHERE type='view'"):
-                cases.execute(f"SELECT * FROM {identifier(view)} LIMIT 1").fetchall()
             files = {h for _, h in attachments(writer)}
-            members = {"writer.sql.gz","cases.sql.gz"} | {"objects/" + h for h in files}
+            members = {"writer.sql.gz"} | {"objects/" + h for h in files}
             if sorted(z.namelist()) != sorted(members):
                 raise ValueError("Recovery archive membership differs")
             for h in files:
@@ -78,11 +74,9 @@ def verify(bundle):
                     raise ValueError("Recovery evidence digest differs")
             return {"publication": writer.execute("SELECT coalesce(max(seq),0) FROM publications").fetchone()[0],
                     "drafts": writer.execute("SELECT count(*) FROM drafts").fetchone()[0],
-                    "case_tables": cases.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0],
                     "attachments": len(files)}
         finally:
             writer.close()
-            cases.close()
 
 
 def collect(fetch):
