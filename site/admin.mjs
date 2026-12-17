@@ -677,7 +677,7 @@ async function agent(env, name) {
       ["Result", (e) => h(e.failed ? "failed" : e.completed ? "finished" : "running")], ["What it logged", (e) => text((e.logs || []).join("\n"))],
     ], j.executions || [])));
   }
-  const special = {"atlas-hosted-scout": scout, "atlas-mission-taker": taker, "atlas-merlin": merlinView, "atlas-mission-advice": advice};
+  const special = {"atlas-hosted-scout": scout, "atlas-mission-taker": taker, "atlas-merlin": merlinView, "atlas-mission-advice": advice, "atlas-author-mail": authorMailView};
   if (special[name]) out.push(await block("Its working state", () => special[name](env)));
   out.push(await block("Its stored files", async () => {
     const idx = await feed(env, "gcs-index.json");
@@ -734,6 +734,21 @@ async function advice(env) {
   return table([["Proposal", (r) => h(r.o.name.split("/")[2] || r.o.name)], ["Status", (r) => h(r.s.status)], ["Problem", (r) => text(r.s.validation_error ? r.s.validation_error + ": " + (r.s.citation_error || r.s.validation_detail || "") : "")], ["Advice", (r) => tree(r.s.advice || r.s.verdict || r.s.evidence?.answer || {})]], out);
 }
 
+// What the author-mail job decided about each machine-checked error before any email was sent.
+async function authorMailView(env) {
+  const idx = await feed(env, "gcs-index.json");
+  const list = (idx?.data?.objects || []).filter((o) => o.bucket === "aether-xeroth-atlas-author-mail" && /^author-mail\/prepare\/[^/]+\/[^/]+\/result\.json$/.test(o.name));
+  const out = [];
+  for (const o of list.slice(0, 300)) out.push({o, s: (await gcs(env, o.bucket, o.name))?.data || {}});
+  const words = {ready: "ready to send", pending: "search still running", known: "already reported, not sent", newer_version: "a newer arXiv version exists, not sent",
+    machine_check_does_not_show_error: "the machine check does not establish the error, not sent", no_address: "no author address found, not sent", requires_attention: "the search answer could not be used"};
+  return "<p>Each machine-checked error the job has considered, and what it found. Sent emails are under " + a("/admin/correspondence", "Correspondence") + ".</p>" +
+    table([["Finding", (r) => h(r.s.finding)], ["Paper", (r) => h(r.s.paper)], ["Decision", (r) => h(words[r.s.status] || r.s.status)],
+      ["Search", (r) => text(r.s.search ? (r.s.search.known === false ? "Not reported. " : "Reported or unsure. ") + (r.s.search.summary || "") : "")],
+      ["Machine check", (r) => text(r.s.machine_check_reason || "")], ["Addresses", (r) => text((r.s.recipients || r.s.addresses_from_source || []).map((x) => x.email + " (" + x.source + ")").join("\n"))],
+      ["Everything recorded", (r) => tree(r.s)]], out, "The job has not considered any error yet.");
+}
+
 async function reader(env) {
   const f = await feed(env, "xen1.json");
   const s = f?.data || {};
@@ -753,10 +768,13 @@ async function findings(env, q) {
   if (kind) list = list.filter((x) => x.kind === kind);
   if (check) list = list.filter((x) => (x.checks || []).some((c) => c.kind === check));
   const kinds = [...new Set((f.data.ledger || []).flatMap((x) => (x.checks || []).map((c) => c.kind)))];
+  const have = await tables(env);
+  const threads = new Map((await rows(env, have, "author_threads", "SELECT finding,ref,state FROM author_threads")).map((t) => [t.finding, t]));
+  const told = (r) => threads.has(r.id) ? a("/admin/correspondence/threads/" + enc(threads.get(r.id).ref), "Emailed: " + threads.get(r.id).state) : h(r.authors_told);
   return fresh(f, "Merlin's findings") + "<p>Show: " + [a("/admin/findings", "all"), a("/admin/findings?kind=error", "errors"), a("/admin/findings?kind=discovery", "discoveries")]
     .concat(kinds.map((k) => a("/admin/findings?check=" + enc(k), "checked by " + k))).join(" · ") + "</p><p>" + h(list.length) + " findings.</p>" +
     table([["Paper", (r) => h(r.paper) + "<br>" + h(r.paper_title || "")], ["Kind", (r) => h(r.kind)], ["Severity", (r) => h(r.severity)], ["Finding", (r) => h(r.headline)],
-      ["How it was checked", (r) => h((r.checks || []).map((c) => c.kind).join(", "))], ["Already known", (r) => h(r.known_already)], ["Authors told", (r) => h(r.authors_told)], ["Everything recorded", (r) => tree(r)]], list);
+      ["How it was checked", (r) => h((r.checks || []).map((c) => c.kind).join(", "))], ["Already known", (r) => h(r.known_already)], ["Authors told", told], ["Everything recorded", (r) => tree(r)]], list);
 }
 
 // ---------- spending ----------
