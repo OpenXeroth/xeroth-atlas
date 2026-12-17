@@ -782,7 +782,11 @@ export function assistantMilestonePage(m, id, contracts=[]) {
 export function missionPage(m, a) {
   const o = m.opportunity;
   const ul = (xs) =>
-    "<ul>" + xs.map((x) => "<li>" + richText(x) + "</li>").join("") + "</ul>";
+    "<ul>" + xs.map((x) => {
+      // A known result can carry an embedded program as "name.py <sha256> <source with ↵ for newlines>"; it is shown as code.
+      const code = /^([\w.-]+\.(?:py|lean|m|jl|r|sage)) ([0-9a-f]{64}) ([\s\S]*)$/i.exec(x);
+      return "<li>" + (code ? "<details><summary>Program " + esc(code[1]) + " (SHA-256 " + code[2].slice(0, 12) + "…)</summary><pre>" + esc(code[3].replaceAll("↵", "\n")) + "</pre></details>" : richText(x)) + "</li>";
+    }).join("") + "</ul>";
   const inCrew = a && m.crew.some((c) => c.credit === a.credit);
   return page(
     m.title,
