@@ -123,6 +123,9 @@ export function compareReturns(prior, feed) {
   for (const id of old.keys()) entries.push({ id, kind: "tracking_ended" });
   return { from: prior.checked_at, to: feed.checked_at, entries };
 }
+export async function proofFeed(env) {
+  return readFeed(env);
+}
 async function readFeed(env) {
   const cached = cache.get(env.PUBLISHED_ARCHIVE || env.ARCHIVE);
   if (cached && Date.now() - cached.at < 30000) return cached.feed;

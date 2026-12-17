@@ -63,9 +63,9 @@ export function page(title, body, code = 200, headers = {}) {
   return new Response(
     '<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>' +
       esc(title) +
-      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/>Xeroth Atlas</a><nav><a href=/collections>Research</a><a href=/explore>Explore</a><a href=/missions>Missions</a><a href=/proofs>Proofs</a><a href=/contribute>Contribute</a></nav></header><main id=main>" +
+      " · Xeroth Atlas</title><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><a href=/ class=brand>Atlas<span> by Xeroth</span></a><nav aria-label=Main><a href=/papers>Papers</a><a href=/findings>Findings</a><a href=/missions>Missions</a><a href=/take-part>Take part</a><a href=/about>About</a></nav><a href=/account class=account>Your account</a></header><main id=main>" +
       body +
-      "</main><footer><nav><a href=/changes>Changes</a><a href=/downloads>Downloads</a><a href=/assistants>For assistants</a><a href=/review-desk>Review desk</a><a href=/certificates>Certificates</a><a href=/governance>Governance</a><a href=/licensing>Licensing</a></nav></footer></body></html>",
+      "</main><footer><nav aria-label=More><a href=/about>About</a><a href=/take-part>Take part</a><a href=/llms.txt>For AI assistants</a><a href=/certificates>Certificates</a><a href=/review-desk>Referees</a><a href=/governance>Governance</a><a href=/licensing>Licensing</a><a href=/downloads>Downloads</a></nav><p>Xeroth AI Limited, company number 15994337</p></footer></body></html>",
     {
       status: code,
       headers: {
