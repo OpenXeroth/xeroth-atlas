@@ -10,7 +10,8 @@ import {stagedAttachment} from "./attachments.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
 import {readMilestonePack} from "./milestone-pack.mjs";
 import {evidenceKinds,missionView} from "./missions.mjs";
-import {all,demand,Failure,first,refuse} from "./record.mjs";
+import {all,canonical,demand,Failure,first,refuse,sha} from "./record.mjs";
+import {requiredProof} from "./proof-admission.mjs";
 import {missionTask} from "./mission-review.mjs";
 import {checkResult} from "./submission-check.mjs";
 import {refereeOutcome,submissionStatuses} from "./submission-history.mjs";
@@ -199,10 +200,10 @@ async function appointedReferee(env,researcher){
   return {id:researcher.id,credit:researcher.credit,role:"contributor",referee:true};
 }
 
-// Work that needs a referee's extra inputs (a rerun receipt, a plan comparison, a source passage) is sealed at the review desk.
+// Contribution-desk task types with their own review inputs are sealed at the browser review desk. Every milestone kind is sealed here.
 const deskOnly=["reading_gap","source_claim","gap","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
-  "scientific_correction","scientific_challenge","error_report","explanation","printed_number","experiment","target_disproof","formal_statement"];
-const sealable=p=>!deskOnly.some(k=>p[k]);
+  "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement"];
+const sealable=p=>!deskOnly.some(k=>p[k]) && (p.milestone || !(p.printed_number || p.experiment));
 
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work.
 async function reviewPack(env,row){
@@ -296,9 +297,14 @@ async function submitReview(env,researcher,args,via){
     Object.assign(form,{review_input_pack:p.proposal_pack_sha256,review_milestone:args.milestone,
       review_prior_source:args.prior_source,review_prior_query:args.prior_query});
   }
+  // The pinned revision fixes Atlas's own rerun and kernel receipt, which the pack showed in full.
   if(step && await tableExists(env,"milestone_calculation_receipts")){
     const r=await first(env,"SELECT digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
     if(r)form.calculation_sha256=r.digest;
+  }
+  if(step && p.proof_review_version===1){
+    const receipt=await requiredProof(env,draft,p);
+    if(receipt)form.proof_replay_sha256=await sha(canonical(receipt));
   }
   const {data}=await assessDraft(env,via.ctx,a,draft,form).catch(e=>{
     // A refusal that names no field of its own is still given a code, never only its status.

@@ -921,7 +921,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(isReferee(a) && JSON.parse(draft.proposal).scientific_challenge ? {challenge_test:checkChallenge(JSON.parse(draft.proposal).scientific_challenge,d)} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).error_report ? {error_test:errorAssessment(JSON.parse(draft.proposal).error_report,d)} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
-    ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
+    ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) && d.source_code_comparison ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
     ...(calculation ? {calculation_sha256:calculation.digest} : {}),
     ...(independence ? {independence} : {}),
     ...(readingTest ? {reading_gap_test:readingTest} : {}),
@@ -1167,7 +1167,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     if(f.printed_number || f.experiment){
       round.calculation_reviews=evidenceReports.map((report,i)=>({
         commitment:i<2?reports[i].commitment:senior.id,
-        comparison:words(report.source_code_comparison,"independent code and original source comparison",2400)
+        comparison:words(report.source_code_comparison || report.reason,"independent code and original source comparison",2400)
       }));
     }
     round.calculation_replay=calculation.receipt;

@@ -479,8 +479,8 @@ async function refereeSession(extra={}){
   }
   return {env,id,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
 }
-const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",reason:"The base case follows by direct substitution and matches the cited source.",
-  inspected:"Opened https://example.org/paper section 2 and compared the quoted step.",check:"Substituted n=1 on both sides and compared them.",observation:"Both sides agree; the step is justified.",models:"Gemini 3 Pro",...change});
+const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",reason:"Opened https://example.org/paper section 2, substituted n=1 on both sides and compared them: both agree and the step is justified.",
+  models:"Gemini 3 Pro",...change});
 const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
 
 test("two appointed referees take the same submission, seal matching verdicts, and the milestone is settled",async()=>{
@@ -697,6 +697,13 @@ test("submit_review refuses a mission proposal's verdict with the specific code 
   assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
+});
+
+test("next_review offers an experiment milestone, which the connector can seal",async()=>{
+  const {env,bea}=await refereeSession();
+  const proposal=JSON.parse(env.db.prepare("SELECT proposal FROM drafts").get().proposal);
+  env.db.prepare("UPDATE drafts SET proposal=?").run(JSON.stringify({...proposal,experiment:{sha256:"e".repeat(64)}}));
+  assert.ok(!(await bea("next_review")).isError);
 });
 
 test("next_review does not offer an assignment submit_review cannot seal",async()=>{
