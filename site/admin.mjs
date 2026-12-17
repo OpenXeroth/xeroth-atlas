@@ -191,6 +191,7 @@ export async function admin(req, env) {
   if (p === "/admin/reviews") return view("Reviews and referees", await reviews(env), p);
   if (p === "/admin/certificates") return view("Certificates, claims and identity checks", await certificates(env), p);
   if (p === "/admin/correspondence") return view("Correspondence", await correspondence(env, q), p);
+  if (p.startsWith("/admin/correspondence/threads/")) return view("Author thread " + decodeURIComponent(p.slice(30)), await authorThread(env, decodeURIComponent(p.slice(30))), "/admin/correspondence");
   if (p === "/admin/agents") return view("Agents", await agents(env), p);
   if (p.startsWith("/admin/agents/")) return view("Agent", await agent(env, p.slice(14)), "/admin/agents");
   if (p === "/admin/findings") return view("Papers and findings", await findings(env, q), p);
@@ -229,12 +230,18 @@ async function overview(env) {
     const checks = await rows(env, have, "submission_checks_v2", "SELECT draft,nonce,status,verdict,due FROM submission_checks_v2 WHERE status<>'completed'");
     const seats = await rows(env, have, "referee_assignments", "SELECT draft,reviewer,assigned_at FROM referee_assignments WHERE body IS NULL");
     const openClaims = await rows(env, have, "certificate_claims", "SELECT id FROM certificate_claims WHERE status NOT IN ('minted','cancelled','expired')");
+    const inbox = await rows(env, have, "author_messages", "SELECT id FROM author_messages WHERE direction='in' AND handled=0");
+    const unmatched = await rows(env, have, "author_messages", "SELECT id FROM author_messages WHERE direction='in' AND kind='unmatched'");
+    const disputed = await rows(env, have, "author_threads", "SELECT ref FROM author_threads WHERE state='disputed'");
     const failures = (runs?.data?.jobs || []).flatMap((j) => (j.executions || []).slice(0, 1).filter((e) => e.failed).map((e) => ({...e, job: j.name})));
     return pairs({
       "Submissions received, not yet decided": a("/admin/submissions?status=received", String(received.length)),
       "Automatic checks not finished": a("/admin/submissions?status=received", String(checks.length)),
       "Referee seats assigned, verdict not yet sealed": a("/admin/reviews", String(seats.length)),
       "Certificate claims not yet minted": a("/admin/certificates", String(openClaims.length)),
+      "Author replies not yet answered by the reply agent": a("/admin/correspondence", String(inbox.length)),
+      "Author threads where the author disputes the finding": disputed.length ? disputed.map((t) => a("/admin/correspondence/threads/" + enc(t.ref), t.ref)).join(", ") : "none",
+      "Emails received that match no thread": a("/admin/correspondence", String(unmatched.length)),
       "Cloud jobs whose latest run failed": failures.length ? failures.map((f) => a("/admin/agents/" + enc(f.job), f.job)).join(", ") : "none",
     });
   }));
@@ -559,20 +566,28 @@ async function correspondence(env, q) {
     items.push({at: r.asked, from: who(map, r.sender), owner: r.sender, to: who(map, r.recipient), about: h(r.report), kind: "Question to an author", body: r.question});
     if (r.reply) items.push({at: r.answered, from: who(map, r.recipient), owner: r.recipient, to: who(map, r.sender), about: h(r.report), kind: "Author's reply", body: r.reply});
   }
+  for (const r of await rows(env, have, "author_messages", "SELECT * FROM author_messages"))
+    items.push({at: r.at, from: h(r.sender), to: h(r.recipients), kind: (r.direction === "in" ? "Email from an author (" : "Email to authors (") + h(r.kind) + (r.direction === "in" && !r.handled ? ", not yet answered" : "") + ")",
+      about: r.thread ? a("/admin/correspondence/threads/" + enc(r.thread), r.subject || r.thread) : h(r.subject) + " (matches no thread)", body: r.body});
   const shown = only ? items.filter((i) => i.owner === only) : items;
   shown.sort((x, y) => stamp(y.at) - stamp(x.at));
   const kinds = [...new Set(items.map((i) => i.kind.replace(/ \(.*/, "")))];
   return "<p>Every message Atlas has sent or received and every written judgement on submitted work, newest first. Items with no recorded time are listed after dated ones. " +
     (only ? "Only items involving " + who(map, only) + ". " + a("/admin/correspondence", "Show all") + "." : "") + "</p><p>Kinds held: " + h(kinds.join(", ") || "none") + ".</p>" +
     '<p class="admin-none">No email had been sent before this log existed; emails are logged from the day this section went live.</p>' +
+    await block("Author threads", async () => {
+      const threads = await rows(env, have, "author_threads", "SELECT * FROM author_threads ORDER BY created DESC");
+      const people = await rows(env, have, "author_recipients", "SELECT thread,email FROM author_recipients");
+      const sup = await rows(env, have, "mail_suppressions", "SELECT * FROM mail_suppressions ORDER BY at DESC");
+      return "<p>One thread per finding emailed to a paper's authors. States: sending, sent (no reply yet), replied (reply waiting for the reply agent), answered, disputed, agreed, stopped (every recipient asked for no email), closed.</p>" +
+        table([["Ref", (t) => a("/admin/correspondence/threads/" + enc(t.ref), t.ref)], ["State", (t) => h(t.state)], ["Paper", (t) => h(t.paper + " " + (t.paper_title || ""))],
+          ["Finding", (t) => h(t.finding)], ["To", (t) => h(people.filter((p) => p.thread === t.ref).map((p) => p.email).join(", "))], ["Started", (t) => when(t.created)], ["Last change", (t) => when(t.updated)]], threads, "No author has been emailed yet.") +
+        "<h3>Addresses that asked for no email</h3>" + table([["Address", (r) => h(r.email)], ["Since", (r) => when(r.at)], ["How", (r) => h(r.reason)], ["Thread", (r) => r.thread ? a("/admin/correspondence/threads/" + enc(r.thread), r.thread) : ""]], sup, "None.");
+    }) +
     table([["When", (r) => when(r.at) || "not recorded"], ["Kind", (r) => h(r.kind)], ["From", (r) => r.from || ""], ["To", (r) => r.to || ""], ["About", (r) => r.about || ""], ["Message", (r) => typeof r.body === "object" ? tree(r.body) : text(r.body)]], shown);
 }
 
-// Every email Atlas sends is recorded here as it is sent.
-export async function logMail(env, sender, recipient, subject, body) {
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_mail(id INTEGER PRIMARY KEY, sent_at TEXT NOT NULL, sender TEXT, recipient TEXT, subject TEXT, body TEXT)").bind().run();
-  await env.DB.prepare("INSERT INTO admin_mail(sent_at,sender,recipient,subject,body) VALUES(?,?,?,?,?)").bind(new Date().toISOString(), sender, recipient, subject, body).run();
-}
+export {logMail} from "./mail.mjs";
 
 // Every tool a researcher's assistant calls through the connector is recorded, so the owner can see what is being worked on
 // before anything is submitted. A failure to record is logged and never stops the researcher's call.
@@ -590,12 +605,29 @@ export async function logConnector(env, researcher, req) {
   }
 }
 
+async function authorThread(env, ref) {
+  const have = await tables(env);
+  insist(have.has("author_threads"), "No author thread exists yet", 404);
+  const t = await first(env, "SELECT * FROM author_threads WHERE ref=?", ref);
+  insist(t, "No such thread", 404);
+  const people = await all(env, "SELECT r.email,r.name,r.source,s.at AS stopped,s.reason FROM author_recipients r LEFT JOIN mail_suppressions s ON s.email=r.email WHERE r.thread=?", ref);
+  const msgs = await all(env, "SELECT * FROM author_messages WHERE thread=? ORDER BY id", ref);
+  const raw = (k) => k ? a("/admin/data/file?bucket=STAGING&key=" + enc(k), "raw message") : "";
+  return pairs({"State": h(t.state), "Note from the reply agent": text(t.note || "none"), "Paper": h(t.paper + " " + (t.paper_title || "")), "Finding": h(t.finding),
+    "Subject": h(t.subject), "Started": when(t.created), "Last change": when(t.updated)}) +
+    "<h2>Recipients</h2>" + table([["Address", (r) => h(r.email)], ["Name", (r) => h(r.name)], ["Where the address came from", (r) => h(r.source)], ["Asked for no email", (r) => r.stopped ? when(r.stopped) + " (" + h(r.reason) + ")" : "no"]], people) +
+    "<h2>Messages</h2>" + (msgs.map((m) => "<section class=admin-section><h3>" + (m.direction === "in" ? "From " : "To ") + h(m.direction === "in" ? m.sender : m.recipients) + " · " + when(m.at) + " · " + h(m.kind) +
+      (m.written_by ? " · written by " + h(m.written_by) : "") + (m.direction === "in" ? (m.handled ? " · handled" : " · not yet answered") : "") + " " + raw(m.raw_key) + "</h3><p>" + h(m.subject) + "</p>" + text(m.body, true) + "</section>").join("") || "<p>None.</p>") +
+    "<h2>The finding as emailed</h2>" + tree(json(t.finding_json)) + "<h2>Checks made before sending</h2>" + tree(json(t.preparation));
+}
+
 // ---------- agents (from the feed) ----------
 
 const AGENTS = {
   "paper-reader": "Reads papers on xen1 with Claude: records each claim with a word-for-word quotation, referees those claims, answers the paper's questions and reruns its calculations.",
   "atlas-hosted-scout": "Searches Atlas's records for open problems and designs missions with milestones, including a fixed Lean statement for proof milestones.",
   "atlas-mission-taker": "Works open milestones with Gemini and submits the work to the submission desk.",
+  "atlas-author-mail": "Chooses machine-checked errors to email to their papers' authors, checks the paper is on its latest arXiv version and that the error is not already reported, takes author addresses from the paper's LaTeX, and answers authors' replies with Gemini.",
   "atlas-milestones": "The milestone checker: reruns submitted calculations and Lean proofs in isolation and records the result for the referees.",
   "atlas-milestones-preview": "The milestone checker pointed at the preview site.",
   "atlas-merlin": "Decides which paper errors and discoveries found in Atlas's records are real, and admits them.",
