@@ -1,4 +1,4 @@
-import {logMail} from "./admin.mjs";
+import {sendMail} from "./mail.mjs";
 import territoryPolicy from "./certificate-territory-policy.json" with {type:"json"};
 import { screenName, screenWallet } from "./finance/screening.mjs";
 import { canonical, first, insist, sql } from "./record.mjs";
@@ -69,13 +69,8 @@ export async function notifyOperator(env,row,result,send=sendEmail) {
 }
 
 async function sendEmail(env,subject,body) {
-  const to=env.CERTIFICATE_OPERATOR_EMAIL,from=env.CERTIFICATE_EMAIL_FROM;
-  if(!env.CLAIM_EMAIL || !to || !from) throw Error("Operator email is not configured");
-  const {EmailMessage}=await import("cloudflare:email");
-  const raw=["From: "+from,"To: "+to,"Subject: "+subject,"Message-ID: <"+crypto.randomUUID()+"@"+from.split("@")[1]+">",
-    "Date: "+new Date().toUTCString(),"MIME-Version: 1.0","Content-Type: text/plain; charset=utf-8","",body].join("\r\n");
-  await env.CLAIM_EMAIL.send(new EmailMessage(from,to,raw));
-  await logMail(env,from,to,subject,body);
+  insist(env.CERTIFICATE_OPERATOR_EMAIL,"Operator email is not configured",503);
+  await sendMail(env,{to:env.CERTIFICATE_OPERATOR_EMAIL,subject,text:body});
 }
 
 export async function recheckClaim(env,id,{send}={}) {
