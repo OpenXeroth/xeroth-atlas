@@ -34,7 +34,8 @@ def identity(endpoint):
 
 def verify(root, head):
     manifest = json.loads(gzip.decompress(read(PREFIX + head["snapshot"] + ".gz")))
-    titles = {g["paper_version"]: g["bibliographic_title"] for g in manifest["groups"] if g.get("bibliographic_title")}
+    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in ("authors", "published", "category") if g.get(k)}}
+              for g in manifest["groups"] if g.get("bibliographic_title")}
     hashes = set()
 
     def store(obj):

@@ -28,9 +28,8 @@ import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
-import { cloud } from "./cloud-collections.mjs";
 import { findTasks } from "./work.mjs";
-import { corpus, studies } from "./aether.mjs";
+import { corpus } from "./aether.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -110,10 +109,6 @@ export async function mcp(req, env, researcher, via) {
   };
   reads.search_collections = reads.search_aether;
   reads.read_collection = reads.read_aether_collection;
-  reads.search_cloud_sources = [
-    { q, group: q, after: q, snapshot: q },
-    "cloud-collections",
-  ];
   reads.find_investigations = [{ q, ...cataloguePage }, "investigations"];
   reads.find_missions = [{ q, disposition: q, ...cataloguePage }, "missions"];
   reads.get_mission = [{ id }, "missions/:id"];
@@ -136,17 +131,6 @@ export async function mcp(req, env, researcher, via) {
           findTasks(new URLSearchParams()).find((t) => t.id === args.id);
         if (task)
           return { content: [{ type: "text", text: JSON.stringify(task) }] };
-        if (path === "cloud-collections")
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(
-                  await cloud(env, new URLSearchParams(args)),
-                ),
-              },
-            ],
-          };
         if (path.startsWith("missions")) {
           let value;
           if (path === "missions") {
@@ -204,8 +188,6 @@ export async function mcp(req, env, researcher, via) {
             value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
           }
         }
-        if (name === "find_investigations" && !args.after)
-          value = {...value,research_studies:await studies(env,new URLSearchParams({q:args.q||""}))};
         if (name === "find_work")
           value = {...value,tasks:args.after ? [] : findTasks(new URLSearchParams(args))};
         return {
