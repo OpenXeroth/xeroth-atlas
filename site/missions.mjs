@@ -1,8 +1,8 @@
-import {calculationInterface,interfaceText} from "./calculation-replay.mjs";
-import {milestoneCompletion} from "./milestone-dependencies.mjs";
-import {proposedProofPlan} from "./proof-plan.mjs";
-import {missionProposalPack} from "./mission-proposal-pack.mjs";
-import {sourceFidelity} from "./worked-instance.mjs";
+import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
+import { milestoneCompletion } from "./milestone-dependencies.mjs";
+import { proposedProofPlan } from "./proof-plan.mjs";
+import { missionProposalPack } from "./mission-proposal-pack.mjs";
+import { sourceFidelity } from "./worked-instance.mjs";
 import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
 // Atlas missions. A mission is a published research question (record kind
 // "question") with milestones. Anyone signed in can propose one; the proposal
@@ -11,35 +11,10 @@ import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
 // the mission on and submit evidence against its milestones through the
 // ordinary contribution desk; each accepted submission is a published
 // investigation that names the milestone it addresses.
-import {
-  all,
-  canonical,
-  edge,
-  external,
-  first,
-  insist,
-  demand,
-  make,
-  now,
-  pin,
-  sha,
-  sql,
-  words,
-} from "./record.mjs";
+import { all, edge, external, first, insist, demand, make, now, pin, sha, sql, words } from "./record.mjs";
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord } from "./aether.mjs";
-import {
-  esc,
-  url,
-  link,
-  entry,
-  page,
-  heading,
-  field,
-  hidden,
-  form,
-  richText,
-} from "./views.mjs";
+import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
 
 export const evidenceKinds = {
   lean_proof: "Lean proof checked by the Lean kernel",

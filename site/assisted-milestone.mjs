@@ -1,5 +1,5 @@
-import {demand,first,insist,sql} from "./record.mjs";
-import {form,heading,hidden,link,page,esc} from "./views.mjs";
+import { demand } from "./record.mjs";
+import { page } from "./views.mjs";
 
 export const licenceConsent="I authorize my assistant to submit milestone research under my name and to confirm on my behalf that I may share the submitted prose under CC BY 4.0 and code and proofs under Apache-2.0. I can withdraw it by revoking the assistant on my account page.";
 // The limits every milestone submission field is held to. The task text shows these and the desk enforces them.

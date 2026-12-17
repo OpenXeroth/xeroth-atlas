@@ -1,5 +1,5 @@
-import {first,insist,demand} from "./record.mjs";
-import {milestonesOf} from "./missions.mjs";
+import { first, demand } from "./record.mjs";
+import { milestonesOf } from "./missions.mjs";
 
 // The one rule for "this milestone is complete": a completion of this exact mission revision, in the public
 // archive, that the referees accepted (a review decision with referee_round.verdict = accept).

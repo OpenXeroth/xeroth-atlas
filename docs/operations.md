@@ -80,7 +80,7 @@ For recovery, keep the current writer and its pending work intact. Reconstruct t
 
 The historical register at `/proof-returns` preserves the last direct Prove2Me observation on 4 December 2026. Its 1,415 targets cover 140 public missions. Each target page also resolves its UUID, Lean name and full Mathlib revision against the currently indexed Formalpedia export on Atlas. Two historical targets were absent from the 4 December export and retain their original dated outcomes.
 
-The upstream proof collector and its schedule have been retired. To verify all 1,415 archived rows, run `python3 scripts/sync_proof_returns.py`. A previously downloaded file can be checked offline with `--file`. The GCP workflow `atlas-case-refresh` runs the Formalpedia name index job; its source is [refresh_formal_index.yaml](../scripts/refresh_formal_index.yaml). It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
+The upstream proof collector and its schedule have been retired. To verify all 1,415 archived rows, run `python3 scripts/sync_proof_returns.py`. A previously downloaded file can be checked offline with `--file`. The GCP workflow `atlas-formal-index` runs the Formalpedia name index job; its source is [refresh_formal_index.yaml](../scripts/refresh_formal_index.yaml). It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
 
 ## Research collections
 
