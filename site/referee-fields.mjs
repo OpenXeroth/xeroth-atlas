@@ -16,7 +16,6 @@ const table = {
   "Representation learning theory": "Machine learning theory",
   "Reinforcement learning theory": "Machine learning theory",
   "Computer vision and open-set recognition": "Machine learning theory",
-  "Papers": "Machine learning theory",
 
   "Astronomical instrumentation and high-contrast imaging": "Signals, optics and imaging",
   "Astronomical interferometry": "Signals, optics and imaging",
