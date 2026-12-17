@@ -215,11 +215,8 @@ async function site(req, env, ctx) {
       (r) =>
         r.action === "redirect_exact_bytes" && new URL(r.path).pathname === p,
     );
-    insist(
-      exact && ["GET", "HEAD"].includes(req.method),
-      "Unknown legacy resource",
-      404,
-    );
+    // The old Aether hostname now only forwards: a known file goes to its archived copy, anything else to Atlas.
+    if (!exact || !["GET", "HEAD"].includes(req.method)) return Response.redirect("https://atlas.xeroth.ai/", 301);
     const target = new URL(exact.destination);
     target.search = u.search;
     return Response.redirect(target.href, 308);
