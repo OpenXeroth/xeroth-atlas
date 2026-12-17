@@ -66,7 +66,8 @@ def build(snapshot,upload):
         for env in manifest["environments"]:
             tag=env["dir"]
             objects=tree(envs[tag]["sha"])
-            shards=sorted(n for n in objects if re.fullmatch(r"index-[0-9]{3,}\.jsonl",n))
+            # Ordered by number: index-1000 follows index-999, not index-100.
+            shards=sorted((n for n in objects if re.fullmatch(r"index-[0-9]{3,}\.jsonl",n)),key=lambda n:int(n[6:-6]))
             counts=[0,0,0]
             for ordinal,name in enumerate(shards):
                 if int(name[6:-6])!=ordinal: raise ValueError("Missing index shard")
