@@ -693,7 +693,7 @@ export async function missionList(env, results) {
 const basisLabel = (b) =>
   ({
     self: "self-reviewed by the submitter",
-    operator: "checked by an operator or the same model family",
+    operator: "checked by an operator",
     second_model: "checked by a second model",
     independent_person: "checked by an independent person",
     unknown: "review basis unknown",
