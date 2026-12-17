@@ -191,6 +191,14 @@ export async function admin(req, env) {
   if (p === "/admin/reviews") return view("Reviews and referees", await reviews(env), p);
   if (p === "/admin/certificates") return view("Certificates, claims and identity checks", await certificates(env), p);
   if (p === "/admin/correspondence") return view("Correspondence", await correspondence(env, q), p);
+  const closing = /^\/admin\/correspondence\/threads\/([^/]+)\/close$/.exec(p);
+  if (closing) {
+    insist(req.method === "POST" && req.headers.get("origin") === u.origin, "Close a thread from its page", 405);
+    const ref = decodeURIComponent(closing[1]);
+    await env.DB.prepare("UPDATE author_threads SET state='closed',note=?,updated=? WHERE ref=? AND state NOT IN ('closed','stopped')")
+      .bind("Closed by the owner", new Date().toISOString(), ref).run();
+    return Response.redirect(u.origin + "/admin/correspondence/threads/" + encodeURIComponent(ref), 303);
+  }
   if (p.startsWith("/admin/correspondence/threads/")) return view("Author thread " + decodeURIComponent(p.slice(30)), await authorThread(env, decodeURIComponent(p.slice(30))), "/admin/correspondence");
   if (p === "/admin/agents") return view("Agents", await agents(env), p);
   if (p.startsWith("/admin/agents/")) return view("Agent", await agent(env, p.slice(14)), "/admin/agents");
@@ -615,6 +623,7 @@ async function authorThread(env, ref) {
   const raw = (k) => k ? a("/admin/data/file?bucket=STAGING&key=" + enc(k), "raw message") : "";
   return pairs({"State": h(t.state), "Note from the reply agent": text(t.note || "none"), "Paper": h(t.paper + " " + (t.paper_title || "")), "Finding": h(t.finding),
     "Subject": h(t.subject), "Started": when(t.created), "Last change": when(t.updated)}) +
+    (["closed", "stopped"].includes(t.state) ? "" : "<form method=post action=\"/admin/correspondence/threads/" + enc(ref) + "/close\"><button>Close this thread</button></form><p>Closing stops Atlas from writing to this thread again; replies that arrive are still stored.</p>") +
     "<h2>Recipients</h2>" + table([["Address", (r) => h(r.email)], ["Name", (r) => h(r.name)], ["Where the address came from", (r) => h(r.source)], ["Asked for no email", (r) => r.stopped ? when(r.stopped) + " (" + h(r.reason) + ")" : "no"]], people) +
     "<h2>Messages</h2>" + (msgs.map((m) => "<section class=admin-section><h3>" + (m.direction === "in" ? "From " : "To ") + h(m.direction === "in" ? m.sender : m.recipients) + " · " + when(m.at) + " · " + h(m.kind) +
       (m.written_by ? " · written by " + h(m.written_by) : "") + (m.direction === "in" ? (m.handled ? " · handled" : " · not yet answered") : "") + " " + raw(m.raw_key) + "</h3><p>" + h(m.subject) + "</p>" + text(m.body, true) + "</section>").join("") || "<p>None.</p>") +
