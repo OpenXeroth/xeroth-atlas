@@ -56,8 +56,7 @@ import { sourceSnapshot, proofSource, sourceAvailable, sourcePath } from "./proo
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
-import { cloud, cloudPage, storeCloud } from "./cloud-collections.mjs";
-import { historicalDesk, caseService } from "./historical-desk.mjs";
+import { caseService } from "./historical-desk.mjs";
 import {
   workRoute,
   findTasks,
@@ -72,8 +71,6 @@ import {
   corpusPage,
   collectionLinks,
   coverage,
-  studies,
-  studiesList,
 } from "./aether.mjs";
 import {
   proofReturns,
@@ -319,9 +316,6 @@ async function site(req, env, ctx) {
       }),
     );
   }
-  if (p === "/history" || p.startsWith("/history/"))
-    return historicalDesk(req, env);
-  if (p === "/internal/cloud-collections") return storeCloud(req, env);
   if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
@@ -887,10 +881,6 @@ async function site(req, env, ctx) {
   if (p === "/api/v1/library/current") return json(await currentFormalSearch(env,sp));
   if (p === "/api/v1/library/live") return json(await latestTheorems(env, sp));
   if (p === "/api/v1/library") return json(await librarySearch(env, sp));
-  if (p === "/cloud-collections" || p === "/api/v1/cloud-collections") {
-    const d = await cloud(env, sp);
-    return p.startsWith("/api/") ? json(d) : cloudPage(d, sp);
-  }
   if (p === "/api/v1/records") {
     const [records, research] = await Promise.all([
       query(env, "records", sp),
@@ -905,11 +895,6 @@ async function site(req, env, ctx) {
     };
     return json({ ...records, collections, aether: collections });
   }
-  if (p === "/api/v1/investigations")
-    return json({
-      ...(await query(env, "investigations", sp)),
-      research_studies: await studies(env, sp),
-    });
   if (p === "/api/v1/questions") {
     const gaps = await corpus(
       env,
@@ -948,8 +933,6 @@ async function site(req, env, ctx) {
         "<p>" +
         link("/missions", "Missions") +
         " · " +
-        link("/investigations", "Published investigations") +
-        " · " +
         link("/contribute?record=new", "Start an investigation") +
         "</p>" +
         "<h2>" +
@@ -965,7 +948,7 @@ async function site(req, env, ctx) {
   }
   if (
     p === "/explore" ||
-    ["/proofs", "/investigations"].includes(p) ||
+    p === "/proofs" ||
     p.startsWith("/fields/")
   ) {
     const title = p.startsWith("/fields/")
@@ -1001,18 +984,6 @@ async function site(req, env, ctx) {
     return page(
       title,
       heading(title) +
-        (p === "/investigations"
-          ? "<p>" +
-            link(
-              "/collections/work-research?record=research%2FINDEX.md",
-              "Experiment index",
-            ) +
-            " · " +
-            link("/contribute?record=new", "Start a new investigation") +
-            "</p>" +
-            studiesList(await studies(env, sp)) +
-            "<h2>Published through the contribution desk</h2>"
-          : "") +
         (aether?.available
           ? "<h2>" +
             link(
@@ -1309,13 +1280,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Contribute",
-        login(env,sp.get("record") || "", "/account/passkeys?"+new URLSearchParams(sp)) +
-          "<p>" +
-          link(
-            "/history/review-desk",
-            "Sign in to an earlier case or submission",
-          ) +
-          "</p>",
+        login(env,sp.get("record") || "", "/account/passkeys?"+new URLSearchParams(sp)),
       );
     const edit = sp.get("revise")
       ? await first(
@@ -1637,9 +1602,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Review desk",
-        login(env) +
-          "<h2>Existing cases and correspondence</h2><p>Use your existing case desk key to open an earlier review, receipt or author reply.</p>" +
-          link("/history/review-desk", "Open the case review desk"),
+        login(env),
       );
     if (a.role === "contributor" && !a.referee) return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify as a referee") + "</p>");
     const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
@@ -1869,8 +1832,6 @@ async function site(req, env, ctx) {
               ) +
               " · " +
               link("/api/v1/collections", "Browse the collections API") +
-              " · " +
-              link("/cloud-collections", "Cloud evidence inventory") +
               "</p><p>Restore the publications, research collections and current theorem observations together.</p>" +
               pre("python scripts/verify_archive.py --directory atlas-recovery")
             : "") +
