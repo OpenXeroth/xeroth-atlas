@@ -60,8 +60,7 @@ export async function submitBlindReading(env,a,form){
  const independence=independentReview(JSON.parse(b.proposal),form);
  const report={declaration_sha256:b.declaration_sha,reading:words(form.reading,"plain-English reading",2400),
   assumptions:words(form.assumptions,"domains and assumptions",2400),conclusion:words(form.conclusion,"conclusion",2400),
-  limits:words(form.limits,"limits",2400),basis:independence.basis,models:independence.reviewer_models,
-  disclosure:words(form.disclosure,"assistance disclosure",800)};
+  limits:words(form.limits,"limits",2400),basis:independence.basis,models:independence.reviewer_models};
  const body=canonical(report),digest=await sha(body);
  await sql(env,`UPDATE OR IGNORE blind_contributor_readings AS b SET submitted=?,report=?,digest=? WHERE token=? AND reader=? AND returned IS NULL AND report IS NULL
   AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=b.draft AND ${active})

@@ -485,7 +485,7 @@ async function refereeSession(extra={}){
   }
   return {env,id,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
 }
-const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",disclosure:"Claude read the pack and checked the evidence for the referee.",reason:"The base case follows by direct substitution and matches the cited source.",
+const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",reason:"The base case follows by direct substitution and matches the cited source.",
   inspected:"Opened https://example.org/paper section 2 and compared the quoted step.",check:"Substituted n=1 on both sides and compared them.",observation:"Both sides agree; the step is justified.",models:"Gemini 3 Pro",...change});
 const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
 
@@ -519,15 +519,14 @@ test("two appointed referees take the same submission, seal matching verdicts, a
   assert.deepEqual((await dee("next_review")).structuredContent,{code:"referee_qualification_required",field:"referee",limit:null},"a researcher who is not a referee is refused");
 });
 
-test("a verdict from a model in the author's family is sealed, and a model-assisted verdict must name its models",async()=>{
+test("a verdict from a model in the author's family is sealed with the models named",async()=>{
   const {env,id,bea}=await refereeSession();
   const pack=pinOf((await bea("next_review")).content[0].text);
   // The author declared Claude Sonnet 5.5.
-  assert.equal((await bea("submit_review",verdict(pack,{models:""}))).structuredContent.code,"reviewer_models_required");
-  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
   const sealed=await bea("submit_review",verdict(pack,{models:"claude-opus-5-5"}));
   assert.ok(!sealed.isError,JSON.stringify(sealed));
-  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,1);
+  const body=JSON.parse(env.db.prepare("SELECT body FROM referee_assignments WHERE draft=? AND commitment IS NOT NULL").get(id).body);
+  assert.deepEqual([body.basis,body.independence.reviewer_models],["second_model",["claude-opus-5-5"]]);
 });
 
 test("submit_review refuses a stranger, a stale revision and an over-long reason with a code, field and limit",async()=>{
@@ -537,7 +536,6 @@ test("submit_review refuses a stranger, a stale revision and an over-long reason
   assert.deepEqual((await bea("submit_review",verdict(pack,{reason:"r".repeat(3001)}))).structuredContent,{code:"reason_too_long",field:"reason",limit:3000});
   assert.equal((await bea("submit_review",verdict(pack,{revision:"0".repeat(64)}))).structuredContent.code,"not_assigned");
   assert.equal((await bea("submit_review",verdict(pack,{verdict:"maybe"}))).structuredContent.code,"verdict_invalid");
-  assert.deepEqual((await bea("submit_review",verdict(pack,{disclosure:""}))).structuredContent,{code:"disclosure_required",field:"disclosure",limit:1500});
   assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
 });
 

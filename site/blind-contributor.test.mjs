@@ -21,7 +21,7 @@ test("the contributor sees only an anonymous statement and cannot amend a transl
  assert.deepEqual(Object.keys(a).sort(),["declaration","declaration_sha","token"]);
  assert.deepEqual((await drawBlindWork(env,reader)).assignment,a);
  const form={token:a.token,unseen:"yes",licence:"yes",declaration_sha:hash,basis:"second_model",reviewer_models:"GPT-6",independence:"yes",
-  disclosure:"Test disclosure",reading:"Every integer is divisible by six.",assumptions:"The input is an integer.",conclusion:"Its remainder is zero.",limits:"There is no restriction on the input."};
+  reading:"Every integer is divisible by six.",assumptions:"The input is an integer.",conclusion:"Its remainder is zero.",limits:"There is no restriction on the input."};
  await assert.rejects(submitBlindReading(env,actor("author"),form),/unavailable/);
  const result=await submitBlindReading(env,reader,form);
  assert.deepEqual(await submitBlindReading(env,reader,form),result);

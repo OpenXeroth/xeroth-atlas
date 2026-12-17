@@ -26,7 +26,7 @@ export async function technicalReturn(env,draft,decision){
   if (decision==="revision requested") {
     const invalid=await all(env,`SELECT commitment FROM referee_assignments WHERE draft=? AND revision=?
       AND commitment IS NOT NULL AND NOT (
-        (json_extract(body,'$.basis')='independent_person' AND COALESCE(length(json_extract(body,'$.disclosure')),0)>0)
+        json_extract(body,'$.basis')='independent_person'
         OR (json_extract(body,'$.basis')='second_model' AND COALESCE(json_array_length(body,'$.independence.reviewer_models'),0)>0))
       ORDER BY seat`,draft.id,draft.nonce);
     if(invalid.length) return {reason:"A sealed report lacks the evidence required for independent review",

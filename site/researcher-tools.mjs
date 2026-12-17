@@ -192,7 +192,7 @@ export const reviewInstructions=[
   "3. Open the sources you rely on. Do not rely on a source you did not open.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
   "5. Decide: accept only if the work meets the completion test and every claim holds; otherwise reject.",
-  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, and the models you actually used, one per line (none if you used no model). For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
   "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -265,13 +265,12 @@ async function nextReview(env,researcher,id){
   return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+await reviewPack(env,row);
 }
 
-const limits={reason:3000,inspected:3000,check:3000,observation:3000,disclosure:1500};
+const limits={reason:3000,inspected:3000,check:3000,observation:3000};
 async function submitReview(env,researcher,args,via){
   const a=await appointedReferee(env,researcher);
   demand(typeof args.id==="string" && args.id,"submission_required","id",null);
   demand(hex64.test(args.revision||""),"revision_invalid","revision",64);
   demand(["accept","reject"].includes(args.verdict),"verdict_invalid","verdict",null);
-  demand(typeof args.disclosure==="string" && args.disclosure.trim(),"disclosure_required","disclosure",limits.disclosure);
   for(const [field,max] of Object.entries(limits))if(args[field]!=null)demand(typeof args[field]==="string" && args[field].length<=max,field+"_too_long",field,max);
   await prepareRounds(env);
   const key=[args.id,args.revision,a.id];
@@ -292,8 +291,7 @@ async function submitReview(env,researcher,args,via){
     demand(typeof args.check==="string" && args.check.trim(),"check_required","check",limits.check);
     demand(typeof args.observation==="string" && args.observation.trim(),"observation_required","observation",limits.observation);
   }
-  const form={proposal_sha:draft.nonce,verdict:args.verdict,basis:"second_model",independence:"yes",
-    disclosure:args.disclosure,
+  const form={proposal_sha:draft.nonce,verdict:args.verdict,
     reviewer_models:args.models,reason:args.reason,inspected:args.inspected,
     ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id,review_independent_check:args.check,review_observation:args.observation}:{})};
   const sentPack=()=>demand(hex64.test(args.pack_sha256||""),"pack_sha256_required","pack_sha256",64);
@@ -349,9 +347,9 @@ export function researcherTools(server,env,researcher,via){
     }));
   server.registerTool("next_review",{description:"For an appointed referee: your open assignments (id, title, kind), then the oldest one with its whole review pack as plain text. Send an id to open a different assignment instead, for example when one cannot be sealed. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{id:z.string().optional()},annotations:readOnly},
     guarded(async({id})=>text(await nextReview(env,researcher,id))));
-  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line, or none. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),inspected:z.string().optional(),
-      check:z.string().optional(),observation:z.string().optional(),milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
+      check:z.string().optional(),observation:z.string().optional(),milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
   // Some assistants, such as the Codex command line, cannot invoke prompts, so each prompt is also a tool with the same text.
   for(const [name,description,instructions] of [
