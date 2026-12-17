@@ -932,7 +932,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(comparison ? {readback_comparison:comparison} : {}),
     disclosure,
     reason: words(d.reason, "assessment"),
-    inspected: words(d.inspected, "evidence inspected"),
+    inspected: d.inspected ? words(d.inspected, "evidence inspected") : null,
     basis,
     credit: a.credit,
   });
@@ -1408,10 +1408,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       reviewer: { name: reviewed.credit, role: "reviewer" },
       ...(round ? {referee_round: round} : {}),
       basis: reviewed.basis,
-      inspected: [
-        reviewed.inspected,
-        ...(reviewed.disclosure ? [reviewed.disclosure] : []),
-      ],
+      inspected: [reviewed.inspected, reviewed.disclosure].filter(Boolean),
       conclusion: reviewed.reason,
       reasons: reason,
     },

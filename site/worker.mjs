@@ -181,9 +181,7 @@ function missionAssessmentFields(p) {
     (proposal ? select("review_milestone","Milestone checked",p.milestones.map(m=>[m.id,m.title+" — "+m.done_when]))+
       select("review_prior_source","Prior-work source checked",search.sources.map(s=>[s,s]))+
       select("review_prior_query","Search query checked",search.queries.map(q=>[q,q])) :
-      hidden("review_milestone",p.milestone.id)+"<p>"+esc(p.milestone.pack.body.completion_test)+"</p>")+
-    field("review_independent_check","Describe your independent test of the milestone criterion",true)+
-    field("review_observation","What did you observe, and how does it affect your verdict?",true);
+      hidden("review_milestone",p.milestone.id)+"<p>"+esc(p.milestone.pack.body.completion_test)+"</p>");
 }
 const json = (v, status = 200, extra = {}) =>
   Response.json(v, {
@@ -1771,8 +1769,8 @@ async function site(req, env, ctx) {
                           ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
                         : "") +
                       (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
-                      field("reason", "Assessment", true) +
-                      field("inspected", "Evidence inspected", true) +
+                      field("reason", isReferee(a) ? "What you checked, what you found and why" : "Assessment", true) +
+                      (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
                       (isReferee(a) ?
                         field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) :
                         '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>') ,

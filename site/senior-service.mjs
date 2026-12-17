@@ -15,7 +15,7 @@ export async function seniorCreditStatements(env,draft,reviewer,seal){
   return accrueService(env,seniorStore,draft,reviewer,source,seal,key,draft.nonce);
 }
 const check=(src,body)=>insist(src.ordinary_assessments.length===2 && new Set(src.ordinary_assessments).size===2 &&
-  src.ordinary_assessments.every(hex) && ["accept","reject"].includes(body.verdict) && body.reason?.trim() && body.inspected?.trim(),
+  src.ordinary_assessments.every(hex) && ["accept","reject"].includes(body.verdict) && body.reason?.trim(),
   "The senior receipt requires two prior seals and a reasoned independent decision",503);
 export const publishSeniorCredits=(env,draft=null)=>publishServiceCredits(env,seniorStore,draft,check,async(row,assessment,src)=>{
   const service={...src,assessment:row.commitment,task_type:27,submitted_at:row.granted_at,pack_sha256:(await seniorReviewPack()).sha256};

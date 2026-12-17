@@ -51,7 +51,7 @@ export async function questionReview(
     "Unsupported question disposition",
   );
   const reason = words(fields.reason, "reason for the question disposition");
-  const inspected = words(fields.inspected, "evidence inspected");
+  const inspected = fields.inspected ? words(fields.inspected, "evidence inspected") : null;
   const h = await sha("question-review:" + question.revision);
   const id =
     "urn:xeroth-atlas:review_decision:" +
@@ -116,7 +116,7 @@ export async function questionReview(
     ...(round ? {referee_round: round} : {}),
     reviewer: { name: actor.credit, role: "editor" },
     basis: fields.basis || "operator",
-    inspected: [inspected],
+    inspected: inspected ? [inspected] : [],
     conclusion: fields.disposition,
     reasons: reason,
   });
