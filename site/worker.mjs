@@ -55,35 +55,14 @@ import { sourceSnapshot, proofSource, sourceAvailable, sourcePath } from "./proo
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
-import { caseService } from "./historical-desk.mjs";
-import {
-  workRoute,
-  findTasks,
-  legacyCatalogue,
-  saveWorkHistory,
-  importTaskReturn,
-  catalogueEntry,
-} from "./work.mjs";
-import {
-  syncCorpus,
-  corpus,
-  corpusPage,
-  collectionLinks,
-  coverage,
-} from "./aether.mjs";
-import {
-  proofReturns,
-  returnPage,
-  returnList,
-} from "./proof-returns.mjs";
+import { syncCorpus, corpus, corpusPage, coverage } from "./aether.mjs";
+import { proofReturns, returnPage } from "./proof-returns.mjs";
 import { formalTarget } from "./library.mjs";
 import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
 import { admin, ownerLink, receiveFeed } from "./admin.mjs";
 import { authorMailRoute, receiveMail, stopRoute } from "./author-mail.mjs";
-import { caseOperation } from "./case-store.mjs";
-export { AtlasCases } from "./case-store.mjs";
 export { AtlasWriter } from "./native-store.mjs";
 import returnSchema from "../schemas/contribution-return.json";
 import legacy from "../examples/legacy-routes.json";
@@ -99,7 +78,7 @@ import { catalogueReturn } from "./current-formal-index.mjs";
 import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import {recoveryPage} from "./researcher-recovery.mjs";
-import {accountEmail,emailLinks} from "./account-email.mjs";
+import { accountEmail } from "./account-email.mjs";
 import {passkeys} from "./passkeys.mjs";
 import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
@@ -117,16 +96,7 @@ import {
   milestonesOf,
   evidenceKinds,
 } from "./missions.mjs";
-import {
-  Failure,
-  all,
-  first,
-  insist,
-  fields,
-  markdown,
-  hex,
-  sha,
-} from "./record.mjs";
+import { Failure, all, first, insist, fields, markdown, sha } from "./record.mjs";
 import {
   esc,
   url,
@@ -210,9 +180,8 @@ const choices = (values, selected = "") =>
     )
     .join("");
 const login = (env, _record = "", passkeyUrl = "/account/passkeys") =>
-  heading("Your Atlas account") + "<p>" + link(passkeyUrl,"Sign in with your passkey") + "</p>" +
-  (emailLinks(env) ? "<p>New to Atlas? " + link("/account/email","Create an account with your email address") + ". Atlas emails you a link, then your device creates a passkey.</p>"
-    : env.ATLAS_RESEARCH_INVITES ? "<p>" + link("/account/invite","Accept a researcher invitation") + "</p>" : "<p>New accounts are not open on this installation.</p>");
+  heading("Sign in to Atlas") + "<p>" + link(passkeyUrl,"Sign in with your passkey") + "</p>" +
+  "<p>New to Atlas? " + link("/account/email","Create an account with your email address") + ". Atlas emails you a link, and your device then creates a passkey for signing in.</p>";
 const archivePath =
   /^(certificates\/sha256\/[a-f0-9]{64}\.json|channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
 async function archive(req, env, key) {
@@ -255,7 +224,12 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
-  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports" || p === "/api/v1/checks/lean/references")) return leanReceipts(req);
+  // Pages from before the public site was rebuilt send readers to the page that now does their job.
+  const moved = { "/explore": "/papers", "/proofs": "/papers", "/proof-returns": "/papers", "/library": "/papers", "/changes": "/papers",
+    "/downloads": "/papers", "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions", "/checks/lean": "/missions" };
+  const movedTo = moved[p] || (/^\/(fields|proof-returns|datasets|proofs|investigations)\//.test(p) ? "/papers" : /^\/(work|source-checks)\//.test(p) ? "/missions" : null);
+  if (movedTo && ["GET", "HEAD"].includes(req.method)) return Response.redirect(u.origin + movedTo, 301);
+  if (p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports" || p === "/api/v1/checks/lean/references")) return leanReceipts(req);
   if (p === "/checks/reported-test" || p === "/api/v1/checks/reported-test") return reportedTestPage(req);
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
@@ -287,26 +261,7 @@ async function site(req, env, ctx) {
     await requireGoogleJob(req,env["CERTIFICATE_"+role.toUpperCase()+"_SUBJECT"],origin+"/internal/certificate-ledger/"+role);
     return json(await ledgerOperation(bindings(env),role,action,await req.json()));
   }
-  if (p.startsWith("/internal/proof-return/")) {
-    insist(
-      !env.PREVIEW_KEY && env.CASE_DESK,
-      "Case publisher unavailable",
-      503,
-    );
-    return env.CASE_DESK.fetch(
-      new Request("https://aether.xeroth.ai" + p, req),
-    );
-  }
-  if (/^\/history\/api\/(catalogue|work(?:\/[a-z0-9-]+\/reviews)?)$/.test(p)) {
-    insist(["GET", "HEAD"].includes(req.method), "Read-only case index", 405);
-    return caseService(env).fetch(
-      new Request("https://aether.xeroth.ai" + p.slice(8) + u.search, {
-        method: req.method,
-      }),
-    );
-  }
   if (p === "/internal/screening/ofac") return receiveOfac(req, env);
-  if (p === "/internal/work-history") return saveWorkHistory(req, env);
   if (p.startsWith("/internal/aether/"))
     return syncCorpus(req, env, p.slice("/internal/aether/".length));
   if (p === "/internal/proof-returns") return Response.json(
@@ -315,10 +270,6 @@ async function site(req, env, ctx) {
   );
   if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
   if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
-  if (p.startsWith("/internal/native/cases-"))
-    return json(
-      await caseOperation(req, env, p.slice("/internal/native/cases-".length)),
-    );
   if (p.startsWith("/internal/native/"))
     return json(await manage(req, env, p.slice("/internal/native/".length)));
   if (env.NATIVE_STATE === "frozen" && req.method === "POST" && p !== "/mcp")
@@ -382,15 +333,6 @@ async function site(req, env, ctx) {
   if(p==="/api/v1/task-packs/error-report" && ["GET","HEAD"].includes(req.method))return Response.json(await errorReportPack());
   if(p==="/api/v1/task-packs/senior-review" && ["GET","HEAD"].includes(req.method))return Response.json(await seniorReviewPack());
   if(p==="/api/v1/task-packs/prior-work" && ["GET","HEAD"].includes(req.method))return json(await priorWorkPack());
-  if(p==="/prior-work" && ["GET","HEAD"].includes(req.method)){
-    const r=sp.get("q") ? await priorWorkSearch(env,sp) : null;
-    return page("Prior-work search",heading("Search the Atlas register")+
-      '<form method="get"><label>Words in the title or record body<input required maxlength="120" name="q" value="'+esc(sp.get("q"))+'"></label>'+
-      '<label>Archived publication (optional)<input name="checkpoint" value="'+esc(sp.get("checkpoint"))+'"></label><button>Search</button></form>'+
-      (r ? "<p>Archived release "+esc(r.checkpoint)+". "+r.results.length+" matching records shown"+(r.truncated?" (additional matches exist).":".")+"</p>"+
-        r.results.map(x=>"<p>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+" · "+esc(x.revision)+"</p>").join("")+
-        link("/api/v1/prior-work/search?"+new URLSearchParams({q:r.query,checkpoint:r.checkpoint,...(r.kind?{kind:r.kind}:{})}),"Open this exact search receipt") : ""));
-  }
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
   if(p==="/api/v1/task-packs/merged-document" && ["GET","HEAD"].includes(req.method))return json(await documentPack());
@@ -503,8 +445,6 @@ async function site(req, env, ctx) {
       );
     else if (!req.headers.has("authorization") && p !== "/mcp")
       throw new Failure(403, "Origin or account authorization required");
-    const taskReturn = /^\/work\/([a-z0-9-]+)\/return$/.exec(p);
-    if (taskReturn) return importTaskReturn(req, env, taskReturn[1]);
     insist(p.startsWith("/actions/"), "Unknown write route", 404);
     if (env.INTAKE_LIMIT) {
       const ok = await env.INTAKE_LIMIT.limit({
@@ -604,7 +544,7 @@ async function site(req, env, ctx) {
     return archive(req, env, p.slice(1));
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nThe researcher adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The connector offers the prompt start, which takes an open milestone to a submitted receipt, and the tools next_milestone, get_task, submit, get_submission and my_work. For a manual first task use /assistants. The researcher copies a milestone into their ordinary chat and submits from Atlas. Never ask to see or print a secret. If a key was pasted into chat, the researcher revokes only that assistant key at /account/agents. Personal sign-in passkeys are separate.\nUse the read-only MCP tool check_pooled_proportion for rounded subgroup and pooled counts. The browser equivalent is /checks/pooled-counts. Use check_reported_test or /checks/reported-test for a printed statistic and probability. Use check_fisher_exact or /checks/fisher-exact for a two-by-two table.\nSearch papers, experiments and historical collections at /api/v1/collections?q=. Read each /api/v1/collections/{slug} and its record keys. Search Atlas publications at /api/v1/records. Missions (open research questions with milestones) are at /api/v1/missions; each has a brief at /api/v1/missions/{id}/brief. Use /api/v1/questions/{id}/brief for source and revision pins. Read-only MCP at /mcp. Preview returns at /contribute. Never include account keys or dataset bytes.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and records the errors it finds.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and the errors found. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The connector offers the prompt start, which takes an open milestone to a submitted result, and the tools next_milestone, get_task, submit, get_submission and my_work. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. A referee reviews every submission before it is published.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -759,15 +699,6 @@ async function site(req, env, ctx) {
   if (p === "/api/v1/desk/mine") {
     return json(await submissionHistory(env, await account(req, env), sp.get("after"), Number(sp.get("limit") ?? 100)));
   }
-  if (
-    p.startsWith("/work") ||
-    p.startsWith("/api/work") ||
-    p === "/api/return-schema.json" ||
-    p.startsWith("/source-checks/")
-  ) {
-    const result = await workRoute(env, u);
-    if (result) return result;
-  }
   if (p === "/api/v1/return-schema.json") return json(returnSchema);
   if (p === "/api/v1/account") {
     const a = await account(req, env);
@@ -889,269 +820,9 @@ async function site(req, env, ctx) {
     };
     return json({ ...records, collections, aether: collections });
   }
-  if (p === "/api/v1/questions") {
-    const gaps = await corpus(
-      env,
-      new URLSearchParams({ kind: "gap", q: sp.get("q") || "" }),
-    );
-    return json({
-      ...(await query(env, "questions", sp)),
-      research_tasks: findTasks(sp),
-      paper_gaps: {
-        entries: gaps.counts?.gap,
-        collections: gaps.total,
-        url: "/collections?kind=gap",
-      },
-    });
-  }
+  if (p === "/api/v1/questions") return json(await query(env, "questions", sp));
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
-  if (p === "/api/catalogue") return legacyCatalogue(env, u);
   if (p === "/") return homePage(env);
-  if (
-    p === "/explore" ||
-    p === "/proofs" ||
-    p.startsWith("/fields/")
-  ) {
-    const title = p.startsWith("/fields/")
-      ? {
-          "mathematical-optics": "Mathematical optics",
-          "abstract-algebra": "Abstract algebra",
-          "mathematical-acoustics": "Mathematical acoustics",
-        }[p.split("/")[2]]
-      : p === "/explore"
-        ? "Explore the record"
-        : p.slice(1)[0].toUpperCase() + p.slice(2);
-    insist(title, "Unknown field", 404);
-    if (p.startsWith("/fields/")) sp.set("field", title);
-    const result = await query(
-      env,
-      p === "/explore" || p.startsWith("/fields/") ? "records" : p.slice(1),
-      sp,
-    );
-    const aether =
-      p === "/explore"
-        ? await corpus(env, new URLSearchParams({ q: sp.get("q") || "" }))
-        : null;
-    const lib =
-      p === "/explore"
-        ? await librarySearch(
-            env,
-            new URLSearchParams({ q: sp.get("q") || "" }),
-          )
-        : null;
-    const next = new URLSearchParams(sp);
-    next.set("snapshot", result.snapshot);
-    next.set("after", result.next || "");
-    return page(
-      title,
-      heading(title) +
-        (aether?.available
-          ? "<h2>" +
-            link(
-              "/collections" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
-              "Research collections",
-            ) +
-            "</h2>" +
-            (sp.get("q")
-              ? collectionLinks(
-                  { ...aether, results: aether.results.slice(0, 6) },
-                  sp.get("q"),
-                )
-              : coverage(aether))
-          : "") +
-        (p === "/proofs" || (p === "/explore" && sp.get("q"))
-          ? "<h2>" +
-            link(
-              "/proof-returns" + (sp.get("q") ? "?q=" + url(sp.get("q")) : ""),
-              "Historical proof returns",
-            ) +
-            "</h2>" +
-            returnList(
-              await proofReturns(
-                env,
-                new URLSearchParams({ limit: "5", q: sp.get("q") || "" }),
-              ),
-            ) +
-            "<h2>Atlas records</h2>"
-          : "") +
-        (p === "/fields/mathematical-optics"
-          ? "<p>Read the assumptions behind reference-field recovery, inspect the finite counterexample and investigate how variable gain changes the estimate.</p>"
-          : p === "/fields/abstract-algebra"
-            ? "<p>The subgroup correspondence theorem relates subgroups containing a normal subgroup to subgroups of the quotient. Follow its statement and proof into the formal library.</p>"
-            : "") +
-        '<form><label>Search text<input name=q value="' +
-        esc(sp.get("q") || "") +
-        '"></label>' +
-        (p === "/explore"
-          ? "<details><summary>Filter records</summary>" +
-            [
-              [
-                "kind",
-                "Record type",
-                [
-                  "statement",
-                  "definition",
-                  "interpretation",
-                  "evidence",
-                  "question",
-                  "investigation",
-                ],
-              ],
-              ["field", "Subject", ["Mathematical optics", "Abstract algebra"]],
-              [
-                "review",
-                "Review",
-                [
-                  "unreviewed",
-                  "editorially_reviewed",
-                  "scientifically_reviewed",
-                  "self_reviewed",
-                  "mechanically_checked",
-                ],
-              ],
-              [
-                "evidence",
-                "Proof check",
-                ["not_requested", "replayed", "failed"],
-              ],
-            ]
-              .map(
-                ([k, label, opts]) =>
-                  "<label>" +
-                  label +
-                  "<select name=" +
-                  k +
-                  "><option value=''>Any</option>" +
-                  opts
-                    .map(
-                      (o) =>
-                        "<option " +
-                        (sp.get(k) === o ? "selected " : "") +
-                        "value='" +
-                        esc(o) +
-                        "'>" +
-                        esc(o.replaceAll("_", " ")) +
-                        "</option>",
-                    )
-                    .join("") +
-                  "</select></label>",
-              )
-              .join("") +
-            "</details>"
-          : "") +
-        "<button>Search</button></form>" +
-        listing(result.results) +
-        (result.next ? link("?" + next, "Next records") : "") +
-        (lib?.snapshot
-          ? "<h2>Formalpedia library</h2>" +
-            listing(lib.results) +
-            (lib.next
-              ? link(
-                  "/library?q=" +
-                    url(sp.get("q") || "") +
-                    "&after=" +
-                    url(lib.next) +
-                    "&snapshot=" +
-                    lib.snapshot,
-                  "More library records",
-                )
-              : "")
-          : ""),
-    );
-  }
-  if (p === "/library") {
-    const search =
-      '<form><label>Exact Lean theorem name in the latest export<input name=theorem required value="' +
-      esc(sp.get("theorem") || "") +
-      '"></label><button>Find theorem</button></form>';
-    const prefixForm = '<form><label>Search the current export by Lean name prefix<input name=prefix required></label><button>Search current export</button></form>';
-    if (sp.has("prefix")) {
-      const result = await currentFormalSearch(env,new URLSearchParams({q:sp.get("prefix"),allow_previous:"1"}));
-      return page("Current formal library",heading("Current formal library") + prefixForm + "<p>Exported " + esc(result.generated_at) + (result.index_current ? "" : " · A newer export is being indexed.") +
-        "</p><ul>" + result.results.map(r=>"<li>"+link("/library?theorem="+url(r.name)+"&environment="+r.environment,r.name)+" · "+esc(r.status)+"</li>").join("") +
-        "</ul>" + (result.more ? "<p>Showing 30 matches. Enter a longer prefix to narrow the search.</p>" : result.results.length===0 ? "<p>No matching Lean names in this export.</p>" : ""));
-    }
-    if (sp.has("theorem")) {
-      const lookup=new URLSearchParams(sp);
-      lookup.set("allow_previous","1");
-      const live = await latestTheorems(env, lookup);
-      return page(
-        "Latest Formalpedia theorem",
-        heading("Latest Formalpedia theorem") +
-          search +
-          "<p>Exported " +
-          esc(live.generated_at) + (live.index_current ? "" : " · A newer export is being indexed.") +
-          "</p>" +
-          (live.results.length
-            ? live.results
-                .map(
-                  (r) =>
-                    "<h2>" +
-                    esc(r.theorem) +
-                    "</h2><p>" +
-                    esc(r.status) +
-                    " · Mathlib " +
-                    esc(r.environment) +
-                    " · " +
-                    link(r.source, "Statement") +
-                    "</p><ul>" +
-                    r.returned_submissions
-                      .map(
-                        (s) =>
-                          "<li>" +
-                          esc(s.author || s.id) +
-                          " · " +
-                          esc(s.raw_status) +
-                          " · " +
-                          link(s.exported_file, "Lean proof") +
-                          "</li>",
-                      )
-                      .join("") +
-                    "</ul>",
-                )
-                .join("")
-            : "<p>No exact theorem in the selected export.</p>"),
-      );
-    }
-    const result = await librarySearch(env, sp);
-    const coverage = await query(
-      env,
-      "imports/formalpedia",
-      new URLSearchParams(),
-    );
-    const next = new URLSearchParams(sp);
-    next.set("after", result.next || "");
-    next.set("snapshot", result.snapshot || "");
-    return page(
-      "Formalpedia",
-      heading("Formalpedia") +
-        prefixForm + search +
-        (coverage.completed
-          ? "<p>Search index from " +
-            esc(coverage.completed.manifest.generated_at) +
-            ".</p>"
-          : "") +
-        (coverage.latest_export
-          ? "<p>" +
-            link(
-              "https://github.com/prove2me/formalpedia/tree/" +
-                coverage.latest_export.snapshot,
-              "Latest observed export",
-            ) +
-            " · " +
-            esc(coverage.latest_export.generated_at) +
-            (coverage.index_matches_latest_export
-              ? ""
-              : " · released since this search index") +
-            "</p>"
-          : "") +
-        "<p>" +
-        link("/proof-returns", "Historical proof results for papers") +
-        "</p>" +
-        listing(result.results) +
-        (result.next ? link("?" + next, "Next library records") : ""),
-    );
-  }
   if (p === "/missions/new") {
     const chosen =
       sp.get("record") || (await query(env, "questions", sp)).results[0]?.id;
@@ -1176,16 +847,6 @@ async function site(req, env, ctx) {
       heading("Public mission or target") +
         dl(await query(env, p.slice(1), sp)),
     );
-  if (p.startsWith("/work/") && p.endsWith("/brief.md")) {
-    let id = decodeURIComponent(p.split("/")[2]);
-    return txt(
-      (await query(env, "questions/" + url(id) + "/brief", sp)).markdown,
-    );
-  }
-  if (/^\/(papers|datasets|proofs|investigations)\//.test(p)) {
-    const historical = await catalogueEntry(env, u);
-    if (historical) return historical;
-  }
   if (/^\/(records|questions|investigations|proofs)\//.test(p)) {
     const alias = await first(env, "SELECT id FROM aliases WHERE path=?", p);
     if (alias) {
@@ -1762,80 +1423,6 @@ async function site(req, env, ctx) {
           : ""),
     );
   }
-  if (p === "/changes" || p === "/downloads") {
-    const result = await query(
-      env,
-      p === "/changes" ? "changes" : "releases",
-      sp,
-    );
-    const run = p === "/downloads" ? await currentLibrary(env) : null;
-    const research =
-      p === "/downloads" ? await corpus(env, new URLSearchParams()) : null;
-    return page(
-      p.slice(1),
-      heading(p === "/changes" ? "Public changes" : "Download the record") +
-        (p === "/changes"
-          ? "<p>" +
-            link(
-              "/collections?view=changes",
-              "Changes to papers and research collections",
-            ) +
-            " · " +
-            link("/proof-returns?view=changes", "Theorem status changes") +
-            "</p>"
-          : research?.available
-            ? "<h2>Research archive</h2><p>" +
-              link(
-                research.manifest_url,
-                "Download the compressed corpus manifest",
-              ) +
-              " · " +
-              link("/api/v1/collections", "Browse the collections API") +
-              "</p><p>Restore the publications, research collections and current theorem observations together.</p>" +
-              pre("python scripts/verify_archive.py --directory atlas-recovery")
-            : "") +
-        (p === "/downloads"
-          ? (run
-              ? "<h2>Formalpedia source</h2>" +
-                link(
-                  "https://github.com/prove2me/formalpedia/tree/" +
-                    run.snapshot,
-                  "Open the pinned upstream snapshot",
-                ) +
-                "<p>Atlas retains the evidence used in its publications. Read the wider mathematical library at its source.</p>"
-              : "") +
-            "<h2>Atlas publications</h2><p>Restore a fresh public index with the release manifest and hash-checked chunks.</p>" +
-            pre(
-              "uv run python -m atlas restore --store https://archive.atlas.xeroth.ai --database restored.sqlite",
-            )
-          : "") +
-        result.results
-          .map(
-            (r) =>
-              "<h2>Publication " +
-              r.seq +
-              "</h2>" +
-              (r.manifest
-                ? link(r.manifest, "Release manifest")
-                : "Archive pending") +
-              "<ul>" +
-              r.changes
-                .map(
-                  (c) =>
-                    "<li>" +
-                    link(
-                      "/records/" + url(c.id) + "/revisions/" + c.revision,
-                      c.id,
-                    ) +
-                    "</li>",
-                )
-                .join("") +
-              "</ul>",
-          )
-          .join("") +
-        (result.next ? link("?before=" + result.next, "Earlier changes") : ""),
-    );
-  }
   if (p.startsWith("/contributors/")) {
     const name = decodeURIComponent(p.slice(14));
     const rows = await all(
@@ -1855,30 +1442,6 @@ async function site(req, env, ctx) {
     "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
     link("/missions","Choose a research mission")+
     "<details><summary>Already using a connected assistant?</summary><p>Say <strong>start</strong>. "+link("/llms.txt","Connection instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
-  const pages = {
-    governance: [
-      "Governance",
-      "Graham Wallington is founding maintainer. Submit a challenge against an exact revision using the contribution form. Give the disputed premise or interpretation, evidence and a reason. A reviewer records the assessment and an editor records the decision.",
-    ],
-    licensing: [
-      "Licensing",
-      "Original software and proof tooling use Apache-2.0. Original research prose uses CC BY 4.0. Each record and artifact carries its terms and attribution. Cited documents remain subject to their original terms.",
-    ],
-  };
-  if (pages[p.slice(1)]) {
-    const [title, body] = pages[p.slice(1)];
-    return page(
-      title,
-      heading(title) +
-        "<p>" +
-        body +
-        "</p>" +
-        link(
-          "https://github.com/OpenXeroth/xeroth-atlas",
-          "Public source and contribution instructions",
-        ),
-    );
-  }
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(req);
     if (asset.status !== 404) return asset;

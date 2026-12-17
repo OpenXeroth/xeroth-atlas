@@ -7,10 +7,9 @@ export async function privateRecovery(req, env, resource) {
   await requireGoogleJob(req, env.PRIVATE_RECOVERY_GOOGLE_SUB, audience);
   insist(env.NATIVE_STATE === "active", "Native desk unavailable", 409);
   const headers = {"cache-control":"private,no-store","content-type":"application/octet-stream"};
-  if (resource === "writer" || resource === "cases") {
+  if (resource === "writer") {
     insist(req.method === "POST", "Use POST to create a recovery copy", 405);
-    const source = resource === "writer" ? env.NATIVE_WRITER.getByName("atlas-native-science") :
-      env.CASE_WRITER.getByName("atlas-scientific-cases");
+    const source = env.NATIVE_WRITER.getByName("atlas-native-science");
     const data = JSON.stringify(await source.snapshot());
     const hash = await sha(data);
     const key = "backups/native/" + resource + "/" + hash + ".json";

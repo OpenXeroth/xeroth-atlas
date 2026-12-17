@@ -187,6 +187,26 @@ export function prerequisiteChecks(items = []) {
     " Submitted proof <code>" + esc(item.solution_sha256) + "</code>.</li>").join("") + "</ul>";
 }
 
+const RECORD_KIND = { source: "Claim from a paper", statement: "Statement", definition: "Definition", interpretation: "Interpretation",
+  evidence: "Evidence", question: "Research question", investigation: "Investigation", contribution: "Contribution", review: "Review" };
+const BODY_LABELS = { applies: "Checks that apply", definition: "Detail", location: "Where in the paper", paper: "Paper", premises: "Premises",
+  regime: "Where it applies", statement: "Statement", quote: "Quotation", note: "Note", conclusion: "Conclusion" };
+// A record body written as "name: text" paragraphs is shown as labelled fields; any other body is shown as text.
+function recordBody(body) {
+  const parts = String(body || "").split(/\n{2,}/).map((x) => /^([a-z_]+): ([\s\S]*)$/.exec(x.trim()));
+  if (!parts.length || parts.some((m) => !m)) return "<p class=line>" + mathText(body) + "</p>";
+  return "<dl>" + parts.map(([, k, t]) => "<dt>" + esc(BODY_LABELS[k] || k.replaceAll("_", " ")) + "</dt><dd>" +
+    (k === "paper" ? link("/papers/" + url(t.trim().replace(/v\d+$/, "")), t.trim()) : mathText(t)) + "</dd>").join("") + "</dl>";
+}
+const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewed: "Reviewed by an editor", scientifically_reviewed: "Reviewed by a referee",
+  self_reviewed: "Reviewed by its author only", mechanically_checked: "Checked by machine" };
+const PROOF_CHECK = { not_requested: "No Lean proof was asked for", replayed: "Lean proof rechecked by Atlas", failed: "Lean proof failed when Atlas rechecked it" };
+const MATCH = { not_reviewed: "Not yet compared with the paper", reviewed: "Compared with the paper", matches: "Matches the paper", differs: "Differs from the paper" };
+function statusLines(st = {}, support) {
+  const rows = [["Review", REVIEW[st.review] || st.review], ["Proof check", PROOF_CHECK[st.atlas_proof_check] || st.atlas_proof_check],
+    ["Match with the paper", MATCH[st.source_correspondence] || st.source_correspondence], ["Support", support]].filter(([, x]) => x);
+  return "<dl>" + rows.map(([k, x]) => "<dt>" + k + "</dt><dd>" + esc(String(x).replaceAll("_", " ")) + "</dd>").join("") + "</dl>";
+}
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -201,7 +221,6 @@ export function showRecord(v) {
         atlas_proof_check: v.atlas_proof_check,
         source_correspondence: v.source_correspondence,
       }) +
-      link("/proof-returns?q="+url(d.id || d.theorem_id || d.theorem_name || d.title), "Find the theorem in the Atlas register") +
       pre(v.submission || d.solutions)
     );
   }
@@ -220,17 +239,15 @@ export function showRecord(v) {
   const authors = [...c.authors, ...c.contributors];
   return (
     "<article><div class=dim>" +
-    esc(c.field + " · " + r.kind) +
+    esc((c.field ? c.field + " · " : "") + (RECORD_KIND[r.kind] || r.kind)) +
     "</div>" +
     heading(c.title) +
     (v.corpus_url
       ? "<p>" +
-        link(v.corpus_url, "Read the source and its qualifications") +
+        link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
-    "<p class=line>" +
-    mathText(c.body) +
-    "</p>" +
+    recordBody(c.body) +
     workedConclusions(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
     prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +
@@ -244,45 +261,6 @@ export function showRecord(v) {
               link("/contributors/" + url(a.name), a.name),
           )
           .join("<br>") +
-        "</p>"
-      : "") +
-    (v.live_premises?.length
-      ? "<h2>Current proofs for this question’s premises</h2><ul>" +
-        v.live_premises
-          .map(
-            (r) =>
-              "<li>" +
-              link("/proof-returns/" + r.id, r.theorem || r.id) +
-              " · " +
-              esc(r.status) +
-              "</li>",
-          )
-          .join("") +
-        "</ul>"
-      : "") +
-    (v.latest_export
-      ? "<p>" +
-        link(
-          "/library?theorem=" +
-            url(c.formal.theorem_name) +
-            "&environment=" +
-            url(c.formal.environment.mathlib),
-          "Latest Formalpedia export",
-        ) +
-        " · " +
-        esc(v.latest_export.status || v.latest_export.availability) +
-        "</p>"
-      : "") +
-    (v.live_proof_return
-      ? "<p>" +
-        link(
-          "/proof-returns/" + v.live_proof_return.id,
-          "Archived theorem outcome",
-        ) +
-        " · " +
-        esc(v.live_proof_return.status) +
-        " · " +
-        esc(v.live_proof_return.checked_at) +
         "</p>"
       : "") +
     (v.question_review
@@ -304,7 +282,7 @@ export function showRecord(v) {
     (v.scientific_corrections?.results.length ? "<h2>Reviewed corrections to this revision</h2>"+v.scientific_corrections.results.map(row=>"<blockquote>"+esc(row.correction.quote)+"</blockquote><p>"+esc(row.correction.statement)+"</p><p>"+esc(row.correction.scope)+"</p>"+link("/records/"+url(row.id)+"/revisions/"+row.revision,"Read the correction and its evidence")).join("")+
       (v.scientific_corrections.next_before ? link("/api/v1/scientific-corrections?record="+url(r.id)+"&revision="+r.revision+"&snapshot="+v.scientific_corrections.checkpoint+"&before="+v.scientific_corrections.next_before,"Earlier corrections") : "") : "")+
     (c.scientific_correction ? "<h2>Correction to the original statement</h2><blockquote>"+esc(c.scientific_correction.quote)+"</blockquote>"+link("/records/"+url(c.scientific_correction.original.id)+"/revisions/"+c.scientific_correction.original.revision,"Read the original and its corrections")+" · "+link("/records/"+url(c.scientific_correction.report.id)+"/revisions/"+c.scientific_correction.report.revision,"Read the confirmed error") : "")+
-    (c.prior_work ? "<h2>Prior-work search</h2><p>"+esc(c.prior_work.scope)+"</p>"+c.prior_work.queries.map(q=>"<p>"+link("/prior-work?"+new URLSearchParams({q:q.query,checkpoint:q.checkpoint}),q.query)+" · "+q.results.length+" results shown"+(q.truncated?" (truncated)":"")+"</p>").join("")+"<h3>Works considered</h3>"+(c.prior_work.considered.length?c.prior_work.considered.map(p=>"<p>"+link("/records/"+url(p.id)+"/revisions/"+p.revision, p.revision)+"</p>").join(""):"<p>None listed.</p>") : "")+
+    (c.prior_work ? "<h2>Prior-work search</h2><p>"+esc(c.prior_work.scope)+"</p>"+c.prior_work.queries.map(q=>"<p>"+esc(q.query)+" · "+q.results.length+" results shown"+(q.truncated?" (truncated)":"")+"</p>").join("")+"<h3>Works considered</h3>"+(c.prior_work.considered.length?c.prior_work.considered.map(p=>"<p>"+link("/records/"+url(p.id)+"/revisions/"+p.revision, p.revision)+"</p>").join(""):"<p>None listed.</p>") : "")+
     (c.error_report?.prior_omission ? "<h2>Omitted prior work</h2>"+link("/records/"+url(c.error_report.prior_omission.prior.id)+"/revisions/"+c.error_report.prior_omission.prior.revision,"Read the omitted work")+"<p>"+esc(c.error_report.prior_omission.relevance)+"</p>" : "")+
     (c.error_report ? "<h2>Confirmed error report</h2>"+link("/records/"+url(c.error_report.target.id)+"/revisions/"+c.error_report.target.revision,"Read the original revision")+"<blockquote>"+esc(c.error_report.quote)+"</blockquote><p>"+esc(c.error_report.statement)+"</p><p>"+esc(c.error_report.argument)+"</p>" : "")+
     (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
@@ -359,10 +337,10 @@ export function showRecord(v) {
       ? "<h2>Work using this revision</h2>" + listing(v.related_contributions)
       : "") +
     (v.checked_evidence?.length
-      ? "<h2>Atlas replay receipts</h2>" + listing(v.checked_evidence)
+      ? "<h2>Checks Atlas reran</h2>" + listing(v.checked_evidence)
       : "") +
     "<h2>Evidence and review</h2>" +
-    dl({ ...v.status, support: v.support }) +
+    statusLines(v.status, v.support) +
     v.observations
       .map(
         (o) =>
