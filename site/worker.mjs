@@ -1,42 +1,42 @@
-import {calculationInterface,interfaceText} from "./calculation-replay.mjs";
+import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
-import {savePreview,savedPreview,previewPage} from "./contribution-preview.mjs";
-import {inspectPullReview} from "./pull-review.mjs";
-import {documentPack} from "./document-credit.mjs";
-import {linkedGitHub} from "./github-account.mjs";
-import {auditPack,currentAudit,publishAudits} from "./random-audit.mjs";
-import {challengePack,challengeSource} from "./scientific-challenge.mjs";
-import {myExchanges,responsePack,questionState} from "./author-response.mjs";
-import {metadataFor,metadataFields,metadataPack} from "./metadata-correction.mjs";
-import {calculatorPack,receiveCalculator} from "./calculator-trial.mjs";
-import {portPack} from "./contributor-proof-port.mjs";
-import {disproofPack} from "./target-disproof.mjs";
-import {publishBlindReadings} from "./blind-reading-publication.mjs";
-import {blindContributorPack,blindWork} from "./blind-contributor.mjs";
-import {statementPack} from "./formal-statement.mjs";
-import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
-import {calculationReviewPack,publishCodeReviews} from "./calculation-review.mjs";
-import {missionTask,missionReviewPack,publishMissionReviews} from "./mission-review.mjs";
+import { savePreview, savedPreview, previewPage } from "./contribution-preview.mjs";
+import { inspectPullReview } from "./pull-review.mjs";
+import { documentPack } from "./document-credit.mjs";
+import { linkedGitHub } from "./github-account.mjs";
+import { auditPack, currentAudit, publishAudits } from "./random-audit.mjs";
+import { challengePack, challengeSource } from "./scientific-challenge.mjs";
+import { myExchanges, responsePack, questionState } from "./author-response.mjs";
+import { metadataFor, metadataFields, metadataPack } from "./metadata-correction.mjs";
+import { calculatorPack, receiveCalculator } from "./calculator-trial.mjs";
+import { portPack } from "./contributor-proof-port.mjs";
+import { disproofPack } from "./target-disproof.mjs";
+import { publishBlindReadings } from "./blind-reading-publication.mjs";
+import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
+import { statementPack } from "./formal-statement.mjs";
+import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
+import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
+import { missionTask, missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
 import { submissionHistory, submissionsPage } from "./submission-history.mjs";
-import {publishSeniorCredits,seniorReviewPack} from "./senior-service.mjs";
-import {errorReviewPack,publishErrorReviewCredits} from "./error-review-service.mjs";
-import {privateDrawPage,editorPairHistory,pendingPairAudits} from "./referee-draws.mjs";
-import {prepareRounds as prepareRefereeDrawHistory} from "./referee-round.mjs";
-import {readMissionProposalPack} from "./desk.mjs";
-import {requireHistoricalSubmission} from "./historical-submission.mjs";
-import {scientificCorrectionPack} from "./scientific-correction.mjs";
-import {errorReportPack} from "./error-report.mjs";
-import {readingReviewPack,publishReadingCredits} from "./reading-review.mjs";
-import {replicationPack,replicationForm,replicationReviewForm} from "./independent-replication.mjs";
-import {measurementPack,measurementForm,measurementReviewForm} from "./measurement.mjs";
-import {explanationPack} from "./record-explanation.mjs";
-import {printedNumberPack} from "./printed-number.mjs";
-import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
-import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
-import {missionGaps} from "./gap-resolution.mjs";
-import {gapFields,gapScriptIntegrity} from "./gap-return.mjs";
-import {needsComparison} from "./blind-readback.mjs";
-import {admitPaper} from "./admit-paper.mjs";
+import { publishSeniorCredits, seniorReviewPack } from "./senior-service.mjs";
+import { errorReviewPack, publishErrorReviewCredits } from "./error-review-service.mjs";
+import { privateDrawPage, editorPairHistory, pendingPairAudits } from "./referee-draws.mjs";
+import { prepareRounds as prepareRefereeDrawHistory } from "./referee-round.mjs";
+import { readMissionProposalPack } from "./desk.mjs";
+import { requireHistoricalSubmission } from "./historical-submission.mjs";
+import { scientificCorrectionPack } from "./scientific-correction.mjs";
+import { errorReportPack } from "./error-report.mjs";
+import { readingReviewPack, publishReadingCredits } from "./reading-review.mjs";
+import { replicationPack, replicationForm, replicationReviewForm } from "./independent-replication.mjs";
+import { measurementPack, measurementForm, measurementReviewForm } from "./measurement.mjs";
+import { explanationPack } from "./record-explanation.mjs";
+import { printedNumberPack } from "./printed-number.mjs";
+import { readingGapPack, listReadingGaps } from "./source-reading-gap.mjs";
+import { sourceClaimPack, listSourceClaims } from "./source-claim.mjs";
+import { missionGaps } from "./gap-resolution.mjs";
+import { gapFields, gapScriptIntegrity } from "./gap-return.mjs";
+import { needsComparison } from "./blind-readback.mjs";
+import { admitPaper } from "./admit-paper.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
 import { proofOpeningQueue, receiveOpening } from "./proof-opening.mjs";
@@ -51,12 +51,12 @@ import { receiveOfac, refreshSanctionsIfDue } from "./finance/screening.mjs";
 import { claimProgress, claimStatuses, claimTerms, claimWindow } from "./certificate-claim.mjs";
 import { publicAcceptance } from "./acceptance-manifest.mjs";
 import { historicalMission } from "./public-mission.mjs";
-import { sourceSnapshot, proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
+import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
-import { syncCorpus, corpus, corpusPage, coverage } from "./aether.mjs";
-import { proofReturns, returnPage } from "./proof-returns.mjs";
+import { syncCorpus, corpus, coverage } from "./aether.mjs";
+import { proofReturns } from "./proof-returns.mjs";
 import { formalTarget } from "./library.mjs";
 import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -77,44 +77,17 @@ import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
 import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
-import {recoveryPage} from "./researcher-recovery.mjs";
+import { recoveryPage } from "./researcher-recovery.mjs";
 import { accountEmail } from "./account-email.mjs";
-import {passkeys} from "./passkeys.mjs";
-import {agentPage,checkAgentRoute} from "./agent-keys.mjs";
+import { passkeys } from "./passkeys.mjs";
+import { agentPage, checkAgentRoute } from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { connector } from "./connector-oauth.mjs";
-import {
-  missionView,
-  missionBrief,
-  missionList,
-  missionsPage,
-  missionPage,
-  assistantMilestonePage,
-  proposePage,
-  howPage,
-  milestonesOf,
-  evidenceKinds,
-} from "./missions.mjs";
+import { missionView, missionBrief, missionList, missionsPage, missionPage, assistantMilestonePage, proposePage, howPage, milestonesOf, evidenceKinds } from "./missions.mjs";
 import { Failure, all, first, insist, fields, markdown, sha } from "./record.mjs";
-import {
-  esc,
-  url,
-  link,
-  entry,
-  pre,
-  dl,
-  page,
-  heading,
-  listing,
-  field,
-  hidden,
-  form,
-  workedConclusions,
-  prerequisiteChecks,
-  showRecord,
-} from "./views.mjs";
-import {isReferee} from "./referee-fields.mjs";
+import { esc, url, link, entry, pre, dl, page, heading, listing, field, hidden, form, workedConclusions, prerequisiteChecks, showRecord } from "./views.mjs";
+import { isReferee } from "./referee-fields.mjs";
 function codeAssessmentFields(d) {
   const file=d.proposal.printed_number.file;
   return link("/api/v1/task-packs/calculation-review","Read the code referee instructions")+" · "+
@@ -712,18 +685,17 @@ async function site(req, env, ctx) {
   if (p === "/take-part") return takePartPage();
   if (p === "/about") return aboutPage();
   // A paper's address from before the papers pages leads to its paper page; its working files stay at ?view=files.
-  if (p === "/collections" && ![...sp.keys()].length) return Response.redirect(u.origin + "/papers", 308);
-  if (/^\/collections\/[^/]+$/.test(p) && ![...sp.keys()].length)
-    return Response.redirect(u.origin + "/papers/" + p.slice(13), 308);
-  if (/^\/collections\/[^/]+$/.test(p) && (sp.get("view") === "files" || sp.has("record")) && !sp.has("download"))
-    return Response.redirect(u.origin + "/papers/" + p.slice(13) + "?" + new URLSearchParams([...sp].filter(([k]) => ["record", "view"].includes(k))), 308);
+  // Collection pages from before the papers pages lead to the paper pages; the JSON API stays at /api/v1/collections.
+  if (/^\/(collections|aether)(\/[^/]+)?$/.test(p) && ["GET", "HEAD"].includes(req.method)) {
+    const slug = p.split("/")[2];
+    const keep = new URLSearchParams([...sp].filter(([k]) => (slug ? ["record", "view", "download"] : ["q"]).includes(k)));
+    return Response.redirect(u.origin + "/papers" + (slug ? "/" + slug : "") + ([...keep].length ? "?" + keep : ""), 308);
+  }
   const corpusRoute =
     /^\/(api\/v1\/)?(?:collections|aether)(?:\/([^/]+))?$/.exec(p);
   if (corpusRoute) {
     const slug = corpusRoute[2] && decodeURIComponent(corpusRoute[2]);
-    return corpusRoute[1]
-      ? json(await corpus(env, sp, slug))
-      : corpusPage(env, sp, slug);
+    return json(await corpus(env, sp, slug));
   }
   const sourcesRoute = /^\/api\/v1\/proof-sources\/([a-f0-9]{40})\/([a-f0-9-]{36})(?:\/(statement\.lean|submissions)\b(?:\/([a-f0-9-]{36})\/(original\.lean|exported\.lean))?)?$/.exec(p);
   if (sourcesRoute) {
@@ -739,7 +711,7 @@ async function site(req, env, ctx) {
     return submissionRoute[1]?json(found):Response.redirect(found.record,302);
   }
   const returnsRoute =
-    /^\/(api\/v1\/)?proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
+    /^\/(api\/v1\/)proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
   if (returnsRoute) {
     const data = await proofReturns(env, sp, returnsRoute[2]);
     if (data.record) {
@@ -747,10 +719,6 @@ async function site(req, env, ctx) {
         try {
           if(await sourceAvailable(env,data.record.id)) {
             data.source_files=sourcePath(data.record.id);
-            if (!returnsRoute[1]) {
-              const archived=await proofSource(env,sourceSnapshot,data.record.id);
-              data.archived_submissions=(await archived.json()).submissions;
-            }
           }
         } catch (err) {
           if (err.status!==503) throw err;
@@ -798,7 +766,7 @@ async function site(req, env, ctx) {
     if (!data.record && sp.get("mission") && (env.PUBLISHED_ARCHIVE || env.REFERENCE_MODE === "upstream")) {
       data.mission = await historicalMission(env, sp.get("mission"));
     }
-    return returnsRoute[1] ? json(data) : returnPage(data, sp);
+    return json(data);
   }
   if (p === "/api/v1/library/current") return json(await currentFormalSearch(env,sp));
   if (p === "/api/v1/library/live") return json(await latestTheorems(env, sp));

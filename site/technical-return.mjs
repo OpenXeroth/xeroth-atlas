@@ -1,4 +1,4 @@
-import {all,canonical,first,sha,sql} from "./record.mjs";
+import { all, canonical, first, sha } from "./record.mjs";
 
 export const returnGateTable=`CREATE TABLE IF NOT EXISTS technical_returns(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,evidence TEXT NOT NULL,

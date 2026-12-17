@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import { corpus, corpusPage, aetherRecord, syncCorpus } from "./aether.mjs";
+import { corpus, aetherRecord, syncCorpus } from "./aether.mjs";
 import { publicSources } from "./missions.mjs";
 import { sha } from "./record.mjs";
 
@@ -131,16 +131,6 @@ test("word search, paper record, native citation and historical snapshot agree",
     imported.record.revision,
   );
   assert.equal(await aetherRecord(env, row.id, "d".repeat(64)), null);
-  assert.match(
-    await (
-      await corpusPage(
-        env,
-        new URLSearchParams({ record: row.key }),
-        "1234.56789",
-      )
-    ).text(),
-    /Contribute a finding/,
-  );
 });
 test("stale refresh and incorrect content address cannot change the public head", async () => {
   const { env, put, head, snapshot } = await fixture();

@@ -1,8 +1,8 @@
-import {calculationInterface} from "./calculation-replay.mjs";
-import {gapReasons} from "./gap-return.mjs";
+import { calculationInterface } from "./calculation-replay.mjs";
+import { gapReasons } from "./gap-return.mjs";
 import { query } from "./api.mjs";
 import { milestonesOf, publicSources } from "./missions.mjs";
-import { canonical, demand, hex, insist, pin, sha } from "./record.mjs";
+import { canonical, demand, hex, pin, sha } from "./record.mjs";
 
 const guidance = {
   lean_proof: "Submit Lean source proving the exact fixed theorem in the specified environment. Include all premises. An unrelated theorem with the same name fails.",
