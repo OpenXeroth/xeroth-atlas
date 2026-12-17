@@ -67,7 +67,7 @@ test("a paper's record page speaks plainly and the file list names records by wh
   const rec = await (await paperPage(e, "1503.02159", new URLSearchParams({ record: "results/p001" }))).text();
   assert.match(rec, /Theorem 1 in Lean/);
   assert.match(rec, /<dt>Claim it tests<\/dt><dd><a href="\/papers\/1503.02159#c001">c001<\/a>/);
-  assert.match(rec, /proved<\/li>/);
+  assert.match(rec, /<strong>proved<\/strong>/);
   assert.doesNotMatch(rec, /private research repository|proposal/);
   const files = await (await paperPage(e, "1503.02159", new URLSearchParams({ view: "files" }))).text();
   assert.match(files, /<h2>Proof work \(1\)<\/h2>/);

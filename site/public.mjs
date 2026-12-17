@@ -80,7 +80,9 @@ function findingCard(f, withPaper) {
       "<dt>What Atlas found</dt><dd>" + mathText(f.truth || "") + "</dd>" +
       "<dt>How it was shown</dt><dd>" + mathText(f.how_shown || "") + "</dd>" +
       (f.consequences ? "<dt>What depends on it</dt><dd>" + mathText(f.consequences) + "</dd>" : "") +
-      "<dt>How it was checked</dt><dd><ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul></dd></dl>") +
+      "<dt>How it was checked</dt><dd><ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul></dd></dl>" +
+      (f.claims.length ? "<p class=finding-meta>Claims it concerns: " + f.claims.map((c) => link("/papers/" + url(base(f.paper)) + "?record=" + url("claims/" + c), c)).join(", ") +
+        ". To dispute this finding, open a claim and choose Report an error.</p>" : "")) +
     (withPaper ? "<p class=finding-meta>" + esc(checkLine(f)) + "</p>" : "") + "</article>";
 }
 
@@ -149,7 +151,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     (gaps.length ? "<section><h2>What Atlas could not check</h2><ul>" + gaps.map((r) => "<li>" + mathText(r.fields.reason || r.title) + "</li>").join("") + "</ul></section>" : "") +
     (claims.length > current.length ? "<section><h2>Withdrawn by Atlas</h2><ol class=claims>" + claims.filter((c) => c.fields.withdrawal).map(claimBlock).join("") + "</ol></section>" : "") +
     "<section class=paper-foot><h2>If you wrote this paper</h2><p>If Atlas is wrong about your paper, " + link("/take-part", "create an account") +
-    " and challenge the claim or finding; a reviewer records the assessment and the record shows it. You can also confirm a finding or record a correction.</p><p>" +
+    ", open the claim or finding and choose Report an error. A referee assesses the report and the decision is published with the record.</p><p>" +
     link("/papers/" + url(g.slug) + "?view=files", "Every record and working file Atlas keeps for this paper") + "</p></section>");
 }
 
@@ -223,7 +225,7 @@ export function takePartPage() {
     "<li><strong>Submit the evidence.</strong> Your assistant submits it through the connector, or you submit it on the milestone's page. You are responsible for your assistant's work.</li>" +
     "<li><strong>Review.</strong> A referee checks that the evidence answers the milestone. Accepted evidence is published with your name.</li>" +
     "<li><strong>Your certificate.</strong> Each accepted result earns a research certificate: a unique token that records the result and points to it in the public record. You can claim it to your own wallet.</li></ol></section>" +
-    "<section><h2>Other ways to contribute</h2><ul><li>Challenge a claim or finding you think is wrong, from its paper page.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +
+    "<section><h2>Other ways to contribute</h2><ul><li>Report an error in a claim or finding: open it from its paper page and choose Report an error.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +
     "<p>" + link("/account", "Sign in to your account") + " · " + link("/certificates", "About certificates") + "</p>");
 }
 
@@ -237,7 +239,7 @@ export function aboutPage() {
     "<li><strong>Errors.</strong> An error is recorded when two independent AI readings agree on it with quotations; machine-checked errors are also confirmed by a proof or a rerun calculation.</li>" +
     "<li><strong>Can't say.</strong> When a claim cannot be checked, Atlas says so and records why.</li></ul></section>" +
     "<section><h2>The rules Atlas keeps</h2><ul><li>Results are never collapsed into a single verdict or score.</li><li>Every number is tied to its source.</li><li>\"Can't say\" is an answer.</li><li>The record is never overwritten: a correction supersedes the old entry, which stays readable.</li></ul></section>" +
-    "<section><h2>Who runs it</h2><p>Atlas is maintained by Graham Wallington for Xeroth AI Limited, registered in England and Wales, company number 15994337. " + link("/governance", "Governance") + " · " + link("/licensing", "Licensing") + " · " +
+    "<section><h2>Who runs it</h2><p>Atlas is maintained by Graham Wallington for Xeroth AI Limited, registered in England and Wales, company number 15994337. To dispute a claim or a finding, open it on its paper's page and choose Report an error; a referee assesses the report and the decision is published.</p><p>Atlas's software and proof tooling are released under the Apache 2.0 licence and its own research text under CC BY 4.0. Quoted papers keep their original terms. " +
     link("https://github.com/OpenXeroth/xeroth-atlas", "Source code") + "</p></section>");
 }
 
@@ -287,10 +289,15 @@ export async function paperRecordPage(env, slug, sp) {
   return page(r.fields.title || r.title, top + "<p class=paper-meta>" + esc(kindName(r.kind)) + "</p><h1 class=paper-title>" +
     mathText(f.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) + "</h1>" +
     (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
-    (proofs.length ? "<h2>Lean proof</h2><ul>" + proofs.map((t) => "<li><a href=\"/proof-returns/" + esc(t.id) + "\">" + mathText(t.title) + "</a>: " +
-      esc(t.status === "Proved" ? "proved" : t.status === "Disproved" ? "disproved" : "not yet proved") + "</li>").join("") + "</ul>" : "") +
+    (proofs.length ? "<h2>Lean proof</h2><ul>" + proofs.map((t) => "<li>" + mathText(t.title || t.theorem || "Lean statement") + ": <strong>" +
+      esc(t.status === "Proved" ? "proved" : t.status === "Disproved" ? "disproved" : "not yet proved") + "</strong>" +
+      (t.theorem ? " · Lean theorem <code>" + esc(t.theorem) + "</code>" : "") +
+      ((t.submissions || []).find((s) => s.status === "ACCEPTED") ? " · proof by " + esc(t.submissions.find((s) => s.status === "ACCEPTED").author) : "") +
+      "</li>").join("") + "</ul><p>" + link("/papers/" + url(g.slug) + "?view=files", "The Lean source files are listed with this paper's records") + "</p>" : "") +
     (r.check_output ? "<h2>Calculation output</h2><pre>" + esc(r.check_output) + "</pre>" : "") +
     (f.account ? "<section class=report>" + prose(f.account) + "</section>" : "") +
     (r.file ? "<p>" + link("/papers/" + url(g.slug) + "?record=" + url(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
-    "<p class=paper-foot>" + link("/papers/" + url(g.slug), "Back to the paper") + "</p>");
+    (r.id ? "<section class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(r.id), "Report an error in this record") +
+      ". Sign in or create an account first; a referee assesses the report and the decision is published with this record.</p></section>" : "") +
+    "<p>" + link("/papers/" + url(g.slug), "Back to the paper") + "</p>");
 }
