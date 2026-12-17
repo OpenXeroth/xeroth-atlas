@@ -38,6 +38,7 @@ import {
   field,
   hidden,
   form,
+  richText,
 } from "./views.mjs";
 
 export const evidenceKinds = {
@@ -804,7 +805,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
 export function missionPage(m, a) {
   const o = m.opportunity;
   const ul = (xs) =>
-    "<ul>" + xs.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
+    "<ul>" + xs.map((x) => "<li>" + richText(x) + "</li>").join("") + "</ul>";
   const inCrew = a && m.crew.some((c) => c.credit === a.credit);
   return page(
     m.title,
@@ -820,7 +821,7 @@ export function missionPage(m, a) {
         ].join(" · "),
       ) +
       "</p><p>" +
-      esc(m.statement) +
+      richText(m.statement) +
       "</p>" +
       (m.decision
         ? "<p>" +
@@ -840,7 +841,7 @@ export function missionPage(m, a) {
           ")</span></p>"
         : "") +
       "<h2>Why it matters</h2><p>" +
-      esc(o.importance) +
+      richText(o.importance) +
       "</p><h2>What is already known</h2>" +
       ul(o.known_results) +
       "<h2>Milestones</h2><ol>" +
@@ -852,9 +853,9 @@ export function missionPage(m, a) {
             " <span class=dim>· " +
             esc(x.state) +
             "</span></h3><p>" +
-            esc(x.task) +
+            richText(x.task) +
             "</p><p><strong>Done when:</strong> " +
-            esc(x.done_when) +
+            richText(x.done_when) +
             "</p><p class=dim>Evidence: " +
             esc(x.evidence.map((e) => e.replaceAll("_", " ")).join(", ")) +
             (x.depends_on?.length

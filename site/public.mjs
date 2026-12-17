@@ -287,10 +287,10 @@ export async function paperRecordPage(env, slug, sp) {
   return page(r.fields.title || r.title, top + "<p class=paper-meta>" + esc(kindName(r.kind)) + "</p><h1 class=paper-title>" +
     mathText(f.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) + "</h1>" +
     (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
-    (proofs.length ? "<h2>Lean proof</h2><ul>" + proofs.map((t) => "<li>" + link("/proof-returns/" + t.id, t.title) + ": " +
+    (proofs.length ? "<h2>Lean proof</h2><ul>" + proofs.map((t) => "<li><a href=\"/proof-returns/" + esc(t.id) + "\">" + mathText(t.title) + "</a>: " +
       esc(t.status === "Proved" ? "proved" : t.status === "Disproved" ? "disproved" : "not yet proved") + "</li>").join("") + "</ul>" : "") +
     (r.check_output ? "<h2>Calculation output</h2><pre>" + esc(r.check_output) + "</pre>" : "") +
-    (f.account ? "<section class=account>" + prose(f.account) + "</section>" : "") +
+    (f.account ? "<section class=report>" + prose(f.account) + "</section>" : "") +
     (r.file ? "<p>" + link("/papers/" + url(g.slug) + "?record=" + url(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
     "<p class=paper-foot>" + link("/papers/" + url(g.slug), "Back to the paper") + "</p>");
 }
