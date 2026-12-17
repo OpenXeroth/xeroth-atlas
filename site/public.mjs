@@ -98,7 +98,8 @@ function resultStatus(r, proof) {
   return ["open", "Recorded"];
 }
 
-export async function paperPage(env, slug) {
+export async function paperPage(env, slug, sp = new URLSearchParams()) {
+  if (sp.has("record") || sp.get("view") === "files") return paperRecordPage(env, slug, sp);
   const d = await paperRows(env, slug);
   insist(d, "Atlas has not read this paper", 404);
   const { group: g, rows } = d;
@@ -113,7 +114,7 @@ export async function paperPage(env, slug) {
   const results = rows.filter((r) => r.key.startsWith("results/")).sort(byId);
   const gaps = rows.filter((r) => r.kind === "gap");
   const errors = mine.filter((f) => f.kind === "error"), discoveries = mine.filter((f) => f.kind !== "error");
-  const record = (r) => "/collections/" + url(g.slug) + "?record=" + url(r.key);
+  const record = (r) => "/papers/" + url(g.slug) + "?record=" + url(r.key);
 
   const claimBlock = (c) => {
     const id = c.key.split("/")[1];
@@ -149,7 +150,7 @@ export async function paperPage(env, slug) {
     (claims.length > current.length ? "<section><h2>Withdrawn by Atlas</h2><ol class=claims>" + claims.filter((c) => c.fields.withdrawal).map(claimBlock).join("") + "</ol></section>" : "") +
     "<section class=paper-foot><h2>If you wrote this paper</h2><p>If Atlas is wrong about your paper, " + link("/take-part", "create an account") +
     " and challenge the claim or finding; a reviewer records the assessment and the record shows it. You can also confirm a finding or record a correction.</p><p>" +
-    link("/collections/" + url(g.slug) + "?view=files", "Every working file Atlas keeps for this paper") + "</p></section>");
+    link("/papers/" + url(g.slug) + "?view=files", "Every record and working file Atlas keeps for this paper") + "</p></section>");
 }
 
 export async function papersPage(env, sp) {
@@ -238,4 +239,58 @@ export function aboutPage() {
     "<section><h2>The rules Atlas keeps</h2><ul><li>Results are never collapsed into a single verdict or score.</li><li>Every number is tied to its source.</li><li>\"Can't say\" is an answer.</li><li>The record is never overwritten: a correction supersedes the old entry, which stays readable.</li></ul></section>" +
     "<section><h2>Who runs it</h2><p>Atlas is maintained by Graham Wallington for Xeroth AI Limited, registered in England and Wales, company number 15994337. " + link("/governance", "Governance") + " · " + link("/licensing", "Licensing") + " · " +
     link("https://github.com/OpenXeroth/xeroth-atlas", "Source code") + "</p></section>");
+}
+
+const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], ["premises", "Premises"], ["regime", "Where it applies"],
+  ["claim", "Claim it tests"], ["correspondence", "How it matches the paper"], ["note", "Note"], ["theorem", "Lean theorem"],
+  ["quantity", "Quantity"], ["units", "Units"], ["reported_value", "Value the paper reports"], ["computed", "Value Atlas computed"],
+  ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
+  ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"]];
+const KINDS = { claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
+  "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Lean source",
+  "Captain mission": "Proof work", "Captain review": "Proof review", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
+const kindName = (k) => KINDS[k] || k;
+const prose = (t) => String(t || "").split(/\n{2,}/).map((p) => "<p>" + mathText(p.trim()) + "</p>").join("");
+
+// One record of a paper, in plain words, with the evidence it carries.
+export async function paperRecordPage(env, slug, sp) {
+  const d = await paperRows(env, slug);
+  insist(d, "Atlas has not read this paper", 404);
+  const { group: g, rows } = d;
+  const top = "<p class=crumb>" + link("/papers", "Papers") + " / " + link("/papers/" + url(g.slug), g.title) + "</p>";
+  if (sp.get("view") === "files") {
+    const groups = new Map();
+    for (const r of [...rows].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }))) {
+      const k = kindName(r.kind);
+      groups.set(k, [...(groups.get(k) || []), r]);
+    }
+    return page("Records for " + g.title, top + "<h1>Every record Atlas keeps for this paper</h1>" +
+      [...groups].map(([k, list]) => "<h2>" + esc(k) + " (" + list.length + ")</h2><ul class=papers>" + list.map((r) =>
+        "<li>" + link("/papers/" + url(g.slug) + "?record=" + url(r.key), r.fields.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) +
+        (r.fields.withdrawal ? "<p>Withdrawn</p>" : "") + "</li>").join("") + "</ul>").join(""));
+  }
+  const key = sp.get("record") || "";
+  const r = rows.find((x) => x.key === key);
+  insist(r, "This paper has no such record", 404);
+  if (sp.has("download")) {
+    insist(r.file?.text, "No file is kept for this record", 404);
+    return new Response(r.file.text, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff",
+      "content-disposition": 'attachment; filename="' + r.path.split("/").pop().replace(/[^a-z0-9_.-]/gi, "_") + '"' } });
+  }
+  const feed = await proofFeed(env);
+  const id = r.key.split("/")[1];
+  const proofs = feed.rows.filter((t) => (t.papers || []).some((p) => base(p.paper) === base(g.paper_version || g.slug) &&
+    (r.key.startsWith("results/") ? p.result === id : r.key.startsWith("claims/") && (p.claims || []).includes(id))));
+  const f = r.fields;
+  const fieldRows = LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
+    (k === "claim" ? f.claim.split(/[,\s]+/).filter(Boolean).map((c) => link("/papers/" + url(g.slug) + "#" + c, c)).join(", ") : mathText(f[k])) + "</dd>").join("");
+  return page(r.fields.title || r.title, top + "<p class=paper-meta>" + esc(kindName(r.kind)) + "</p><h1 class=paper-title>" +
+    mathText(f.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) + "</h1>" +
+    (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
+    (proofs.length ? "<h2>Lean proof</h2><ul>" + proofs.map((t) => "<li>" + link("/proof-returns/" + t.id, t.title) + ": " +
+      esc(t.status === "Proved" ? "proved" : t.status === "Disproved" ? "disproved" : "not yet proved") + "</li>").join("") + "</ul>" : "") +
+    (r.check_output ? "<h2>Calculation output</h2><pre>" + esc(r.check_output) + "</pre>" : "") +
+    (f.account ? "<section class=account>" + prose(f.account) + "</section>" : "") +
+    (r.file ? "<p>" + link("/papers/" + url(g.slug) + "?record=" + url(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
+    "<p class=paper-foot>" + link("/papers/" + url(g.slug), "Back to the paper") + "</p>");
 }
