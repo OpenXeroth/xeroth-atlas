@@ -60,8 +60,6 @@ async function ordinaryMissionReview(p,d) {
   const subject = await sha(canonical(["atlas.mission-review-input/1",task,work]));
   const test = {task_type:task,subject,pack, milestone:milestone.id,
     criterion:proposal ? milestone.done_when : milestone.pack.body.completion_test,
-    check:words(d.review_independent_check,"independent check of the fixed completion test",3000),
-    outcome:words(d.review_observation,"observed result and its effect on your verdict",3000),
     ...(proposal ? {prior_source:d.review_prior_source,prior_query:d.review_prior_query} : {})};
   return {test,source:{task_type:task,subject,field:p.field,pack,...(proposal ? {} : {target:p.target})}};
 }
@@ -77,7 +75,7 @@ export const publishMissionReviews = (env,draft=null) => publishServiceCredits(e
       test.comparison===a.readback_comparison?.source_comparison && test.opening_sha256===a.readback_comparison?.opening_sha256,
       "Fidelity review differs from its sealed comparison",503);
   } else {
-    insist(test.criterion && test.check && test.outcome && (s.task_type!==24 || test.prior_source && test.prior_query),
+    insist(test.criterion && (s.task_type!==24 || test.prior_source && test.prior_query),
       "The mission assessment is incomplete",503);
   }
 },async(row,assessment,s)=>{

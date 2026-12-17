@@ -703,7 +703,6 @@ test("submit_review refuses a mission proposal's verdict with the specific code 
   assert.deepEqual(await refuse({milestone:"m9"}),{code:"milestone_unknown",field:"milestone",limit:null});
   assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null,message:"Identify the cited source and search query you checked"});
-  assert.deepEqual(await refuse({check:""}),{code:"check_required",field:"check",limit:3000});
   assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
 });
 
