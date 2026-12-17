@@ -1,6 +1,5 @@
 import {calculationInterface,interfaceText} from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
-import {assistantWorkPage,milestoneConsent,setMilestoneConsent} from "./assisted-milestone.mjs";
 import {savePreview,savedPreview,previewPage} from "./contribution-preview.mjs";
 import {inspectPullReview} from "./pull-review.mjs";
 import {documentPack} from "./document-credit.mjs";
@@ -492,11 +491,6 @@ async function site(req, env, ctx) {
     if (!a && req.method === "GET") return page("Referee identity",login(env));
     return refereeIdentity(req,env,a);
   }
-  if(p==="/assistant-work" && req.method==="GET"){
-    const a=await account(req,env);
-    if(!a)return page("Researcher sign-in",login(env,"","/account/passkeys?desk=assistant-work"));
-    return assistantWorkPage(a,(await milestoneConsent(env,a.id))?.enabled);
-  }
   if(p.startsWith("/contributions/") && req.method==="GET"){
     const a=await account(req,env);insist(a,"Sign in to see your submission",401);
     const row=await first(env,"SELECT id,nonce,status,feedback,proposal FROM drafts WHERE id=? AND owner=?",p.slice(15),a.id);
@@ -541,11 +535,6 @@ async function site(req, env, ctx) {
     if(name==="submit" && d.saved_preview){
       const a=await account(req,env),saved=await savedPreview(env,a?.id,d.saved_preview);
       d={...saved.input,preview:saved.preview,attest:d.attest};
-    }
-    if(name==="milestone-consent"){
-      insist(d.enable==="no","Use your passkey to allow submissions",403);
-      await setMilestoneConsent(env,await account(req,env),d);
-      return new Response(null,{status:303,headers:{location:"/assistant-work","cache-control":"no-store"}});
     }
     const { data, cookie } = await action(req, env, name, d, ctx);
     if(name==="submit" && data.id){
@@ -1933,7 +1922,7 @@ async function site(req, env, ctx) {
   }
   if(p==="/assistants")return page("Start researching with Claude",heading("Start researching with Claude")+
     "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
-    link("/missions","Choose a research mission")+"<p>"+link("/assistant-work","Let my assistant submit milestone work")+"</p>"+
+    link("/missions","Choose a research mission")+
     "<details><summary>Already using a connected assistant?</summary><p>Say <strong>start</strong>. "+link("/llms.txt","Connection instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
   const pages = {
     about: [

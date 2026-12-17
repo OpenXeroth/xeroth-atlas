@@ -363,7 +363,7 @@ async function prepared(env, d, a) {
     fields.proof_review_version = 1;
   return { target, fields, files };
 }
-export async function action(req, env, path, d, ctx, consentGrant=null) {
+export async function action(req, env, path, d, ctx) {
   const a = await account(req, env);
   if (a?.agentTarget)
     insist(
@@ -478,9 +478,8 @@ export async function action(req, env, path, d, ctx, consentGrant=null) {
     const refusalTable=fields.scientific_challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
     const errorGuard=fields.error_report ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
     const searchGuard=fields.prior_work ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
-    const consentGuard=consentGrant ? " AND EXISTS(SELECT 1 FROM milestone_submission_consent WHERE owner=? AND enabled=1 AND grant_id=?)" : "";
-    const guard=consentGuard+(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
-    const grantArgs=[...(consentGrant?[a.id,consentGrant]:[]),...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
+    const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
+    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if (prior) {
       const updated = await env.DB.batch([
