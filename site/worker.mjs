@@ -227,7 +227,7 @@ async function site(req, env, ctx) {
   // Pages from before the public site was rebuilt send readers to the page that now does their job.
   const moved = { "/explore": "/papers", "/proofs": "/papers", "/proof-returns": "/papers", "/library": "/papers", "/changes": "/papers",
     "/downloads": "/papers", "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions", "/checks/lean": "/missions" };
-  const movedTo = moved[p] || (/^\/(fields|proof-returns|datasets|proofs|investigations)\//.test(p) ? "/papers" : /^\/(work|source-checks)\//.test(p) ? "/missions" : null);
+  const movedTo = moved[p] || (/^\/(fields|proof-returns|datasets|proofs|investigations)\//.test(p) ? "/papers" : /^\/work\//.test(p) ? "/missions" : null);
   if (movedTo && ["GET", "HEAD"].includes(req.method)) return Response.redirect(u.origin + movedTo, 301);
   if (p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports" || p === "/api/v1/checks/lean/references")) return leanReceipts(req);
   if (p === "/checks/reported-test" || p === "/api/v1/checks/reported-test") return reportedTestPage(req);
