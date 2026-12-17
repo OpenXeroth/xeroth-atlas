@@ -779,7 +779,7 @@ async function site(req, env, ctx) {
     return Response.redirect(u.href, 308);
   }
   if (p === "/papers") return papersPage(env, sp);
-  if (/^\/papers\/[^/]+$/.test(p)) return paperPage(env, decodeURIComponent(p.slice(8)));
+  if (/^\/papers\/[^/]+$/.test(p)) return paperPage(env, decodeURIComponent(p.slice(8)), sp);
   if (p === "/findings") return findingsPage(env, sp);
   if (p === "/take-part") return takePartPage();
   if (p === "/about") return aboutPage();
@@ -787,7 +787,8 @@ async function site(req, env, ctx) {
   if (p === "/collections" && ![...sp.keys()].length) return Response.redirect(u.origin + "/papers", 308);
   if (/^\/collections\/[^/]+$/.test(p) && ![...sp.keys()].length)
     return Response.redirect(u.origin + "/papers/" + p.slice(13), 308);
-  if (/^\/collections\/[^/]+$/.test(p) && sp.get("view") === "files") sp.delete("view");
+  if (/^\/collections\/[^/]+$/.test(p) && (sp.get("view") === "files" || sp.has("record")) && !sp.has("download"))
+    return Response.redirect(u.origin + "/papers/" + p.slice(13) + "?" + new URLSearchParams([...sp].filter(([k]) => ["record", "view"].includes(k))), 308);
   const corpusRoute =
     /^\/(api\/v1\/)?(?:collections|aether)(?:\/([^/]+))?$/.exec(p);
   if (corpusRoute) {

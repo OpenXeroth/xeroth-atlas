@@ -61,3 +61,16 @@ test("the papers list, findings and home page are built from the same records", 
   const home = await (await homePage(e)).text();
   assert.match(home, /read <a href="\/papers">1 paper<\/a>, recorded 2 claims, proved 1 statement/);
 });
+
+test("a paper's record page speaks plainly and the file list names records by what they are", async () => {
+  const e = env();
+  const rec = await (await paperPage(e, "1503.02159", new URLSearchParams({ record: "results/p001" }))).text();
+  assert.match(rec, /Theorem 1 in Lean/);
+  assert.match(rec, /<dt>Claim it tests<\/dt><dd><a href="\/papers\/1503.02159#c001">c001<\/a>/);
+  assert.match(rec, /proved<\/li>/);
+  assert.doesNotMatch(rec, /private research repository|proposal/);
+  const files = await (await paperPage(e, "1503.02159", new URLSearchParams({ view: "files" }))).text();
+  assert.match(files, /<h2>Proof work \(1\)<\/h2>/);
+  assert.match(files, /<h2>Claim \(2\)<\/h2>/);
+  await assert.rejects(paperPage(e, "1503.02159", new URLSearchParams({ record: "nope" })), /no such record/);
+});
