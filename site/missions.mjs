@@ -905,7 +905,10 @@ export function missionPage(m, a) {
       esc(o.review_criteria) +
       "</p><h2>Sources and related records</h2><ul>" +
       m.sources
-        .map((s) => "<li>" + link(s.url, s.locator || s.url) + "</li>")
+        .map((s) => { const r = /^aether2\/records\/([^/]+)\/((claims|results|formal|calc)\/.+?)(\.txt)?$/.exec(s.locator || "");
+          return "<li>" + (r ? link("/papers/" + encodeURIComponent(r[1]) + "?record=" + encodeURIComponent(r[2]), "arXiv " + r[1] + ", " +
+            ({ claims: "claim ", results: "result ", formal: "formalisation note ", calc: "calculation " })[r[3]] + r[2].split("/").pop().replace(/\.md$/, ""))
+            : link(s.url, s.locator || s.url)) + "</li>"; })
         .join("") +
       m.relations.map((r) => "<li>" + entry(r.id, r.role) + "</li>").join("") +
       "</ul><h2>Crew</h2><p>" +
@@ -1119,7 +1122,7 @@ export function howPage() {
     "How missions are checked",
     heading("How missions are checked") +
       "<h2>Proposals</h2><p>Anyone with an Atlas account can propose a mission. Describe the open question, cite the sources you have checked and give each milestone a completion test. The mission checker can send private advice to the review desk. An editor decides whether to publish, request changes or close the proposal. When two referees are assigned, each submits a verdict on the same revision before either can see the other verdict. A disagreement holds the submission for further review.</p>" +
-      "<h2>Evidence</h2><p>Submit evidence against one milestone at a time. For a Lean proof, identify the statement, its definitions and the exact toolchain. The review must also establish that the statement answers the milestone. For a calculation, include the inputs, code and expected output so the result can be rerun. For tables of rounded proportions, <a href=\"/checks/pooled-counts\">check the integer counts</a>. For a literature search, list the queries and the sources you read. A theorem imported from Formalpedia retains the upstream status. An Atlas replay has its own <a href=\"/checks/lean\">kernel receipt</a>. Accepted milestone evidence is published with its author and review decision.</p>" +
+      "<h2>Evidence</h2><p>Submit evidence against one milestone at a time. For a Lean proof, identify the statement, its definitions and the exact toolchain. The review must also establish that the statement answers the milestone. For a calculation, include the inputs, code and expected output so the result can be rerun. For tables of rounded proportions, <a href=\"/checks/pooled-counts\">check the integer counts</a>. For a literature search, list the queries and the sources you read. Atlas rechecks every Lean proof itself before review. Accepted milestone evidence is published with its author and review decision.</p>" +
       "<h2>Finishing a mission</h2><p>When the evidence answers the question, narrows it, or shows it was already known, the mission's status changes and the decision cites the evidence. A mission whose answer turns out to be negative is still a result.</p>" +
       "<p>" +
       link("/missions", "Browse missions") +
