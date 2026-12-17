@@ -307,6 +307,19 @@ export async function aetherRecord(env, id, revision, pin) {
     corpus_snapshot: cat.snapshot,
   };
 }
+// Every paper Atlas has read, as the published corpus describes it.
+export async function paperGroups(env) {
+  const c = await catalogue(env);
+  return c ? c.m.groups.filter((g) => g.family === "Papers").map(groupInfo) : [];
+}
+// One paper's group and all of its records.
+export async function paperRows(env, slug) {
+  const c = await catalogue(env);
+  const g = c?.m.groups.find((x) => x.slug === slug && x.family === "Papers");
+  if (!g) return null;
+  const parts = await Promise.all(g.parts.map(([, hash]) => object(env, hash)));
+  return { group: groupInfo(g), rows: parts.flat(), snapshot: c.snapshot };
+}
 export async function corpus(env, params, slug) {
   const c = await catalogue(env, params.get("snapshot"));
   if (!c) return { available: false, results: [], next: null };

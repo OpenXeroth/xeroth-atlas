@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import { homePage, papersPage, paperPage, findingsPage } from "./public.mjs";
+
+const hash = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
+function env() {
+  const objects = new Map();
+  const put = (o) => { const h = hash(o); objects.set("collections/aether/" + h + ".gz", gzipSync(JSON.stringify(o))); return h; };
+  const rows = [
+    { key: "claims/c002", suffix: "b", kind: "claim", title: "Second", fields: { statement: "The second claim.", location: "Theorem 2" } },
+    { key: "claims/c001", suffix: "a", kind: "claim", title: "First", fields: { statement: "The first claim, $x^2$.", location: "Theorem 1" } },
+    { key: "results/p001", suffix: "c", kind: "proof", title: "Theorem 1", fields: { claim: "c001", type: "proof", title: "Theorem 1 in Lean" } },
+    { key: "lean-agent/captain/missions/a013/paper.txt", suffix: "d", kind: "Captain mission", title: "lean-agent/captain/missions/a013/paper.txt", fields: {} },
+  ];
+  const group = { slug: "1503.02159", family: "Papers", title: "Phaseless inverse scattering", bibliographic_title: "Phaseless inverse scattering",
+    authors: ["Roman Novikov"], published: "2015-03-07", category: "math-ph", paper_version: "1503.02159v1", identity: "x", counts: { claim: 2 }, parts: [["d", put(rows)]] };
+  const snapshot = put({ version: 1, groups: [group], counts: {}, index: {} });
+  const feed = { checked_at: "2026-12-17", rows: [{ id: "t1", status: "Proved", papers: [{ paper: "1503.02159v1", result: "p001", claims: ["c001"] }] }] };
+  objects.set("feeds/aether-proofs.json", Buffer.from(JSON.stringify(feed)));
+  const ledger = { ledger: [{ id: "M-1", kind: "error", paper: "1503.02159v1", paper_title: "Phaseless inverse scattering", result: "Theorem 2",
+    severity: "main result", headline: "Theorem 2 uses half the phase.", paper_says: "Says", truth: "Truth", how_shown: "Shown", admitted: "2026-12-16",
+    sources: ["aether2/records/1503.02159/claims/c002.txt"], checks: [{ kind: "rerun_calculation", detail: "Rerun gives 0.42." }],
+    authors_told: "secret", found_by: "secret" }] };
+  const r2 = (b) => b && { body: new Response(b).body, json: async () => JSON.parse(b.toString()), text: async () => b.toString(), customMetadata: {} };
+  return {
+    ARCHIVE: {
+      async head(k) { return k.endsWith("current.json") ? { customMetadata: { snapshot } } : null; },
+      async get(k) { return r2(objects.get(k)); },
+    },
+    STAGING: { async get() { return r2(Buffer.from(JSON.stringify(ledger))); } },
+  };
+}
+
+test("a paper page states the paper, its errors and its claims in order, and no file paths", async () => {
+  const html = await (await paperPage(env(), "1503.02159")).text();
+  assert.match(html, /<h1 class=paper-title>Phaseless inverse scattering<\/h1>/);
+  assert.match(html, /Roman Novikov · 2015 · Mathematical physics/);
+  assert.match(html, /Errors Atlas found/);
+  assert.match(html, /Theorem 2 uses half the phase/);
+  assert.match(html, /By a calculation rerun from its recorded code: Rerun gives 0.42/);
+  assert.ok(html.indexOf("The first claim") < html.indexOf("The second claim"), "claims in the paper's order");
+  assert.match(html, /data-status=proved id=c001/);
+  assert.match(html, /data-status=error id=c002/);
+  assert.doesNotMatch(html, /lean-agent|Captain|secret/);
+});
+
+test("an unread paper is a 404", async () => {
+  await assert.rejects(paperPage(env(), "9999.99999"), /not read this paper/);
+});
+
+test("the papers list, findings and home page are built from the same records", async () => {
+  const e = env();
+  const papers = await (await papersPage(e, new URLSearchParams())).text();
+  assert.match(papers, /1 paper</);
+  assert.match(papers, /1 error found/);
+  const findings = await (await findingsPage(e, new URLSearchParams())).text();
+  assert.match(findings, /Machine-checked errors \(1\)/);
+  assert.doesNotMatch(findings, /secret/);
+  const home = await (await homePage(e)).text();
+  assert.match(home, /read <a href="\/papers">1 paper<\/a>, recorded 2 claims, proved 1 statement/);
+});
