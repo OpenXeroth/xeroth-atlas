@@ -1,103 +1,273 @@
 @font-face {
   font-family: DM Sans;
   src: url(/dm-sans.woff2);
+  font-display: swap;
 }
-@font-face {
-  font-family: Libre Caslon;
-  src: url(/libre-caslon-display.woff2);
+:root {
+  --paper: #f3f6f7;
+  --surface: #ffffff;
+  --ink: #13202a;
+  --muted: #56646f;
+  --rule: #cfd8de;
+  --link: #1b4f8a;
+  --proved: #1c6b47;
+  --error: #a3262b;
+  --open: #8a5b00;
+  --calc: #1b4f8a;
+  --withdrawn: #6d7780;
 }
 * {
   box-sizing: border-box;
 }
 html {
   color-scheme: light;
-  background: #f8f7f2;
-  color: #182c2b;
-  font:
-    17px/1.55 "DM Sans",
-    sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.6 "DM Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 body {
   margin: 0;
 }
 a {
-  color: #14584d;
-  text-underline-offset: 0.22em;
+  color: var(--link);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
 }
 a:hover {
-  color: #8c432b;
+  text-decoration-thickness: 2px;
 }
 header,
 footer,
 main {
-  max-width: 1140px;
+  max-width: 1080px;
   margin: auto;
-  padding: 1.4rem 4vw;
+  padding: 1.2rem 5vw;
 }
 header {
   display: flex;
   align-items: baseline;
-  gap: 2rem;
+  gap: 2.2rem;
   flex-wrap: wrap;
-  border-bottom: 1px solid #b4c1b3;
+  border-bottom: 1px solid var(--rule);
 }
-header > a:first-child {
-  font:
-    2rem "Libre Caslon",
-    Georgia,
-    serif;
+.brand {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
   text-decoration: none;
-  color: inherit;
+}
+.brand span {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 1rem;
 }
 nav {
   display: flex;
-  gap: 1.2rem;
+  gap: 1.4rem;
   flex-wrap: wrap;
 }
+header nav a {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 500;
+}
+header nav a:hover {
+  color: var(--link);
+}
+header .account {
+  margin-left: auto;
+  font-size: 0.95rem;
+}
 main {
-  padding-block: 3rem 5rem;
+  padding-block: 2.6rem 5rem;
   min-height: 72vh;
 }
 h1,
 h2,
 h3 {
-  line-height: 1.12;
+  line-height: 1.18;
   text-wrap: balance;
-}
-h1,
-h2 {
-  font-family: "Libre Caslon", Georgia, serif;
-  font-weight: 400;
+  letter-spacing: -0.015em;
 }
 h1 {
-  max-width: 20ch;
-  font-size: clamp(2.7rem, 6vw, 5.2rem);
-  margin: 0 0 1.2rem;
+  max-width: 24ch;
+  font-size: clamp(2rem, 4.6vw, 3.1rem);
+  font-weight: 650;
+  margin: 0 0 1rem;
 }
 h2 {
-  font-size: 2.1rem;
-  margin: 2.4rem 0 1rem;
+  font-size: 1.4rem;
+  font-weight: 650;
+  margin: 2.8rem 0 0.9rem;
+}
+h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0.3rem 0;
 }
 article {
   max-width: 84ch;
 }
 p {
-  max-width: 78ch;
+  max-width: 72ch;
+}
+.lead {
+  font-size: 1.18rem;
+  color: var(--ink);
 }
 .hero {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 3rem;
-  align-items: center;
-  margin-bottom: 4rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--rule);
 }
-.example {
-  border-left: 3px solid #8e4833;
-  padding: 1.4rem 2rem;
-  background: #e8ede5;
+.tally {
+  font-size: 1.05rem;
+  color: var(--muted);
 }
-.example h2 {
-  margin-top: 0;
+.tally a {
+  font-weight: 600;
+}
+.crumb {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
+}
+.paper-title {
+  max-width: 34ch;
+  font-size: clamp(1.7rem, 3.6vw, 2.5rem);
+}
+.paper-meta,
+.finding-meta,
+.papers li p,
+.dim {
+  color: var(--muted);
+  font-size: 0.95rem;
+  margin: 0.2rem 0;
+}
+.paper-summary {
+  font-size: 1.1rem;
+}
+.claims {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.claim,
+.finding {
+  background: var(--surface);
+  border-left: 4px solid var(--rule);
+  padding: 0.9rem 1.2rem;
+  margin: 0 0 0.8rem;
+  max-width: 84ch;
+}
+.claim[data-status="proved"] {
+  border-left-color: var(--proved);
+}
+.claim[data-status="error"],
+.finding {
+  border-left-color: var(--error);
+}
+.claim[data-status="calc"] {
+  border-left-color: var(--calc);
+}
+.claim[data-status="open"] {
+  border-left-color: var(--open);
+}
+.claim[data-status="withdrawn"] {
+  border-left-color: var(--withdrawn);
+  color: var(--muted);
+}
+.claim-status,
+.finding-kind {
+  font-weight: 650;
+  font-size: 0.92rem;
+  margin: 0 0 0.35rem;
+}
+.claim-status span {
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 0.5rem;
+}
+.claim[data-status="proved"] .claim-status {
+  color: var(--proved);
+}
+.claim[data-status="error"] .claim-status,
+.finding-kind,
+.has-error {
+  color: var(--error);
+}
+.finding-kind[data-kind="discovery"] {
+  color: var(--proved);
+}
+.finding:has(.finding-kind[data-kind="discovery"]) {
+  border-left-color: var(--proved);
+}
+.claim[data-status="calc"] .claim-status {
+  color: var(--calc);
+}
+.claim[data-status="open"] .claim-status {
+  color: var(--open);
+}
+.claim-text {
+  margin: 0;
+}
+.claim-note {
+  font-size: 0.95rem;
+}
+.claim-tests {
+  font-size: 0.93rem;
+  margin: 0.6rem 0 0;
+  padding-left: 1.2rem;
+}
+.claim-tests p {
+  color: var(--muted);
+  margin: 0.2rem 0;
+}
+.finding-headline {
+  margin: 0.2rem 0;
+}
+.finding-detail dt {
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+.papers {
+  list-style: none;
+  padding: 0;
+}
+.papers > li {
+  border-top: 1px solid var(--rule);
+  padding: 0.8rem 0;
+}
+.papers > li > a {
+  font-size: 1.08rem;
+  font-weight: 550;
+}
+.tabs {
+  display: flex;
+  gap: 1.6rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.6rem;
+}
+.filter {
+  display: flex;
+  gap: 1rem;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.filter label {
+  margin: 0;
+}
+.steps ol {
+  padding-left: 1.3rem;
+  max-width: 72ch;
+}
+.steps li {
+  margin-bottom: 0.6rem;
+}
+.paper-foot {
+  border-top: 1px solid var(--rule);
+  margin-top: 3rem;
 }
 table {
   border-collapse: collapse;
@@ -105,7 +275,7 @@ table {
 th,
 td {
   padding: 0.45rem 0.8rem;
-  border-bottom: 1px solid #a9b6ae;
+  border-bottom: 1px solid var(--rule);
   text-align: left;
 }
 .listing {
@@ -113,15 +283,19 @@ td {
   padding: 0;
 }
 .listing li {
-  border-top: 1px solid #c6cdc4;
+  border-top: 1px solid var(--rule);
   padding: 0.9rem 0;
 }
 .listing a {
-  font-size: 1.22rem;
+  font-size: 1.1rem;
 }
-.dim {
-  font-size: 0.9rem;
-  color: #4b625d;
+.example {
+  border-left: 4px solid var(--link);
+  padding: 1.2rem 1.6rem;
+  background: var(--surface);
+}
+.example h2 {
+  margin-top: 0;
 }
 [data-gap-field][hidden] {
   display: none;
@@ -138,11 +312,15 @@ button {
   padding: 0.5rem 0.8rem;
 }
 input,
+textarea,
+select {
+  border: 1px solid #8c9aa4;
+  border-radius: 3px;
+  background: var(--surface);
+}
+input,
 textarea {
   width: min(42rem, 100%);
-  border: 1px solid #80968e;
-  border-radius: 0.22rem;
-  background: #fff;
 }
 textarea {
   min-height: 5rem;
@@ -151,17 +329,18 @@ button,
 .button {
   display: inline-block;
   border: 0;
-  border-radius: 0.25rem;
-  background: #14584d;
+  border-radius: 3px;
+  background: var(--link);
   color: white;
   padding: 0.55rem 1.1rem;
   margin: 0.6rem 0;
   text-decoration: none;
   cursor: pointer;
 }
-.button:hover {
+.button:hover,
+button:hover {
+  background: #143c69;
   color: white;
-  background: #20473f;
 }
 pre,
 code {
@@ -180,7 +359,9 @@ dd {
   margin-left: 0;
 }
 footer {
-  border-top: 1px solid #bdc9bf;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.92rem;
 }
 details {
   margin-top: 0.65rem;
@@ -191,8 +372,9 @@ summary {
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
-textarea:focus-visible {
-  outline: 3px solid #a85227;
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid #c47a00;
   outline-offset: 3px;
 }
 .skip {
@@ -209,26 +391,6 @@ textarea:focus-visible {
   flex-wrap: wrap;
   align-items: center;
 }
-@media (max-width: 730px) {
-  .hero {
-    grid-template-columns: 1fr;
-  }
-  .example {
-    padding: 1rem;
-  }
-  .row {
-    display: block;
-  }
-  header {
-    gap: 0.8rem;
-  }
-  nav {
-    gap: 0.8rem;
-  }
-  main {
-    padding-top: 2rem;
-  }
-}
 math[display="block"] {
   max-width: 100%;
   overflow-x: auto;
@@ -236,33 +398,25 @@ math[display="block"] {
 input[type="checkbox"] {
   width: auto;
 }
-
 @media (max-width: 730px) {
   header {
-    align-items: center;
+    gap: 0.8rem;
   }
-  header > a:first-child {
-    font-size: 1.65rem;
+  header .account {
+    margin-left: 0;
   }
-  header nav {
-    width: 100%;
-    column-gap: 1rem;
-    row-gap: 0.3rem;
-    font-size: 0.94rem;
+  nav {
+    gap: 0.9rem;
   }
-  main,
-  td,
-  dd,
-  .listing a {
-    overflow-wrap: anywhere;
+  main {
+    padding-top: 1.6rem;
   }
-  select {
-    max-width: 100%;
-  }
-  table {
+  .row {
     display: block;
-    max-width: 100%;
-    overflow-x: auto;
+  }
+  .claim,
+  .finding {
+    padding: 0.8rem;
   }
 }
 

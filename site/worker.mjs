@@ -96,6 +96,7 @@ import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
+import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import {recoveryPage} from "./researcher-recovery.mjs";
 import {accountEmail,emailLinks} from "./account-email.mjs";
@@ -786,6 +787,16 @@ async function site(req, env, ctx) {
     u.pathname = p.replace(/^\/aether/, "/collections");
     return Response.redirect(u.href, 308);
   }
+  if (p === "/papers") return papersPage(env, sp);
+  if (/^\/papers\/[^/]+$/.test(p)) return paperPage(env, decodeURIComponent(p.slice(8)));
+  if (p === "/findings") return findingsPage(env, sp);
+  if (p === "/take-part") return takePartPage();
+  if (p === "/about") return aboutPage();
+  // A paper's address from before the papers pages leads to its paper page; its working files stay at ?view=files.
+  if (p === "/collections" && ![...sp.keys()].length) return Response.redirect(u.origin + "/papers", 308);
+  if (/^\/collections\/[^/]+$/.test(p) && ![...sp.keys()].length)
+    return Response.redirect(u.origin + "/papers/" + p.slice(13), 308);
+  if (/^\/collections\/[^/]+$/.test(p) && sp.get("view") === "files") sp.delete("view");
   const corpusRoute =
     /^\/(api\/v1\/)?(?:collections|aether)(?:\/([^/]+))?$/.exec(p);
   if (corpusRoute) {
@@ -903,40 +914,7 @@ async function site(req, env, ctx) {
   }
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
   if (p === "/api/catalogue") return legacyCatalogue(env, u);
-  if (p === "/") {
-    const [d, work] = await Promise.all([
-      corpus(env, new URLSearchParams()),
-      query(env, "records", new URLSearchParams({ limit: "8" })),
-    ]);
-    return page(
-      "Xeroth Atlas",
-      heading("Explore the research") +
-        "<p>Trace a claim from its paper to the proof, measurement or calculation that tests it. Read the open questions or contribute a finding.</p>" +
-        "<form action=/explore><label>Find a paper, result or study<input type=search name=q></label><button>Search Atlas</button></form>" +
-        "<h2>" +
-        link("/collections", "Research collections") +
-        "</h2>" +
-        coverage(d) +
-        "<h2>" +
-        link("/explore", "Atlas publications") +
-        "</h2>" +
-        listing(work.results) +
-        "<p>" +
-        link("/missions", "Missions") +
-        " · " +
-        link("/contribute?record=new", "Start an investigation") +
-        "</p>" +
-        "<h2>" +
-        link("/proof-returns", "Historical proof returns") +
-        "</h2>" +
-        returnList(
-          await proofReturns(env, new URLSearchParams({ limit: "4" })),
-        ) +
-        "<p>" +
-        link("/library", "Explore the Formalpedia reference library") +
-        "</p>",
-    );
-  }
+  if (p === "/") return homePage(env);
   if (
     p === "/explore" ||
     p === "/proofs" ||
@@ -1886,10 +1864,6 @@ async function site(req, env, ctx) {
     link("/missions","Choose a research mission")+
     "<details><summary>Already using a connected assistant?</summary><p>Say <strong>start</strong>. "+link("/llms.txt","Connection instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
   const pages = {
-    about: [
-      "About Xeroth Atlas",
-      "Atlas connects mathematical claims to sources, proofs, assumptions and open questions.",
-    ],
     governance: [
       "Governance",
       "Graham Wallington is founding maintainer. Submit a challenge against an exact revision using the contribution form. Give the disputed premise or interpretation, evidence and a reason. A reviewer records the assessment and an editor records the decision.",
