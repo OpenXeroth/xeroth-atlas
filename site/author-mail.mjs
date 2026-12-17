@@ -68,7 +68,9 @@ export function firstMessage(f, prep, recipients) {
     "If you think Atlas is wrong, reply to this email with your reasoning. Replies are recorded against this finding. Atlas's reply agent, an AI model, answers them, and the Atlas owner can read every message.", "",
     ...(recipients.some((r) => personal(r.email)) ? [] : [
       "Atlas is open to researchers. You can check and correct its records and take on its open problems for credit: " + SITE + "/contribute", ""]),
-    "Your address was taken from the LaTeX source of this paper on arXiv. To receive no further email from Atlas, reply with the single word stop.", "",
+    (recipients.length === 1 ? "Atlas took your address from " + oneLine(recipients[0].source) + "."
+      : "Atlas took each address from: " + recipients.map((r) => r.email + ", " + oneLine(r.source)).join("; ") + ".") +
+      " To receive no further email from Atlas, reply with the single word stop.", "",
     "Atlas",
     "Xeroth AI Limited, registered in England and Wales, company number 15994337, 128 City Road, London, United Kingdom, EC1V 2NX",
   ];
