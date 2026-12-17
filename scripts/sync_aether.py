@@ -14,39 +14,6 @@ from urllib.request import Request, urlopen
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
 RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
-CURRENT = (
-    "research",
-    "cards",
-    "reference",
-    "formal",
-    "field_maps",
-    "aether/physics",
-    "agentx",
-    "competition",
-    "docs",
-    "lean-agent/docs",
-    "lean-agent/proofs",
-    "lean-agent/replay",
-    "aether2/not_reproduced.md",
-)
-HISTORIC = (
-    "field_maps",
-    "docs/measurements",
-    "docs/reports",
-    "pre_registrations",
-    "run_plans",
-    "sources",
-    "corpora",
-    "admissions",
-    "research",
-    "cards",
-    "formal",
-    "docs/operator_programme",
-    "docs/scattering_research_programme",
-    "docs/plans",
-    "competition",
-    "history",
-)
 # Source quotations, executable inputs, numerical arrays and external proof bodies stay at source.
 FIELDS = set(
     """statement applies location paper premises regime supersedes reason claim type theorem proposal
@@ -180,14 +147,16 @@ def clean(text):
     ).strip()
 
 
-def paper_titles(ids, previous):
-    """Resolve bibliographic titles once per exact arXiv version."""
+def paper_metadata(ids, previous):
+    """Title, authors, first-version date and primary arXiv category, resolved once per exact arXiv version."""
     from urllib.parse import urlencode
     import xml.etree.ElementTree as ET
     import time
 
-    titles = {k: v for k, v in previous.items() if k in ids}
-    missing = sorted(ids - titles.keys())
+    found = {
+        k: v for k, v in previous.items() if k in ids and isinstance(v, dict) and v.get("authors")
+    }
+    missing = sorted(ids - found.keys())
     for start in range(0, len(missing), 40):
         batch = missing[start : start + 40]
         query = urlencode({"id_list": ",".join(batch), "max_results": len(batch)})
@@ -206,13 +175,26 @@ def paper_titles(ids, previous):
                 version = (entry.findtext("{*}id") or "").split("/abs/")[-1]
                 title = " ".join((entry.findtext("{*}title") or "").split())
                 if version in batch and title:
-                    titles[version] = title
+                    category = entry.find("{*}primary_category")
+                    found[version] = dict(
+                        title=title,
+                        authors=[
+                            " ".join((a.findtext("{*}name") or "").split())
+                            for a in entry.findall("{*}author")
+                        ],
+                        published=(entry.findtext("{*}published") or "")[:10],
+                        category=category.get("term") if category is not None else "",
+                    )
         except (OSError, ET.ParseError) as e:
             print("Bibliographic lookup unavailable:", type(e).__name__, flush=True)
             break
         if start + 40 < len(missing):
             time.sleep(3)
-    return titles
+    # A version arXiv did not answer for keeps whatever an earlier snapshot recorded.
+    for k, v in previous.items():
+        if k in ids and k not in found:
+            found[k] = v if isinstance(v, dict) else dict(title=v)
+    return found
 
 
 def project(root, commit, paper_index, store, previous_titles=None):
@@ -220,7 +202,9 @@ def project(root, commit, paper_index, store, previous_titles=None):
     tokens = defaultdict(set)
     totals = Counter()
     theorem_sources = defaultdict(list)
-    files = paths(root, commit, (*CURRENT, "aether2/records", "lean-agent/captain"))
+    # The public record holds the papers Atlas read and the proof work on them. Atlas's own research notes,
+    # documents and the Aether1 archive stay in the private repository.
+    files = paths(root, commit, ("aether2/records", "lean-agent/captain"))
     changed_since_handoff = set()
     if (
         subprocess.run(
@@ -254,7 +238,6 @@ def project(root, commit, paper_index, store, previous_titles=None):
             .decode()
             .split("\0")
         )
-    archived = paths(root, ARCHIVE, HISTORIC)
 
     def group(slug, family, title):
         groups.setdefault(slug, dict(slug=slug, family=family, title=title))
@@ -330,7 +313,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
         for pid, paper in paper_index.items()
     }
     titles = (
-        paper_titles(set(versions.values()) - {None}, previous_titles)
+        paper_metadata(set(versions.values()) - {None}, previous_titles)
         if previous_titles is not None
         else {}
     )
@@ -438,7 +421,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
     }
 
     try:
-        for historical, tree in ((False, files), (True, archived)):
+        for historical, tree in ((False, files),):
             for path, oid in tree.items():
                 if historical and files.get(path) == oid:
                     continue
@@ -468,55 +451,19 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         continue
                     mid = part[3]
                     pid = missions.get(mid)
-                    slug = (
-                        group(pid, "Papers", pid)
-                        if pid
-                        else group(
-                            "captain-" + mid, "Captain reviews", "Captain " + mid
-                        )
-                    )
+                    if not pid:
+                        continue  # proof work not tied to a paper Atlas read
+                    slug = group(pid, "Papers", pid)
                     key = path
                     kind = (
                         "Captain review" if part[2] == "reviews" else "Captain mission"
                     )
-                    if mid == "README.md":
-                        slug = group(
-                            "work-captain",
-                            "Research collections",
-                            "Captain paper reviews",
-                        )
                     if p.name == "meta.json":
                         meta = json.loads(blob(oid))
                         if pid and meta.get("name"):
                             groups[slug]["title"] = meta["name"]
                 else:
-                    prefix = next(
-                        (
-                            x
-                            for x in (HISTORIC if historical else CURRENT)
-                            if path == x or path.startswith(x + "/")
-                        ),
-                        None,
-                    )
-                    if not prefix:
-                        continue
-                    parts = path[len(prefix) + 1 :].split("/")
-                    section = prefix
-                    if (
-                        prefix in ("docs", "research", "agentx", "field_maps")
-                        and len(parts) > 1
-                    ):
-                        section += "/" + parts[0]
-                        if prefix == "research" and len(parts) > 2:
-                            section += "/" + parts[1]
-                    slug = group(
-                        ("archive-" if historical else "work-")
-                        + section.replace("/", "--"),
-                        "Aether1 archive" if historical else "Research collections",
-                        section,
-                    )
-                    key = path
-                    kind = "historical source" if historical else "research source"
+                    continue
                 f = {}
                 title = key
                 if (
@@ -598,7 +545,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
                     and "availability" not in row["fields"]
                 ):
                     row["results"] = sorted(result_files[path])
-                    subject = titles.get(versions.get(slug), groups[slug]["title"])
+                    subject = titles.get(versions.get(slug), {}).get("title", groups[slug]["title"])
                     if p.suffix in (".check", ".py"):
                         text = blob(oid)
                         if (
@@ -712,8 +659,12 @@ def project(root, commit, paper_index, store, previous_titles=None):
         proc.stdin.close()
         proc.wait()
     for g in groups.values():
-        if g.get("paper_version") in titles:
-            g["title"] = g["bibliographic_title"] = titles[g["paper_version"]]
+        meta = titles.get(g.get("paper_version"))
+        if meta and meta.get("title"):
+            g["title"] = g["bibliographic_title"] = meta["title"]
+            for k in ("authors", "published", "category"):
+                if meta.get(k):
+                    g[k] = meta[k]
     packed = []
     for i, slug in enumerate(sorted(k for k in groups if rows[k])):
         meta = groups[slug]
@@ -723,29 +674,6 @@ def project(root, commit, paper_index, store, previous_titles=None):
         meta["identity"] = digest(slug.encode())[:24]
         meta["counts"] = dict(Counter(r["kind"] for r in group_rows))
         meta["withdrawn"] = sum(bool(r["fields"].get("withdrawal")) for r in group_rows)
-        study = re.fullmatch(
-            r"work-research--(experiments|candidates|evidence)--(.+)", slug
-        )
-        if study:
-            family, name = study.groups()
-            readme = rows[slug].get(f"research/{family}/{name}/README.md")
-            info = dict(
-                category={
-                    "experiments": "Admitted experiment",
-                    "evidence": "Research evidence",
-                    "candidates": "Research candidate",
-                }[family]
-            )
-            if readme:
-                info.update(key=readme["key"], title=readme["title"])
-                for label in ("Status", "Last assessed", "Execution order"):
-                    line = re.search(
-                        r"(?mi)^\|\s*" + label + r"\s*\|\s*([^|\n]+)\|",
-                        readme["fields"].get("account", ""),
-                    )
-                    if line:
-                        info[label.lower().replace(" ", "_")] = line[1].strip()
-            meta["study"] = info
         meta["count"] = len(group_rows)
         meta["locator_only"] = sum(
             (not r["fields"] or set(r["fields"]) == {"availability"})
