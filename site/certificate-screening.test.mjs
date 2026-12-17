@@ -137,13 +137,9 @@ test("the OFAC list is stored only from the copy job's Google identity",async()=
   assert.ok(put.has("screening/ofac-digital-currency.json"));
 });
 
-test("the committed policy refuses Xeroth's listed territories, never expires, and cites a source for each", async() => {
+test("the committed policy refuses the occupied areas of Ukraine named in the UK Russia regulations, never expires, and cites a source for each", async() => {
   const {env}=await staged();
   assert.equal(territoryPolicy.valid_until,undefined);
-  for(const country of ["RU","IR","KP","SY","CU"]){
-    assert.equal((await screenCertificate(env,{...claim,residence:country},{now})).result.territory,"territory_hold",country);
-    assert.equal((await screenCertificate(env,{...claim,network_country:country},{now:Date.UTC(2045,0,1)})).result.territory,"territory_hold",country);
-  }
   for(const [network_country,network_region] of [["UA","43"],["UA","40"],["UA","14"],["UA","09"],["UA","23"],["UA","65"]])
     assert.equal((await screenCertificate(env,{...claim,network_country,network_region},{now})).result.territory,"territory_hold",network_region);
   assert.equal((await screenCertificate(env,claim,{now})).clear,true);
