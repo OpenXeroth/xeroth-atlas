@@ -519,18 +519,15 @@ test("two appointed referees take the same submission, seal matching verdicts, a
   assert.deepEqual((await dee("next_review")).structuredContent,{code:"referee_qualification_required",field:"referee",limit:null},"a researcher who is not a referee is refused");
 });
 
-test("a verdict from a model in the author's family is refused and nothing is sealed",async()=>{
-  const {env,id,author,bea,cal}=await refereeSession();
+test("a verdict from a model in the author's family is sealed, and a model-assisted verdict must name its models",async()=>{
+  const {env,id,bea}=await refereeSession();
   const pack=pinOf((await bea("next_review")).content[0].text);
   // The author declared Claude Sonnet 5.5.
-  const refused=await bea("submit_review",verdict(pack,{models:"Gemini 3 Pro\nclaude-opus-5-5"}));
-  assert.ok(refused.isError);
-  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude",message:"The reviewer used claude-opus-5-5 and the author declared a model from the same model family, Anthropic Claude"},"the refusal has its own code and names the family");
-  assert.deepEqual((await bea("submit_review",verdict(pack,{models:"Anthropic/Claude 4"}))).structuredContent.code,"model_family_conflict");
   assert.equal((await bea("submit_review",verdict(pack,{models:""}))).structuredContent.code,"reviewer_models_required");
-  assert.equal((await bea("submit_review",verdict(pack,{models:"Mystery 9"}))).structuredContent.code,"model_family_unknown");
   assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,0);
-  assert.ok(!(await cal("submit_review",verdict(pack,{models:"Gemini 3 Pro"}))).isError,"a different family is accepted");
+  const sealed=await bea("submit_review",verdict(pack,{models:"claude-opus-5-5"}));
+  assert.ok(!sealed.isError,JSON.stringify(sealed));
+  assert.equal(env.db.prepare("SELECT COUNT(commitment) n FROM referee_assignments WHERE draft=?").get(id).n,1);
 });
 
 test("submit_review refuses a stranger, a stale revision and an over-long reason with a code, field and limit",async()=>{
@@ -644,7 +641,7 @@ test("a mission proposal goes from proposal through two referees' submit_review 
   assert.ok(!open.isError && /MILESTONE m1: Base case/.test(open.content[0].text),"m1 is open to work");
 });
 
-test("a mission proposal keeps the line breaks of its Resources, and a verdict from the author's model family is refused as a family conflict",async()=>{
+test("a mission proposal keeps the line breaks of its Resources, and a verdict from the author's model family is sealed",async()=>{
   const {env}=await refereeSession();
   env.db.prepare("DELETE FROM drafts").run();
   const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
@@ -657,8 +654,8 @@ test("a mission proposal keeps the line breaks of its Resources, and a verdict f
   const bea=await assistantFor(env,"b");
   const text=(await bea("next_review")).content[0].text;
   assert.ok(text.includes("Resources: Run on a laptop:\r\n  lake build\r\n  ./replay.sh --all"),"the referee reads the lines as written");
-  const refused=await bea("submit_review",proposalVerdict(pinOf(text),{models:"claude-opus-5-5"}));
-  assert.deepEqual(refused.structuredContent,{code:"model_family_conflict",field:"models",limit:null,family:"Anthropic Claude",message:"The reviewer used claude-opus-5-5 and the author declared a model from the same model family, Anthropic Claude"});
+  const sealed=await bea("submit_review",proposalVerdict(pinOf(text),{models:"claude-opus-5-5"}));
+  assert.ok(!sealed.isError,JSON.stringify(sealed));
 });
 
 test("get_submission returns the submitted fields and attached files to the author only, and revise needs no mission pin",async()=>{

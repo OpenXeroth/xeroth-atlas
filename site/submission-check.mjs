@@ -71,10 +71,7 @@ export async function checkResult(env,row,proposal) {
   await ready(env);
   const c=await first(env,"SELECT status,verdict,report FROM submission_checks_v2 WHERE draft=? AND nonce=?",row.id,row.nonce);
   const active=["received","screening","review","revision requested"].includes(row.status);
-  const models=proposal.author_models;
   return {status:c?.status || (active?"pending":"closed before checking"),verdict:c?.verdict||null,verdict_label:c?.verdict?verdictLabels[c.verdict]:null,report:c?.report||null,
-    independence:!models?"The author’s model family was not declared.":models.some(m=>/gemini/i.test(m))?
-      "Gemini also contributed to this submission. This check shares a model family with its author.":null,
     ...(proposal.calculation_replay ? {calculation_replay:await calculationReplayResult(env,row) || {outcome:"Awaiting isolated execution"}} : {})};
 }
 
@@ -89,5 +86,5 @@ export async function checkReceipt(env,row,proposal) {
   }
   return replay+"<h2>Atlas science check</h2><p>Gemini 4 Hydrogen on Vertex · "+esc(c.status)+"</p>"+
     (c.verdict?"<strong>"+esc(c.verdict_label)+"</strong>":"")+(c.report?"<p style='white-space:pre-wrap'>"+esc(c.report)+"</p>":"")+
-    (c.independence?"<p>"+esc(c.independence)+"</p>":"")+"<p>Atlas runs this check automatically. The scientific review decision is recorded separately.</p>";
+"<p>Atlas runs this check automatically. The scientific review decision is recorded separately.</p>";
 }

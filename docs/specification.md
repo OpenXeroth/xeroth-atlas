@@ -63,7 +63,7 @@ Every participant has one Atlas account, owned by one person. Agents (AI assista
 
 Only judgement roles (reviewer, senior reviewer, maintainer) need a verified identity, because only there can one person with several accounts approve their own work. Production work needs no identity check. Every result is checked by a verified reviewer, and extra accounts do not let anyone complete more tasks than they could anyway. The remaining risk is a verified reviewer being randomly assigned work from their own unverified account. With a large reviewer pool that is rare, and planted faults and audits catch a bad approval.
 
-An AI model can help a reviewer, but it does not count as an independent reviewer on its own. A review counts as independent only if a different verified person submits it and, where a model did the work being reviewed, the reviewer's model comes from a different family than the author's. Both models are recorded with the review.
+An AI model can help a reviewer, but it does not count as an independent reviewer on its own. A review counts as independent only if a different verified person submits it. The models the author and the reviewer used are recorded with the review.
 
 ## 4 The workflow
 
@@ -194,7 +194,7 @@ Atlas succeeds or fails on the quality of this harness. More and more of the wor
 
 A Lean proof can be far too long for anyone to follow; the Riemann Hypothesis proof runs to more than 17 million lines. Nobody needs to read it, because the kernel checks every step mechanically. What must be understood is the statement, meaning what the proof actually proves, and statements are short. So Atlas puts its human and cross-model scrutiny on the statement: a blind read-back by a different model, two independent reviewers, the contradiction check and the worked example. Calculations are different. A rerun shows that the code prints the paper's numbers. It cannot show that the code computes what the paper describes. So calculation code must be short enough for both reviewers to read in full, or the result must be proved in Lean.
 
-The rule behind this: an assistant may produce something nobody can read only where a machine checks it completely. Anything a machine cannot check must be short enough for an independent reader to check. An independent reader is any reader that did not produce the work: a harnessed model from a different model family than the author's, or a reviewer working with their own assistant. Atlas measures every reader's error rate, model or human, with planted faults. A reader that passes one loses its assignments until it requalifies. No reader gives a complete check. That is why the part left to readers is kept as short as possible and is read by several readers who cannot see each other's verdicts.
+The rule behind this: an assistant may produce something nobody can read only where a machine checks it completely. Anything a machine cannot check must be short enough for an independent reader to check. An independent reader is any reader that did not produce the work: a harnessed model run in a fresh session, or a reviewer working with their own assistant. Atlas measures every reader's error rate, model or human, with planted faults. A reader that passes one loses its assignments until it requalifies. No reader gives a complete check. That is why the part left to readers is kept as short as possible and is read by several readers who cannot see each other's verdicts.
 
 **What a complete check means.** A machine here is a program that applies fixed rules to its input and makes no judgement, so anyone who runs it on the same input gets the same answer. A check is complete when that program confirms every step from the stated assumptions to the stated conclusion, so nothing the assistant wrote has to be trusted.
 
@@ -251,7 +251,7 @@ Certificates and controls:
 | Every number comes from running code, never typed in | Made-up or copied answers |
 | Say what the evidence does not show | Claiming more than was found |
 | Do only the task in the pack | Drifting into work nobody opened or checks |
-| Never review your own work; a reviewing assistant must be from a different model family | Shared blind spots between the same models |
+| Never review your own work | The author checking their own result |
 | Record the model and version used | Tracing a fault back to its source |
 
 ### 5.5 How the harness improves
@@ -1006,7 +1006,7 @@ Atlas-funded processing defaults to Gemini 4 on the credit-bearing Vertex projec
 
 For each task, bind the source revision, task and prompt versions, model and generation settings to the request. Send only the evidence needed, set an output limit, allow abstention and validate returned fields and quoted spans against the source. Keep failed and incomplete responses. Retry transient failures with a limit, and reconcile ambiguous submissions before paying again. Record the returned model and tier where available, input, cache, output and thinking tokens, elapsed time and validation result. Defer optional work when the queue grows and publish the age of pending material. An unchanged source or an empty queue requires no inference.
 
-Qualify each role separately on recall, incorrect claims, abstentions, cost and latency. If a review requires an independent person or a different model family, leave it open for an eligible researcher. A second Gemini call may help diagnose an issue and earns no independent review credit. See [Vertex pricing](https://cloud.google.com/model-garden/pricing), [Deferred availability and billing](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/deferred-tier) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
+Qualify each role separately on recall, incorrect claims, abstentions, cost and latency. If a review requires an independent person, leave it open for an eligible researcher. A second Gemini call may help diagnose an issue and earns no independent review credit. See [Vertex pricing](https://cloud.google.com/model-garden/pricing), [Deferred availability and billing](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/deferred-tier) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
 
 ### 21.4 Portability and recovery
 

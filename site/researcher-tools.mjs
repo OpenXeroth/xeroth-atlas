@@ -38,7 +38,7 @@ const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSO
 function refusal(e){
   if(!(e instanceof Failure) || e.status>=500)throw e;
   // A refusal always has a fixed code, the field and the limit. Failures without their own use the status.
-  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(e.family?{family:e.family}:{}),...(e.explanation?{message:e.explanation}:{})} :
+  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(e.explanation?{message:e.explanation}:{})} :
     {code:({401:"sign_in_required",403:"not_permitted",404:"not_found",409:"conflict",413:"too_large"})[e.status]||"refused",field:null,limit:null};
   return {isError:true,content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
 }
@@ -192,7 +192,7 @@ export const reviewInstructions=[
   "3. Open the sources you rely on. Do not rely on a source you did not open.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
   "5. Decide: accept only if the work meets the completion test and every claim holds; otherwise reject.",
-  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. Atlas refuses a verdict if a model you used is from the same family as a model the author declared. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reasons, the independent check you made, what you observed, the models you actually used, one per line, and a disclosure stating in your own words how the review was done and by whom. For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
   "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -349,7 +349,7 @@ export function researcherTools(server,env,researcher,via){
     }));
   server.registerTool("next_review",{description:"For an appointed referee: your open assignments (id, title, kind), then the oldest one with its whole review pack as plain text. Send an id to open a different assignment instead, for example when one cannot be sealed. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{id:z.string().optional()},annotations:readOnly},
     guarded(async({id})=>text(await nextReview(env,researcher,id))));
-  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line; a model from the same family as one the author declared is refused. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),inspected:z.string().optional(),
       check:z.string().optional(),observation:z.string().optional(),milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional(),disclosure:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
