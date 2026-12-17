@@ -28,7 +28,7 @@ const finding = {
   checks: [{kind: "two_ai_sessions", detail: "Both sessions agreed."}, {kind: "rerun_calculation", detail: "The rerun gives reward 0."}],
 };
 const prep = {latest_version: "1807.03858v5", known_search: {known: false, summary: "No erratum or comment found.", sources: []}, machine_check_shows_error: true};
-const people = [{name: "Yuping Luo", email: "Luo@Example.edu", source: "main.tex line 12"}, {name: "Tengyu Ma", email: "ma@gmail.com", source: "main.tex line 14"}];
+const people = [{name: "Yuping Luo", email: "Luo@Example.edu", source: "the paper's LaTeX source on arXiv, file main.tex, line 12"}, {name: "Tengyu Ma", email: "ma@gmail.com", source: "the page https://example.edu/ma"}];
 
 function raw(from, subject, body, extra = "") {
   const text = "From: " + from + "\r\nTo: atlas@notify.example\r\nSubject: " + subject + "\r\nMessage-ID: <x" + Math.random() + "@example.edu>\r\n" + extra + "\r\n" + body;
@@ -45,7 +45,7 @@ test("the first email is written from the finding, says it is automated, and giv
   assert.match(m.text, /No person read it before it was sent/);
   assert.match(m.text, /The current policy must stay available/);
   assert.match(m.text, /By a calculation rerun from its recorded code: The rerun gives reward 0/);
-  assert.match(m.text, /LaTeX source/);
+  assert.match(m.text, /Atlas took each address from: luo@example\.edu, the paper's LaTeX source on arXiv, file main\.tex, line 12; ma@gmail\.com, the page https:\/\/example\.edu\/ma\./);
   assert.match(m.text, /single word stop/);
   assert.match(m.text, /company number 15994337/);
   assert.doesNotMatch(m.text, /contribute/, "a personal address among the recipients removes the invitation");
