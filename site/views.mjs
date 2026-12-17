@@ -30,6 +30,17 @@ export function mathText(value) {
     })
     .join("");
 }
+// Prose with $maths$ and markdown links [words](https://...); links to Atlas become site-relative.
+export function richText(value) {
+  const s = String(value ?? ""), re = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,2000})\)/g;
+  let out = "", i = 0, m;
+  while ((m = re.exec(s))) {
+    const href = m[2].replace(/^https:\/\/atlas\.xeroth\.ai(?=\/)/, "");
+    out += mathText(s.slice(i, m.index)) + '<a href="' + esc(href) + '">' + mathText(m[1]) + "</a>";
+    i = m.index + m[0].length;
+  }
+  return out + mathText(s.slice(i));
+}
 export const url = (id) => encodeURIComponent(id);
 export const link = (href, label) =>
   '<a href="' + esc(href) + '">' + esc(label) + "</a>";
