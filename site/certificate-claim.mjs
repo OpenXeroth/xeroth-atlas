@@ -19,7 +19,7 @@ const claims = `CREATE TABLE IF NOT EXISTS certificate_claims (
   status TEXT NOT NULL DEFAULT 'prepared', wallet_signature TEXT, mint_signature TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`;
 /// How long a signed claim stays open: Atlas must record the accepted work and mint within it.
-export const claimWindow = 3600;
+export const claimWindow = 7*24*3600;
 export async function prepareClaims(env) {
   await sql(env,claims).run();
   const columns=await sql(env,"PRAGMA table_info(certificate_claims)").all();

@@ -48,16 +48,6 @@ async function reserve(env, role, chain, contract, mode) {
     await sql(env,"UPDATE certificate_chain_jobs SET status='cancelled' WHERE job=? AND status='reserved' AND tx_hash IS NULL",row.job).run();
     row=await current(env,role,chain);
   }
-  // A recorder lease handed out before anyone claimed must not hold a signed claim back: until its
-  // transaction is authorised, give it up when a claimed contribution is still waiting to be recorded.
-  if (row?.status==="reserved" && role==="recorder" && !row.claim && !row.tx_hash &&
-    await first(env,`SELECT 1 FROM certificate_claims w WHERE w.status='ready_to_mint' AND w.deadline>unixepoch()
-      AND w.chain=? AND w.contract=? AND w.contribution<>?
-      AND NOT EXISTS(SELECT 1 FROM certificate_chain_jobs j WHERE j.contribution=w.contribution AND j.role='recorder' AND j.chain=w.chain AND j.claim IS NULL)`,
-      chain,contract,row.contribution)) {
-    await sql(env,"DELETE FROM certificate_chain_jobs WHERE job=? AND status='reserved' AND tx_hash IS NULL",row.job).run();
-    row=await current(env,role,chain);
-  }
   if (row) return row;
   const record = role === "recorder";
   // A time-limited, screened claim needs an on-chain record before it can mint.
