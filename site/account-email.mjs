@@ -1,14 +1,17 @@
 import {first,insist,sha,sql,words} from "./record.mjs";
 import {heading,link,page} from "./views.mjs";
+import {sendMail} from "./mail.mjs";
 const identities=`CREATE TABLE IF NOT EXISTS account_email_identities(
   subject TEXT PRIMARY KEY,owner TEXT NOT NULL UNIQUE REFERENCES desk_accounts(id),email TEXT NOT NULL)`;
 const pending=`CREATE TABLE IF NOT EXISTS email_enrolments(digest TEXT PRIMARY KEY,subject TEXT NOT NULL,email TEXT NOT NULL,
   account_id TEXT NOT NULL,credit TEXT NOT NULL,expires INTEGER NOT NULL)`;
-// The restricted preview opens accounts by invitation only, never by open email link.
-export const emailLinks=env=>Boolean(env.ATLAS_EMAIL_AUTH_KEY && !env.PREVIEW_KEY);
+const codes=`CREATE TABLE IF NOT EXISTS email_signin_codes(digest TEXT PRIMARY KEY,email TEXT NOT NULL,expires INTEGER NOT NULL)`;
+// Atlas sends its own sign-in link. Open sign-up needs ATLAS_EMAIL_ENROLMENT=open, set when the owner opens Atlas to the public;
+// the restricted preview opens accounts by invitation only.
+export const emailLinks=env=>Boolean(env.CLAIM_EMAIL && env.CERTIFICATE_EMAIL_FROM && env.ATLAS_EMAIL_ENROLMENT==="open" && !env.PREVIEW_KEY);
 const random=()=>[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};
-async function prepare(env){await env.DB.batch([sql(env,identities),sql(env,pending)]);}
+async function prepare(env){await env.DB.batch([sql(env,identities),sql(env,pending),sql(env,codes)]);}
 export async function emailEnrolment(req,env){
   const token=/(?:^|;\s*)__Host-atlas_enrol=([a-f0-9]{64})(?:;|$)/.exec(req.headers.get("cookie")||"")?.[1];
   if(!token || !(emailLinks(env) || env.ATLAS_RESEARCH_INVITES))return null;
@@ -30,11 +33,20 @@ export function createEmailAccount(env,a,flowGuard,flowArgs){
     sql(env,"DELETE FROM email_enrolments WHERE digest=?",a.enrolment),
   ];
 }
-async function google(env,method,body) {
-  const res=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:"+method+"?key="+encodeURIComponent(env.ATLAS_EMAIL_AUTH_KEY),
-    {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
-  if(!res.ok){await res.body?.cancel();insist(false,method==="signInWithEmailLink"?"The email link has expired, was used, or belongs to a different address.":"The email provider could not send a sign-in link.",res.status===429?429:method==="signInWithEmailLink"?403:503);}
-  return res.json();
+// A one-time link, valid for 30 minutes, sent from Atlas's own address.
+async function sendLink(env,origin,email){
+  await prepare(env);
+  const token=random();
+  await env.DB.batch([sql(env,"DELETE FROM email_signin_codes WHERE expires<=unixepoch()"),
+    sql(env,"INSERT INTO email_signin_codes VALUES(?,?,unixepoch()+1800)",await sha(token),email.toLowerCase())]);
+  await sendMail(env,{to:email,subject:"Your Atlas sign-in link",text:"Open this link to verify your email address and create your Atlas account. It works once, within 30 minutes, in the browser where you asked for it.\n\n"+
+    origin+"/account/email?mode=signIn&oobCode="+token+"\n\nIf you did not ask for this, ignore this email; no account is created.\n\nAtlas\nXeroth AI Limited, company number 15994337"});
+}
+async function verifyLink(env,email,code){
+  await prepare(env);
+  const row=await first(env,"DELETE FROM email_signin_codes WHERE digest=? AND email=? AND expires>unixepoch() RETURNING email",await sha(code),email.toLowerCase());
+  insist(row,"The email link has expired, was used, or belongs to a different address.",403);
+  return {localId:"email:"+row.email,email:row.email};
 }
 function activeInvite(env,digest,email){
   const grants=JSON.parse(env.ATLAS_RESEARCH_INVITES || "[]");
@@ -48,7 +60,7 @@ export async function accountEmail(req,env){
   if(invitation && req.method==="GET")return page("Researcher invitation",heading("Accept your researcher invitation")+
     '<form id="atlas-invite"><label>Invited email address<input type="email" name="email" required></label><label>Invitation code<input name="code" required autocomplete="off" maxlength="64"></label><label>Public credit<input name="credit" required maxlength="100"></label><button>Continue to passkey registration</button></form><p role="status" id="status"></p><script src="/account-email.mjs" type="module"></script>',200,
     {...headers,"content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
-  if(pathname==="/account/email" && req.method==="GET")return page("Register with email",heading("Register with email")+
+  if(pathname==="/account/email" && req.method==="GET")return page("Create your Atlas account",heading("Create your Atlas account")+
     '<form id="atlas-email"><label>Email address<input required type="email" name="email" autocomplete=email></label><label id="credit">Public credit<input name="credit" maxlength=100></label><button>Send sign-in link</button></form><p id="status" role="status"></p>'+
     link("/account/passkeys","Sign in with an existing passkey")+'<script src="/account-email.mjs" type="module"></script>',200,
     {...headers,"content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'"}); 
@@ -62,7 +74,7 @@ export async function accountEmail(req,env){
   if(env.INTAKE_LIMIT){for(const key of [req.headers.get("cf-connecting-ip")||"local",await sha(email.toLowerCase())]){
     const check=await env.INTAKE_LIMIT.limit({key:"email:"+key});insist(check.success,"Too many email requests",429);}}
   if(pathname.endsWith("/send")){
-    await google(env,"sendOobCode",{requestType:"EMAIL_SIGNIN",email,continueUrl:origin+"/account/email",canHandleCodeInApp:true});
+    await sendLink(env,origin,email);
     return Response.json({sent:true},{headers});
   }
   const credit=words(data.credit,"public credit",100),code=words(data.code,"email sign-in code",1500);
@@ -74,7 +86,7 @@ export async function accountEmail(req,env){
     insist(grant,"The invitation is invalid or has expired.",403);
     result={localId:"invite:"+digest,email:address};
     expires=Math.min(expires,grant.expires);
-  }else result=await google(env,"signInWithEmailLink",{email,oobCode:code});
+  }else result=await verifyLink(env,email,code);
   insist(result.localId && result.email?.toLowerCase()===email.toLowerCase(),"Email verification failed",403);
   await prepare(env);
   if(await first(env,"SELECT owner FROM account_email_identities WHERE subject=? OR lower(email)=?",result.localId,result.email.toLowerCase()))

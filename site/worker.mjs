@@ -209,19 +209,10 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (env,record = "", passkeyUrl = "/account/passkeys") =>
-  heading("Contributor account") + "<p>" + link(passkeyUrl,"Sign in with a passkey") + "</p>" +
-  (env.NATIVE_STATE==="active" ? (emailLinks(env) ? "<p>"+link("/account/email","Register with email and a passkey")+"</p>" : env.ATLAS_RESEARCH_INVITES ? "<p>"+link("/account/invite","Accept a researcher invitation")+"</p>" : "<p>New account enrolment is closed during owner testing.</p>") : form(
-    "register",
-    field("credit", "Public credit") + hidden("record", record),
-    "Create contributor account",
-  )) +
-  form(
-    "login",
-    "<label>Existing account key<input type=password name=key required autocomplete=current-password></label>" +
-      hidden("record", record),
-    "Sign in",
-  );
+const login = (env, _record = "", passkeyUrl = "/account/passkeys") =>
+  heading("Your Atlas account") + "<p>" + link(passkeyUrl,"Sign in with your passkey") + "</p>" +
+  (emailLinks(env) ? "<p>New to Atlas? " + link("/account/email","Create an account with your email address") + ". Atlas emails you a link, then your device creates a passkey.</p>"
+    : env.ATLAS_RESEARCH_INVITES ? "<p>" + link("/account/invite","Accept a researcher invitation") + "</p>" : "<p>New accounts are not open on this installation.</p>");
 const archivePath =
   /^(certificates\/sha256\/[a-f0-9]{64}\.json|channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
 async function archive(req, env, key) {
