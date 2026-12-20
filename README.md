@@ -33,14 +33,14 @@ uv run python scripts/install_example.py
 
 Open [the local catalogue](http://localhost:8793/explore). The installer requires a fresh Worker database. The Python store and the Worker share the release format. The Worker exports accepted events on its scheduled run. An operator can flush the outbox through the authenticated internal endpoint.
 
-For the complete local rehearsal on Linux, run these commands in a clean checkout. The exercises start their own loopback Workers and discard the test accounts, databases and archives on exit.
+For the local contribution rehearsal on Linux, run these commands in a clean checkout. The exercises start their own loopback Workers and discard the test accounts, databases and archives on exit.
 
 ```sh
 (cd site && npm ci && npm test)
 uv run --locked python tests/rehearse.py
 ```
 
-See [what the rehearsal tests](docs/operations.md#local-rehearsal).
+See [what the rehearsal tests](docs/operations.md#local-rehearsal) and [how to exercise rollback and recovery](docs/operations.md#rehearse-a-code-rollback-and-private-writer-restore).
 
 ## Two worked examples
 

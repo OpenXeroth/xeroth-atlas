@@ -1,6 +1,9 @@
-"""Run both HTTP exercises against isolated copies of the bundled examples."""
+"""Exercise the bundled examples and optionally rehearse a Worker rollback."""
 
+import argparse
 from contextlib import closing
+import hashlib
+import json
 import os
 from pathlib import Path
 import secrets
@@ -106,14 +109,48 @@ def exercise(seed, test):
                 worker.wait(timeout=15)
 
 
+def build(root, output):
+    site = root / "site"
+    subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=root, check=True)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    config = json.loads((site / "wrangler.json").read_text())
+    subprocess.run(
+        ["node_modules/.bin/wrangler", "deploy", "--dry-run", "--outdir", str(output)],
+        cwd=site, check=True,
+    )
+    shutil.copytree(site / "assets", output / "assets")
+    metadata = {
+        "revision": revision,
+        "compatibility_date": config["compatibility_date"],
+        "npm_lock": hashlib.sha256((site / "package-lock.json").read_bytes()).hexdigest(),
+    }
+    (output / "release.json").write_text(json.dumps(metadata, sort_keys=True))
+
+
+def rehearse_release(seed, previous):
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp).resolve()
+        shutil.copytree(seed, work / "state")
+        build(previous, work / "baseline")
+        build(ROOT, work / "candidate")
+        subprocess.run(
+            ["node", "rehearse-release.mjs", str(work), sys.executable],
+            cwd=ROOT / "site", check=True,
+        )
+
+
 if __name__ == "__main__":
     import exercise_site
     import exercise_missions
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--previous", type=Path, help="Clean local checkout of the approved rollback revision")
+    args = parser.parse_args()
     if not __debug__:
         sys.exit("Assertions must be enabled")
-    if any((ROOT / "site" / name).exists() for name in (".dev.vars", ".env")):
-        sys.exit("Use a clean checkout without site/.dev.vars or site/.env")
+    for repo in [ROOT, args.previous]:
+        if repo and any((repo / "site" / name).exists() for name in (".dev.vars", ".env")):
+            sys.exit("Use a clean checkout without site/.dev.vars or site/.env")
     os.environ["WRANGLER_SEND_METRICS"] = "false"
     with tempfile.TemporaryDirectory() as tmp:
         seed = Path(tmp) / "seed"
@@ -124,3 +161,5 @@ if __name__ == "__main__":
         )
         exercise(seed, exercise_site.run)
         exercise(seed, exercise_missions.run)
+        if args.previous:
+            rehearse_release(seed, args.previous.resolve())

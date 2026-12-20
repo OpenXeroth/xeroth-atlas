@@ -52,6 +52,24 @@ The harness seeds the bundled examples once and copies them into separate tempor
 
 The first exercise checks preview consent, refusal of editor-only acceptance, corrections, mission links, attribution, archive privacy and restore into a fresh database. The second checks the mission proposal, sealed reviews, stale and unassigned reports, duplicate requests, the assistant handoff and automatic publication of written milestone evidence. These runs simulate reviewers. They do not verify anyone’s identity, establish scientific correctness, replay a Lean proof or test deployed infrastructure.
 
+### Rehearse a code rollback and private writer restore
+
+Use separate clean checkouts for the candidate and a reviewed previous revision. Install locked site dependencies with `npm ci` in the `site/` folder of each. With Node 24 and uv on Linux, run this from the candidate root.
+
+```sh
+uv run --locked python tests/rehearse.py --previous /path/to/previous-checkout
+```
+
+The additional test builds both Workers with Wrangler in dry-run mode. It records the Git revisions and fingerprints of the local bundles, assets and build metadata. Miniflare runs them against disposable storage with no hosted mail transport. A deliberately mismatched assistant script must trigger rollback to the original code and assets on the same SQLite Durable Object. The test then reapplies the same candidate. A bad restore digest and a missing suppression table must be rejected. Finally the private ZIP is reconstructed into a separate local writer and its mail rows are tested with a sink.
+
+This covers synthetic state, a code-only rollback and an offline archive round trip. It does not qualify a destructive migration, cloud resource bindings, the raw inbound mail object store, an external inbox or production traffic switching. Never promote the rehearsal containers or test records.
+
+### Protect opt-outs during recovery
+
+The native snapshot includes author threads, recipients, messages and suppressions together once present. They contain personal correspondence and unsubscribe tokens. Keep snapshots in restricted private storage. The recovery ZIP includes draft attachments. Raw inbound mail referenced by `raw_key` needs separate protection and retention controls. Account sign-in mail now logs only a generic delivery result and sender. Treat historical logs and their backups as sensitive.
+
+Pause outbound author jobs and arrange to retain and replay inbound mail before freezing a writer. While frozen, stop links and author jobs return a retryable response. Do not rely on email clients retrying automatically. Preserve the active source until every late opt-out has been reconciled. A legacy backup with all four tables absent cannot demonstrate that nobody opted out. The legacy D1-only export also omits them. After rollback, an older Worker can still omit these tables from new backups. Keep outreach off until a verified complete checkpoint and all later suppressions have been applied, a fresh backup has been checked and an attempted send to a suppressed address is refused by a sink.
+
 ## Check a formal submission
 
 The optical example includes the historical replay inputs and a separately retained Atlas kernel receipt. The receipt records the exact target type, submission, input hashes, environment, kernel diagnostics and axioms. Select an evidence ID and its full Mathlib revision with `python -m atlas replay --evidence ID --environment REVISION`. An allocated Linux checker needs an installed Lean toolchain and Mathlib at the stated revision. The profile JSON supplies the absolute mathlib and lean directories, additional compiled libraries, an immutable Docker image digest and a non-root uid. Run `python atlas/kernel.py PLAN_DIRECTORY PROFILE.json` on that host. The kernel runs without network access. Preserve the generated receipt with the original plan and source files.
