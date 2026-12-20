@@ -1,51 +1,28 @@
 """Exercise review and recover its real archived output in a disposable Atlas deployment."""
 
-import argparse
 import json
 from pathlib import Path
-import secrets
 import sqlite3
-import subprocess
 import tempfile
 from urllib.error import HTTPError
-from urllib.parse import urlencode, quote, urlsplit
+from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-from native_operator import call as native_call  # noqa: E402
+from rehearse import assigned_pair, local_roles  # noqa: E402
 from atlas.archive import restore  # noqa: E402
 from atlas.records import canonical, digest  # noqa: E402
 
 
-def run(args):
-    base = args.origin.rstrip("/")
-    secrets_cfg = (
-        json.loads(Path(args.secrets).read_text())
-        if args.secrets
-        else {
-            "PUBLISHER_KEY": (ROOT / "site/.dev.vars")
-            .read_text()
-            .strip()
-            .split("=", 1)[1]
-        }
-    )
-    hostname = urlsplit(base).hostname
-    if hostname not in {"localhost", "127.0.0.1"} and not hostname.startswith(
-        "xeroth-atlas-preview."
-    ):
-        raise ValueError(
-            "Use the preview or a disposable local instance for test contributions"
-        )
+def run(base, state, key, publisher):
     headers = {
         "User-Agent": "XerothAtlas-Integration/0.1 (+https://atlas.xeroth.ai)",
         "accept": "application/json",
         "Origin": base,
     }
-    if "PREVIEW_KEY" in secrets_cfg:
-        headers["x-atlas-preview"] = secrets_cfg["PREVIEW_KEY"]
+    headers["x-atlas-preview"] = key
 
     def request(path, form=None, key=None, expected=200, raw=False, override=None):
         h = headers.copy()
@@ -87,43 +64,22 @@ def run(args):
 
     credit = "Atlas integration exercise"
     user = act("register", {"credit": credit})["personal_key"]
-    reviewer = secrets.token_hex(32)
-    import uuid
+    reviewer, referees = local_roles(state, act, request)
 
-    config = str(Path(args.config).resolve())
-    wrangler = str(ROOT / "site/node_modules/.bin/wrangler")
-    if "STORE_ADMIN_KEY" in secrets_cfg:
-        reviewer = act("register", {"credit": "Atlas preview test operator"})[
-            "personal_key"
-        ]
-        account = request("/api/v1/account", key=reviewer)
-        native_call(
-            config,
-            "role",
-            {
-                "account": account["id"],
-                "role": "editor",
-                "reason": "Disposable preview integration exercise",
-            },
-        )
-    else:
-        statement = f"INSERT INTO desk_accounts(id,credit,key_hash,role) VALUES('{uuid.uuid4()}','Atlas test operator','{digest(reviewer.encode())}','editor')"
-        subprocess.run(
-            [
-                wrangler,
-                "--config",
-                config,
-                "d1",
-                "execute",
-                "DB",
-                "--local" if hostname in {"localhost", "127.0.0.1"} else "--remote",
-                "--command",
-                statement,
-            ],
-            cwd=ROOT / "site",
-            check=True,
-            capture_output=True,
-        )
+    def seal(draft, nonce, verdict="accept"):
+        for i, referee in enumerate(assigned_pair(request, referees, draft)):
+            act(
+                "assess",
+                dict(
+                    draft=draft,
+                    proposal_sha=nonce,
+                    verdict=verdict,
+                    inspected=d["locator"],
+                    reason=f"Local review {i}: checked the two gains.",
+                ),
+                key=referee,
+            )
+
     d = dict(
         target=q["id"],
         revision=q["revision"],
@@ -141,9 +97,7 @@ def run(args):
     )
     preview = act("preview", d, key=user)
     assert "contact" not in preview["public_fields"]
-    assert preview["public_fields"]["artifacts"][0]["sha256"] == digest(
-        d["attachment1_text"].encode()
-    )
+    assert preview["public_fields"]["artifacts"][0]["sha256"] == digest(d["attachment1_text"].encode())
     for disguised in [
         "1,2,3\n4,5,6",
         "[[1,2,3]]",
@@ -192,11 +146,24 @@ def run(args):
     )
     board = request("/api/v1/questions?disposition=available")
     assert any(row["id"] == q["id"] for row in board["results"])
-    assert (
-        request("/api/v1/questions?snapshot=" + str(initial["snapshot"]))["results"][0]
-        == q
-    )
+    assert request("/api/v1/questions?snapshot=" + str(initial["snapshot"]))["results"][0] == q
     assert b"Publish question review" in request("/review-desk", key=reviewer, raw=True)
+    early = act(
+        "assess", dict(draft=draft["id"], reason="Editor alone.", inspected=d["locator"]), key=reviewer
+    )
+    act(
+        "decide",
+        dict(
+            draft=draft["id"],
+            proposal_sha=preview["preview"],
+            assessment=early["assessment"],
+            decision="accepted",
+            reason="Missing pair.",
+        ),
+        key=reviewer,
+        expected=409,
+    )
+    seal(draft["id"], preview["preview"])
     assessed = act(
         "assess",
         dict(
@@ -232,14 +199,9 @@ def run(args):
     assert brief["status"]["question_disposition"] == "narrowed"
     assert brief["question_review"]["id"] == selected["record"]["id"]
     decision_revision = brief["question_review"]["revision"]
+    assert decision_revision != selected["record"]["revision"] and decision_revision in brief["markdown"]
     assert (
-        decision_revision != selected["record"]["revision"]
-        and decision_revision in brief["markdown"]
-    )
-    assert (
-        request(
-            "/api/v1/questions?disposition=available&snapshot=" + str(board["snapshot"])
-        )["results"]
+        request("/api/v1/questions?disposition=available&snapshot=" + str(board["snapshot"]))["results"]
         == board["results"]
     )
 
@@ -252,9 +214,8 @@ def run(args):
             "revision": target["revision"],
         }
         pre = act("preview", patch, key=user)
-        received = act(
-            "submit", {**patch, "preview": pre["preview"], "attest": "yes"}, key=user
-        )
+        received = act("submit", {**patch, "preview": pre["preview"], "attest": "yes"}, key=user)
+        seal(received["id"], pre["preview"])
         act(
             "assess",
             dict(
@@ -276,9 +237,8 @@ def run(args):
 
     edit_fields = {**d, "title": "Revision exercise"}
     pre = act("preview", edit_fields, key=user)
-    edit = act(
-        "submit", {**edit_fields, "preview": pre["preview"], "attest": "yes"}, key=user
-    )
+    edit = act("submit", {**edit_fields, "preview": pre["preview"], "attest": "yes"}, key=user)
+    seal(edit["id"], pre["preview"], "reject")
     act(
         "decide",
         dict(
@@ -308,10 +268,7 @@ def run(args):
         and first_correction["revision"] != second_correction["revision"]
     )
     historical = request(
-        "/api/v1/records/"
-        + quote(first_correction["id"])
-        + "/revisions/"
-        + first_correction["revision"]
+        "/api/v1/records/" + quote(first_correction["id"]) + "/revisions/" + first_correction["revision"]
     )
     assert historical["record"]["revision"] == first_correction["revision"]
     question = "/api/v1/questions/" + quote(q["id"])
@@ -320,7 +277,12 @@ def run(args):
     assert digest(canonical(package)) == claimed
     assert package["state"] == "prepared"
     for captain in ("steward", "contributor"):
-        act("mission", dict(record=q["id"], revision=q["revision"], captain=captain), key=user, expected=410)
+        act(
+            "mission",
+            dict(record=q["id"], revision=q["revision"], captain=captain),
+            key=user,
+            expected=410,
+        )
     public = package["related_public_targets"][0]
     linked = act(
         "mission",
@@ -348,7 +310,9 @@ def run(args):
     association = request("/api/v1/records/" + quote(view["association"]["id"]))
     source = association["record"]["content"]["public_mission"]
     assert source["url"] == native_url and source["revision"] == q["revision"]
-    request("/internal/flush", {}, key=secrets_cfg["PUBLISHER_KEY"])
+    assert source["observed_at"]
+    assert act("mission", {**mission_form, "mission": native_url}, key=user)["id"] == mission_link["id"]
+    request("/internal/flush", {}, key=publisher)
     r = request("/api/v1/records/" + quote(result["record"]["id"], safe=""))
     assert (
         r["record"]["content"]["authors"][0]["name"] == credit
@@ -356,10 +320,7 @@ def run(args):
     )
 
     desk = request("/contribute", raw=True, key=user)
-    assert (
-        b"Open your credited publication" in desk
-        and result["record"]["revision"].encode() in desk
-    )
+    assert b"Open your credited publication" in desk and result["record"]["revision"].encode() in desk
     assert ("/releases/" + result["publication"] + "/manifest.json").encode() in desk
 
     class Reader:
@@ -386,11 +347,3 @@ def run(args):
         "Accepted preview, exact credited revision, source pins, privacy, idempotence and independent archive restore passed:",
         result["publication"],
     )
-
-
-if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("--origin", default="http://localhost:8793")
-    p.add_argument("--secrets")
-    p.add_argument("--config", default=str(ROOT / "site/wrangler.json"))
-    run(p.parse_args())

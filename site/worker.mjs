@@ -56,7 +56,7 @@ import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
 import { syncCorpus, corpus, coverage } from "./aether.mjs";
-import { proofReturns } from "./proof-returns.mjs";
+import { proofPage, proofReturns } from "./proof-returns.mjs";
 import { formalTarget } from "./library.mjs";
 import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -195,11 +195,11 @@ async function site(req, env, ctx) {
     return Response.redirect(target.href, 308);
   }
   // Pages from before the public site was rebuilt send readers to the page that now does their job.
-  const moved = { "/explore": "/papers", "/proofs": "/papers", "/proof-returns": "/papers", "/library": "/papers", "/changes": "/papers",
-    "/downloads": "/papers", "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions", "/checks/lean": "/missions" };
-  const movedTo = moved[p] || (/^\/(fields|proof-returns|datasets|proofs|investigations)\//.test(p) ? "/papers" : /^\/work\//.test(p) ? "/missions" : null);
+  const moved = { "/explore": "/papers", "/proofs": "/papers", "/library": "/papers", "/changes": "/papers",
+    "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions" };
+  const movedTo = moved[p] || (/^\/(fields|datasets)\//.test(p) ? "/papers" : /^\/work\//.test(p) ? "/missions" : null);
   if (movedTo && ["GET", "HEAD"].includes(req.method)) return Response.redirect(u.origin + movedTo, 301);
-  if (p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports" || p === "/api/v1/checks/lean/references")) return leanReceipts(req);
+  if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports" || p === "/api/v1/checks/lean/references")) return leanReceipts(req);
   if (p === "/checks/reported-test" || p === "/api/v1/checks/reported-test") return reportedTestPage(req);
   if (p === "/checks/fisher-exact" || p === "/api/v1/checks/fisher-exact") return fisherCheck(req);
   if (p === "/checks/pooled-counts") return pooledCounts(req);
@@ -207,6 +207,10 @@ async function site(req, env, ctx) {
   if (p === "/admin" || p.startsWith("/admin/")) return admin(req, bindings(env));
   if (p === "/internal/admin-sign-in") return ownerLink(req, bindings(env));
   if (p.startsWith("/internal/admin-feed/")) return receiveFeed(req, env, p.slice("/internal/admin-feed/".length));
+  // Frozen bindings point at the transfer source. Never acknowledge an opt-out
+  // there or let a campaign read a stale suppression list.
+  if (env.NATIVE_STATE === "frozen" && (p === "/mail/stop" || p.startsWith("/internal/author-mail/")))
+    return json({error:"Mail is paused during transfer. Please retry shortly."},503,{"retry-after":"60"});
   if (p.startsWith("/internal/author-mail/")) return authorMailRoute(req, bindings(env), p.slice("/internal/author-mail/".length));
   if (p === "/mail/stop") return stopRoute(req, bindings(env));
   if(p==="/internal/submission-check"){
@@ -242,7 +246,7 @@ async function site(req, env, ctx) {
   if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
   if (p.startsWith("/internal/native/"))
     return json(await manage(req, env, p.slice("/internal/native/".length)));
-  if (env.NATIVE_STATE === "frozen" && req.method === "POST" && p !== "/mcp")
+  if (env.NATIVE_STATE === "frozen" && req.method === "POST")
     return json(
       { error: "The contribution writer is transferring. Retry shortly." },
       503,
@@ -512,9 +516,16 @@ async function site(req, env, ctx) {
   );
   if (u.hostname === "archive.atlas.xeroth.ai" || archivePath.test(p.slice(1)))
     return archive(req, env, p.slice(1));
+  if (p === "/downloads")
+    return page("Downloads",heading("Downloads") +
+      "<p>To follow a claim, start with "+link("/papers","the paper catalogue")+". For offline analysis, use the public archive in a fresh directory.</p>"+
+      "<h2>Public record</h2><p>"+link("https://archive.atlas.xeroth.ai/channels/stable.json","Current archive pointer (JSON)")+" · "+
+      link("https://github.com/OpenXeroth/xeroth-atlas/blob/main/docs/operations.md","Restore instructions")+"</p>"+
+      "<h2>Formal proofs</h2><p>"+link("/proof-returns","Historical proofs and submissions")+" · "+link("/checks/lean","Replay receipts")+" · "+
+      link("/api/v1/imports/formalpedia","Formalpedia export and index status (JSON)")+"</p>");
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and records the errors it finds.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and the errors found. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The connector offers the prompt start, which takes an open milestone to a submitted result, and the tools next_milestone, get_task, submit, get_submission and my_work. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. A referee reviews every submission before it is published.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. A referee reviews every submission before it is published.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/questions") {
     u.pathname = "/missions";
@@ -711,9 +722,11 @@ async function site(req, env, ctx) {
     return submissionRoute[1]?json(found):Response.redirect(found.record,302);
   }
   const returnsRoute =
-    /^\/(api\/v1\/)proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
+    /^\/(api\/v1\/)?proof-returns(?:\/([a-f0-9-]{36}))?$/.exec(p);
   if (returnsRoute) {
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     const data = await proofReturns(env, sp, returnsRoute[2]);
+    if (!returnsRoute[1] && !data.record) return proofPage(data,sp);
     if (data.record) {
       if (env.PUBLISHED_ARCHIVE || env.REFERENCE_MODE==="upstream") {
         try {
@@ -725,6 +738,7 @@ async function site(req, env, ctx) {
           data.source_files_status="archive unavailable";
         }
       }
+      if (!returnsRoute[1]) return proofPage(data,sp);
       const generation = await observedExport(env);
       if (generation) {
         try {
@@ -921,7 +935,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Start your first research task with Claude")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
+      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Try a task with an AI assistant")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
         (!id ? "<p>"+link("/missions","Choose a mission and milestone")+" · "+link("/contribute?record=new","Start from a new source")+"</p>" : (
         (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),r.content.title)+" · "+esc(selectedStep.id)+"</p>":"")+
         (r
@@ -1403,10 +1417,18 @@ async function site(req, env, ctx) {
         listing(rows),
     );
   }
-  if(p==="/assistants")return page("Start researching with Claude",heading("Start researching with Claude")+
-    "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
+  if(p==="/assistants")return page("Use an AI assistant",heading("Use an AI assistant")+
+    "<h2>Try one task</h2><p>Any chat works. You can try a task without an Atlas account.</p>"+
+    "<ol><li>Choose an open milestone on a mission. Each milestone describes one question and what would answer it.</li>"+
+    "<li>Select <strong>Use an AI assistant</strong>. Read the task, choose <strong>Copy task</strong> and paste it into your chat.</li>"+
+    "<li>Check the sources and the reasoning. To submit, return to the same tab, sign in and review the preview. You choose what to send.</li></ol>"+
     link("/missions","Choose a research mission")+
-    "<details><summary>Already using a connected assistant?</summary><p>Say <strong>start</strong>. "+link("/llms.txt","Connection instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
+    "<h2>Connect for repeated work</h2><p>Your assistant can draft in chat. Leave both optional permissions off to review each draft yourself. Submission access lets it read your submissions and attachments, submit across missions and revise work. Review access lets a qualified referee’s assistant read assignments and seal verdicts.</p>"+
+    "<ol><li>"+link("/account/email","Create an account with email and a passkey")+" if you need one.</li>"+
+    "<li>In an assistant that supports remote MCP connectors, add <code>https://atlas.xeroth.ai/mcp</code>. If your chat has no connector setting, use Copy task above.</li>"+
+    "<li>Check the app, return address and your public name on Atlas. Approve with your passkey only if you started this connection. Never paste sign-in details into a chat.</li>"+
+    "<li>Ask which Atlas account is connected. Ask it to <strong>start</strong> to choose a task. With submission access it can submit without asking again.</li></ol>"+
+    "<p>"+link("/account","Track submissions")+" · "+link("/account/agents","Revoke an assistant key")+"</p><p>Revoking access stops future work. Previous submissions remain on file.</p>");
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(req);
     if (asset.status !== 404) return asset;

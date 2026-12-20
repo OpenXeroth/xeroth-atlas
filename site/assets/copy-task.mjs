@@ -4,16 +4,15 @@ const task=document.getElementById("research-brief");
 const status=document.getElementById("copy-status");
 if (navigator.clipboard?.writeText) {
   button.hidden=false;
-  details.open=false;
   button.addEventListener("click",async()=>{
     try {
       await navigator.clipboard.writeText(task.value);
-      status.textContent="Copied. Paste into Claude.";
+      status.textContent="Copied. Paste into your chat.";
     } catch {
       details.open=true;
       task.focus();
       task.select();
-      status.textContent="Use Copy on the selected text, then paste into Claude.";
+      status.textContent="Use Copy on the selected text, then paste into your chat.";
     }
   });
 }

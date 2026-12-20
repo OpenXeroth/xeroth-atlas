@@ -1,6 +1,6 @@
 # Operating Atlas
 
-The public Worker reads the scientific record from SQLite and serves the R2 archive. The MCP is at `/mcp`. Every request needs a signed-in researcher: without a valid token `/mcp` returns 401 pointing to the protected-resource metadata, so assistants start sign-in when the connector is added. OAuth sign-in for assistants (discovery under `/.well-known/`, registration at `/oauth/register`, approval at `/authorize`, tokens at `/oauth/token`) is provided by `@cloudflare/workers-oauth-provider`, which stores its records in the KV namespace bound as `OAUTH_KV`. Without that binding the connector is off and `/mcp` returns 404. Approving a connector with a passkey issues that researcher an assistant key for all work, and revoking the key stops the connector. Approving the same client again revokes the key its earlier grant issued. The connector's tools describe themselves to the assistant; `start` and `review` return the instructions for doing a milestone and refereeing one. When Stripe refuses a call during referee identity checks, Atlas logs the operation, HTTP status and Stripe's error type, code and message (never the key or the request). Public API routes use `/api/v1`. The site shows both the accepted publication and the latest archived checkpoint. Read and restore require no account.
+The public Worker reads the scientific record from SQLite and serves the R2 archive. The MCP is at `/mcp`. Every request needs a signed-in researcher: without a valid token `/mcp` returns 401 pointing to the protected-resource metadata, so assistants start sign-in when the connector is added. OAuth sign-in for assistants (discovery under `/.well-known/`, registration at `/oauth/register`, approval at `/authorize`, tokens at `/oauth/token`) is provided by `@cloudflare/workers-oauth-provider`, which stores its records in the KV namespace bound as `OAUTH_KV`. Without that binding the connector is off and `/mcp` returns 404. Approving a connector with a passkey enables task reading and chat drafts. Submission and referee access are separate, unchecked options. Revoking the assistant key stops the connector. Approving the same client again revokes the key its earlier grant issued. The `start` prompt follows the submission grant. Only review access enables the `review` prompt. Legacy tokens default to drafts until reapproval. New grants use a distinct key property so pre-permission code cannot use them. Before a rollback to older code, disable the connector or invalidate legacy grants to prevent old permissions returning. Freezing the writer suspends MCP POSTs too. Connector request logs retain time, account and a fixed tool category. Historical argument values require a separate retention review. When Stripe refuses a call during referee identity checks, Atlas logs the operation, HTTP status and Stripe's error type, code and message (never the key or the request). Public API routes use `/api/v1`. The site shows both the accepted publication and the latest archived checkpoint. Read and restore require no account.
 
 The editorial browser at `/review-desk` shows up to 24 submissions per page. Its next link continues through the same account’s assignments. Authenticated readers of `/api/v1/desk/queue` follow the response’s `next` value as `after` until it is null. Each request accepts a `limit` of 1 to 50 and requires the original desk credential. The hosted scout, proposal advice and milestone jobs use this interface.
 
@@ -40,9 +40,35 @@ For a fixed release add `--release PUBLICATION_DIGEST`. Keep an independent copy
 
 The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a SQLite-backed Durable Object for the publication writer, a release-pinned upstream catalogue reference and R2 for public archives and lookup indexes. The restricted preview uses separate storage, its own `OAUTH_KV` namespace and a PREVIEW_KEY secret. Its pages are open to visitors and its connector to signed-in researchers, but marked `X-Robots-Tag: noindex`, and registering an account still needs an invitation. Atlas's own jobs may still send the preview key. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
 
-Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Run tests/exercise_site.py against a disposable instance to exercise preview, consent, contributor authorization, editorial acceptance and a separate restore. It writes clearly labelled test records.
+Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Use the local rehearsal below to exercise review and restore.
 
 Graham Wallington owns the production account and cutover decisions. Service costs include R2 retained bytes and operations, Durable Object storage and operations, Worker requests and any separately allocated proof replay. At an account limit, defer optional mirroring and replay, retain published evidence and expose the dated checkpoint.
+
+## Local rehearsal
+
+From a clean Linux checkout without `site/.dev.vars` or `site/.env`, run `(cd site && npm ci && npm test)` and then `uv run --locked python tests/rehearse.py`. No cloud credentials are needed. The installer’s `--persist-to` option selects local state and is mutually exclusive with `--remote`.
+
+The harness seeds the bundled examples once and copies them into separate temporary directories. It registers local accounts and sets up an editor, test identities and field appointments in local D1. A Wrangler upgrade that changes Miniflare’s SQLite layout will require updating this fixture. The Worker selects the two referees and enforces its ordinary review rules over HTTP.
+
+The first exercise checks preview consent, refusal of editor-only acceptance, corrections, mission links, attribution, archive privacy and restore into a fresh database. The second checks the mission proposal, sealed reviews, stale and unassigned reports, duplicate requests, the assistant handoff and automatic publication of written milestone evidence. These runs simulate reviewers. They do not verify anyone’s identity, establish scientific correctness, replay a Lean proof or test deployed infrastructure.
+
+### Rehearse a code rollback and private writer restore
+
+Use separate clean checkouts for the candidate and a reviewed previous revision. Install locked site dependencies with `npm ci` in the `site/` folder of each. With Node 24 and uv on Linux, run this from the candidate root.
+
+```sh
+uv run --locked python tests/rehearse.py --previous /path/to/previous-checkout
+```
+
+The additional test builds both Workers with Wrangler in dry-run mode. It records the Git revisions and fingerprints of the local bundles, assets and build metadata. Miniflare runs them against disposable storage with no hosted mail transport. A deliberately mismatched assistant script must trigger rollback to the original code and assets on the same SQLite Durable Object. The test then reapplies the same candidate. A bad restore digest and a missing suppression table must be rejected. Finally the private ZIP is reconstructed into a separate local writer and its mail rows are tested with a sink.
+
+This covers synthetic state, a code-only rollback and an offline archive round trip. It does not qualify a destructive migration, cloud resource bindings, the raw inbound mail object store, an external inbox or production traffic switching. Never promote the rehearsal containers or test records.
+
+### Protect opt-outs during recovery
+
+The native snapshot includes author threads, recipients, messages and suppressions together once present. They contain personal correspondence and unsubscribe tokens. Keep snapshots in restricted private storage. The recovery ZIP includes draft attachments. Raw inbound mail referenced by `raw_key` needs separate protection and retention controls. Account sign-in mail now logs only a generic delivery result and sender. Treat historical logs and their backups as sensitive.
+
+Pause outbound author jobs and arrange to retain and replay inbound mail before freezing a writer. While frozen, stop links and author jobs return a retryable response. Do not rely on email clients retrying automatically. Preserve the active source until every late opt-out has been reconciled. A legacy backup with all four tables absent cannot demonstrate that nobody opted out. The legacy D1-only export also omits them. After rollback, an older Worker can still omit these tables from new backups. Keep outreach off until a verified complete checkpoint and all later suppressions have been applied, a fresh backup has been checked and an attempted send to a suppressed address is refused by a sink.
 
 ## Check a formal submission
 
@@ -50,7 +76,7 @@ The optical example includes the historical replay inputs and a separately retai
 
 Apply the two examples before publishing examples/optics-replay/manifest.json. To publish a reviewed local bundle to the hosted writer, use `python -m atlas publish --manifest MANIFEST --target https://atlas.xeroth.ai --credential-file PRIVATE_FILE`. The credential file contains the publisher token. The bundle is validated locally and again at publication.
 
-The download page links to Formalpedia’s upstream commit. The optional local import command builds an offline catalogue from that commit in the caller’s own storage.
+The download page links to the archive pointer, restore guide, proof register, kernel receipts and Formalpedia index status. The optional local import command builds an offline catalogue from that commit in the caller’s own storage.
 
 ## Catalogue operations and legacy routes
 

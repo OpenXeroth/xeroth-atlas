@@ -105,3 +105,28 @@ test("Atlas's own email link opens one contributor account for the address it wa
  env.DB.batch(createEmailAccount(env,a,"SELECT 1",[]));
  assert.equal(db.prepare("SELECT credit FROM desk_accounts").get().credit,"New researcher");
 });
+
+test("account delivery logs exclude sign-in links, addresses and provider echoes on both outcomes", async () => {
+  const db = new DatabaseSync(":memory:");
+  const email = "sensitive@example.invalid", origin = "https://atlas.example";
+  const messages = [];
+  const env = {...envFor(db), NATIVE_ORIGIN:origin, ATLAS_EMAIL_ENROLMENT:"open",
+    CERTIFICATE_EMAIL_FROM:"atlas@example.invalid", CLAIM_EMAIL:{async send(message) {
+      messages.push(message);
+      if (messages.length === 2) throw Error(message.text);
+      return {messageId:message.text};
+    }}};
+  const send = () => accountEmail(new Request(origin+"/account/email/send", {
+    method:"POST", headers:{origin,"content-type":"application/json"}, body:JSON.stringify({email}),
+  }), env);
+  assert.equal((await send()).status, 200);
+  await assert.rejects(send(), {message:"Sign-in email delivery failed"});
+  const rows = db.prepare("SELECT * FROM admin_mail ORDER BY id").all();
+  assert.deepEqual(rows.map(r => r.error), [null, "Delivery failed"]);
+  const log = JSON.stringify(rows);
+  assert.ok(!log.includes(email) && !log.includes("oobCode"));
+  for (const message of messages) {
+    const token = /oobCode=([a-f0-9]{64})/.exec(message.text)[1];
+    assert.ok(!log.includes(token));
+  }
+});

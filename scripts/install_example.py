@@ -33,7 +33,9 @@ def insert(table, values):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--config", default=str(ROOT / "site/wrangler.json"))
-    p.add_argument("--remote", action="store_true")
+    dest = p.add_mutually_exclusive_group()
+    dest.add_argument("--remote", action="store_true")
+    dest.add_argument("--persist-to", type=Path, help="Fresh local Wrangler state directory")
     p.add_argument("--software", default=None)
     p.add_argument("--wrangler", default=str(ROOT / "site/node_modules/.bin/wrangler"))
     args = p.parse_args()
@@ -43,6 +45,8 @@ def main():
     )
     cmd = [args.wrangler, "--config", args.config]
     mode = "--remote" if args.remote else "--local"
+    if args.persist_to:
+        cmd += ["--persist-to", str(args.persist_to.resolve())]
     repo = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
     )

@@ -39,7 +39,7 @@ async function sendLink(env,origin,email){
   const token=random();
   await env.DB.batch([sql(env,"DELETE FROM email_signin_codes WHERE expires<=unixepoch()"),
     sql(env,"INSERT INTO email_signin_codes VALUES(?,?,unixepoch()+1800)",await sha(token),email.toLowerCase())]);
-  await sendMail(env,{to:email,subject:"Your Atlas sign-in link",text:"Open this link to verify your email address and create your Atlas account. It works once, within 30 minutes, in the browser where you asked for it.\n\n"+
+  await sendMail(env,{signIn:true,to:email,subject:"Your Atlas sign-in link",text:"Open this link to verify your email address and create your Atlas account. It works once, within 30 minutes, in the browser where you asked for it.\n\n"+
     origin+"/account/email?mode=signIn&oobCode="+token+"\n\nIf you did not ask for this, ignore this email; no account is created.\n\nAtlas\nXeroth AI Limited, company number 15994337"});
 }
 async function verifyLink(env,email,code){

@@ -53,13 +53,14 @@ async function register_client(env){
 const verifier="v".repeat(64),challenge=createHash("sha256").update(verifier).digest("base64url");
 const authorizeUrl=client=>origin+"/authorize?"+new URLSearchParams({response_type:"code",client_id:client.client_id,redirect_uri:redirect,code_challenge:challenge,code_challenge_method:"S256",state:"st",resource:origin+"/mcp"});
 const exchange=(env,client,form)=>connector(new Request(origin+"/oauth/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:client.client_id,...form})}),env,ctx);
-async function approve(env,client,{age=0,licence="yes",decision="approve",account="a"}={}){
+async function approve(env,client,{age=0,decision="approve",account="a",submit=false,review=false}={}){
   const cookie=await signedIn(env,age,account);
   const page=await connector(new Request(authorizeUrl(client),{headers:{cookie}}),env,ctx);
   const html=await page.text();
   const handle=/name="handle" value="([^"]+)"/.exec(html)?.[1];
   const binding=page.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
-  const body=new URLSearchParams({handle,decision});if(licence)body.set("licence",licence);
+  const body=new URLSearchParams({handle,decision});
+  if(submit)body.set("submit_licensed","yes");if(review)body.set("review","yes");
   return {page,html,cookie,response:await connector(new Request(origin+"/authorize",{method:"POST",headers:{origin,cookie:cookie+"; "+binding,"content-type":"application/x-www-form-urlencoded"},body}),env,ctx)};
 }
 
@@ -85,19 +86,24 @@ test("an assistant discovers the sign-in, registers, and is refused every connec
   assert.equal(noStore.status,404,"without the KV namespace the connector is off, never anonymous");
 });
 
-test("approval needs the researcher's own fresh passkey and licence consent, then the token acts as an all-work assistant key",async()=>{
+test("approval needs the researcher's own fresh passkey, then the token defaults to drafts",async()=>{
   const env=await setup();
   const client=await register_client(env);
   const anonymous=await connector(new Request(authorizeUrl(client)),env,ctx);
   assert.match(await anonymous.text(),/Sign in with a passkey/);
   const shown=await approve(env,client,{decision:"deny"});
   assert.ok(shown.html.includes(licenceConsent) && shown.html.includes("127.0.0.1") && shown.html.includes("Alice Researcher"));
+  assert.doesNotMatch(shown.html,/<input[^>]+(?:checked|required|name="submit")/);
+  assert.match(shown.html,/name="submit_licensed"[^<]*CC BY 4.0/);
+  assert.match(shown.html,/submit research for any work/);
+  assert.match(shown.html,/submit assigned reviews/);
+  assert.match(shown.html,/without asking you again/);
   assert.match(shown.page.headers.get("content-security-policy"),/script-src 'self'/);
   assert.doesNotMatch(shown.page.headers.get("content-security-policy"),/form-action/,"the approval must be able to send the browser back to the assistant");
   assert.equal(new URL(shown.response.headers.get("location")).searchParams.get("error"),"access_denied");
   assert.equal(keysIssued(env),0);
 
-  for(const options of [{age:3600},{licence:null}]){
+  for(const options of [{age:3600},{age:3600,submit:true}]){
     await assert.rejects(approve(env,client,options),{status:403,message:/Confirm with your passkey/});
   }
   assert.equal(keysIssued(env),0,"a refused approval issues no key");
@@ -107,7 +113,7 @@ test("approval needs the researcher's own fresh passkey and licence consent, the
   const back=new URL(approved.response.headers.get("location"));
   assert.equal(back.origin+back.pathname,redirect);assert.equal(back.searchParams.get("state"),"st");
   const key=env.db.prepare("SELECT owner,target,revoked_at,label FROM contributor_agent_keys").get();
-  assert.deepEqual({owner:key.owner,target:key.target,revoked:key.revoked_at},{owner:"a",target:"*",revoked:null});
+  assert.deepEqual({owner:key.owner,target:key.target,revoked:key.revoked_at},{owner:"a",target:"none",revoked:null});
 
   const code=back.searchParams.get("code");
   const wrong=await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:"w".repeat(64),resource:origin+"/mcp"});
@@ -170,7 +176,7 @@ async function researcherSession(){
   const env={...(await setup()),STAGING:{put:async(k,v)=>{if(objects.has(k))return null;objects.set(k,v);return {};},get:async k=>objects.has(k)?{arrayBuffer:async()=>objects.get(k).slice().buffer}:null}};
   seedMission(env.db);
   const client=await register_client(env);
-  const code=new URL((await approve(env,client)).response.headers.get("location")).searchParams.get("code");
+  const code=new URL((await approve(env,client,{submit:true,review:true})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   const tool=async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
   return {env,tool,token:issued.access_token};
@@ -302,7 +308,7 @@ test("another researcher cannot revise a submission that is not theirs",async()=
   const {submission_id:id}=(await tool("submit",input)).structuredContent;
   env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
   const client=await register_client(env);
-  const code=new URL((await approve(env,client,{account:"b"})).response.headers.get("location")).searchParams.get("code");
+  const code=new URL((await approve(env,client,{submit:true,review:true,account:"b"})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   const other=async(name,args)=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
   const before=env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
@@ -357,7 +363,7 @@ test("the account page lists the researcher's own submissions with check, refere
   assert.match(split,/Split between the two referees. A senior reviewer is appointed/);
   assert.ok(!html.includes("Somebody else"),"another researcher's submissions do not appear");
   assert.ok((await (await get("/contribute")).text()).includes('href="/account"'),"the account navigation links the page");
-  const mine=(await (await call(env,(await (async()=>{const c=await register_client(env);const code=new URL((await approve(env,c)).response.headers.get("location")).searchParams.get("code");return (await (await exchange(env,c,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json()).access_token;})()),{method:"tools/call",params:{name:"my_work",arguments:{}}})).json()).result.structuredContent.submissions;
+  const mine=(await (await call(env,(await (async()=>{const c=await register_client(env);const code=new URL((await approve(env,c,{submit:true})).response.headers.get("location")).searchParams.get("code");return (await (await exchange(env,c,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json()).access_token;})()),{method:"tools/call",params:{name:"my_work",arguments:{}}})).json()).result.structuredContent.submissions;
   assert.deepEqual(mine.map(s=>[s.id,s.certificate.state,s.referees.state]).sort(),[["minted","minted","settled"],["settled","owed","settled"],["split","none","split"],["waiting","none","pending"]],"my_work reads the same rows");
 });
 
@@ -458,7 +464,7 @@ test("an action posted without a submission is refused as unknown instead of fai
 // Two appointed referees each take the same submission through the connector and seal their verdicts.
 async function assistantFor(env,account){
   const client=await register_client(env);
-  const code=new URL((await approve(env,client,{account})).response.headers.get("location")).searchParams.get("code");
+  const code=new URL((await approve(env,client,{submit:true,review:true,account})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
 }
@@ -669,7 +675,7 @@ test("get_submission returns the submitted fields and attached files to the auth
   // Another researcher is told the submission does not exist and sees none of it.
   env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
   const client=await register_client(env);
-  const code=new URL((await approve(env,client,{account:"b"})).response.headers.get("location")).searchParams.get("code");
+  const code=new URL((await approve(env,client,{submit:true,review:true,account:"b"})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   const other=await (await call(env,issued.access_token,{method:"tools/call",params:{name:"get_submission",arguments:{id}}})).json();
   assert.deepEqual(other.result.structuredContent,{code:"submission_unknown",field:"id",limit:null});
@@ -798,4 +804,57 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
   assert.equal(seen.status,"received");
   assert.equal(seen.receipt.checks[0].status,"did_not_run");
   assert.equal(seen.detail[file],"JavaScript is not Python");
+});
+
+test("connector permissions survive refresh and gate both discovery and direct calls",async()=>{
+  for(const rights of [{},{submit:true},{review:true}]){
+    const env=await setup(),client=await register_client(env);
+    const {response}=await approve(env,client,rights);
+    const code=new URL(response.headers.get("location")).searchParams.get("code");
+    const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+    const refreshed=await (await exchange(env,client,{grant_type:"refresh_token",refresh_token:issued.refresh_token})).json();
+    for(const token of [issued.access_token,refreshed.access_token]){
+      const rpc=async(method,params)=>(await (await call(env,token,{method,params})).json());
+      const names=(await rpc("tools/list")).result.tools.map(t=>t.name);
+      const prompts=(await rpc("prompts/list")).result.prompts.map(p=>p.name);
+      assert.equal(prompts.includes("review"),!!rights.review);
+      const start=(await rpc("tools/call",{name:"start",arguments:{}})).result.content[0].text;
+      if(!rights.submit)assert.match(start,/Leave submission to the researcher/);
+      for(const name of ["submit","revise","my_work","get_submission","next_review","submit_review","review"]){
+        const allowed=!!(name.includes("review")?rights.review:rights.submit);
+        assert.equal(names.includes(name),allowed,name);
+        if(!allowed){
+          const result=await rpc("tools/call",{name,arguments:{finding:"private-canary"}});
+          assert.ok(result.error || result.result?.isError,name);
+          assert.match(JSON.stringify(result),/not found|unknown tool/i);
+        }
+      }
+    }
+    assert.equal(env.db.prepare("SELECT COUNT(*) n FROM admin_connector_calls WHERE arguments IS NOT NULL").get().n,0);
+  }
+});
+
+test("writer transfer also suspends connector POSTs",async()=>{
+  const {env,token}=await researcherSession();
+  const response=await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:'{}'}),{...env,NATIVE_STATE:"frozen"},ctx);
+  assert.equal(response.status,503);
+});
+
+test("public historical links preserve target, contributor, source scope and claim",async()=>{
+  const id="8e898505-1866-44d1-b3f8-b861f9e70989",submission="8539b3ea-28d0-44a3-8d57-8f5af2240843";
+  const row={id,theorem:"Optics.gain",environment:"a".repeat(40),title:"Gain",status:"Proved",
+    papers:[{paper:"1904.10695v1",claims:["c003"]}],submissions:[{id:submission,author:"Alice <B>",status:"ACCEPTED"}]};
+  const env={...(await setup()),ARCHIVE:{get:async k=>k==="feeds/aether-proofs.json"?{json:async()=>({checked_at:"2026-01-01",rows:[row]})}:null}};
+  env.db.exec(readFileSync(new URL("../migrations/library.sql",import.meta.url),"utf8"));
+  const get=async path=>{
+    const result=await worker.fetch(new Request(origin+path),env,ctx);
+    assert.equal(result.status,200,path);
+    return result.text();
+  };
+  assert.ok((await get("/proof-returns")).includes("/proof-returns/"+id));
+  const page=await get("/proof-returns/"+id);
+  for(const text of [row.theorem,row.environment,"submission-"+submission,"Alice &lt;B&gt;","claims%2Fc003","Source files unavailable"])assert.ok(page.includes(text),text);
+  assert.equal(JSON.parse(await get("/api/v1/proof-returns/"+id)).record.id,id);
+  assert.match(await get("/checks/lean"),/Kernel replay receipts/);
+  assert.match(await get("/downloads"),/channels\/stable.json/);
 });

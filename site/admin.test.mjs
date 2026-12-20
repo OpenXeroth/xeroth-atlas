@@ -93,17 +93,21 @@ test("the feed accepts only the feed job's own identity, and an email sent is lo
   assert.match(mail, /A name matched the sanctions list/);
 });
 
-test("each connector tool call is recorded against the researcher and shown on their page", async () => {
+test("connector logs store only fixed tool names and hide historical argument text", async () => {
   const {db, token} = await store();
   const env = envFor(db);
   const {logConnector} = await import("./admin.mjs");
-  await logConnector(env, {id: "res"}, new Request("https://atlas.example/mcp", {method: "POST", body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "get_task", arguments: {mission: "urn:q:1", milestone: "m1"}}})}));
+  await logConnector(env, {id: "res"}, new Request("https://atlas.example/mcp", {method: "POST", body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "get_task", arguments: {mission: "private-task-canary", milestone: "m1"}}})}));
   await logConnector(env, {id: "res"}, new Request("https://atlas.example/mcp", {method: "POST", body: JSON.stringify({jsonrpc: "2.0", id: 2, method: "tools/list"})}));
   assert.equal(db.prepare("SELECT COUNT(*) n FROM admin_connector_calls").get().n, 1);
   const pageText = await (await get(env, "/admin/researchers/res", token)).text();
   assert.match(pageText, /get_task/);
-  assert.match(pageText, /urn:q:1/);
-  assert.match(await (await get(env, "/admin/researchers", token)).text(), /get_task/);
+  assert.doesNotMatch(pageText, /private-task-canary/);
+  await logConnector(env, {id:"res"}, new Request("https://atlas.example/mcp",{method:"POST",body:JSON.stringify([{method:"tools/call",params:{name:"private-canary"}}])}));
+  assert.deepEqual(db.prepare("SELECT tool,arguments FROM admin_connector_calls ORDER BY id").all().map(r=>[r.tool,r.arguments]),[["get_task",null],["other",null]]);
+  db.exec("UPDATE admin_connector_calls SET arguments='private-canary'");
+  assert.doesNotMatch(await (await get(env,"/admin/researchers/res",token)).text(),/private-canary/);
+  assert.match(await (await get(env, "/admin/researchers", token)).text(), /other/);
 });
 
 test("xen1 can deliver its own state file with its key, and nothing else", async () => {

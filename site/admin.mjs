@@ -341,7 +341,7 @@ async function researcher(env, id) {
   await part("Sign-in methods: GitHub", "github_accounts", "SELECT login,github_id,linked_at FROM github_accounts WHERE owner=?", [["GitHub login", (r) => h(r.login)], ["GitHub id", (r) => h(r.github_id)], ["Linked", (r) => when(r.linked_at)]]);
   await part("Assistant keys (what their AI assistant signs in with)", "contributor_agent_keys", "SELECT label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=?", [["Label", (r) => h(r.label)], ["For", (r) => h(r.target)], ["Issued", (r) => when(r.issued_at)], ["Revoked", (r) => when(r.revoked_at)]]);
   await part("Sign-ins", "passkey_sessions", "SELECT s.created,s.expires,k.label FROM passkey_sessions s JOIN account_passkeys k ON k.id=s.credential WHERE k.owner=? ORDER BY s.created DESC LIMIT 100", [["Signed in", (r) => when(r.created)], ["Session ends", (r) => when(r.expires)], ["Passkey", (r) => h(r.label)]]);
-  await part("What their assistant has asked Atlas for, newest first", "admin_connector_calls", "SELECT at,tool,arguments FROM admin_connector_calls WHERE account=? ORDER BY id DESC LIMIT 500", [["When", (r) => when(r.at)], ["Tool", (r) => h(r.tool)], ["Asked with", (r) => tree(json(r.arguments, r.arguments))]]);
+  await part("Assistant tool requests, newest first", "admin_connector_calls", "SELECT at,tool FROM admin_connector_calls WHERE account=? ORDER BY id DESC LIMIT 500", [["When", (r) => when(r.at)], ["Tool", (r) => h(r.tool)]]);
   await part("Role decisions", "native_role_decisions", "SELECT role,reason,appointed_at FROM native_role_decisions WHERE account=?", [["Role", (r) => h(r.role)], ["Reason", (r) => h(r.reason)], ["When", (r) => when(r.appointed_at)]]);
   await part("Stripe identity check", "referee_identity", "SELECT * FROM referee_identity WHERE account=?", [["Mode", (r) => h(r.mode)], ["Checkout", (r) => h(r.checkout)], ["Stripe session", (r) => h(r.session)], ["Verified", (r) => when(r.verified_at) || "not verified"]]);
   await part("Referee qualification", "referee_qualifications", "SELECT * FROM referee_qualifications WHERE account=?", [["Record", (r) => text(r)]]);
@@ -597,8 +597,8 @@ async function correspondence(env, q) {
 
 export {logMail} from "./mail.mjs";
 
-// Every tool a researcher's assistant calls through the connector is recorded, so the owner can see what is being worked on
-// before anything is submitted. A failure to record is logged and never stops the researcher's call.
+// Keep only request categories. Even a caller-supplied tool name can contain private text.
+const connectorTools=new Set(["whoami","start","next_milestone","get_task","submit","revise","get_submission","my_work","review","next_review","submit_review"]);
 export async function logConnector(env, researcher, req) {
   try {
     const body = await req.json().catch(() => null);
@@ -606,10 +606,10 @@ export async function logConnector(env, researcher, req) {
     if (!calls.length) return;
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_connector_calls(id INTEGER PRIMARY KEY, at TEXT NOT NULL, account TEXT NOT NULL, tool TEXT NOT NULL, arguments TEXT)").bind().run();
     for (const m of calls)
-      await env.DB.prepare("INSERT INTO admin_connector_calls(at,account,tool,arguments) VALUES(?,?,?,?)")
-        .bind(new Date().toISOString(), researcher.id, String(m.params?.name || ""), JSON.stringify(m.params?.arguments ?? {}).slice(0, 20000)).run();
+      await env.DB.prepare("INSERT INTO admin_connector_calls(at,account,tool) VALUES(?,?,?)")
+        .bind(new Date().toISOString(), researcher.id, connectorTools.has(m.params?.name)?m.params.name:"other").run();
   } catch (e) {
-    console.error("connector call not recorded", e.message);
+    console.error("connector call not recorded");
   }
 }
 

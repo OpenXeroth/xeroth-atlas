@@ -36,7 +36,7 @@ export async function agentAction(env,account,path,data) {
     return {id:data.agent_id,revoked:true};
   }
   const label=words(data.agent_label,"agent name",100),target=words(data.agent_target,"permitted research target",230);
-  insist(target==="*" || target==="new" || /^urn:xeroth-atlas:[a-z_]+:[a-zA-Z0-9_.:-]+$/.test(target),"Choose all research contributions, new sources, or an Atlas record ID",422);
+  insist(target==="*" || target==="none" || target==="new" || /^urn:xeroth-atlas:[a-z_]+:[a-zA-Z0-9_.:-]+$/.test(target),"Choose all research contributions, new sources, or an Atlas record ID",422);
   const id=data.issue_request || crypto.randomUUID();
   insist(typeof id==="string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id),"Invalid key request ID",422);
   const token="atlas_agent_"+[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -54,7 +54,7 @@ export async function agentPage(env,account) {
   const keys=await all(env,"SELECT id,label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=? ORDER BY issued_at DESC",account.id);
   return page("Research agent keys",heading("Research agent keys")+
     "<p>Sign-in from your assistant issues a key here. If an assistant key appears in chat, revoke it here and add the connector again. Your sign-in passkey stays on your device.</p>"+
-    keys.map(k=>"<section><h2>"+esc(k.label)+"</h2><p>"+esc(k.target)+" · issued "+esc(k.issued_at)+"</p>"+
+    keys.map(k=>"<section><h2>"+esc(k.label)+"</h2><p>"+(k.target==="none"?"No research submissions":esc(k.target))+" · issued "+esc(k.issued_at)+"</p>"+
       (k.revoked_at?"<p>Revoked "+esc(k.revoked_at)+"</p>":form("revoke-agent",hidden("agent_id",k.id),"Revoke assistant key"))+"</section>").join("")+
     link("/account","Your submissions")+" · "+link("/contribute","Contribution desk"),200,{"cache-control":"private,no-store"});
 }

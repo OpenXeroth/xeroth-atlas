@@ -37,7 +37,7 @@ test("a paper page states the paper, its errors and its claims in order, and no 
   const html = await (await paperPage(env(), "1503.02159")).text();
   assert.match(html, /<h1 class=paper-title>Phaseless inverse scattering<\/h1>/);
   assert.match(html, /Roman Novikov · 2015 · Mathematical physics/);
-  assert.match(html, /Errors Atlas found/);
+  assert.match(html, /Reported concerns/);
   assert.match(html, /Theorem 2 uses half the phase/);
   assert.match(html, /By a calculation rerun from its recorded code: Rerun gives 0.42/);
   assert.ok(html.indexOf("The first claim") < html.indexOf("The second claim"), "claims in the paper's order");
@@ -50,16 +50,20 @@ test("an unread paper is a 404", async () => {
   await assert.rejects(paperPage(env(), "9999.99999"), /not read this paper/);
 });
 
-test("the papers list, findings and home page are built from the same records", async () => {
+test("home retains paper evidence and reports unavailable missions when the writer is missing", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
   const e = env();
   const papers = await (await papersPage(e, new URLSearchParams())).text();
   assert.match(papers, /1 paper</);
-  assert.match(papers, /1 error found/);
+  assert.match(papers, /1 reported concern/);
   const findings = await (await findingsPage(e, new URLSearchParams())).text();
-  assert.match(findings, /Machine-checked errors \(1\)/);
+  assert.match(findings, /With recorded machine checks \(1\)/);
   assert.doesNotMatch(findings, /secret/);
   const home = await (await homePage(e)).text();
-  assert.match(home, /read <a href="\/papers">1 paper<\/a>, recorded 2 claims, proved 1 statement/);
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(home, /Open missions are temporarily unavailable/);
+  assert.doesNotMatch(home, /0 research missions/);
+  assert.match(home, /read <a href="\/papers">1 paper<\/a>, recorded 2 claims and linked 1 formal target marked proved/);
 });
 
 test("a paper's record page speaks plainly and the file list names records by what they are", async () => {
@@ -73,4 +77,24 @@ test("a paper's record page speaks plainly and the file list names records by wh
   assert.match(files, /<h2>Proof work \(1\)<\/h2>/);
   assert.match(files, /<h2>Claim \(2\)<\/h2>/);
   await assert.rejects(paperPage(e, "1503.02159", new URLSearchParams({ record: "nope" })), /no such record/);
+});
+
+test("the public findings page reports only known checks and distinguishes missing data",async()=>{
+  const environment=env();
+  const ledger=[[],[{kind:"one_ai_session"}],[{kind:"two_ai_sessions"}],[{kind:"constructor",detail:"hidden"}],[{kind:"mission_checker"}]]
+    .map((checks,i)=>({id:"f"+i,paper:"1503.02159",kind:"error",checks}));
+  environment.STAGING={get:async()=>({json:async()=>({ledger})})};
+  const html=await (await findingsPage(environment,new URLSearchParams())).text();
+  assert.equal(html.match(/Check details unavailable/g).length,2);
+  assert.match(html,/one AI reading/);
+  assert.match(html,/two AI readings/);
+  assert.match(html,/With recorded machine checks \(1\)/);
+  assert.doesNotMatch(html,/hidden|independent AI|confirmed by machine/);
+  environment.STAGING={get:async()=>null};
+  const missing=await findingsPage(environment,new URLSearchParams());
+  assert.equal(missing.status,503);
+  assert.match(await missing.text(),/temporarily unavailable/);
+  const paper=await (await paperPage(environment,"1503.02159")).text();
+  assert.match(paper,/Findings are temporarily unavailable/);
+  assert.match(paper,/The first claim/);
 });
