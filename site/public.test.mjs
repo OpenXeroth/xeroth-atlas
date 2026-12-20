@@ -50,7 +50,8 @@ test("an unread paper is a 404", async () => {
   await assert.rejects(paperPage(env(), "9999.99999"), /not read this paper/);
 });
 
-test("the papers list, findings and home page are built from the same records", async () => {
+test("home retains paper evidence and reports unavailable missions when the writer is missing", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
   const e = env();
   const papers = await (await papersPage(e, new URLSearchParams())).text();
   assert.match(papers, /1 paper</);
@@ -59,6 +60,9 @@ test("the papers list, findings and home page are built from the same records", 
   assert.match(findings, /Machine-checked errors \(1\)/);
   assert.doesNotMatch(findings, /secret/);
   const home = await (await homePage(e)).text();
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(home, /Open missions are temporarily unavailable/);
+  assert.doesNotMatch(home, /0 research missions/);
   assert.match(home, /read <a href="\/papers">1 paper<\/a>, recorded 2 claims, proved 1 statement/);
 });
 

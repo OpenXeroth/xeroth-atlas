@@ -193,12 +193,13 @@ export async function findingsPage(env, sp) {
 
 export async function homePage(env) {
   const [groups, all, feed, missions] = await Promise.all([paperGroups(env), findings(env), proofFeed(env),
-    query(env, "questions", new URLSearchParams({ limit: "100" })).then(async (r) => ({ results: await missionList(env, r.results) })).catch((e) => { console.error("home: missions unreadable", e.stack || e); return { results: [] }; })]);
+    query(env, "questions", new URLSearchParams({ limit: "100" })).then(r => missionList(env, r.results))
+      .catch(() => { console.error("home: missions unreadable"); return null; })]);
   const papers = new Set(groups.map((g) => base(g.paper_version || g.slug)));
   const proved = feed.rows.filter((t) => t.status === "Proved" && (t.papers || []).some((p) => papers.has(base(p.paper)))).length;
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0), 0);
   const errors = all.filter((f) => f.kind === "error");
-  const open = (missions.results || []).filter((m) => m.disposition === "available");
+  const open = (missions || []).filter((m) => m.disposition === "available");
   const weight = (f) => SEVERITY[f.severity] ?? 3;
   const latest = errors.filter(machineChecked)
     .sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || ""))).slice(0, 4);
@@ -207,10 +208,12 @@ export async function homePage(env) {
     "<p class=lead>Atlas reads research papers, writes down exactly what each one claims, and checks the claims with Lean proofs, calculations and measurements. It records what holds, what is wrong and what nobody can yet say. Researchers and their AI assistants do the work and earn a research certificate for each accepted result.</p>" +
     "<p class=tally>So far Atlas has read " + link("/papers", plural(groups.length, "paper")) + ", recorded " + plural(claims, "claim") +
       ", proved " + plural(proved, "statement") + " from them in Lean and found " + link("/findings", plural(errors.length, "error")) +
-      ", " + errors.filter(machineChecked).length.toLocaleString("en-GB") + " of them confirmed by machine. " + link("/missions", plural(open.length, "research mission")) + " are open.</p></section>" +
+      ", " + errors.filter(machineChecked).length.toLocaleString("en-GB") + " of them confirmed by machine.</p></section>" +
     (latest.length ? "<section><h2>Recent errors, confirmed by machine</h2>" + latest.map((f) => findingCard(f, true)).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
-    "<section><h2>Open missions</h2><ul class=papers>" + open.slice(0, 4).map((m) => "<li>" + link(m.url, m.title) + "<p>" + esc(m.field || "") + " · " +
-      plural(m.milestones || 0, "milestone") + " · " + (m.milestones_with_evidence || 0) + " done</p></li>").join("") + "</ul><p>" + link("/missions", "All missions") + "</p></section>" +
+    "<section><h2>Open missions</h2>" +
+    (missions === null ? "<p>Open missions are temporarily unavailable. Please try again shortly.</p>" :
+    "<ul class=papers>" + open.slice(0, 4).map((m) => "<li>" + link(m.url, m.title) + "<p>" + esc(m.field || "") + " · " +
+      plural(m.milestones || 0, "milestone") + " · " + (m.milestones_with_evidence || 0) + " done</p></li>").join("") + "</ul>") + "<p>" + link("/missions", "All missions") + "</p></section>" +
     "<section class=steps><h2>Take part</h2><p>Choose a milestone to see what evidence would answer a question. Work on your own or copy the task into a chat. You can try it before signing up.</p><p>" +
     link("/take-part","How to contribute") + " · " + link("/assistants","Use an AI assistant") + "</p></section>");
 }

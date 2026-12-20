@@ -173,6 +173,8 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
         in request("/api/v1/missions/" + quote(mission_id, safe="") + "/brief", raw=True).decode()
     )
 
+    home = request("/", raw=True)
+    assert proposal["title"].encode() in home and b'href="/assistants"' in home
     guide = request("/assistants", raw=True)
     assert b"Copy task" in guide and b"Revoke an assistant key" in guide
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)
