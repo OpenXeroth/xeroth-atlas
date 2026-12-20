@@ -1,4 +1,4 @@
-import { external, first, insist, sha } from "./record.mjs";
+import { external, first, insist, now, sha } from "./record.mjs";
 
 const origin = "https://atlas.xeroth.ai";
 const legacy = "https://prove2.me";
@@ -39,7 +39,8 @@ export async function publicMission(env, input) {
     const row = await first(env, `SELECT r.title,r.revision,json_extract(r.body,'$.content.created_at') AS observed_at
       FROM revisions r JOIN heads h USING(id,revision) WHERE r.id=? AND r.kind='question'`, id);
     insist(row, "Unknown Atlas mission", 404);
-    return {url:origin + "/missions/" + encodeURIComponent(id), title:row.title, observed_at:row.observed_at, revision:row.revision};
+    // An undated import can still be observed now. Keep the original revision intact.
+    return {url:origin + "/missions/" + encodeURIComponent(id), title:row.title, observed_at:row.observed_at ?? now(), revision:row.revision};
   }
   const historic = u.origin === origin && path === "/proof-returns";
   const id = u.searchParams.get("mission");

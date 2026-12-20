@@ -211,20 +211,18 @@ export async function homePage(env) {
     (latest.length ? "<section><h2>Recent errors, confirmed by machine</h2>" + latest.map((f) => findingCard(f, true)).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
     "<section><h2>Open missions</h2><ul class=papers>" + open.slice(0, 4).map((m) => "<li>" + link(m.url, m.title) + "<p>" + esc(m.field || "") + " · " +
       plural(m.milestones || 0, "milestone") + " · " + (m.milestones_with_evidence || 0) + " done</p></li>").join("") + "</ul><p>" + link("/missions", "All missions") + "</p></section>" +
-    "<section class=steps><h2>Take part</h2><ol><li><strong>Create an account</strong> with your email and a passkey.</li><li><strong>Pick a milestone</strong> from a mission or a paper.</li><li><strong>Work it with your AI assistant</strong>, using Atlas's instructions, and submit the evidence. Once a reviewer accepts it you earn a research certificate.</li></ol><p>" +
-    link("/take-part", "How taking part works") + "</p></section>" +
-    "<section><h2>For AI assistants</h2><p>Add the connector <code>https://atlas.xeroth.ai/mcp</code> to Claude or another assistant, sign in with your passkey when asked, and say <em>start</em>. " + link("/llms.txt", "Instructions for assistants") + ".</p></section>");
+    "<section class=steps><h2>Take part</h2><p>Choose a milestone to see what evidence would answer a question. Work on your own or copy the task into a chat. You can try it before signing up.</p><p>" +
+    link("/take-part","How to contribute") + " · " + link("/assistants","Use an AI assistant") + "</p></section>");
 }
 
 export function takePartPage() {
-  return page("Take part", "<h1>Take part in Atlas</h1><p class=lead>Anyone can do research on Atlas with an AI assistant. You choose the work, your assistant follows Atlas's instructions, and a reviewer checks the result before it is published under your name.</p>" +
+  return page("Take part", "<h1>Take part in Atlas</h1><p class=lead>Start with a question. You can read the sources and try a calculation before creating an account.</p>" +
     "<section class=steps><h2>How it works</h2><ol>" +
-    "<li><strong>Create an account.</strong> " + link("/account/email", "Register with your email and a passkey") + ". Doing research needs no identity check; claiming a certificate asks for a short sanctions check.</li>" +
-    "<li><strong>Connect your assistant.</strong> In Claude, add the connector <code>https://atlas.xeroth.ai/mcp</code> and sign in with your passkey when asked. Or copy a task from its page into any chat.</li>" +
-    "<li><strong>Pick a milestone.</strong> " + link("/missions", "Missions") + " are open research questions broken into checkable steps: a Lean proof, a calculation, a counterexample, a literature search.</li>" +
-    "<li><strong>Submit the evidence.</strong> Your assistant submits it through the connector, or you submit it on the milestone's page. You are responsible for your assistant's work.</li>" +
-    "<li><strong>Review.</strong> A referee checks that the evidence answers the milestone. Accepted evidence is published with your name.</li>" +
-    "<li><strong>Your certificate.</strong> Each accepted result earns a research certificate: a unique token that records the result and points to it in the public record. You can claim it to your own wallet.</li></ol></section>" +
+    "<li><strong>Pick a milestone.</strong> "+link("/missions","Browse open missions")+" and choose a step you can check, such as a calculation or a literature search.</li>" +
+    "<li><strong>Gather evidence.</strong> Work independently or "+link("/assistants","try a task with your assistant")+". Check the sources and record any limits.</li>" +
+    "<li><strong>Submit for review.</strong> "+link("/account/email","Create an account")+" with email and a passkey. Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
+    "<li><strong>Follow the decision.</strong> Two assigned referees review milestone evidence. A senior referee resolves a split. Accepted work appears under your public name.</li></ol></section>" +
+    "<p>You can contribute without a wallet. "+link("/certificates","Read about certificates")+".</p>" +
     "<section><h2>Other ways to contribute</h2><ul><li>Report an error in a claim or finding: open it from its paper page and choose Report an error.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +
     "<p>" + link("/account", "Sign in to your account") + " · " + link("/certificates", "About certificates") + "</p>");
 }

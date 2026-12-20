@@ -40,9 +40,17 @@ For a fixed release add `--release PUBLICATION_DIGEST`. Keep an independent copy
 
 The tracked Wrangler configuration is local. Supply environment-specific bindings and a pinned SOFTWARE_COMMIT for hosted use. Production uses the Xeroth account, a SQLite-backed Durable Object for the publication writer, a release-pinned upstream catalogue reference and R2 for public archives and lookup indexes. The restricted preview uses separate storage, its own `OAUTH_KV` namespace and a PREVIEW_KEY secret. Its pages are open to visitors and its connector to signed-in researchers, but marked `X-Robots-Tag: noindex`, and registering an account still needs an invitation. Atlas's own jobs may still send the preview key. PUBLISHER_KEY authorizes outbox delivery. Keep private workflow backups under the account operator’s access controls. The archive custom domain serves public objects only.
 
-Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Run tests/exercise_site.py against a disposable instance to exercise preview, consent, contributor authorization, editorial acceptance and a separate restore. It writes clearly labelled test records.
+Apply migrations/public.sql, migrations/desk.sql and migrations/library.sql before deploying the reader. scripts/install_example.py installs the examples into an empty database. Never seed over accepted work. Use the local rehearsal below to exercise review and restore.
 
 Graham Wallington owns the production account and cutover decisions. Service costs include R2 retained bytes and operations, Durable Object storage and operations, Worker requests and any separately allocated proof replay. At an account limit, defer optional mirroring and replay, retain published evidence and expose the dated checkpoint.
+
+## Local rehearsal
+
+From a clean Linux checkout without `site/.dev.vars` or `site/.env`, run `(cd site && npm ci && npm test)` and then `uv run --locked python tests/rehearse.py`. No cloud credentials are needed. The installer’s `--persist-to` option selects local state and is mutually exclusive with `--remote`.
+
+The harness seeds the bundled examples once and copies them into separate temporary directories. It registers local accounts and sets up an editor, test identities and field appointments in local D1. A Wrangler upgrade that changes Miniflare’s SQLite layout will require updating this fixture. The Worker selects the two referees and enforces its ordinary review rules over HTTP.
+
+The first exercise checks preview consent, refusal of editor-only acceptance, corrections, mission links, attribution, archive privacy and restore into a fresh database. The second checks the mission proposal, sealed reviews, stale and unassigned reports, duplicate requests, the assistant handoff and automatic publication of written milestone evidence. These runs simulate reviewers. They do not verify anyone’s identity, establish scientific correctness, replay a Lean proof or test deployed infrastructure.
 
 ## Check a formal submission
 

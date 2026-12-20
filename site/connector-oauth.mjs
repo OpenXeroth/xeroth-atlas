@@ -51,7 +51,7 @@ async function approvalPage(req,env,api){
     "<p>"+(details.clientDomain ? "Published by <strong>"+esc(details.clientDomain)+"</strong>." : "This app named itself. Atlas has not verified the name.")+
     " After you decide, your browser returns to <strong>"+esc(details.redirectHost)+"</strong>.</p>"+
     (details.redirectIsLoopback ? "<p><strong>This sends access to an app on your own computer.</strong> Continue only if you just started connecting from it.</p>" : "")+
-    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. If you approve, the assistant can read Atlas and preview and submit research for any work, under your public credit. Atlas checks each submission as it does your own. Revoke its assistant key on "+link("/account/agents","your assistant keys")+" to stop it.</p>"+
+    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. If you approve, the assistant can read Atlas and preview and submit research for any work, under your public credit. If you qualify as a referee, it can also submit assigned reviews. It can submit without asking you again. Revoke its assistant key on "+link("/account/agents","your assistant keys")+" to stop it.</p>"+
     '<form id="assist-consent" method="post" action="/authorize"><input type="hidden" name="handle" value="'+esc(consent.handle)+'">'+
     '<label><input required type="checkbox" name="licence" value="yes"> '+esc(licenceConsent)+'</label>'+
     '<p><button>Approve with my passkey</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form><script type="module" src="/authorize-milestones.mjs"></script>',

@@ -92,6 +92,9 @@ test("approval needs the researcher's own fresh passkey and licence consent, the
   assert.match(await anonymous.text(),/Sign in with a passkey/);
   const shown=await approve(env,client,{decision:"deny"});
   assert.ok(shown.html.includes(licenceConsent) && shown.html.includes("127.0.0.1") && shown.html.includes("Alice Researcher"));
+  assert.match(shown.html,/submit research for any work/);
+  assert.match(shown.html,/submit assigned reviews/);
+  assert.match(shown.html,/without asking you again/);
   assert.match(shown.page.headers.get("content-security-policy"),/script-src 'self'/);
   assert.doesNotMatch(shown.page.headers.get("content-security-policy"),/form-action/,"the approval must be able to send the browser back to the assistant");
   assert.equal(new URL(shown.response.headers.get("location")).searchParams.get("error"),"access_denied");

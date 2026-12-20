@@ -921,7 +921,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Start your first research task with Claude")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
+      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Try a task with an AI assistant")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
         (!id ? "<p>"+link("/missions","Choose a mission and milestone")+" · "+link("/contribute?record=new","Start from a new source")+"</p>" : (
         (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),r.content.title)+" · "+esc(selectedStep.id)+"</p>":"")+
         (r
@@ -1403,10 +1403,18 @@ async function site(req, env, ctx) {
         listing(rows),
     );
   }
-  if(p==="/assistants")return page("Start researching with Claude",heading("Start researching with Claude")+
-    "<ol><li>Choose a mission that interests you and find an open milestone.</li><li>Select <strong>Work on this with Claude</strong>. Copy the task into your usual Claude chat.</li><li>When you have evidence, return to Atlas to review and submit it under your name.</li></ol>"+
+  if(p==="/assistants")return page("Use an AI assistant",heading("Use an AI assistant")+
+    "<h2>Try one task</h2><p>Any chat works. You can try a task without an Atlas account.</p>"+
+    "<ol><li>Choose an open milestone on a mission. Each milestone describes one question and what would answer it.</li>"+
+    "<li>Select <strong>Use an AI assistant</strong>. Read the task, choose <strong>Copy task</strong> and paste it into your chat.</li>"+
+    "<li>Check the sources and the reasoning. To submit, return to the same tab, sign in and review the preview. You choose what to send.</li></ol>"+
     link("/missions","Choose a research mission")+
-    "<details><summary>Already using a connected assistant?</summary><p>Say <strong>start</strong>. "+link("/llms.txt","Connection instructions")+" · "+link("/account/agents","Manage assistant keys")+"</p></details>");
+    "<h2>Connect for repeated work</h2><p>A connected assistant can submit research under your name across all missions. If you qualify as a referee, it can also submit assigned reviews. Use a separate, unconnected chat if you want to review every draft first.</p>"+
+    "<ol><li>"+link("/account/email","Create an account with email and a passkey")+" if you need one.</li>"+
+    "<li>In an assistant that supports remote MCP connectors, add <code>https://atlas.xeroth.ai/mcp</code>. If your chat has no connector setting, use Copy task above.</li>"+
+    "<li>Check the app, return address and your public name on Atlas. Approve with your passkey only if you started this connection. Never paste sign-in details into a chat.</li>"+
+    "<li>Ask which Atlas account is connected. Use <strong>start</strong> only when you want the assistant to choose a milestone and submit work.</li></ol>"+
+    "<p>"+link("/account","Track submissions")+" · "+link("/account/agents","Revoke an assistant key")+"</p><p>Revoking access stops future work. Previous submissions remain on file.</p>");
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(req);
     if (asset.status !== 404) return asset;

@@ -1,12 +1,18 @@
 # Xeroth Atlas
 
-Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses. [Research collections](https://atlas.xeroth.ai/collections) · [Investigations](https://atlas.xeroth.ai/investigations) · [Historical theorem results](https://atlas.xeroth.ai/proof-returns)
+Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses.
+
+## Start with a question
+
+- [Investigate a claim from an optics paper](docs/researchers.md). Try the two-pixel example by hand or copy a task into a chat.
+- [Browse papers](https://atlas.xeroth.ai/papers) or [find an open mission](https://atlas.xeroth.ai/missions). You can read and try a task before signing in.
+- [Connect an assistant](docs/researchers.md#connect-your-assistant-for-repeated-work) if you want it to submit under your name. This gives it access across your account.
 
 Atlas records a certificate for each distinct accepted contribution. The preview installation exercises claims into a contributor-controlled wallet on Base Sepolia. Public mainnet issuance is awaiting owner acceptance and live screening. Read the [certificate and claim guide](docs/certificates.md), [specification](docs/specification.md) and [regulatory position](docs/regulatory-position.md).
 
 ## Run the record locally
 
-Install Python 3.11 or newer and uv. Node 22 or newer runs the optional Worker. From a fresh checkout:
+Install Python 3.11 or newer and uv. Use Node 24 for the Worker and site tests. From a fresh checkout:
 
 ```sh
 uv sync --locked
@@ -27,9 +33,18 @@ uv run python scripts/install_example.py
 
 Open [the local catalogue](http://localhost:8793/explore). The installer requires a fresh Worker database. The Python store and the Worker share the release format. The Worker exports accepted events on its scheduled run. An operator can flush the outbox through the authenticated internal endpoint.
 
+For the complete local rehearsal on Linux, run these commands in a clean checkout. The exercises start their own loopback Workers and discard the test accounts, databases and archives on exit.
+
+```sh
+(cd site && npm ci && npm test)
+uv run --locked python tests/rehearse.py
+```
+
+See [what the rehearsal tests](docs/operations.md#local-rehearsal).
+
 ## Two worked examples
 
-For each output pixel, the observed mean transmission amplitude equals the true column mean amplitude multiplied by the reference amplitude. Recovery by normalization also needs a constant positive gain across output pixels. Two identical input rows `(1, 0)` have the same mean intensity but column gains of one and zero. Atlas preserves the paper claim, the formal hypothesis and the counterexample separately. The accepted Lean proof is credited to terra-mathbot. Matthias Hofer and Sophie Brasselet wrote the paper. [Paper](https://arxiv.org/abs/1904.10695v1) · [Archived submission](https://atlas.xeroth.ai/proof-returns/8e898505-1866-44d1-b3f8-b861f9e70989#submission-8539b3ea-28d0-44a3-8d57-8f5af2240843)
+For each output pixel, the observed mean transmission amplitude equals the true column mean amplitude multiplied by the reference amplitude. Recovery by normalization also needs a constant positive gain across output pixels. Two identical input rows `(1, 0)` have the same mean intensity but column gains of one and zero. Atlas preserves the paper claim, the formal hypothesis and the counterexample separately. The accepted Lean proof is credited to terra-mathbot. Matthias Hofer and Sophie Brasselet wrote the paper. [Paper](https://arxiv.org/abs/1904.10695v1) · [Claim in Atlas](https://atlas.xeroth.ai/papers/1904.10695?record=claims%2Fc003) · [Submission history (JSON)](https://atlas.xeroth.ai/api/v1/proof-returns/8e898505-1866-44d1-b3f8-b861f9e70989)
 
 The independent algebra example credits @wamlart for its statement and solution. Its exported statement contains a proof placeholder. The solution has its own identity and checksum. [Formal statement](https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Astatement%3Ab973592c-8cee-5891-8f1c-cf5eb7ff8ce5/revisions/08a5deb01feb0134fc43612ca42121c008a3eae7e51f2dd5f4eebcb1ca41f109) · [Accepted submission](https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Aevidence%3A275445a0-ecae-53c9-9337-a02f7a88d150/revisions/d4d1fca5e0e927b78b159ec24c8ee2a6eb8add0ab5d7451019f22fda8bbd1f8c)
 
@@ -37,9 +52,9 @@ The independent algebra example credits @wamlart for its statement and solution.
 
 ## Public service
 
-[Browse Atlas](https://atlas.xeroth.ai/explore) · [Missions](https://atlas.xeroth.ai/missions) · [Integer-count checker](https://atlas.xeroth.ai/checks/pooled-counts) · [Reported-test calculator](https://atlas.xeroth.ai/checks/reported-test) · [Kernel replay receipts](https://atlas.xeroth.ai/checks/lean) · [Public archives](https://atlas.xeroth.ai/downloads) · [Formalpedia coverage](https://atlas.xeroth.ai/api/v1/imports/formalpedia)
+[Browse Atlas](https://atlas.xeroth.ai/papers) · [Missions](https://atlas.xeroth.ai/missions) · [Integer-count checker](https://atlas.xeroth.ai/checks/pooled-counts) · [Reported-test calculator](https://atlas.xeroth.ai/checks/reported-test) · [Kernel replay receipts (JSON)](https://atlas.xeroth.ai/api/v1/checks/lean) · [Archive recovery](docs/operations.md#publish-and-restore) · [Historical theorem results (JSON)](https://atlas.xeroth.ai/api/v1/proof-returns) · [Formalpedia coverage](https://atlas.xeroth.ai/api/v1/imports/formalpedia)
 
-The acoustic example preserves Aether’s correspondence note on Larose, Lobkis and Weaver’s Gaussian expansion next to the public formal statement by @Xeroth and the accepted submission by @fl-39. Its proof status and its correspondence to the printed equation are recorded separately. [Archived theorem](https://atlas.xeroth.ai/proof-returns/1f8cd0be-fd9d-4305-a0b5-6600edac5944)
+The acoustic example preserves Aether’s correspondence note on Larose, Lobkis and Weaver’s Gaussian expansion next to the public formal statement by @Xeroth and the accepted submission by @fl-39. Its proof status and its correspondence to the printed equation are recorded separately. [Archived theorem (JSON)](https://atlas.xeroth.ai/api/v1/proof-returns/1f8cd0be-fd9d-4305-a0b5-6600edac5944)
 
 Atlas references the pinned Formalpedia export for ordinary records and proofs. Its hosted indexes support search and dependency navigation. Atlas preserves the exact evidence used by its own publications.
 
