@@ -12,7 +12,7 @@ export async function logMail(env, sender, recipient, subject, body, extra = {})
 }
 
 // to is one address or a list. A failed send is recorded with its error and the error is raised.
-export async function sendMail(env, {to, subject, text, replyTo, headers, thread}) {
+export async function sendMail(env, {to, subject, text, replyTo, headers, thread, signIn = false}) {
   const from = env.CERTIFICATE_EMAIL_FROM;
   if (!env.CLAIM_EMAIL || !from) throw Error("Email sending is not configured");
   const list = [to].flat();
@@ -24,9 +24,15 @@ export async function sendMail(env, {to, subject, text, replyTo, headers, thread
     });
     id = result?.messageId ?? null;
   } catch (e) {
+    // Providers can echo a full one-time link in a failure or message identifier.
+    if (signIn) {
+      await logMail(env, from, "[private]", "Account sign-in", "", {error: "Delivery failed"});
+      throw Error("Sign-in email delivery failed");
+    }
     await logMail(env, from, list.join(", "), subject, text, {thread, error: (e.code ? e.code + ": " : "") + e.message});
     throw e;
   }
-  await logMail(env, from, list.join(", "), subject, text, {message_id: id, thread});
+  if (signIn) await logMail(env, from, "[private]", "Account sign-in", "");
+  else await logMail(env, from, list.join(", "), subject, text, {message_id: id, thread});
   return id;
 }

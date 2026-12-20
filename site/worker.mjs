@@ -207,6 +207,10 @@ async function site(req, env, ctx) {
   if (p === "/admin" || p.startsWith("/admin/")) return admin(req, bindings(env));
   if (p === "/internal/admin-sign-in") return ownerLink(req, bindings(env));
   if (p.startsWith("/internal/admin-feed/")) return receiveFeed(req, env, p.slice("/internal/admin-feed/".length));
+  // Frozen bindings point at the transfer source. Never acknowledge an opt-out
+  // there or let a campaign read a stale suppression list.
+  if (env.NATIVE_STATE === "frozen" && (p === "/mail/stop" || p.startsWith("/internal/author-mail/")))
+    return json({error:"Mail is paused during transfer. Please retry shortly."},503,{"retry-after":"60"});
   if (p.startsWith("/internal/author-mail/")) return authorMailRoute(req, bindings(env), p.slice("/internal/author-mail/".length));
   if (p === "/mail/stop") return stopRoute(req, bindings(env));
   if(p==="/internal/submission-check"){

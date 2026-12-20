@@ -12,7 +12,13 @@ const tables =
     " ",
   );
 // Tables created on first use; included in snapshots once they exist.
-const optionalTables = ["submission_checks","submission_checks_v2","milestone_submission_consent","calculator_trials","accepted_proof_ports","github_accounts","merged_document_awards","maintainer_appointments","maintainer_review_awards","random_audits","refuted_scientific_challenges","upheld_scientific_challenges","author_exchanges","accepted_metadata_corrections","accepted_target_disproofs","blind_contributor_readings","accepted_formal_statements","publisher_source_versions","account_email_identities","account_passkeys","contributor_agent_keys", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments","referee_draw_rosters","referee_draws","referee_draw_input","referee_pair_holds","referee_pair_certificate_audits","referee_pair_audit_findings", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds","review_recusals","certificate_claims","certificate_screenings","certificate_chain_jobs","milestone_proof_receipts","milestone_calculation_receipts","experiment_registrations","reviewed_proof_awards","mission_proof_openings","proved_statements","technical_returns","reviewed_proving_gaps","original_gap_parties","gap_refutations","recorded_source_claims","reproduced_claims","reading_review_credits","error_review_credits","senior_review_credits","mission_review_credits","calculation_review_credits","pending_science_decisions","measurement_comparisons","scientific_corrections","confirmed_error_reports","refuted_error_reports","record_explanations","prior_work_searches","prior_work_misses","prior_work_replays","recorded_reading_gaps"];
+// These tables are created together. A partial copy can re-enable unwanted mail.
+const mailTables = ["author_threads", "author_recipients", "author_messages", "mail_suppressions"];
+function checkMailTables(names) {
+  const count = mailTables.filter(t => names.includes(t)).length;
+  insist(count === 0 || count === mailTables.length, "Incomplete author mail state", 409);
+}
+const optionalTables = [...mailTables, "submission_checks","submission_checks_v2","milestone_submission_consent","calculator_trials","accepted_proof_ports","github_accounts","merged_document_awards","maintainer_appointments","maintainer_review_awards","random_audits","refuted_scientific_challenges","upheld_scientific_challenges","author_exchanges","accepted_metadata_corrections","accepted_target_disproofs","blind_contributor_readings","accepted_formal_statements","publisher_source_versions","account_email_identities","account_passkeys","contributor_agent_keys", "native_role_decisions", "mission_crew", "referee_identity", "referee_assignments","referee_draw_rosters","referee_draws","referee_draw_input","referee_pair_holds","referee_pair_certificate_audits","referee_pair_audit_findings", "referee_qualifications", "senior_reviews", "reviewer_fields", "contribution_certificates","review_controls","control_scores","review_holds","review_recusals","certificate_claims","certificate_screenings","certificate_chain_jobs","milestone_proof_receipts","milestone_calculation_receipts","experiment_registrations","reviewed_proof_awards","mission_proof_openings","proved_statements","technical_returns","reviewed_proving_gaps","original_gap_parties","gap_refutations","recorded_source_claims","reproduced_claims","reading_review_credits","error_review_credits","senior_review_credits","mission_review_credits","calculation_review_credits","pending_science_decisions","measurement_comparisons","scientific_corrections","confirmed_error_reports","refuted_error_reports","record_explanations","prior_work_searches","prior_work_misses","prior_work_replays","recorded_reading_gaps"];
 const names = [...tables, "qualified_heads","confirmed_error_impacts", ...optionalTables]
   .map((n) => "'" + n + "'")
   .join(",");
@@ -55,6 +61,7 @@ export class AtlasWriter extends DurableObject {
       ...tables,
       ...optionalTables.filter((t) => schema.some((x) => x.name === t)),
     ];
+    checkMailTables(included);
     return {
       schema,
       data: Object.fromEntries(
@@ -87,6 +94,10 @@ export class AtlasWriter extends DurableObject {
     });
   }
   initialize(source) {
+    const mailSchema = source.schema.filter(x => x.type === "table").map(x => x.name);
+    checkMailTables(mailSchema);
+    insist(mailTables.every(t => mailSchema.includes(t) === Array.isArray(source.data[t])),
+      "Author mail schema and rows differ", 409);
     const db = this.ctx.storage.sql;
     if (
       db.exec(objects).toArray()
