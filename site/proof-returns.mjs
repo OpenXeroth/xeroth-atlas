@@ -1,5 +1,5 @@
 import { insist } from "./record.mjs";
-import { page } from "./views.mjs";
+import { esc, link, page, url } from "./views.mjs";
 const cache = new WeakMap();
 const key = "feeds/aether-proofs.json";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -163,4 +163,43 @@ export async function proofReturns(env, params, id) {
     results: rows.slice(offset, offset + limit),
     next: offset + limit < rows.length ? offset + limit : null,
   };
+}
+
+// HTML permalinks and the API share the same historical register and filters.
+export function proofPage(data, params) {
+  const r = data.record;
+  const stamp = data.checked_at ? "<p class=dim>Register checked " + esc(data.checked_at) + "</p>" :
+    "<p>Register unavailable. Please try again later.</p>";
+  const api = "/api/v1/proof-returns" + (r ? "/" + url(r.id) : params.size ? "?" + params : "");
+  const scope = "<p>A formal result applies to the exact statement and assumptions in its Lean environment. Compare these with the paper before citing it.</p>";
+  if (!r) {
+    const next = new URLSearchParams(params);
+    next.set("after", String(data.next));
+    next.set("snapshot", data.checked_at);
+    return page("Historical proofs", "<h1>Historical proof register</h1>" + scope + stamp +
+      (data.results ? '<form action="/proof-returns" class=filter><label>Paper, theorem or contributor<input type=search name=q maxlength=160 value="' +
+        esc(params.get("q")) + '"></label><button>Search</button></form>' +
+        (data.checked_at ? "<p>" + data.total + " targets · " + data.counts.Proved + " proved · " + data.counts.Disproved +
+          " disproved · " + data.counts.Open + " open</p>" : "") +
+        "<ol>" + data.results.map(t=>"<li>" + link("/proof-returns/"+url(t.id), t.title || t.theorem) +
+          " · " + esc(t.status) + "</li>").join("") + "</ol>" +
+        (data.next == null ? "" : link("/proof-returns?"+next,"Next page")) : "<p>View the change history in the register data.</p>") +
+      "<p>" + link(api,"Register data (JSON)") + "</p>", data.checked_at ? 200 : 503);
+  }
+  return page(r.title || r.theorem,
+    "<p>" + link("/proof-returns","Historical proof register") + "</p><h1>" + esc(r.title || r.theorem) +
+    "</h1><p><strong>" + esc(r.status) + "</strong> · <code>" + esc(r.theorem) + "</code></p>" + scope +
+    "<p>Lean environment <code>" + esc(r.environment) + "</code></p>" + stamp +
+    (data.source_files ? "<p>" + link(data.source_files+"/statement.lean","Read the formal statement") + " · " +
+      link(data.source_files,"Source files and hashes (JSON)") + "</p>" : "<p>Source files unavailable for this target.</p>") +
+    (r.papers?.length ? "<h2>Compare with the paper</h2><ul>" + r.papers.map(p=>{
+      const path="/papers/"+url(p.paper.replace(/v[0-9]+$/,""));
+      return "<li>"+link(path,p.paper)+(p.claims || []).map(c=>" · "+link(path+"?record="+url("claims/"+c),c)).join("")+"</li>";
+    }).join("")+"</ul>" : "") +
+    "<h2>Submissions</h2>" + (r.submissions.length ? "<ul>" + r.submissions.map(s=>
+      '<li id="submission-'+esc(s.id)+'">'+esc(s.author || "Uncredited")+" · "+esc(s.status)+
+      (s.accepted_at?" · "+esc(s.accepted_at):"")+
+      (data.source_files?" · "+link(data.source_files+"/submissions/"+url(s.id)+"/original.lean","Original proof"):"")+
+      " · "+link("/api/v1/proof-submissions/"+url(s.id),"Submission record (JSON)")+"</li>").join("")+"</ul>" : "<p>No submissions recorded.</p>") +
+    "<p>" + link(api,"Target record (JSON)") + "</p>");
 }

@@ -6,7 +6,7 @@ Xeroth Atlas publishes scientific claims, their evidence, corrections and unreso
 
 - [Investigate a claim from an optics paper](docs/researchers.md). Try the two-pixel example by hand or copy a task into a chat.
 - [Browse papers](https://atlas.xeroth.ai/papers) or [find an open mission](https://atlas.xeroth.ai/missions). You can read and try a task before signing in.
-- [Connect an assistant](docs/researchers.md#connect-your-assistant-for-repeated-work) if you want it to submit under your name. This gives it access across your account.
+- [Connect an assistant](docs/researchers.md#connect-your-assistant-for-repeated-work) to draft in chat. You can separately authorize submissions and assigned reviews. Check the permissions on the sign-in page.
 
 Atlas records a certificate for each distinct accepted contribution. The preview installation exercises claims into a contributor-controlled wallet on Base Sepolia. Public mainnet issuance is awaiting owner acceptance and live screening. Read the [certificate and claim guide](docs/certificates.md), [specification](docs/specification.md) and [regulatory position](docs/regulatory-position.md).
 

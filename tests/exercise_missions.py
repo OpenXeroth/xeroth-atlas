@@ -177,6 +177,8 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     assert proposal["title"].encode() in home and b'href="/assistants"' in home
     guide = request("/assistants", raw=True)
     assert b"Copy task" in guide and b"Revoke an assistant key" in guide
+    overview = request("/missions/" + quote(mission_id, safe=""), raw=True)
+    assert overview.index(b"/assistant?milestone=m1") < overview.index(b"What is already known")
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)
     assert m["revision"].encode() in handoff and b"Two-pixel bound" in handoff
     assert b"Do not submit" in handoff and b"tell it to start" not in handoff

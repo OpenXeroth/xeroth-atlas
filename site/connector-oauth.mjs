@@ -20,9 +20,13 @@ function oauth(origin){
     validateToken:env=>(audience,token)=>server.validateToken(audience,token,env),
     handler:{async fetch(req,env,ctx){
       // The token resolves to an assistant key; revoking that key from the account's key list ends the sign-in.
-      const researcher=await agentAccount(new Request(origin,{headers:{authorization:"Bearer "+ctx.props.key}}),env).catch(()=>null);
+      // Older grants can still read tasks. A pre-permissions Worker cannot use a new grant on rollback.
+      const key=ctx.props.connectorKey ?? ctx.props.key;
+      const researcher=await agentAccount(new Request(origin,{headers:{authorization:"Bearer "+key}}),env).catch(()=>null);
       // Delegated submissions act through the same assistant key as an ordinary request from it.
-      const via={request:new Request(origin,{headers:{authorization:"Bearer "+ctx.props.key}}),ctx,origin};
+      const via={request:new Request(origin,{headers:{authorization:"Bearer "+key}}),ctx,origin,
+        submit:researcher?.agentTarget==="*" && ctx.props.submit===true,
+        review:ctx.props.review===true};
       if(researcher) await logConnector(env,researcher,req.clone());
       return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
@@ -51,9 +55,12 @@ async function approvalPage(req,env,api){
     "<p>"+(details.clientDomain ? "Published by <strong>"+esc(details.clientDomain)+"</strong>." : "This app named itself. Atlas has not verified the name.")+
     " After you decide, your browser returns to <strong>"+esc(details.redirectHost)+"</strong>.</p>"+
     (details.redirectIsLoopback ? "<p><strong>This sends access to an app on your own computer.</strong> Continue only if you just started connecting from it.</p>" : "")+
-    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. If you approve, the assistant can read Atlas and preview and submit research for any work, under your public credit. If you qualify as a referee, it can also submit assigned reviews. It can submit without asking you again. Revoke its assistant key on "+link("/account/agents","your assistant keys")+" to stop it.</p>"+
+    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. Your assistant can see your public credit, read Atlas and help draft an answer in your chat. Leave both options off to keep control of submissions and reviews. Revoke its assistant key on "+link("/account/agents","your assistant keys")+" to stop it.</p>"+
     '<form id="assist-consent" method="post" action="/authorize"><input type="hidden" name="handle" value="'+esc(consent.handle)+'">'+
-    '<label><input required type="checkbox" name="licence" value="yes"> '+esc(licenceConsent)+'</label>'+
+    '<fieldset><legend>Optional permissions</legend>'+
+    '<p>Any permission you select lets the assistant act under your name without asking you again.</p>'+
+    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit research for any work and revise my submissions. '+esc(licenceConsent)+'</label></p>'+
+    '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label></p></fieldset>'+
     '<p><button>Approve with my passkey</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form><script type="module" src="/authorize-milestones.mjs"></script>',
     200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
   for(const [name,value] of consent.headers)if(name!=="content-security-policy")shown.headers.append(name,value);
@@ -69,13 +76,15 @@ async function decide(req,env,api){
     }
     const researcher=await passkeySession(req,env);
     insist(researcher?.role==="contributor","Sign in with your researcher account",403);
-    // The page has just verified a passkey, which also records the licence confirmation shown on it.
-    insist(researcher.passkeySignedAt>Math.floor(Date.now()/1000)-300 && form.get("licence")==="yes",
+    // The optional submission checkbox carries the licence authorization.
+    insist(researcher.passkeySignedAt>Math.floor(Date.now()/1000)-300,
       "Confirm with your passkey to approve",403);
     const approved=await api.approveConsent(req,handle,{scope:[]});
     const client=await api.describeConsent(approved.request);
+    const submit=form.get("submit_licensed")==="yes",review=form.get("review")==="yes";
+    const access=(submit?"submissions":"drafts")+(review?" + reviews":"");
     const key=await agentAction(env,{id:researcher.id,credit:researcher.credit,role:"contributor"},"issue-agent",
-      {agent_label:("Connector: "+(client?.clientName||"assistant")).slice(0,100),agent_target:"*"});
+      {agent_label:("Connector ("+access+"): "+(client?.clientName||"assistant")).slice(0,100),agent_target:submit?"*":"none"});
     // Approving a client again replaces its earlier grants, so the assistant keys those grants issued must stop working too.
     const earlier=[];
     for(let page;;){
@@ -83,7 +92,7 @@ async function decide(req,env,api){
       earlier.push(...grants.items.filter(g=>g.clientId===approved.request.clientId && g.metadata?.key).map(g=>g.metadata.key));
       if(!(page=grants.cursor))break;
     }
-    const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope:approved.request.scope,props:{key:key.agent_key,id:key.id}});
+    const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope:approved.request.scope,props:{connectorKey:key.agent_key,id:key.id,submit,review}});
     for(const agent_id of earlier)await agentAction(env,{id:researcher.id,credit:researcher.credit,role:"contributor"},"revoke-agent",{agent_id});
     approved.headers.set("location",redirectTo);
     return new Response(null,{status:302,headers:approved.headers});

@@ -33,7 +33,10 @@ export const startInstructions=[
 ].join("\n\n");
 
 // Sent to the assistant when it connects, so it knows what to do when the researcher says start or review.
-export const serverInstructions="When the researcher says start, call the start tool and follow the instructions it returns. When the researcher says review, call the review tool and follow the instructions it returns.";
+export const serverInstructions=via=>"When the researcher says start, call the start tool and follow the instructions it returns."+
+  (via.review?" When the researcher says review, call the review tool and follow the instructions it returns.":"")+
+  (via.submit?"":" Prepare drafts in chat. The researcher handles research submissions.");
+const draftInstructions="Call next_milestone to choose an open task. Read its instructions and sources. Return a draft here with the sources you opened, your reasoning, assumptions and unresolved questions. Leave submission to the researcher. Never request credentials.";
 
 const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSON.stringify(value)}],...(typeof value==="string"?{}:{structuredContent:value})});
 function refusal(e){
@@ -90,7 +93,7 @@ async function openedMission(env,record,revision){
 }
 
 async function nextMilestone(env,researcher){
-  const taken=new Set((await all(env,"SELECT json_extract(proposal,'$.target.id') AS id,json_extract(proposal,'$.milestone.id') AS milestone FROM drafts WHERE owner=? AND status<>'withdrawn' AND json_type(proposal,'$.milestone')='object'",researcher.id)).map(r=>r.id+" "+r.milestone));
+  const taken=researcher ? new Set((await all(env,"SELECT json_extract(proposal,'$.target.id') AS id,json_extract(proposal,'$.milestone.id') AS milestone FROM drafts WHERE owner=? AND status<>'withdrawn' AND json_type(proposal,'$.milestone')='object'",researcher.id)).map(r=>r.id+" "+r.milestone)) : new Set();
   for(let after="",pages=0;pages<5;pages++){
     const found=await query(env,"questions",new URLSearchParams({limit:"50",...(after?{after}:{})}));
     for(const r of found.results){
@@ -321,10 +324,11 @@ async function submitReview(env,researcher,args,via){
 export function researcherTools(server,env,researcher,via){
   const readOnly={readOnlyHint:true,idempotentHint:true,destructiveHint:false};
   const pin={record:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional()};
-  server.registerTool("next_milestone",{description:"Choose an open milestone whose earlier milestones are accepted and which you have not already submitted. Returns the whole task.",inputSchema:{},annotations:readOnly},
-    guarded(async()=>text(await taskText(env,await nextMilestone(env,researcher)))));
+  server.registerTool("next_milestone",{description:"Choose an open milestone whose earlier milestones are accepted. Returns the whole task.",inputSchema:{},annotations:readOnly},
+    guarded(async()=>text(await taskText(env,await nextMilestone(env,via.submit?researcher:null)))));
   server.registerTool("get_task",{description:"Read one milestone's whole task as plain text: mission, known results, inputs, reference values, tolerance, sources, completion test, evidence kinds and every field limit.",inputSchema:pin,annotations:readOnly},
     guarded(async args=>text(await taskText(env,args))));
+  if(via.submit){
   server.registerTool("submit",{description:"Submit finished milestone work. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines the function the task declares; other languages such as JavaScript are refused. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
@@ -342,16 +346,21 @@ export function researcherTools(server,env,researcher,via){
       const {results,next}=await submissionStatuses(env,researcher,after,100);
       return text({submissions:results,next});
     }));
+  }
+  if(via.review){
   server.registerTool("next_review",{description:"For an appointed referee: your open assignments (id, title, kind), then the oldest one with its whole review pack as plain text. Send an id to open a different assignment instead, for example when one cannot be sealed. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{id:z.string().optional()},annotations:readOnly},
     guarded(async({id})=>text(await nextReview(env,researcher,id))));
   server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line, or none. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),
       milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
+  }
   // Some assistants, such as the Codex command line, cannot invoke prompts, so each prompt is also a tool with the same text.
   for(const [name,description,instructions] of [
     ["review","Referee one assigned submission: read the pack, check the evidence, seal a verdict and report once.",reviewInstructions],
-    ["start","Start Atlas research work: take an open milestone through to a submitted receipt and one report.",startInstructions]]){
+    via.submit?["start","Start Atlas research work: take an open milestone through to a submitted receipt and one report.",startInstructions]:
+      ["start","Choose an open milestone and prepare a draft in chat.",draftInstructions]]){
+    if(name==="review" && !via.review)continue;
     server.registerPrompt(name,{description},()=>({messages:[{role:"user",content:{type:"text",text:instructions}}]}));
     server.registerTool(name,{description:description+" Returns the instructions to follow.",inputSchema:{},annotations:readOnly},async()=>text(instructions));
   }

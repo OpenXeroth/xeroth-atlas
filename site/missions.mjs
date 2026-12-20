@@ -787,10 +787,14 @@ export function missionPage(m, a) {
       const code = /^([\w.-]+\.(?:py|lean|m|jl|r|sage)) ([0-9a-f]{64}) ([\s\S]*)$/i.exec(x);
       return "<li>" + (code ? "<details><summary>Program " + esc(code[1]) + " (SHA-256 " + code[2].slice(0, 12) + "…)</summary><pre>" + esc(code[3].replaceAll("↵", "\n")) + "</pre></details>" : richText(x)) + "</li>";
     }).join("") + "</ul>";
+  const firstOpen = ["available","being_investigated"].includes(m.disposition) && m.milestones.find(step => step.state==="open");
   const inCrew = a && m.crew.some((c) => c.credit === a.credit);
   return page(
     m.title,
     heading(m.title) +
+      (firstOpen ? "<p><strong>First open task</strong> · " + esc(firstOpen.title) + "<br>" +
+        link("/missions/"+url(m.id)+"/assistant?"+new URLSearchParams({milestone:firstOpen.id}),"Use an AI assistant") +
+        " · Copy the task without signing in.</p>" : "") +
       "<p class=dim>" +
       esc(
         [
