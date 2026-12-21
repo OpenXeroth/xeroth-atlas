@@ -24,7 +24,9 @@ The historical proof register is maintained separately. Open a linked formal tar
 2. Choose **Use an AI assistant** beside the milestone. Older versions call it **Work on this with Claude**. Read the text, then choose **Copy task** and paste it into a chat. If the button is unavailable, select the text manually. Keep the Atlas tab open.
 3. Ask your assistant to show which sources it actually opened, what it calculated, the assumptions it made and what it could not check. Do not send private data, login links, assistant keys or unpublished material without permission.
 4. Compare the answer to the milestone requirements. If a source is missing or the result depends on an extra assumption, say so. You can stop here.
-5. To submit, return to the same milestone and choose **Submit evidence for this milestone**. Check your public credit, sources, assistance and attachments before sending. Save the receipt. “Received” means the submission is waiting for review.
+5. Choose **Review and submit my work** on the task page. Check your public credit, sources, assistance and attachments before sending. Save the receipt. “Received” means the submission is waiting for review.
+
+If you start a report or task before creating an account, open the email link in the same browser. Atlas uses a temporary cookie to remember the record and task for up to 30 minutes. Your email contains no task details. If the form opens without your selection, return to the original task or claim after signing in and open the form again.
 
 ## Connect your assistant for repeated work
 

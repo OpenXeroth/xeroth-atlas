@@ -858,3 +858,15 @@ test("public historical links preserve target, contributor, source scope and cla
   assert.match(await get("/checks/lean"),/Kernel replay receipts/);
   assert.match(await get("/downloads"),/channels\/stable.json/);
 });
+
+test("both sign-in choices preserve an exact error report and exclude unrelated fields", async()=>{
+  const env=await setup();
+  const task=new URLSearchParams({record:"urn:xeroth-atlas:source:106e30e1-fc07-925a-606d-11808e5f9d5b",
+    revision:"a".repeat(64),task_type:"18"});
+  const r=await worker.fetch(new Request(origin+"/contribute?"+task+"&revise=secret&next=/authorize"),env,ctx);
+  assert.equal(r.status,200);
+  const html=await r.text();
+  for(const path of ["email","passkeys"])
+    assert.ok(html.includes('href="/account/'+path+'?'+task.toString().replaceAll("&","&amp;")+'"'));
+  assert.doesNotMatch(html,/revise=secret|next=/);
+});
