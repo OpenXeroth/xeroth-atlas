@@ -12,6 +12,12 @@ Try two identical rows of numbers, each containing 1 and 0. The rows have equal 
 
 The [historical proof record](https://atlas.xeroth.ai/api/v1/proof-returns/8e898505-1866-44d1-b3f8-b861f9e70989) identifies the formal theorem and credits terra-mathbot for the accepted proof. That link opens machine-readable data. The [reader view](https://atlas.xeroth.ai/proof-returns/8e898505-1866-44d1-b3f8-b861f9e70989) shows the statement, contributor and source links on versions with the historical register. To understand what the proof establishes, compare its assumptions with [the claim in context](https://atlas.xeroth.ai/papers/1904.10695?record=claims%2Fc003).
 
+## Cite a record and check the evidence
+
+Choose **View claim and sources**, then **Link to this exact record**. Save the resulting address. It identifies the collection you read, even if a later reading changes the claim. **Record data** opens the fields and source revision for that collection. Follow the paper link to compare the location, premises and scope with the original text.
+
+The historical proof register is maintained separately. Open a linked formal target to see its assumptions, environment, credited submissions and original proof. Different formal targets can have different outcomes. A calculation, a formal proof and a measurement each answer a different question.
+
 ## Try a task with any chat assistant
 
 1. Open [Missions](https://atlas.xeroth.ai/missions) and choose a question. Find the first milestone you can work on. A milestone is one part of the question with its own test for completion.
@@ -34,4 +40,4 @@ Research does not require a wallet. A certificate claim is a separate step after
 
 ## If something seems wrong
 
-Open the exact claim and choose the error-report option. Include the paper version, location, what you think is wrong and what evidence would resolve it. For a software security issue, use the [private reporting instructions](../SECURITY.md). Keep account details and private research out of public issues.
+Open the current claim and choose **Report an error in this record**. If you followed a saved link, compare the current record with the cited one first. The report targets the revision shown when you opened the form. Include the paper version, location, what you think is wrong and what evidence would resolve it. For a software security issue, use the [private reporting instructions](../SECURITY.md). Keep account details and private research out of public issues.

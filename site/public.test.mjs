@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { homePage, papersPage, paperPage, findingsPage } from "./public.mjs";
 
 const hash = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
-function env() {
+function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
   const objects = new Map();
   const put = (o) => { const h = hash(o); objects.set("collections/aether/" + h + ".gz", gzipSync(JSON.stringify(o))); return h; };
   const rows = [
@@ -15,9 +15,13 @@ function env() {
     { key: "lean-agent/captain/missions/a013/paper.txt", suffix: "d", kind: "Captain mission", title: "lean-agent/captain/missions/a013/paper.txt", fields: {} },
   ];
   const group = { slug: "1503.02159", family: "Papers", title: "Phaseless inverse scattering", bibliographic_title: "Phaseless inverse scattering",
-    authors: ["Roman Novikov"], published: "2015-03-07", category: "math-ph", paper_version: "1503.02159v1", identity: "x", counts: { claim: 2 }, parts: [["d", put(rows)]] };
+    authors: ["Roman Novikov"], published: "2015-03-07", category: "math-ph", paper_version: version, identity: "x", counts: { claim: 2 }, parts: [["d", put(rows)]] };
   const snapshot = put({ version: 1, groups: [group], counts: {}, index: {} });
-  const feed = { checked_at: "2026-12-17", rows: [{ id: "t1", status: "Proved", papers: [{ paper: "1503.02159v1", result: "p001", claims: ["c001"] }] }] };
+  const oldGroup = { ...group, paper_version: "1503.02159v2", parts: [["d", put([{
+    ...rows[0], fields:{statement:"Earlier reading."}, file:{text:"old bytes",license:"test"},path:"example.lean"
+  }, rows[2]])]] };
+  const saved = put({version:1,groups:[oldGroup]});
+  const feed = { checked_at: "2026-12-17", rows: [{ id: "t1", status: "Proved", papers: [{ paper: "1503.02159v1", result: "p001", claims: ["c001"] }] }, ...extraProofs] };
   objects.set("feeds/aether-proofs.json", Buffer.from(JSON.stringify(feed)));
   const ledger = { ledger: [{ id: "M-1", kind: "error", paper: "1503.02159v1", paper_title: "Phaseless inverse scattering", result: "Theorem 2",
     severity: "main result", headline: "Theorem 2 uses half the phase.", paper_says: "Says", truth: "Truth", how_shown: "Shown", admitted: "2026-12-16",
@@ -25,6 +29,7 @@ function env() {
     authors_told: "secret", found_by: "secret" }] };
   const r2 = (b) => b && { body: new Response(b).body, json: async () => JSON.parse(b.toString()), text: async () => b.toString(), customMetadata: {} };
   return {
+    saved,
     ARCHIVE: {
       async head(k) { return k.endsWith("current.json") ? { customMetadata: { snapshot } } : null; },
       async get(k) { return r2(objects.get(k)); },
@@ -97,4 +102,32 @@ test("the public findings page reports only known checks and distinguishes missi
   const paper=await (await paperPage(environment,"1503.02159")).text();
   assert.match(paper,/Findings are temporarily unavailable/);
   assert.match(paper,/The first claim/);
+});
+
+test("saved record links, related claims and downloads stay on the requested collection", async () => {
+  const e = env(), snapshot = e.saved, slug = "1503.02159";
+  const view = options => paperPage(e, slug, new URLSearchParams({snapshot, ...options}));
+  const fileList = await (await view({view:"files"})).text();
+  assert.ok(fileList.includes("claims%2Fc002&amp;snapshot=" + snapshot));
+  const old = await (await view({record:"claims/c002"})).text();
+  assert.match(old, /Earlier reading/);
+  assert.doesNotMatch(old, /The second claim|task_type=18/);
+  assert.ok(old.includes("snapshot=" + snapshot + "&amp;download=1"));
+  assert.equal(await (await view({record:"claims/c002", download:"1"})).text(), "old bytes");
+  const result = await (await view({record:"results/p001"})).text();
+  assert.ok(result.includes("claims%2Fc001&amp;snapshot=" + snapshot));
+  assert.doesNotMatch(result, /<strong>proved/);
+  await assert.rejects(view({snapshot:""}), {status:400});
+  await assert.rejects(view({snapshot:"a".repeat(64)}), {status:404});
+  await assert.rejects(paperPage(e, slug, new URLSearchParams("snapshot="+snapshot+"&snapshot="+snapshot)), {status:400});
+});
+
+test("a different paper version or conflicting formal outcomes cannot give a claim a proved label", async () => {
+  const other = await (await paperPage(env({version:"1503.02159v2"}),"1503.02159")).text();
+  assert.doesNotMatch(other,/data-status=proved/);
+  const mixed = env({extraProofs:[{id:"other", status:"Disproved", papers:[{paper:"1503.02159v1",result:"p001"}]}]});
+  const html = await (await paperPage(mixed, "1503.02159")).text();
+  assert.match(html,/Formal targets have different statuses/);
+  assert.doesNotMatch(html,/data-status=proved/);
+  assert.match(html,/View claim and sources/);
 });

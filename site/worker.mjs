@@ -697,7 +697,7 @@ async function site(req, env, ctx) {
   // Collection pages from before the papers pages lead to the paper pages; the JSON API stays at /api/v1/collections.
   if (/^\/(collections|aether)(\/[^/]+)?$/.test(p) && ["GET", "HEAD"].includes(req.method)) {
     const slug = p.split("/")[2];
-    const keep = new URLSearchParams([...sp].filter(([k]) => (slug ? ["record", "view", "download"] : ["q"]).includes(k)));
+    const keep = new URLSearchParams([...sp].filter(([k]) => (slug ? ["record", "view", "download", "snapshot"] : ["q"]).includes(k)));
     return Response.redirect(u.origin + "/papers" + (slug ? "/" + slug : "") + ([...keep].length ? "?" + keep : ""), 308);
   }
   const corpusRoute =

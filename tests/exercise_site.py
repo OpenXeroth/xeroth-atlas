@@ -56,6 +56,8 @@ def run(base, state, key, publisher):
         "/contribute",
     ]:
         request(p, raw=True)
+    # Following the old citation must retain the snapshot, even when it is invalid.
+    request("/collections/1904.10695?record=claims%2Fc003&snapshot=invalid", expected=400, raw=True)
     initial = request("/api/v1/questions")
     q = initial["results"][0]
 

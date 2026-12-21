@@ -228,12 +228,16 @@ export async function aetherRecord(env, id, revision, pin) {
   if (!g) return null;
   const r = await rowAt(env, g, s.slice(24));
   if (!r || sourceId(g, r) !== id) return null;
+  return sourceView(g, r, cat.snapshot, revision);
+}
+export async function sourceView(g, r, snapshot, revision) {
+  const id = sourceId(g, r);
   const f = r.fields;
   const atlasResearch = r.source_project === "atlas";
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
   const locator = r.path;
-  const evidence = "https://atlas.xeroth.ai" + item(g, r, cat.snapshot).url;
+  const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite =
     "https://api.github.com/repos/OpenXeroth/" +
@@ -304,7 +308,7 @@ export async function aetherRecord(env, id, revision, pin) {
     observations: [],
     support: f.withdrawal || "Source record",
     corpus_url: evidence,
-    corpus_snapshot: cat.snapshot,
+    corpus_snapshot: snapshot,
   };
 }
 // Every paper Atlas has read, as the published corpus describes it.
@@ -313,12 +317,13 @@ export async function paperGroups(env) {
   return c ? c.m.groups.filter((g) => g.family === "Papers").map(groupInfo) : [];
 }
 // One paper's group and all of its records.
-export async function paperRows(env, slug) {
-  const c = await catalogue(env);
+export async function paperRows(env, slug, pin = null) {
+  if (pin !== null) insist(hex(pin), "Invalid corpus snapshot", 400);
+  const c = await catalogue(env, pin);
   const g = c?.m.groups.find((x) => x.slug === slug && x.family === "Papers");
   if (!g) return null;
   const parts = await Promise.all(g.parts.map(([, hash]) => object(env, hash)));
-  return { group: groupInfo(g), rows: parts.flat(), snapshot: c.snapshot };
+  return { group: g, rows: parts.flat(), snapshot: c.snapshot };
 }
 export async function corpus(env, params, slug) {
   const c = await catalogue(env, params.get("snapshot"));
