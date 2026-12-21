@@ -172,7 +172,10 @@ try {
   console.log("Previous bundle reads the migrated question");
   await mf.setOptions(options(candidate, "active", "writer"));
   const page = await smoke(candidate, row.revision);
-  assert.ok((await request("/assistants")).includes("Revoke an assistant key"));
+  const setup = await request("/assistants");
+  assert.ok(setup.includes('href="/account/agents">review or disconnect assistants'));
+  assert.ok(setup.includes("Leave both boxes unchecked for drafts"));
+  assert.equal(await request("/guide.mjs"), readFileSync(join(candidate.path, "assets/guide.mjs"), "utf8"));
   await request("/internal/integrity", {status:403});
   const before = await integrity();
   await request(stop, { body: {} });

@@ -179,8 +179,16 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     assert b'href="/missions?disposition=available"' in board and b'href="/assistants"' in board
     assert b'href="/work"' not in board and b"/collections?kind=gap" not in board
     guide = request("/assistants", raw=True)
-    assert b"Copy task" in guide and b"Revoke an assistant key" in guide
-    assert all(term in guide for term in (b"ChatGPT", b"Claude", b"Codex", b"Leave both optional permissions off", b"Copy task"))
+    assert b"Copy task" in guide and b'href="/account/agents">review or disconnect assistants' in guide
+    assert b"Leave both boxes unchecked for drafts" in guide
+    for app, label in (("chatgpt", b"ChatGPT"), ("claude", b"Claude"), ("codex", b"Codex"),
+                       ("claude-code", b"Claude Code"), ("other", b"Other apps")):
+        path = "/assistants?app=" + app
+        assert path.encode() in guide
+        setup = request(path, raw=True)
+        assert b"Add Atlas in " + label in setup and b"https://atlas.xeroth.ai/mcp" in setup
+        assert b"Leave both boxes unchecked for drafts" in setup
+        assert b"whoami" in setup and b"next_milestone" in setup and b'href="/account/agents"' in setup
     overview = request("/missions/" + quote(mission_id, safe=""), raw=True)
     assert overview.index(b"/assistant?milestone=m1") < overview.index(b"What is already known")
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)
