@@ -1,3 +1,4 @@
+import { atlasText } from "./atlas-copy.mjs";
 import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
@@ -544,7 +545,7 @@ async function site(req, env, ctx) {
       link("/api/v1/imports/formalpedia","Formalpedia export and index status (JSON)")+"</p>");
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant, signs in on Atlas and checks the permissions before connecting. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nThe Xeroth Atlas connector serves scientific research only. Use /assistants for setup. Verify the full endpoint with atlas_connection. Stop if this tool is missing or the address differs. To contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant’s connector settings, signs in on Atlas and checks the permissions before connecting. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/missions" || p === "/api/v1/missions") {
     const params = new URLSearchParams(sp);
@@ -813,7 +814,7 @@ async function site(req, env, ctx) {
       families: research.families,
       matching_collections: research.total,
     };
-    return json({ ...records, collections, aether: collections });
+    return json({ ...records, collections });
   }
   if (p === "/api/v1/questions") return json(await query(env, "questions", sp));
   if (p.startsWith("/api/v1/")) return json(await query(env, p.slice(8), sp));
@@ -855,7 +856,7 @@ async function site(req, env, ctx) {
       return txt(markdown(v.record, v));
     }
     return page(
-      v.record?.content.title || v.target?.title || "Record",
+      atlasText(v.record?.content.title || v.target?.title || "Record"),
       showRecord(v),
     );
   }
@@ -963,9 +964,9 @@ async function site(req, env, ctx) {
       "Contribute",
       heading("Contribute a finding") + (!edit && !sp.has("record") ? '<p><a class=button href=/assistants>Connect an AI assistant</a></p>' : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage assistants")+" · "+link("/account/github","Link your GitHub account") +
         (!id ? "<p>"+link("/missions","Choose a mission and milestone")+" · "+link("/contribute?record=new","Start from a new source")+"</p>" : (
-        (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),r.content.title)+" · "+esc(selectedStep.id)+"</p>":"")+
+        (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),atlasText(r.content.title))+" · "+esc(selectedStep.id)+"</p>":"")+
         (r
-          ? "<p>Working from " + entry(r.id, r.content.title)
+          ? "<p>Working from " + entry(r.id, atlasText(r.content.title))
           : "<p>Starting an investigation from a cited source") +
         " as " +
         esc(a.credit) +

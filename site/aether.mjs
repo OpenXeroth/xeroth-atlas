@@ -1,3 +1,4 @@
+import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
@@ -204,9 +205,9 @@ function item(g, r, snapshot) {
   return {
     id: sourceId(g, r),
     key: r.key,
-    title: r.title,
+    title: paperText(r.title),
     kind: r.kind,
-    withdrawal: r.fields.withdrawal || null,
+    withdrawal: paperText(r.fields.withdrawal) || null,
     url:
       "/collections/" +
       url(g.slug) +
@@ -439,7 +440,7 @@ export async function corpus(env, params, slug) {
       ...common,
       record: {
         ...item(g, row, snapshot),
-        fields: row.fields,
+        fields: paperFields(row.fields),
         ...(row.external_artifacts
           ? { external_artifacts: row.external_artifacts }
           : {}),
@@ -510,7 +511,7 @@ export async function corpus(env, params, slug) {
       if (terms.length) {
         const matched = new Set(
           tokens(
-            [r.key, r.path, r.kind, r.title, ...Object.values(r.fields)].join(
+            [r.key, r.path, r.kind, paperText(r.title), ...Object.values(paperFields(r.fields))].join(
               " ",
             ),
           ),

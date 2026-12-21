@@ -13,11 +13,11 @@ function oauth(origin){
   const resource=origin+"/mcp";
   const server=new OAuthAuthorizationServer({issuer:origin,resources:[resource],scopesSupported:["offline_access"],clientRegistrationEndpoint:"/oauth/register"});
   const metadata=origin+"/.well-known/oauth-protected-resource/mcp";
-  const challenge=(error,description)=>new Response(JSON.stringify({error:error||"unauthorized",error_description:description||"Sign in to Atlas to use this tool."}),
+  const challenge=(error,description)=>new Response(JSON.stringify({error:error||"unauthorized",error_description:description||"Xeroth Atlas is a scientific research connector. Add this URL in your app’s connector settings, then sign in to Atlas. Setup: "+origin+"/assistants"}),
     {status:401,headers:{"content-type":"application/json","cache-control":"no-store",
       "www-authenticate":'Bearer realm="OAuth"'+(error?', error="'+error+'"':"")+', resource_metadata="'+metadata+'"'}});
   const resourceServer=new OAuthResourceServer({
-    resourceMetadata:{resource,authorization_servers:[origin],resource_name:"Xeroth Atlas connector"},
+    resourceMetadata:{resource,authorization_servers:[origin],resource_name:"Xeroth Atlas"},
     validateToken:env=>(audience,token)=>server.validateToken(audience,token,env),
     handler:{async fetch(req,env,ctx){
       // The token resolves to an assistant key; revoking that key from the account's key list ends the sign-in.
@@ -58,7 +58,8 @@ async function approvalPage(req,env,api){
       "<p>"+link("/account/passkeys"+suffix,"Sign in with a passkey")+"</p>",200,{"cache-control":"private,no-store","referrer-policy":"no-referrer"});
   }
   const consent=await api.beginConsent(request);
-  const shown=page("Connect your assistant",heading("Connect "+details.clientName+"?")+
+  const shown=page("Connect your assistant",heading("Connect "+details.clientName+" to Xeroth Atlas?")+
+    "<p>Research server · <code>"+esc(new URL(req.url).origin)+"/mcp</code></p>"+
     "<p>"+(details.clientDomain ? "Published by <strong>"+esc(details.clientDomain)+"</strong>." : "This app named itself. Atlas has not verified the name.")+
     " After you decide, your browser returns to <strong>"+esc(details.redirectHost)+"</strong>.</p>"+
     (details.redirectIsLoopback ? "<p><strong>This sends access to an app on your own computer.</strong> Continue only if you just started connecting from it.</p>" : "")+
@@ -117,7 +118,17 @@ export async function connector(req,env,ctx){
   const {server,resourceServer,challenge}=oauth(u.origin);
   if(p==="/mcp"){
     // Every request needs a token. Without one the 401 points the assistant to sign-in.
-    return req.headers.get("authorization")?.startsWith("Bearer ") ? resourceServer.fetch(req,env,ctx) : challenge();
+    if (req.headers.get("authorization")?.startsWith("Bearer ")) return resourceServer.fetch(req,env,ctx);
+    const refused = challenge();
+    // Keep the MCP challenge for all clients. Direct browser visits get a useful setup path.
+    if (req.method === "GET" && req.headers.get("sec-fetch-mode") === "navigate" && req.headers.get("accept")?.includes("text/html")) {
+      return page("Xeroth Atlas connector", heading("Connect to Xeroth Atlas") +
+        '<p>This address connects your assistant to scientific papers, claims and missions. Paste it into your app’s connector settings.</p>' +
+        '<p><code>' + esc(u.origin) + '/mcp</code></p><p><a class=button href=/assistants>Choose your assistant</a></p>' +
+        link("/assistants?app=claude", "Set up Claude") + ' · ' + link("/assistants?app=chatgpt", "Set up ChatGPT"),
+        401, {"www-authenticate":refused.headers.get("www-authenticate"),"cache-control":"no-store"});
+    }
+    return refused;
   }
   if(p.startsWith("/.well-known/oauth-protected-resource"))return resourceServer.fetch(req,env,ctx);
   if(p!=="/authorize")return server.fetch(req,env,ctx);

@@ -458,7 +458,7 @@ Open-source everything that lets an outsider check Atlas's work. Keep secret onl
 | Submissions before acceptance, sealed verdicts before reveal | Closed until published | Prevents copying |
 | Identity checks, sanctions results, contact details, wallet-to-name link | Closed | Personal data |
 | Signing key, operator credentials, infrastructure secrets | Closed, kept in Google Cloud KMS and Secret Manager | Forged certificates or proof records |
-| Xeroth's private research tooling (`xeroth-atlas-research`: Aether harness, Lean agent, agentX) | Closed | Xeroth's own research tools. Their output enters Atlas through the same public checks as anyone else's |
+| Xeroth's private research tooling (`xeroth-atlas-research`: Atlas harness, Lean agent, agentX) | Closed | Xeroth's own research tools. Their output enters Atlas through the same public checks as anyone else's |
 
 Security rule for the open code: any change to the checkers, certificate rules, minting job or contract needs two maintainers' approval once Atlas has two or more maintainers. Until then it needs the approval of the one maintainer. Each release is built from a tagged commit by the cloud build service, never from a personal machine. The minting job and signing key run in a separate Google Cloud project, which the site cannot change.
 
@@ -558,7 +558,7 @@ Do not implement one universal `verified` flag. Public responses expose separate
 
 | Dimension | Initial values |
 | --- | --- |
-| Record origin | Native Atlas, migrated Aether, imported Formalpedia, other cited source |
+| Record origin | Native Atlas, migrated historical record, imported Formalpedia, other cited source |
 | Publication | Imported public record, submitted private draft, published contribution, withheld or removed publication |
 | Upstream formal observation | Raw upstream value, observed time, source snapshot, plus availability and deprecation observations |
 | Atlas proof check | Not requested, queued, replayed, failed, unsupported environment, missing dependency, evidence changed |
@@ -591,7 +591,7 @@ Scientific review examines the proposition actually supported, assumptions and d
 
 Contributors disclose material assistance, including assistants, models where known, human repairs and prior exposure to comparison answers. Distinguish self-checking, an operator's check, a second-model read and a distinct person's independent assessment. Neither a second account nor a different model name alone establishes independence.
 
-Reuse the existing Aether review-basis information where it is available. Historical missing disclosures remain unknown. Migration must not relabel ordinary acceptances as independent validation.
+Reuse the existing review-basis information where it is available. Historical missing disclosures remain unknown. Migration must not relabel ordinary acceptances as independent validation.
 
 Reviewers and field stewards can be appointed incrementally. Complex work may require a subject specialist; keep it pending or qualified when no appropriate review is available. Newcomers can still make useful contributions without being appointed as scientific reviewers.
 
@@ -790,7 +790,7 @@ The minimum preservation plan is a documented, tested export and restore procedu
 
 ### 17.1 Initial stack
 
-Reuse the existing Cloudflare Worker and server-rendered site modules, current MCP SDK and D1 contribution workflow. Keep mathematical ingestion, conversion and replay tooling in Python where existing Aether code provides it. Pin dependencies and supported runtime versions in the public repository. Do not rewrite the interface into a new framework simply to change the name.
+Reuse the existing Cloudflare Worker and server-rendered site modules, current MCP SDK and D1 contribution workflow. Keep mathematical ingestion, conversion and replay tooling in Python where Atlas already uses Python. Pin dependencies and supported runtime versions in the public repository. Do not rewrite the interface into a new framework simply to change the name.
 
 ```mermaid
 flowchart LR
@@ -827,7 +827,7 @@ Start with migrations for these logical tables, adapting existing desk tables wh
 - `certificates` and `claims`: certificates owed on acceptance, claims, screening results and minting transactions.
 - `import_runs` and `import_shards`: source snapshots, completeness checks and resumption cursors.
 - `publications`, `publication_events` and `outbox`: accepted public changes and recoverable archive delivery.
-- `legacy_aliases`: exact Aether identifiers and URL mappings.
+- `legacy_aliases`: exact historical identifiers and URL mappings.
 - `accounts` and role grants: private authentication and public attribution links kept distinct.
 
 Index lookup by stable ID, upstream identity, hash, selected public status, field tags and inbound/outbound relation endpoint. Use bounded full-text search over titles, explanations and source metadata. Do not copy full proof bodies into every search row.
@@ -836,7 +836,7 @@ Keep private workflow tables separate from the public record projection. Every e
 
 ### 17.3 D1 boundaries and growth path
 
-D1 is a useful initial store because Aether already uses it. It is not a commitment to fit all mathematical science in one database. The checked paid-plan limit is 10 GB per D1 database; this is distinct from aggregate account capacity. See [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
+D1 is a useful initial store because the initial implementation uses it. It is not a commitment to fit all mathematical science in one database. The checked paid-plan limit is 10 GB per D1 database; this is distinct from aggregate account capacity. See [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
 
 Run a representative catalogue and dependency import before full backfill. Measure index size, query latency, import duration, update contention and operating cost. The first migration review is triggered at 60 percent of the applicable database capacity, sustained query-objective failure, or a measured inability to apply updates within their freshness target. These are provisional engineering triggers, not claims that the initial corpus needs that capacity.
 
@@ -880,7 +880,7 @@ The site explains the mathematical purpose immediately: explore established foun
 | `/assistants`, `/llms.txt`, `/mcp` | Assistant instructions and public machine access |
 | `/about`, `/governance`, `/licensing` | Scope, stewardship, reuse terms and evidence standards |
 
-Legacy Aether pages map to the appropriate new route. Dataset references may appear inside sources or external-resource records, but there is no dataset hosting directory, upload page or download service.
+Legacy pages map to the appropriate new route. Dataset references may appear inside sources or external-resource records, but there is no dataset hosting directory, upload page or download service.
 
 ### 18.2 Record and question presentation
 
@@ -942,7 +942,7 @@ Authenticated writes are narrowly scoped:
 - Submit an assessment or decision where the account has the relevant role.
 - Follow a public question or record using explicit notification preferences.
 
-The public read MCP must not silently gain write capabilities. The initial MCP exposes `search_atlas`, `get_record`, `find_questions`, `get_question_brief`, `get_dependencies` and `get_changes`, retaining aliases for current Aether read tools during migration. Writes initially use a human-confirmed browser submission or a separately authenticated documented API. An assistant cannot grant itself publication or reviewer authority.
+The public read MCP must not silently gain write capabilities. The initial MCP exposes `search_atlas`, `get_record`, `find_questions`, `get_question_brief`, `get_dependencies` and `get_changes`, retaining aliases for earlier read tools during migration. Writes initially use a human-confirmed browser submission or a separately authenticated documented API. An assistant cannot grant itself publication or reviewer authority.
 
 ### 19.3 Assistant return format
 

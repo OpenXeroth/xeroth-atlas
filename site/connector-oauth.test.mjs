@@ -1070,11 +1070,17 @@ test("asking to stay connected never enables submissions or reviews",async()=>{
   const page=await worker.fetch(new Request(origin+"/account/agents",{headers:{cookie}}),env,ctx);
   const html=await page.text();
   assert.match(html,/Test assistant.*Drafts.*Disconnect assistant/s);
+  const check={method:"tools/call",params:{name:"atlas_connection",arguments:{}}};
+  const identity=(await (await call(env,refreshed.access_token,check)).json()).result.structuredContent;
+  assert.deepEqual(identity.permissions,{submission:false,review:false});
+  assert.match(identity.connection_reference,/^AT-[A-F0-9]{8}$/);
+  assert.ok(html.includes(identity.connection_reference));
   const agent_id=env.db.prepare("SELECT id FROM contributor_agent_keys WHERE revoked_at IS NULL").get().id;
   const done=await worker.fetch(new Request(origin+"/actions/revoke-agent",{method:"POST",
     headers:{origin,cookie},body:new URLSearchParams({agent_id})}),env,ctx);
   assert.equal(done.status,200);
   assert.match(await done.text(),/Assistant disconnected.*Manage connections/s);
+  assert.equal((await call(env,refreshed.access_token,check)).status,401);
   assert.equal((await call(env,refreshed.access_token,{method:"tools/list"})).status,401);
   const out=await worker.fetch(new Request(origin+"/account/agents"),env,ctx);
   assert.equal(out.status,302);
@@ -1089,4 +1095,34 @@ test("setup offers a server URL, real connection test and a task without sign-in
     for(const text of [marker,"https://atlas.xeroth.ai/mcp","whoami","next_milestone","/account/agents","Copy task"]) assert.ok(html.includes(text),text);
     assert.doesNotMatch(html,/atlas_agent_/);
   }
+});
+
+test("the MCP challenge and browser setup identify the same research service",async()=>{
+  const env=await setup();
+  const response=await connector(new Request(origin+"/mcp",{headers:{accept:"text/html","sec-fetch-mode":"navigate"}}),env,ctx);
+  assert.equal(response.status,401);
+  assert.match(response.headers.get("www-authenticate"),/oauth-protected-resource\/mcp/);
+  assert.match(await response.text(),/Connect to Xeroth Atlas.*assistants\?app=claude/s);
+  const metadata=await (await connector(new Request(origin+"/.well-known/oauth-protected-resource/mcp"),env,ctx)).json();
+  assert.equal(metadata.resource_name,"Xeroth Atlas");
+  assert.equal(metadata.resource,origin+"/mcp");
+});
+
+test("MCP identity, discovery and saved collection calls agree",async()=>{
+  const {env,token,tool}=await researcherSession();
+  const init=(await (await call(env,token,{method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"test",version:"1"}}})).json()).result;
+  const info=init.serverInfo;
+  assert.deepEqual([info.name,info.title,info.websiteUrl],["xeroth-atlas","Xeroth Atlas",origin]);
+  const tools=(await (await call(env,token,{method:"tools/list"})).json()).result.tools;
+  assert.doesNotMatch(JSON.stringify([init,tools]),/aether|factory/i);
+  for (const name of ["atlas_connection","search_collections","read_collection"]) assert.ok(tools.some(t=>t.name===name));
+  const identity=(await tool("atlas_connection")).structuredContent;
+  assert.match(identity.connection_reference,/^AT-[A-F0-9]{8}$/);
+  assert.deepEqual(identity,{service:"Xeroth Atlas",endpoint:origin+"/mcp",public_name:"Alice Researcher",
+    connection_reference:identity.connection_reference,permissions:{submission:true,review:true}});
+  env.ARCHIVE={head:async()=>null};
+  const current=await tool("search_collections");
+  assert.equal(current.structuredContent.available,false);
+  assert.deepEqual(await tool("search_aether"),current);
+  assert.deepEqual(await tool("read_aether_collection",{slug:"test"}),await tool("read_collection",{slug:"test"}));
 });
