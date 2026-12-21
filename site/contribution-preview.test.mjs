@@ -23,3 +23,33 @@ test("delegated work must pin an original mission milestone and pack",()=>{
  assert.deepEqual(assistedInput(d),d);
  for(const change of [{target:"new"},{gap_reason:"x"},{revise:"x"},{pack_sha256:"x"},{task_type:"23"}])assert.throws(()=>assistedInput({...d,...change}),{code:/./});
 });
+
+test("confirmation identifies the credited work and exact source without reflecting private input", async () => {
+  const objects = new Map();
+  const env = {STAGING:{put:(key,value)=>objects.set(key,value),
+    get:key=>objects.has(key) ? new Response(objects.get(key)) : null}};
+  const revision = "f".repeat(64);
+  const fields = {
+    credit:"A <Researcher>", target:{id:"urn:test",revision},
+    source:"https://example.org/paper", locator:"Page 15", author_models:["assistant-v1"],
+    milestone:{id:"m2",evidence_kind:"source_reading",pack:{body:{title:"Compare two sources"}}},
+    artifacts:[{purpose:"explanation",license:"CC-BY-4.0",bytes:333,sha256:"b".repeat(64)}],
+  };
+  const input = {contact:"private@example.invalid",credit:"Unverified",attachment1_text:"notes\nsecond\nprivate-tail",
+    attachment1_name:"<unsafe>.md"};
+  const id = await savePreview(env,"owner",input,{preview:"a".repeat(64),public_fields:fields});
+  const saved = await savedPreview(env,"owner",id);
+  const response = previewPage(id,saved);
+  assert.equal(response.headers.get("cache-control"),"private,no-store");
+  const html = await response.text();
+  for (const value of ["A &lt;Researcher&gt;", "m2 · Compare two sources", "source reading",
+    "/records/urn%3Atest/revisions/"+revision, fields.source, fields.locator, "assistant-v1",
+    "&lt;unsafe&gt;.md","333 bytes",fields.artifacts[0].sha256,"CC-BY-4.0"])
+    assert.ok(html.includes(value),value);
+  assert.doesNotMatch(html,/private@example|private-tail|Unverified|<unsafe>|<Researcher>/);
+  assert.equal(saved.input.contact,input.contact);
+  await assert.rejects(savedPreview(env,"stranger",id),{status:410});
+  await assert.rejects(savedPreview(env,null,id),{status:403});
+  objects.set("submission-previews/owner/"+id,JSON.stringify({...saved,expires:1}));
+  await assert.rejects(savedPreview(env,"owner",id),{status:410});
+});

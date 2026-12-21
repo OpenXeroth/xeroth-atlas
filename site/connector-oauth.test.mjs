@@ -565,7 +565,8 @@ test("a client that cannot invoke prompts gets the same start and review text fr
 test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
   const {env,tool}=await researcherSession();
   const {query}=await import("./api.mjs"),{missionView}=await import("./missions.mjs");
-  const states=async()=>Object.fromEntries((await missionView(env,await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams()))).milestones.map(m=>[m.id,m.state]));
+  const detail=async()=>missionView(env,await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams()));
+  const states=async()=>Object.fromEntries((await detail()).milestones.map(m=>[m.id,m.state]));
   const m2={record:missionId,revision:missionRevision,milestone:"m2"};
   assert.equal((await states()).m2,"waiting for m1","a milestone whose prerequisite has no accepted completion is not shown as open");
   assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
@@ -577,7 +578,14 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   env.db.prepare("INSERT INTO relations VALUES('inv1','i1','explores',?,?,'revision investigated')").run(missionId,missionRevision);
   const decision=round=>JSON.stringify({content:{target:{id:"inv1",revision:"i1"},...(round?{referee_round:round}:{})}});
   env.db.prepare("INSERT INTO revisions VALUES('dec1','d1','review_decision','Decision',?,'{}',2)").run(decision(null));
-  assert.notEqual((await states()).m1,"evidence accepted");
+  // A later decision on the question cites this work. It must not supply the review basis.
+  env.db.prepare("INSERT INTO revisions VALUES('review','r','review_decision','Question',?,'{}',2)")
+    .run(JSON.stringify({content:{target:{id:missionId,revision:missionRevision},basis:"operator"}}));
+  env.db.prepare("INSERT INTO relations VALUES('review','r','requires','inv1','i1','support')").run();
+  const m1=(await detail()).milestones[0];
+  assert.equal(m1.state,"published without referee acceptance");
+  assert.deepEqual(m1.accepted_evidence,[]);
+  assert.deepEqual(m1.other_evidence.map(e=>[e.id,e.decision,e.decision_revision,e.basis]),[["inv1","dec1","d1",null]]);
   assert.match((await states()).m2,/^waiting for m1/);
   assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
   assert.doesNotMatch((await tool("next_milestone")).content[0].text,/MILESTONE m2/);
@@ -586,6 +594,17 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   env.db.prepare("UPDATE revisions SET body=? WHERE id='dec1'").run(decision({verdict:"accept"}));
   assert.deepEqual([(await states()).m1,(await states()).m2],["evidence accepted","open"]);
   assert.match((await tool("get_task",m2)).content[0].text,/MILESTONE m2: General case/);
+  const accepted=(await detail()).milestones[0];
+  assert.deepEqual(accepted.accepted_evidence.map(e=>e.id),["inv1"]);
+  assert.deepEqual(accepted.other_evidence,[]);
+  env.db.exec("UPDATE publications SET archived=0 WHERE seq=2");
+  assert.equal((await detail()).milestones[0].accepted_evidence.length,0);
+  env.db.exec("UPDATE publications SET archived=1 WHERE seq=2");
+  const original=await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams());
+  const other=await missionView(env,{...original,record:{...original.record,revision:"e".repeat(64)}});
+  assert.deepEqual(other.earlier_contributions.map(e=>e.id),["inv1"]);
+  assert.equal(other.milestones[0].state,"open");
+  assert.equal(other.milestones[1].state,"waiting for m1");
 });
 
 const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics",title:"Does the sample claim extend past n=1?",question:"Decide whether the sample claim holds for every n.",
@@ -809,6 +828,7 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
 test("connector permissions survive refresh and gate both discovery and direct calls",async()=>{
   for(const rights of [{},{submit:true},{review:true}]){
     const env=await setup(),client=await register_client(env);
+    seedMission(env.db);
     const {response}=await approve(env,client,rights);
     const code=new URL(response.headers.get("location")).searchParams.get("code");
     const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
@@ -820,6 +840,18 @@ test("connector permissions survive refresh and gate both discovery and direct c
       assert.equal(prompts.includes("review"),!!rights.review);
       const start=(await rpc("tools/call",{name:"start",arguments:{}})).result.content[0].text;
       if(!rights.submit)assert.match(start,/Leave submission to the researcher/);
+      const task=async(name,args)=>(await rpc("tools/call",{name,arguments:args})).result.content[0].text;
+      const next=await task("next_milestone",{});
+      assert.equal(next,await task("get_task",{record:missionId,revision:missionRevision,milestone:"m1"}));
+      assert.match(next,/pack_sha256: [a-f0-9]{64}/);
+      if(rights.submit) {
+        assert.match(next,/PIN FOR submit/);
+        assert.doesNotMatch(next,/DRAFT ONLY/);
+      } else {
+        assert.match(next,/^DRAFT ONLY/);
+        assert.match(next,/Leave submission to the researcher/);
+        assert.doesNotMatch(next,/PIN FOR submit|call to submit/);
+      }
       for(const name of ["submit","revise","my_work","get_submission","next_review","submit_review","review"]){
         const allowed=!!(name.includes("review")?rights.review:rights.submit);
         assert.equal(names.includes(name),allowed,name);
@@ -898,5 +930,52 @@ test("a copied task reads one mission revision and includes the exact pack for e
     assert.equal((await get("/api/v1/task-pack?"+params)).status,404);
   }
   assert.equal((await get(route+"unknown")).status,404);
+  env.db.close();
+});
+
+test("only the researcher can confirm a preview and read the matching private receipt", async () => {
+  const env = await setup(), files = new Map();
+  env.STAGING = {put: async (key, value) => { files.set(key, value); return {}; },
+    get: async key => files.has(key) ? new Response(files.get(key)) : null};
+  seedMission(env.db);
+  env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
+  const owner = await signedIn(env), other = await signedIn(env,0,"b");
+  const get = (path, cookie) => worker.fetch(new Request(origin + path, {headers:{cookie}}),env,ctx);
+  const post = (path, cookie, body) => worker.fetch(new Request(origin + "/actions/" + path, {
+    method:"POST", headers:{origin,cookie,accept:"application/json"},body,
+  }),env,ctx);
+  const form = new FormData();
+  const submission = work({record:missionId, revision:missionRevision, milestone:"m1"});
+  for(const [key,value] of Object.entries({...submission, save_preview:"yes", contact:"private@example.invalid",
+    attachment1_purpose:"explanation"})) form.set(key,value);
+  form.set("attachment1_text",new Blob(["Local review notes.\n"]),"note.md");
+  const response = await post("preview",owner,form);
+  assert.equal(response.status,200);
+  const {preview_url,saved_preview,preview} = await response.json();
+  const page = await get(preview_url, owner);
+  assert.equal(page.headers.get("cache-control"),"private,no-store");
+  const html = await page.text();
+  for(const item of ["Alice Researcher",missionRevision,submission.finding,"note.md",submission.locator])
+    assert.ok(html.includes(item),item);
+  assert.doesNotMatch(html,/private@example|name=attest[^>]*checked/);
+  assert.equal((await get(preview_url,other)).status,410);
+  const confirm = who => post("submit",who,new URLSearchParams({saved_preview,attest:"yes",finding:"overridden"}));
+  assert.equal((await confirm(other)).status,410);
+  assert.equal((await post("submit",owner,new URLSearchParams({saved_preview}))).status,422);
+  assert.equal(env.db.prepare("SELECT count(*) AS n FROM drafts").get().n,0);
+  const {id,receipt_url} = await (await confirm(owner)).json();
+  assert.ok(id);
+  assert.equal((await (await confirm(owner)).json()).id,id);
+  const rows = env.db.prepare("SELECT owner,nonce,proposal,contact FROM drafts").all();
+  assert.equal(rows.length,1);
+  const row=rows[0], proposal=JSON.parse(row.proposal);
+  assert.deepEqual([row.owner,row.nonce,proposal.credit,proposal.body],["a",preview,"Alice Researcher",submission.finding]);
+  assert.equal(row.contact,"private@example.invalid");
+  assert.ok(!row.proposal.includes(row.contact));
+  assert.equal((await get(receipt_url,other)).status,404);
+  const receipt = await get(receipt_url,owner);
+  assert.equal(receipt.status,200);
+  assert.equal(receipt.headers.get("cache-control"),"private,no-store");
+  assert.match(await receipt.text(),/received/);
   env.db.close();
 });

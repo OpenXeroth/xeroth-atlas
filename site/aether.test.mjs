@@ -343,3 +343,24 @@ test("a mission's private repository source link opens the public Atlas record a
   const unrelated = await publicSources(env, mission([]));
   assert.match(unrelated[0].url, /^https:\/\/atlas\.xeroth\.ai\/records\/urn%3Axeroth-atlas%3Aquestion%3A.*\/revisions\/b{64}$/);
 });
+
+test("mission source resolution reads cited public revisions together without consulting newer heads", async () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE revisions(id,revision,kind,body)");
+  const source = {url:"https://api.github.com/repos/example/archive/git/blobs/abc"};
+  const refs = ["first","second"].map(key => ({id:"urn:xeroth-atlas:source:"+key, revision:"v1"}));
+  const add = db.prepare("INSERT INTO revisions VALUES(?,?,'source',?)");
+  const body = sources => JSON.stringify({content:{sources}});
+  add.run(refs[0].id,"v1",body([source]));
+  add.run(refs[1].id,"v1",body([]));
+  add.run(refs[1].id,"v2",body([source]));
+  let reads = 0;
+  const env = {DB:{prepare(sql) {
+    reads++;
+    return {bind:(...args)=>({all:()=>({results:db.prepare(sql).all(...args)})})};
+  }}};
+  const [cited] = await publicSources(env, {content:{sources:[source],relations:refs}});
+  assert.equal(reads,1);
+  assert.equal(cited.url,"https://atlas.xeroth.ai/records/"+encodeURIComponent(refs[0].id)+"/revisions/v1");
+  db.close();
+});

@@ -457,7 +457,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Public Atlas response",
+            "description": "The question disposition and its review are separate from milestone completion. Each milestone lists accepted_evidence only for archived referee acceptances on this mission revision. Other published work appears in other_evidence, obstacles in gaps and work on older versions in earlier_contributions at mission level. Read the linked decision revision for the basis of each review.",
             "content": {
               "application/json": {
                 "schema": {
