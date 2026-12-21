@@ -1,3 +1,4 @@
+import {connectionReference} from "./agent-keys.mjs";
 import {documentPack} from "./document-credit.mjs";
 import {auditPack} from "./random-audit.mjs";
 import {challengePack} from "./scientific-challenge.mjs";
@@ -40,7 +41,24 @@ import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 export async function mcp(req, env, researcher, via) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
-  const server = new McpServer({ name: "xeroth-atlas", version: "1.0.0" }, { instructions: serverInstructions(via) });
+  const origin = new URL(req.url).origin;
+  const endpoint = origin + "/mcp";
+  const title = "Xeroth Atlas";
+  const server = new McpServer({
+    name: "xeroth-atlas", title, version: "1.1.0", websiteUrl: origin,
+    description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
+    icons: [{src: origin + "/xeroth-green.png", mimeType: "image/png"}],
+  }, { instructions: serverInstructions(via) });
+  server.registerTool("atlas_connection", {
+    title: "Check the Xeroth Atlas connection",
+    description: "Identify this scientific research service, its MCP address, your public Atlas name and the permissions you approved. Makes no changes.",
+    inputSchema: {}, annotations: {readOnlyHint:true, idempotentHint:true, destructiveHint:false, openWorldHint:false},
+  }, async () => {
+    const value = {service:title, endpoint, public_name:researcher.credit,
+      connection_reference:connectionReference(researcher.agentKey),
+      permissions:{submission:via.submit === true, review:via.review === true}};
+    return {content:[{type:"text", text:JSON.stringify(value)}], structuredContent:value};
+  });
   const id = z.string().min(1).max(128),
     q = z.string().max(120).optional();
   const size=z.number().int().min(1).max(100).optional();
@@ -48,7 +66,7 @@ export async function mcp(req, env, researcher, via) {
   const fingerprint=z.string().regex(/^[a-f0-9]{64}$/);
   const cataloguePage={after:z.string().max(256).optional(),snapshot:position,limit:size};
   const reads = {
-    search_aether: [
+    search_collections: [
       {
         q,
         family: q,
@@ -56,9 +74,9 @@ export async function mcp(req, env, researcher, via) {
         after: q,
         snapshot: q,
       },
-      "aether",
+      "collections",
     ],
-    read_aether_collection: [
+    read_collection: [
       {
         slug: id,
         q,
@@ -68,7 +86,7 @@ export async function mcp(req, env, researcher, via) {
         after: q,
         snapshot: q,
       },
-      "aether/:slug",
+      "collections/:slug",
     ],
     find_proof_returns: [
       {
@@ -106,8 +124,6 @@ export async function mcp(req, env, researcher, via) {
     get_task_brief: [{ id }, "questions/:id/brief"],
     search_catalogue: [{ q, ...cataloguePage }, "records"],
   };
-  reads.search_collections = reads.search_aether;
-  reads.read_collection = reads.read_aether_collection;
   reads.find_investigations = [{ q, ...cataloguePage }, "investigations"];
   reads.find_missions = [{ q, disposition: q, ...cataloguePage }, "missions"];
   reads.get_mission = [{ id }, "missions/:id"];
@@ -157,7 +173,7 @@ export async function mcp(req, env, researcher, via) {
           };
         }
         let value =
-          path === "aether" || path === "aether/:slug"
+          path === "collections" || path === "collections/:slug"
             ? await corpus(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
               ? await proofReturns(env, new URLSearchParams(args))
@@ -178,7 +194,6 @@ export async function mcp(req, env, researcher, via) {
           const terms=new URLSearchParams({q:args.q || ""});
           value.collections=await corpus(env,terms);
           if(!args.field && (!args.kind || ["statement","definition"].includes(args.kind))){
-            value.aether=value.collections;
             value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
           }
         }
@@ -330,6 +345,14 @@ export async function mcp(req, env, researcher, via) {
     enableJsonResponse: true,
   });
   await server.connect(transport);
+  // Keep saved read calls working without advertising retired names. Translate
+  // only after transport parsing and size checks, before SDK schema validation.
+  const dispatch = transport.onmessage;
+  const previous = new Map([["search_aether", "search_collections"], ["read_aether_collection", "read_collection"]]);
+  transport.onmessage = (message, extra) => {
+    const name = message.method === "tools/call" && previous.get(message.params?.name);
+    return dispatch(name ? {...message, params:{...message.params, name}} : message, extra);
+  };
   try {
     return await transport.handleRequest(req);
   } finally {

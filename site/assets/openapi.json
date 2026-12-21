@@ -1228,7 +1228,7 @@
     },
     "/api/v1/proof-returns": {
       "get": {
-        "summary": "Current public theorem returns for Aether papers",
+        "summary": "Historical theorem returns for Atlas papers",
         "parameters": [
           {
             "name": "q",

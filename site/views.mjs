@@ -1,3 +1,4 @@
+import { atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
 export const esc = (x) =>
@@ -49,6 +50,22 @@ export const pre = (v) =>
   "<pre>" +
   esc(typeof v === "string" ? v : JSON.stringify(v, null, 2)) +
   "</pre>";
+// Show the citation label instead of printing archive paths inside prose.
+// Preserve the exact destination, including any commit or blob identifier.
+function archiveProse(text, render = esc) {
+  if (typeof text !== "string" || !/aether/i.test(text)) return render(text);
+  const github = /(?:\[([^\]\n]{1,300})\]\()?(https:\/\/(?:api\.)?github\.com\/(?:repos\/)?OpenXeroth\/[^\s<>"()]+|https:\/\/raw\.githubusercontent\.com\/OpenXeroth\/[^\s<>"()]+)/g;
+  let out = "", i = 0;
+  for (const match of text.matchAll(github)) {
+    const [full, label, href] = match;
+    if (!/\/aether(?:2?\/|\.mjs)/.test(href)) continue;
+    const end = match.index + full.length;
+    if (label && text[end] !== ")") continue;
+    out += render(text.slice(i, match.index)) + link(href, label || "Archived source");
+    i = end + (label ? 1 : 0);
+  }
+  return out + render(text.slice(i));
+}
 export const dl = (obj) =>
   "<dl>" +
   Object.entries(obj)
@@ -57,7 +74,7 @@ export const dl = (obj) =>
         "<dt>" +
         esc(k.replaceAll("_", " ")) +
         "</dt><dd class=line>" +
-        (typeof v === "object" ? value(v) : esc(v)) +
+        (typeof v === "object" ? value(v) : archiveProse(v)) +
         "</dd>",
     )
     .join("") +
@@ -68,7 +85,7 @@ function value(v) {
       "<ul>" + v.map((i) => "<li>" + value(i) + "</li>").join("") + "</ul>"
     );
   if (v && typeof v === "object") return dl(v);
-  return esc(v);
+  return archiveProse(v);
 }
 export function page(title, body, code = 200, headers = {}) {
   return new Response(
@@ -99,7 +116,7 @@ export const listing = (rows) =>
         .map(
           (r) =>
             "<li>" +
-            entry(r.id, r.title || r.name) +
+            entry(r.id, atlasText(r.title || r.name)) +
             "<div class=dim>" +
             esc(
               [
@@ -195,9 +212,9 @@ const BODY_LABELS = { applies: "Checks that apply", definition: "Detail", locati
 // A record body written as "name: text" paragraphs is shown as labelled fields; any other body is shown as text.
 function recordBody(body) {
   const parts = String(body || "").split(/\n{2,}/).map((x) => /^([a-z_]+): ([\s\S]*)$/.exec(x.trim()));
-  if (!parts.length || parts.some((m) => !m)) return "<p class=line>" + mathText(body) + "</p>";
+  if (!parts.length || parts.some((m) => !m)) return "<p class=line>" + archiveProse(body, mathText) + "</p>";
   return "<dl>" + parts.map(([, k, t]) => "<dt>" + esc(BODY_LABELS[k] || k.replaceAll("_", " ")) + "</dt><dd>" +
-    (k === "paper" ? link("/papers/" + url(t.trim().replace(/v\d+$/, "")), t.trim()) : mathText(t)) + "</dd>").join("") + "</dl>";
+    (k === "paper" ? link("/papers/" + url(t.trim().replace(/v\d+$/, "")), t.trim()) : k === "account" ? archiveProse(t, mathText) : mathText(t)) + "</dd>").join("") + "</dl>";
 }
 const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewed: "Reviewed by an editor", scientifically_reviewed: "Reviewed by a referee",
   self_reviewed: "Reviewed by its author only", mechanically_checked: "Checked by machine" };
@@ -226,7 +243,7 @@ export function showRecord(v) {
     );
   }
   const r = v.record,
-    c = v.metadata_corrections?.length ? correctedMetadata(r.content,v.metadata_corrections) : r.content,
+    c = recordCopy(v.metadata_corrections?.length ? correctedMetadata(r.content,v.metadata_corrections) : r.content),
     base = "/records/" + url(r.id),
     hist =
       base +
@@ -331,8 +348,8 @@ export function showRecord(v) {
       ? "<h2>Work using earlier revisions</h2>" +
         listing(v.earlier_contributions)
       : "") +
-    (v.changed_aether_sources?.length
-      ? "<h2>Changed source records</h2>" + dl(v.changed_aether_sources)
+    (v.changed_sources?.length
+      ? "<h2>Changed source records</h2>" + dl(v.changed_sources)
       : "") +
     (v.related_contributions?.length
       ? "<h2>Work using this revision</h2>" + listing(v.related_contributions)
@@ -341,7 +358,7 @@ export function showRecord(v) {
       ? "<h2>Checks Atlas reran</h2>" + listing(v.checked_evidence)
       : "") +
     "<h2>Evidence and review</h2>" +
-    statusLines(v.status, v.support) +
+    statusLines(v.status, atlasText(v.support)) +
     v.observations
       .map(
         (o) =>
@@ -407,9 +424,9 @@ export function showRecord(v) {
           "<li>" +
           (s.url.startsWith("https://api.github.com/")
             ? v.corpus_url
-              ? link(v.corpus_url, s.locator)
-              : esc(s.locator)
-            : link(s.url, s.locator)) +
+              ? link(v.corpus_url, sourceLabel(s.locator))
+              : esc(sourceLabel(s.locator))
+            : link(s.url, sourceLabel(s.locator))) +
           " · " +
           esc(s.version) +
           "</li>",
@@ -419,7 +436,7 @@ export function showRecord(v) {
       .map(
         (e) =>
           "<li>" +
-          link("/records/" + url(e.id) + "/revisions/" + e.revision, e.role) +
+          link("/records/" + url(e.id) + "/revisions/" + e.revision, atlasText(e.role)) +
           " · " +
           esc(e.type) +
           "</li>",
@@ -519,6 +536,7 @@ export function showRecord(v) {
       : "") +
     "</p><details><summary>Provenance and terms</summary>" +
     dl({ ...c.provenance, licensing: c.licensing, checkpoint: v.checkpoint }) +
+    link("/api/v1"+hist,"Original record, attribution and licence (JSON)") +
     "</details></article>"
   );
 }

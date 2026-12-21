@@ -36,7 +36,7 @@ Report vulnerabilities in the Atlas software through the [private security repor
 
 [Try a task in any chat](docs/researchers.md#try-a-task-with-any-chat-assistant) without creating an account. To work with Atlas repeatedly, [choose your app](https://atlas.xeroth.ai/assistants) and add Atlas there. Sign in on Atlas with Google or email and verify the return address. A passkey is optional.
 
-Leave both permissions off to draft in chat. Test the connection by asking the assistant to use `whoami` and confirm the public name. Ask for `next_milestone` to get an open task. Read the sources yourself before submitting.
+Leave both permissions off to draft in chat. Ask the assistant to run only `atlas_connection`. Expect Xeroth Atlas at `https://atlas.xeroth.ai/mcp`. Check the reference, public name and permissions in [Manage connections](https://atlas.xeroth.ai/account/agents). Stop if the tool is missing or anything differs. Ask for `next_milestone` to get an open task. Read the sources yourself before submitting.
 
 **Submission access** allows reading submissions and attachments, submitting across missions and revising work without further confirmation. With this permission, the `start` tool can guide the assistant through submission. **Review access** lets an eligible referee’s assistant read confidential assignments and seal verdicts. Grant it only if you have permission to share that material. Read the [permissions guide](docs/researchers.md#connect-your-assistant-for-repeated-work) before deciding.
 

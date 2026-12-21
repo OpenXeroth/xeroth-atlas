@@ -261,7 +261,7 @@ export async function query(env, path, params) {
           });
       }
       if (changes.length) {
-        r.changed_aether_sources = changes;
+        r.changed_sources = changes;
         r.support = "A source revision has changed. Revalidation is required.";
       }
     }

@@ -1,3 +1,4 @@
+import { paperText, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { completionsSQL } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
@@ -566,8 +567,8 @@ export async function missionView(env, view) {
   return {
     id: q.id,
     revision: q.revision,
-    title: q.content.title,
-    statement: q.content.body,
+    title: paperText(q.content.title),
+    statement: paperText(q.content.body),
     field: q.content.field,
     disposition: view.status?.question_disposition || "candidate",
     decision: view.question_review
@@ -582,7 +583,7 @@ export async function missionView(env, view) {
       kind: "person",
     },
     origin: q.content.mission?.origin || "record",
-    opportunity: q.content.opportunity,
+    opportunity: opportunityCopy(q.content.opportunity),
     sources: await publicSources(env, q),
     relations: q.content.relations,
     milestones,
@@ -683,7 +684,7 @@ export async function missionList(env, results) {
     return {
       id: q.id,
       revision: q.revision,
-      title: q.content.title,
+      title: paperText(q.content.title),
       field: q.content.field,
       disposition: r.status?.question_disposition || "candidate",
       opportunity_class: q.content.opportunity.opportunity_class,
@@ -794,7 +795,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     "You can prepare one of these evidence types.\n" + step.evidence.map(kind => "• " + (evidenceKinds[kind] || kind)).join("\n"),
     ...(step.depends_on?.length ? ["Earlier milestones needed: " + step.depends_on.join(", ")] : []),
     "Mission: " + m.mission_url, "Revision: " + m.revision,
-    "Sources to inspect:", ...m.sources.map(source => [source.url,source.locator].filter(Boolean).join(" — ")),
+    "Sources to inspect:", ...m.sources.map(sourceLine),
     ...m.opportunity.prior_work_search.sources,
     "Evidence instructions for this revision:", ...packs,
     ...(calculationInterface(m,step)?[interfaceText(calculationInterface(m,step))]:[]),
@@ -922,7 +923,7 @@ export function missionPage(m, a) {
       "</p><h2>Prerequisites and resources</h2>" +
       ul(o.prerequisites) +
       "<pre>" +
-      esc(o.resources) +
+      richText(o.resources) +
       "</pre>" +
       (o.attempts?.length ? "<h2>Earlier attempts</h2>" + ul(o.attempts) : "") +
       "<h2>Prior-work search</h2><p>" +
@@ -946,7 +947,7 @@ export function missionPage(m, a) {
         .map((s) => { const r = /^aether2\/records\/([^/]+)\/((claims|results|formal|calc)\/.+?)(\.txt)?$/.exec(s.locator || "");
           return "<li>" + (r ? link("/papers/" + encodeURIComponent(r[1]) + "?record=" + encodeURIComponent(r[2]), "arXiv " + r[1] + ", " +
             ({ claims: "claim ", results: "result ", formal: "formalisation note ", calc: "calculation " })[r[3]] + r[2].split("/").pop().replace(/\.md$/, ""))
-            : link(s.url, s.locator || s.url)) + "</li>"; })
+            : link(s.url, sourceLabel(s.locator) || s.url)) + "</li>"; })
         .join("") +
       m.relations.map((r) => "<li>" + entry(r.id, r.role) + "</li>").join("") +
       "</ul><h2>Crew</h2><p>" +

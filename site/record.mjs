@@ -1,3 +1,4 @@
+import { recordCopy } from "./atlas-copy.mjs";
 export class Failure extends Error {
   constructor(status, message, refusal) {
     super(message);
@@ -141,7 +142,7 @@ export async function fields(req, withFiles = false) {
   return out;
 }
 export function markdown(r, view = {}) {
-  const c = r.content;
+  const c = recordCopy(r.content);
   return [
     "# " + c.title,
     "Revision " + r.revision,

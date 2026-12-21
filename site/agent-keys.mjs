@@ -49,6 +49,9 @@ export async function agentAction(env,account,path,data) {
   }
   return {id,label,target,agent_key:token};
 }
+// A short label from the approval UUID. Never use any part of the credential.
+export const connectionReference = id => "AT-" + id.slice(0,8).toUpperCase();
+
 export async function agentPage(env,account) {
   personal(account);await sql(env,schema).run();
   const keys=await all(env,"SELECT id,label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=? ORDER BY issued_at DESC",account.id);
@@ -62,11 +65,11 @@ export async function agentPage(env,account) {
     return '<article class=guide><h3>' + esc(connector?.[3] || k.label) + '</h3><p>' + esc(permission) +
       ' · Approved ' + esc(k.issued_at.slice(0,10)) + '</p>' +
       (k.revoked_at ? '<p>Disconnected ' + esc(k.revoked_at.slice(0,10)) + '</p>' :
-        form("revoke-agent",hidden("agent_id",k.id),"Disconnect assistant")) + '</article>';
+        '<p>Connection reference <code>' + esc(connectionReference(k.id)) + '</code></p>' + form("revoke-agent",hidden("agent_id",k.id),"Disconnect assistant")) + '</article>';
   };
   return page("Manage connections", heading("Manage connections") +
     '<p>Signed in as <strong>' + esc(account.credit) + '</strong></p>' +
-    (current.length ? '<p>These apps have your approval. Ask your assistant to use Atlas whoami to check it can still connect. Disconnecting stops future access and keeps previous submissions.</p>' + current.map(show).join("") :
+    (current.length ? '<p>These apps have your approval. Ask your assistant to run only <code>atlas_connection</code>. Match its reference, public name and permissions here before sharing work. Disconnecting stops future access and keeps previous submissions.</p>' + current.map(show).join("") :
       '<p>No assistants have access. Connect one to read public tasks and prepare drafts in chat.</p>') +
     '<p><a class=button href=/assistants>Connect an AI assistant</a></p>' +
     (previous.length ? '<details><summary>Past connections</summary>' + previous.map(show).join("") + '</details>' : '') +

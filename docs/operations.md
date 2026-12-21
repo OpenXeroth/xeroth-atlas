@@ -16,7 +16,7 @@ uv run python -m atlas import-formalpedia --snapshot 627eb1723e317cb70e78faccd41
 
 Add `--environment 777aaa6 --one-shard` for a bounded pilot. The importer reads nonrecursive Git trees, checks each shard's Git blob digest, and commits its cursor in the same transaction as its records. Each environment must reconcile theorems, definitions, solutions and unique graph edges before a full generation becomes current. The import edge points from the importing parent to the imported child. In environment 777aaa6 the source of Def_CTensorCyclicBalancedGradingCertificate imports Def_CTensorOneHOneCertificate. A graph edge can come from several alternative solutions. Its presence alone does not establish a completed proof.
 
-Regenerate the selected Aether migration from the source commit named in examples/migration.json:
+Regenerate the selected historical migration from the source commit named in examples/migration.json:
 
 ```sh
 uv run python -m atlas migrate-aether --source /path/to/aether --manifest examples/migration.json --dry-run
@@ -110,13 +110,13 @@ The upstream proof collector and its schedule have been retired. To verify all 1
 
 ## Research collections
 
-The corpus publisher reads the published claim and result registers of every paper Atlas has read through the research dependency resolver, with the proof work on each paper and its bibliographic title, authors, date and arXiv category from the arXiv API. It includes withdrawn records and unresolved gaps. Atlas's own research notes, documents and the Aether1 archive stay in the private research repository and are not published. A receipt carries its recorded verdict and contributor. An imported record carries no Atlas proof or review endorsement.
+The corpus publisher reads the published claim and result registers of every paper Atlas has read through the research dependency resolver, with the proof work on each paper and its bibliographic title, authors, date and arXiv category from the arXiv API. It includes withdrawn records and unresolved gaps. Atlas's own research notes, documents and the historical archive stay in the private research repository and are not published. A receipt carries its recorded verdict and contributor. An imported record carries no Atlas proof or review endorsement.
 
 Cloud Scheduler runs `atlas-corpus` at minutes 02 and 32 UTC in `aether-xeroth/europe-west1`. Its service account can read the private Git deploy key. The Worker verifies its signed Google identity against `CORPUS_GOOGLE_SUB`. Without `--publish` the job reconstructs the exact public snapshot, checks every compressed object hash, and compares the carried-forward desk catalogue and reviews. With `--publish` it refreshes both collections, using the current snapshot as a precondition for advancing the research pointer. Historical snapshots remain addressable.
 
 Read `/api/v1/collections`, then `/api/v1/collections/{slug}` and `?record={key}`. Both levels accept a snapshot, search terms and a pagination cursor. The collection accepts record type and withdrawal filters. Each item has a stable Atlas source identity. A contributor can submit an investigation or correction at that source revision. Acceptance includes the cited source in the portable scientific release. Executable attachments, experimental arrays and third-party proofs stay with their owning sources. The collection inventory records their paths and Git blob identities.
 
-The public corpus reports when the collection publisher last checked the source head. An unchanged check updates one observation. A research account and its links can be read at a pinned snapshot. The historical proof panel shows its original observation time. Changes to a cited Aether source appear on investigations that consumed the older revision.
+The public corpus reports when the collection publisher last checked the source head. An unchanged check updates one observation. A research account and its links can be read at a pinned snapshot. The historical proof panel shows its original observation time. Changes to a cited Atlas source appear on investigations that consumed the older revision.
 
 The source archive for Formalpedia snapshot `56ae7c9cef469beee29d6cfc67eb46dde2f185e6` contains 1,413 published statements and 1,285 attributed solutions under Apache 2.0. Each target links to its original submitted Lean bytes, the exported file with its attribution header, and the licence. The public R2 prefix is `imports/historical-proof-sources/`. Verify the manifest SHA-256 `604016fcb92f1fdbec3961bdbefa57ace628a6c4a868231048f61c6376d3d426` and each compressed block before consumption. The restricted GCP preservation copy contains the full historical register and both targets outside the export. The dated public history retains its status-change chain.
 
