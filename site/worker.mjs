@@ -1,3 +1,4 @@
+import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
@@ -466,6 +467,9 @@ async function site(req, env, ctx) {
     const headers = {"cache-control":"private,no-store",...(cookie ? {"set-cookie":cookie} : {})};
     if (req.headers.get("accept")?.includes("application/json"))
       return json(data, 200, headers);
+    if(name==="revoke-agent") return page("Assistant disconnected", heading("Assistant disconnected") +
+      "<p>This connection can no longer access your account. Previous submissions stay on file.</p>" +
+      link("/account/agents","Manage connections") + " · " + link("/assistants","Connect another assistant"), 200, headers);
     if(name==="claim-document" || name==="claim-maintainer-review")return new Response(null,{status:303,headers:{location:"/records/"+url(data.record)+"/revisions/"+data.revision,"cache-control":"private,no-store"}});
     if(name==="start-github-link" || name==="finish-github-link")return new Response(null,{status:303,headers:{location:"/account/github","cache-control":"private,no-store"}});
     if(name==="draw-scientific-audit" || name==="submit-scientific-audit"){
@@ -891,7 +895,13 @@ async function site(req, env, ctx) {
     if(!signed && emailLinks(env) && u.origin===env.NATIVE_ORIGIN)return loginPage(req,env);
     return submissionsPage(signed,env,sp.get("after"),login(env));
   }
-  if (p === "/account/agents") return agentPage(env,await account(req,env));
+  if (p === "/account/agents") {
+    const signed = await account(req,env);
+    if (!signed) return new Response(null, {status:302, headers:{
+      location:"/account?next=%2Faccount%2Fagents", "cache-control":"private,no-store"
+    }});
+    return agentPage(env,signed);
+  }
   if (p === "/contribute") {
     const a = await account(req, env);
     if (!a)
@@ -951,7 +961,7 @@ async function site(req, env, ctx) {
     if (nextSubmission) historyParams.set("submission_after", nextSubmission);
     return page(
       "Contribute",
-      heading("Contribute a finding") + (!edit && !sp.has("record") ? "<p>"+link("/assistants","Try a task with an AI assistant")+"</p>" : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage research agent keys")+" · "+link("/account/github","Link your GitHub account") +
+      heading("Contribute a finding") + (!edit && !sp.has("record") ? '<p><a class=button href=/assistants>Connect an AI assistant</a></p>' : "") + link("/author-correspondence","Your author correspondence")+" · "+ (a.role==="contributor"?link("/blind-reading","Read an anonymous Lean declaration")+" · ":"")+ link("/account","Your submissions")+" · "+link("/account/passkeys","Manage passkeys")+" · "+link("/account/agents","Manage assistants")+" · "+link("/account/github","Link your GitHub account") +
         (!id ? "<p>"+link("/missions","Choose a mission and milestone")+" · "+link("/contribute?record=new","Start from a new source")+"</p>" : (
         (selectedStep?"<h2>"+esc(selectedStep.title)+"</h2><p>Mission: "+link("/missions/"+url(r.id),r.content.title)+" · "+esc(selectedStep.id)+"</p>":"")+
         (r
@@ -1433,27 +1443,7 @@ async function site(req, env, ctx) {
         listing(rows),
     );
   }
-  if (p === "/assistants") return page("Use an AI assistant", heading("Use an AI assistant") +
-    '<p class="lead">Try a research question in your usual chat. You can read the sources and draft an answer without an Atlas account.</p>' +
-    '<h2>Try one task</h2><ol><li>' + link("/missions?disposition=available", "Choose an available mission") +
-    '. Under <strong>First open task</strong>, select <strong>Use an AI assistant</strong>.</li>' +
-    '<li>Read the task, choose <strong>Copy task</strong> and paste it into a new chat. If copying fails, select the text under <strong>Task to share</strong>. Keep the Atlas tab open.</li>' +
-    '<li>Ask which sources the assistant opened and which steps it could not check. Compare its answer with the paper. A second chat agreeing with the first is not independent verification.</li>' +
-    '<li>To send evidence, return to the task and choose <strong>Review and submit my work</strong>. Sign in and check the preview, sources and public credit.</li></ol>' +
-    '<p>Keep private material, sign-in links and keys out of the chat. Copying a task gives the assistant no account access.</p>' +
-    '<h2>Connect for repeated work</h2><p>Start with drafts only. Your assistant can read public tasks, see your public name and help in chat. Leave both optional permissions off.</p>' +
-    '<details><summary>Where to add a connection</summary><p>Availability depends on your app and workspace. These are setup paths to try. Atlas has not verified sign-in in every app.</p>' +
-    '<ul><li><strong>ChatGPT</strong> — Look in Settings → Apps for the option to create a custom app. Your workspace may require developer mode or administrator approval.</li>' +
-    '<li><strong>Claude</strong> — In Settings → Connectors, choose Add custom connector.</li>' +
-    '<li><strong>Codex</strong> — In MCP settings, add a remote server using Streamable HTTP. Use OAuth sign-in if offered.</li></ul>' +
-    '<p>Use <code>https://atlas.xeroth.ai/mcp</code> for the server address. If the option is missing or sign-in fails, use Copy task. Never enter a personal key to bypass a restriction.</p></details>' +
-    '<ol><li>' + link("/account/email", "Sign in or create your account") + ' when your assistant opens Atlas. You can use an email link or a password.</li>' +
-    '<li>Check the app, return address and public name on Atlas. Choose Connect assistant only if you started this request.</li>' +
-    '<li>Ask “Which Atlas account is connected?” Check the name before asking the assistant to <strong>start</strong> a task.</li></ol>' +
-    '<h2>Control what your assistant can do</h2><p>Either permission allows action without another confirmation.</p>' +
-    '<ul><li><strong>Submission access</strong> lets the assistant read submissions and attachments, submit across missions and revise your work.</li>' +
-    '<li><strong>Review access</strong> lets it read confidential assignments and seal verdicts if you qualify. Only grant this if sharing is permitted.</li></ul>' +
-    '<p>' + link("/account/agents", "Revoke an assistant key") + ' to stop future access. Previous submissions stay on file. ' + link("/account", "Track submissions") + '</p>');
+  if (p === "/assistants") return assistantsPage(sp);
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(req);
     if (asset.status !== 404) return asset;

@@ -52,9 +52,23 @@ export async function agentAction(env,account,path,data) {
 export async function agentPage(env,account) {
   personal(account);await sql(env,schema).run();
   const keys=await all(env,"SELECT id,label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=? ORDER BY issued_at DESC",account.id);
-  return page("Research agent keys",heading("Research agent keys")+
-    "<p>Sign-in from your assistant issues a key here. If an assistant key appears in chat, revoke it here and add the connector again. Your assistant never needs your password, email link or passkey.</p>"+
-    keys.map(k=>"<section><h2>"+esc(k.label)+"</h2><p>"+(k.target==="none"?"No research submissions":esc(k.target))+" · issued "+esc(k.issued_at)+"</p>"+
-      (k.revoked_at?"<p>Revoked "+esc(k.revoked_at)+"</p>":form("revoke-agent",hidden("agent_id",k.id),"Revoke assistant key"))+"</section>").join("")+
-    link("/account","Your submissions")+" · "+link("/contribute","Contribution desk"),200,{"cache-control":"private,no-store"});
+  const current = keys.filter(k => !k.revoked_at);
+  const previous = keys.filter(k => k.revoked_at);
+  const show = k => {
+    const connector = /^Connector \((drafts|submissions)( \+ reviews)?\): (.+)$/.exec(k.label);
+    const permission = connector ? (connector[1] === "drafts" ? "Drafts" : "Submissions") +
+      (connector[2] ? " and confidential reviews" : "") :
+      k.target === "*" ? "All research targets" : k.target === "none" ? "No research submissions" : k.target;
+    return '<article class=guide><h3>' + esc(connector?.[3] || k.label) + '</h3><p>' + esc(permission) +
+      ' · Approved ' + esc(k.issued_at.slice(0,10)) + '</p>' +
+      (k.revoked_at ? '<p>Disconnected ' + esc(k.revoked_at.slice(0,10)) + '</p>' :
+        form("revoke-agent",hidden("agent_id",k.id),"Disconnect assistant")) + '</article>';
+  };
+  return page("Manage connections", heading("Manage connections") +
+    '<p>Signed in as <strong>' + esc(account.credit) + '</strong></p>' +
+    (current.length ? '<p>These apps have your approval. Ask your assistant to use Atlas whoami to check it can still connect. Disconnecting stops future access and keeps previous submissions.</p>' + current.map(show).join("") :
+      '<p>No assistants have access. Connect one to read public tasks and prepare drafts in chat.</p>') +
+    '<p><a class=button href=/assistants>Connect an AI assistant</a></p>' +
+    (previous.length ? '<details><summary>Past connections</summary>' + previous.map(show).join("") + '</details>' : '') +
+    link("/account","Your account"),200,{"cache-control":"private,no-store"});
 }

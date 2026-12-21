@@ -53,9 +53,9 @@ async function register_client(env){
 const verifier="v".repeat(64),challenge=createHash("sha256").update(verifier).digest("base64url");
 const authorizeUrl=client=>origin+"/authorize?"+new URLSearchParams({response_type:"code",client_id:client.client_id,redirect_uri:redirect,code_challenge:challenge,code_challenge_method:"S256",state:"st",resource:origin+"/mcp"});
 const exchange=(env,client,form)=>connector(new Request(origin+"/oauth/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:client.client_id,...form})}),env,ctx);
-async function approve(env,client,{age=0,decision="approve",account="a",submit=false,review=false}={}){
+async function approve(env,client,{age=0,decision="approve",account="a",submit=false,review=false,scope=""}={}){
   const cookie=await signedIn(env,age,account);
-  const page=await connector(new Request(authorizeUrl(client),{headers:{cookie}}),env,ctx);
+  const page=await connector(new Request(authorizeUrl(client)+(scope?"&scope="+encodeURIComponent(scope):""),{headers:{cookie}}),env,ctx);
   const html=await page.text();
   const handle=/name="handle" value="([^"]+)"/.exec(html)?.[1];
   const binding=page.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
@@ -72,6 +72,7 @@ test("an assistant discovers the sign-in, registers, and is refused every connec
   const server=await (await connector(new Request(origin+"/.well-known/oauth-authorization-server"),env,ctx)).json();
   assert.deepEqual(server.code_challenge_methods_supported,["S256"]);
   assert.ok(server.grant_types_supported.includes("refresh_token"));
+  assert.deepEqual(server.scopes_supported,["offline_access"]);
   const client=await register_client(env);
   assert.ok(client.client_id);
   const other=await connector(new Request(origin+"/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name:"Bad",redirect_uris:["https://evil.example/cb"],token_endpoint_auth_method:"none"})}),env,ctx);
@@ -283,7 +284,7 @@ test("the replaced key page, JSON box, route and instructions are gone",async()=
   const cookie=await signedIn(env);
   const get=path=>worker.fetch(new Request(origin+path,{headers:{cookie}}),env,ctx);
   const keys=await (await get("/account/agents")).text();
-  assert.ok(!keys.includes('action="/actions/issue-agent"') && keys.includes("Research agent keys"));
+  assert.ok(!keys.includes('action="/actions/issue-agent"') && keys.includes("Manage connections") && keys.includes("Connect an AI assistant"));
   assert.equal((await get("/assistant-work")).status,404);
   const post=(path,body)=>worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,accept:"application/json","content-type":"application/x-www-form-urlencoded",cookie},body}),env,ctx);
   assert.ok((await post("/actions/assisted-milestone","x=1")).status>=400);
@@ -1054,4 +1055,38 @@ test("an email sign-in resumes the same assistant, binds consent to the session 
     redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   const tools=(await (await call(env,token.access_token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
   assert.ok(tools.includes("get_task") && !tools.includes("submit") && !tools.includes("submit_review"));
+});
+
+test("asking to stay connected never enables submissions or reviews",async()=>{
+  const env=await setup(), client=await register_client(env);
+  const {response,cookie}=await approve(env,client,{scope:"offline_access submit review"});
+  const code=new URL(response.headers.get("location")).searchParams.get("code");
+  const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+  assert.equal(issued.scope,"offline_access");
+  const refreshed=await (await exchange(env,client,{grant_type:"refresh_token",refresh_token:issued.refresh_token})).json();
+  const tools=(await (await call(env,refreshed.access_token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
+  for(const name of ["whoami","next_milestone","read_collection","get_task"]) assert.ok(tools.includes(name));
+  for(const name of ["submit","revise","get_submission","my_work","submit_review"]) assert.ok(!tools.includes(name));
+  const page=await worker.fetch(new Request(origin+"/account/agents",{headers:{cookie}}),env,ctx);
+  const html=await page.text();
+  assert.match(html,/Test assistant.*Drafts.*Disconnect assistant/s);
+  const agent_id=env.db.prepare("SELECT id FROM contributor_agent_keys WHERE revoked_at IS NULL").get().id;
+  const done=await worker.fetch(new Request(origin+"/actions/revoke-agent",{method:"POST",
+    headers:{origin,cookie},body:new URLSearchParams({agent_id})}),env,ctx);
+  assert.equal(done.status,200);
+  assert.match(await done.text(),/Assistant disconnected.*Manage connections/s);
+  assert.equal((await call(env,refreshed.access_token,{method:"tools/list"})).status,401);
+  const out=await worker.fetch(new Request(origin+"/account/agents"),env,ctx);
+  assert.equal(out.status,302);
+  assert.equal(out.headers.get("location"),"/account?next=%2Faccount%2Fagents");
+});
+
+test("setup offers a server URL, real connection test and a task without sign-in",async()=>{
+  for(const [app,marker] of [["chatgpt","https://chatgpt.com/plugins"],["claude","Automatic registration (DCR)"],
+    ["codex","codex mcp login atlas"],["claude-code","claude mcp login atlas"],["other","Streamable HTTP"]]){
+    const r=await worker.fetch(new Request(origin+"/assistants?app="+app),{},ctx);
+    const html=await r.text();
+    for(const text of [marker,"https://atlas.xeroth.ai/mcp","whoami","next_milestone","/account/agents","Copy task"]) assert.ok(html.includes(text),text);
+    assert.doesNotMatch(html,/atlas_agent_/);
+  }
 });

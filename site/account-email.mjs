@@ -104,7 +104,7 @@ export function loginPage(req,env,assistant){
   const params=new URL(req.url).searchParams;
   const next=assistant?"/authorize"+new URL(req.url).search:params.get("next");
   const task=assistant?"":contributionTask(params);
-  const suffix=task?"?"+task:next?.startsWith("/authorize?")?"?next="+encodeURIComponent(next):"";
+  const suffix=task?"?"+task:(next==="/account/agents" || next?.startsWith("/authorize?"))?"?next="+encodeURIComponent(next):"";
   return page("Sign in to Atlas",'<section class="signin">'+heading("Sign in to Atlas")+
     (assistant?'<p id="assistant-request">Sign in to review the request from <strong>'+esc(assistant)+'</strong>. You choose what to share before connecting.</p>':'')+
     '<div id="choices">'+(googleClient(env)?'<button id="google" type="button">Continue with Google</button><p>or use your email</p>':'')+

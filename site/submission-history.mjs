@@ -70,9 +70,11 @@ export async function submissionsPage(account, env, after, signIn) {
   if (!account || account.role === "mission_reader") return page("Sign in to Atlas", signIn, 200, headers);
   const { results, next } = await submissionStatuses(env, account, after, 30);
   headers["content-security-policy"]="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
-  return page("Your submissions", heading("Your submissions") +
+  return page("Your account", heading("Your account") +
     '<p>Signed in as <strong>'+esc(account.credit)+'</strong> <button data-op="signout">Sign out</button></p><p role="status" id="status"></p><script type="module" src="/passkey-ui.mjs"></script>'+
-    link("/my-certificates", "Your certificates") + " · " + link("/account/email", "Set or reset a password") + " · " + link("/account/passkeys", "Manage passkeys") + " · " + link("/account/agents", "Manage research agent keys") +
+    '<section class=guide><h2>AI assistants</h2><p>Get help checking a paper or drafting a contribution. You approve access in your browser.</p>' +
+    '<div class=actions><a class=button href=/assistants>Connect an AI assistant</a> ' + link("/account/agents","Manage connections") + '</div></section>' +
+    link("/my-certificates", "Your certificates") + " · " + link("/account/email", "Set or reset a password") + " · " + link("/account/passkeys", "Manage passkeys") + "<h2>Your submissions</h2>" +
     (results.length ? results.map(s => {
       const c = s.certificate;
       return "<section><h2>" + link("/contributions/" + url(s.id), s.title || s.id) + "</h2>" +
