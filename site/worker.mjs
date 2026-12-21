@@ -1,3 +1,4 @@
+import { integrityResponse } from "./writer-integrity.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
 import { savePreview, savedPreview, previewPage } from "./contribution-preview.mjs";
@@ -242,6 +243,7 @@ async function site(req, env, ctx) {
     {error:"The historical theorem import is closed.",register:"/api/v1/proof-returns"},
     {status:410,headers:{"cache-control":"no-store"}},
   );
+  if (p === "/internal/integrity") return integrityResponse(req, env);
   if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
   if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
   if (p.startsWith("/internal/native/"))
