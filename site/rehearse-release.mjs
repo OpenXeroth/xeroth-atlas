@@ -123,6 +123,14 @@ const message = {
   },
   recipients: [{ email: address, source: "local test only" }],
 };
+async function integrity() {
+  const namespace = await mf.getDurableObjectNamespace("NATIVE_WRITER");
+  // Miniflare invalidates RPC stubs when the bundle changes. Retain only scalar values.
+  const {publication, archived, sha256} = await namespace.get(namespace.idFromName("atlas-native-science")).integrity();
+  assert.match(sha256, /^[a-f0-9]{64}$/);
+  const pin = row => row && {seq: row.seq, id: row.id};
+  return {publication: pin(publication), archived: pin(archived), sha256};
+}
 class AssetMismatch extends Error {}
 async function smoke(build, expected) {
   const { results } = JSON.parse(await request("/api/v1/questions"));
@@ -165,7 +173,12 @@ try {
   await mf.setOptions(options(candidate, "active", "writer"));
   const page = await smoke(candidate, row.revision);
   assert.ok((await request("/assistants")).includes("Revoke an assistant key"));
+  await request("/internal/integrity", {status:403});
+  const before = await integrity();
   await request(stop, { body: {} });
+  const after = await integrity();
+  assert.notEqual(before.sha256, after.sha256);
+  assert.deepEqual(before.publication, after.publication);
   const backup = await manage("backup");
   assert.equal(backup.data.mail_suppressions[0].email, address);
   assert.equal(backup.data.author_threads[0].state, "stopped");
@@ -210,6 +223,7 @@ try {
   assert.equal(result.digest, fingerprint);
   await mf.setOptions(options(candidate, "active", "replacement"));
   assert.equal(await smoke(candidate, row.revision), page);
+  assert.deepEqual(await integrity(), after);
   const recovered = await manage("backup");
   assert.equal(await sha(canonical(recovered)), fingerprint);
 

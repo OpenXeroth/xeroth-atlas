@@ -1,3 +1,4 @@
+import { writerIntegrity } from "./writer-integrity.mjs";
 import {issueRecovery} from "./researcher-recovery.mjs";
 import errorImpactsSQL from "./.generated/error-impacts.json" with {type:"json"};
 import { immutable } from "./publication.mjs";
@@ -53,6 +54,9 @@ export class AtlasWriter extends DurableObject {
       }
     }
     return executeBatch(this.ctx.storage, statements);
+  }
+  integrity() {
+    return writerIntegrity(this.ctx.storage.sql);
   }
   snapshot() {
     const db = this.ctx.storage.sql;

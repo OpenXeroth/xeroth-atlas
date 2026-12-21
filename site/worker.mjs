@@ -1,3 +1,4 @@
+import { integrityResponse } from "./writer-integrity.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
 import { savePreview, savedPreview, previewPage } from "./contribution-preview.mjs";
@@ -242,6 +243,7 @@ async function site(req, env, ctx) {
     {error:"The historical theorem import is closed.",register:"/api/v1/proof-returns"},
     {status:410,headers:{"cache-control":"no-store"}},
   );
+  if (p === "/internal/integrity") return integrityResponse(req, env);
   if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
   if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
   if (p.startsWith("/internal/native/"))
@@ -527,10 +529,6 @@ async function site(req, env, ctx) {
     return txt(
       "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. A referee reviews every submission before it is published.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
-  if (p === "/questions") {
-    u.pathname = "/missions";
-    return Response.redirect(u.href, 301);
-  }
   if (p === "/missions" || p === "/api/v1/missions") {
     const params = new URLSearchParams(sp);
     params.set("limit", sp.get("limit") || "24");
@@ -1417,18 +1415,27 @@ async function site(req, env, ctx) {
         listing(rows),
     );
   }
-  if(p==="/assistants")return page("Use an AI assistant",heading("Use an AI assistant")+
-    "<h2>Try one task</h2><p>Any chat works. You can try a task without an Atlas account.</p>"+
-    "<ol><li>Choose an open milestone on a mission. Each milestone describes one question and what would answer it.</li>"+
-    "<li>Select <strong>Use an AI assistant</strong>. Read the task, choose <strong>Copy task</strong> and paste it into your chat.</li>"+
-    "<li>Check the sources and the reasoning. To submit, return to the same tab, sign in and review the preview. You choose what to send.</li></ol>"+
-    link("/missions","Choose a research mission")+
-    "<h2>Connect for repeated work</h2><p>Your assistant can draft in chat. Leave both optional permissions off to review each draft yourself. Submission access lets it read your submissions and attachments, submit across missions and revise work. Review access lets a qualified referee’s assistant read assignments and seal verdicts.</p>"+
-    "<ol><li>"+link("/account/email","Create an account with email and a passkey")+" if you need one.</li>"+
-    "<li>In an assistant that supports remote MCP connectors, add <code>https://atlas.xeroth.ai/mcp</code>. If your chat has no connector setting, use Copy task above.</li>"+
-    "<li>Check the app, return address and your public name on Atlas. Approve with your passkey only if you started this connection. Never paste sign-in details into a chat.</li>"+
-    "<li>Ask which Atlas account is connected. Ask it to <strong>start</strong> to choose a task. With submission access it can submit without asking again.</li></ol>"+
-    "<p>"+link("/account","Track submissions")+" · "+link("/account/agents","Revoke an assistant key")+"</p><p>Revoking access stops future work. Previous submissions remain on file.</p>");
+  if (p === "/assistants") return page("Use an AI assistant", heading("Use an AI assistant") +
+    '<p class="lead">Try a research question in your usual chat. You can read the sources and draft an answer without an Atlas account.</p>' +
+    '<h2>Try one task</h2><ol><li>' + link("/missions?disposition=available", "Choose an available mission") +
+    '. Under <strong>First open task</strong>, select <strong>Use an AI assistant</strong>.</li>' +
+    '<li>Read the task, choose <strong>Copy task</strong> and paste it into a new chat. If copying fails, select the text under <strong>Task to share</strong>. Keep the Atlas tab open.</li>' +
+    '<li>Ask which sources the assistant opened and which steps it could not check. Compare its answer with the paper. A second chat agreeing with the first is not independent verification.</li>' +
+    '<li>To send evidence, return to the task and choose <strong>Review and submit my work</strong>. Sign in and check the preview, sources and public credit.</li></ol>' +
+    '<p>Keep private material, sign-in links and keys out of the chat. Copying a task gives the assistant no account access.</p>' +
+    '<h2>Connect for repeated work</h2><p>Start with drafts only. Your assistant can read public tasks, see your public name and help in chat. Leave both optional permissions off.</p>' +
+    '<details><summary>Where to add a connection</summary><p>Availability depends on your app and workspace. These are setup paths to try. Atlas has not verified sign-in in every app.</p>' +
+    '<ul><li><strong>ChatGPT</strong> — Look in Settings → Apps for the option to create a custom app. Your workspace may require developer mode or administrator approval.</li>' +
+    '<li><strong>Claude</strong> — In Settings → Connectors, choose Add custom connector.</li>' +
+    '<li><strong>Codex</strong> — In MCP settings, add a remote server using Streamable HTTP. Use OAuth sign-in if offered.</li></ul>' +
+    '<p>Use <code>https://atlas.xeroth.ai/mcp</code> for the server address. If the option is missing or sign-in fails, use Copy task. Never enter a personal key to bypass a restriction.</p></details>' +
+    '<ol><li>' + link("/account/email", "Create an account with email and a passkey") + ' if you need one. Start the connection in your assistant.</li>' +
+    '<li>Check the app, return address and public name on Atlas. Only approve with your passkey if you started this request.</li>' +
+    '<li>Ask “Which Atlas account is connected?” Check the name before asking the assistant to <strong>start</strong> a task.</li></ol>' +
+    '<h2>Control what your assistant can do</h2><p>Either permission allows action without another confirmation.</p>' +
+    '<ul><li><strong>Submission access</strong> lets the assistant read submissions and attachments, submit across missions and revise your work.</li>' +
+    '<li><strong>Review access</strong> lets it read confidential assignments and seal verdicts if you qualify. Only grant this if sharing is permitted.</li></ul>' +
+    '<p>' + link("/account/agents", "Revoke an assistant key") + ' to stop future access. Previous submissions stay on file. ' + link("/account", "Track submissions") + '</p>');
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(req);
     if (asset.status !== 404) return asset;
