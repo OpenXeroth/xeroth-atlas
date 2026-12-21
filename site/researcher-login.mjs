@@ -44,11 +44,12 @@ function address(value){
   insist(/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email),"Enter a valid email address.");
   return email;
 }
-// The only destinations are the account, a filtered public task, or a fresh
+// The only destinations are account pages, a filtered public task, or a fresh
 // request to Atlas's own consent endpoint. Never follow a client's redirect here.
 function destination(input,task){
   if(task)return "/contribute?"+task;
   const next=input.next;
+  if(next==="/account/agents")return next;
   if(typeof next==="string" && next.startsWith("/authorize?") && next.length<=4096 && !/[#\x00-\x1f]/.test(next))return next;
   return "/account";
 }

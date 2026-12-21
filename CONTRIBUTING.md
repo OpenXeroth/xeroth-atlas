@@ -34,13 +34,13 @@ Report vulnerabilities in the Atlas software through the [private security repor
 
 ## Setting up your assistant
 
-[Try a task with an assistant](docs/researchers.md) in a chat without an Atlas connection. You decide what to submit. A connected assistant can submit research across your account and seal eligible assigned reviews without another approval.
+[Try a task in any chat](docs/researchers.md#try-a-task-with-any-chat-assistant) without creating an account. To work with Atlas repeatedly, [choose your app](https://atlas.xeroth.ai/assistants) and add Atlas there. Sign in on Atlas with Google or email and verify the return address. A passkey is optional.
 
-To work with an assistant, add `https://atlas.xeroth.ai/mcp` to Claude or Codex as a custom connector. Sign-in starts when you add it: approve it on the Atlas page that opens, using your passkey and confirming the licence statement. The connector then acts as you. Use **start** only if you want the assistant to submit work. The connector's `start` prompt, which is also a `start` tool for assistants such as the Codex command line that cannot run prompts, takes your assistant through one milestone: it reads the whole task, does the work, records the sources it actually opened, runs any calculation on the prescribed inputs, submits, reads the Gemini check and reports once with the receipt.
+Leave both permissions off to draft in chat. Test the connection by asking the assistant to use `whoami` and confirm the public name. Ask for `next_milestone` to get an open task. Read the sources yourself before submitting.
 
-An appointed referee can also say **review**: the assistant takes the oldest assignment, reads its whole review pack, checks the evidence and seals one verdict with its reason and the models it used. A researcher who is not yet a referee can qualify at [Qualify as a referee](https://atlas.xeroth.ai/review-desk/qualification). Check the receipt for the checks that actually ran and their results. Your submissions, their checks, the referees' outcome and any certificate are on [your account page](https://atlas.xeroth.ai/account).
+**Submission access** allows reading submissions and attachments, submitting across missions and revising work without further confirmation. With this permission, the `start` tool can guide the assistant through submission. **Review access** lets an eligible referee’s assistant read confidential assignments and seal verdicts. Grant it only if you have permission to share that material. Read the [permissions guide](docs/researchers.md#connect-your-assistant-for-repeated-work) before deciding.
 
-To end a connection, revoke its key in [Manage research agent keys](https://atlas.xeroth.ai/account/agents). If an assistant key is pasted into chat, revoke it there and add the connector again. Your personal passkey signs you in to Atlas; keep it when revoking assistant keys. If you have already lost sign-in access, contact the operator from your registered email for account recovery.
+To end access, open [Manage connections](https://atlas.xeroth.ai/account/agents) and select **Disconnect assistant**. Existing submissions remain in [your account](https://atlas.xeroth.ai/account).
 
 ### Start-to-receipt submissions
 

@@ -134,3 +134,25 @@ test("a different paper version or conflicting formal outcomes cannot give a cla
   assert.doesNotMatch(html,/data-status=proved/);
   assert.match(html,/View claim and sources/);
 });
+
+test("reading one concern or claim gives a public question with the right source", async () => {
+  const r = await paperPage(env(), "1503.02159");
+  assert.match(r.headers.get("content-security-policy"), /script-src 'self'/);
+  const html = await r.text();
+  assert.match(html, /href=#concerns>Explore 1 concern/);
+  assert.match(html, /href=#claims>Browse 2 claims/);
+  assert.match(html, /<details class=evidence><summary>Read the evidence/);
+  assert.ok(html.includes("https://atlas.xeroth.ai/papers/1503.02159?finding=M-1"));
+  assert.ok(html.includes("https://arxiv.org/pdf/1503.02159v1"));
+  assert.ok(html.includes("read_collection with slug 1503.02159 and record claims/c002"));
+  assert.match(html, /id=c002><details><summary/);
+  assert.match(html, /Copy question/);
+});
+
+test("a shared question opens only that paper's finding with its evidence expanded", async () => {
+  const view = finding => paperPage(env(), "1503.02159", new URLSearchParams({finding}));
+  const html = await (await view("M-1")).text();
+  assert.match(html, /<details class=evidence open>.*Rerun gives 0.42/s);
+  assert.doesNotMatch(html, /class=claims|secret/);
+  await assert.rejects(view("M-missing"), {status:404});
+});

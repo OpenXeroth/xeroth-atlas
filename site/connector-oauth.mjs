@@ -11,7 +11,7 @@ import {esc,heading,link,page} from "./views.mjs";
 // Atlas is its own authorization server and the only resource it protects is the connector.
 function oauth(origin){
   const resource=origin+"/mcp";
-  const server=new OAuthAuthorizationServer({issuer:origin,resources:[resource],clientRegistrationEndpoint:"/oauth/register"});
+  const server=new OAuthAuthorizationServer({issuer:origin,resources:[resource],scopesSupported:["offline_access"],clientRegistrationEndpoint:"/oauth/register"});
   const metadata=origin+"/.well-known/oauth-protected-resource/mcp";
   const challenge=(error,description)=>new Response(JSON.stringify({error:error||"unauthorized",error_description:description||"Sign in to Atlas to use this tool."}),
     {status:401,headers:{"content-type":"application/json","cache-control":"no-store",
@@ -62,7 +62,7 @@ async function approvalPage(req,env,api){
     "<p>"+(details.clientDomain ? "Published by <strong>"+esc(details.clientDomain)+"</strong>." : "This app named itself. Atlas has not verified the name.")+
     " After you decide, your browser returns to <strong>"+esc(details.redirectHost)+"</strong>.</p>"+
     (details.redirectIsLoopback ? "<p><strong>This sends access to an app on your own computer.</strong> Continue only if you just started connecting from it.</p>" : "")+
-    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. Your assistant can see your public name, read Atlas and draft in chat. By default it cannot submit or review work. You can "+link("/account/agents","disconnect it")+" at any time.</p>"+
+    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. Your assistant can see your public name, read Atlas and draft in chat. It can stay connected between chats. By default it cannot submit or review work. You can "+link("/account/agents","disconnect it")+" at any time.</p>"+
     '<form id="assist-consent" method="post" action="/authorize"><input type="hidden" name="handle" value="'+esc(consent.handle)+'">'+
     '<input type="hidden" name="session" value="'+await sessionProof(req,consent.handle)+'">'+
     '<fieldset><legend>Optional permissions</legend>'+
@@ -87,7 +87,9 @@ async function decide(req,env,api){
     // The optional submission checkbox carries the licence authorization.
     insist(recent(researcher) && form.get("session")===await sessionProof(req,handle),
       "Sign in again and review this request before connecting.",403);
-    const approved=await api.approveConsent(req,handle,{scope:[]});
+    const approved=await api.approveConsent(req,handle);
+    // Refresh capability only. Research permissions come exclusively from the consent form.
+    const scope=approved.request.scope.includes("offline_access")?["offline_access"]:[];
     const client=await api.describeConsent(approved.request);
     const submit=form.get("submit_licensed")==="yes",review=form.get("review")==="yes";
     const access=(submit?"submissions":"drafts")+(review?" + reviews":"");
@@ -100,7 +102,7 @@ async function decide(req,env,api){
       earlier.push(...grants.items.filter(g=>g.clientId===approved.request.clientId && g.metadata?.key).map(g=>g.metadata.key));
       if(!(page=grants.cursor))break;
     }
-    const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope:approved.request.scope,props:{connectorKey:key.agent_key,id:key.id,submit,review}});
+    const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope,props:{connectorKey:key.agent_key,id:key.id,submit,review}});
     for(const agent_id of earlier)await agentAction(env,{id:researcher.id,credit:researcher.credit,role:"contributor"},"revoke-agent",{agent_id});
     approved.headers.set("location",redirectTo);
     return new Response(null,{status:302,headers:approved.headers});

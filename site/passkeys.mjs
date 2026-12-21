@@ -114,7 +114,7 @@ export async function passkeys(req,env,a){
       (!a ? '<details><summary>Can’t find your passkey?</summary>' +
         '<p>Check your password manager for atlas.xeroth.ai. If you saved the passkey on your phone, choose the option to use another device and scan the QR code with that phone.</p>' +
         (emailLinks(env) ? '<p>' + link("/account/email","Sign in with email") + ' if you have a verified researcher email. Open the link in the same browser.</p>' : '') +
-        '</details>' : '<p>'+link("/account/agents","Manage research agent keys")+' · '+link("/contribute","Contribution desk")+'</p>')+'<script type="module" src="/passkey-ui.mjs"></script>',200,
+        '</details>' : '<p>'+link("/account/agents","Manage assistants")+' · '+link("/contribute","Contribution desk")+'</p>')+'<script type="module" src="/passkey-ui.mjs"></script>',200,
       {"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});}
   insist(req.method==="POST" && req.headers.get("origin")===origin && req.headers.get("content-type")?.split(";")[0]==="application/json","Passkey requests require this Atlas origin",403);
   if(env.INTAKE_LIMIT){const ok=await env.INTAKE_LIMIT.limit({key:"passkey:"+ (req.headers.get("cf-connecting-ip")||"local")});insist(ok.success,"Too many passkey requests",429);}

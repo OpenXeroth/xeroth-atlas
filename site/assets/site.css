@@ -542,3 +542,57 @@ input[type="checkbox"] {
 .signin [hidden] { display: none; }
 .signin #address { overflow-wrap: anywhere; }
 .signin [role=status]:not(:empty) { padding: .8rem; border-left: 3px solid var(--link); }
+
+/* Assistant setup and paper reading */
+[hidden] { display: none !important; }
+header a[href="/assistants"] { color: var(--link); font-weight: 700; }
+.guide, .copy-box, .app-picker { max-width: 46rem; }
+.guide {
+  padding: clamp(16px, 3vw, 28px);
+  margin-block: 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.guide h2 { font-size: 2rem; margin: 0; }
+.guide p:last-child { margin-bottom: 0; }
+.guide .actions, .paper-actions { align-items: center; margin-top: 1rem; }
+.app-picker { gap: 6px; font-size: 15px; }
+.app-picker a {
+  border: 1px solid var(--rule);
+  border-radius: 2rem;
+  padding: 8px 15px;
+  text-decoration: none;
+}
+.app-picker a:hover { background: var(--pale); }
+.app-picker [aria-current] { background: var(--ink); color: white; }
+.copy-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  background: var(--pale);
+  align-items: center;
+  border-radius: 5px;
+  margin-bottom: 12px;
+}
+.copy-box code { flex: 1 1 240px; min-width: 0; user-select: all; }
+.copy-box button { padding: 9px 14px; margin: 0; }
+.copy-box span { font-size: 0.9rem; flex-basis: 100%; }
+.copy-box span:empty { display: none; }
+.guide summary, .task summary, .evidence summary { font-weight: 600; color: var(--link); }
+.claim > details { margin: 0; }
+.claim-status span { display: block; margin: 3px 0 0 1.1rem; }
+.claim:target, .finding:target { outline: 2px solid var(--link); }
+#claims, #concerns, .claim, .finding { scroll-margin-top: 1rem; }
+#claim-filter label, #claim-filter select { max-width: 100%; }
+#claim-filter input { width: min(100%, 26rem); }
+#claim-filter [role=status] { color: var(--muted); font-size: 0.92rem; }
+@media (max-width: 520px) {
+  .paper-actions { gap: 8px; }
+  .paper-actions .button { padding: 10px; font-size: 13px; }
+  .app-picker a { padding: 8px 12px; }
+  header nav { gap: 6px 9px; font-size: 12px; }
+  .paper-title { font-size: 1.8rem; }
+  .paper-actions .button { padding-inline: 8px; }
+}
