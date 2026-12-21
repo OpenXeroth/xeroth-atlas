@@ -532,3 +532,13 @@ input[type="checkbox"] {
 .admin-tree dd { margin: 0 0 0.3rem 0.8rem; white-space: pre-wrap; word-break: break-word; }
 .admin-none, .admin-size, .admin-meta { color: #5b665f; }
 .admin-error { color: #9b1c1c; font-weight: 600; }
+
+.signin { max-width: 30rem; margin: 1.5rem auto 4rem; }
+.signin h1 { font-size: clamp(2.75rem, 6vw, 4.25rem); }
+.signin input { margin-top: .35rem; }
+.signin button { width: 100%; }
+.signin .switch, .signin #google { background: var(--surface); color: var(--link); }
+.signin .switch:hover, .signin #google:hover { background: #edf3ea; }
+.signin [hidden] { display: none; }
+.signin #address { overflow-wrap: anywhere; }
+.signin [role=status]:not(:empty) { padding: .8rem; border-left: 3px solid var(--link); }

@@ -28,15 +28,19 @@ The historical proof register is maintained separately. Open a linked formal tar
 
 If you start a report or task before creating an account, open the email link in the same browser. Atlas uses a temporary cookie to remember the record and task for up to 30 minutes. Your email contains no task details. If the form opens without your selection, return to the original task or claim after signing in and open the form again.
 
+## Sign in or change your password
+
+Open [Your account](https://atlas.xeroth.ai/account). To set or change a password, request a fresh email link. In the same browser, open the link and select **Set or reset my password**. Use at least 15 characters. This signs out other browser sessions and disconnects your assistants. You can reconnect them below. If you prefer to sign in with your device, choose **Manage passkeys** after verifying your email. Never share your link, password or passkey with an assistant.
+
 ## Connect your assistant for repeated work
 
 For drafts, leave both optional permissions off. **If you see an older sign-in page without those choices, stop and copy the task into an unconnected chat instead.** Older versions grant broad access. A chat instruction cannot limit an existing connection.
 
-1. [Create your Atlas account](https://atlas.xeroth.ai/account/email). Open the emailed link in the browser where you requested it. Choose the name you want credited publicly, then follow your device’s instructions to create a passkey.
-2. If your assistant supports remote MCP connectors with sign-in, add `https://atlas.xeroth.ai/mcp` in its connector settings. If that option is missing or your institution restricts it, you can still copy a task.
-3. On the Atlas approval page, check the application, return destination and name shown. Only approve a connection you started. With **submission access**, the assistant can read your submissions and attachments, submit across missions and revise your work. **Review access** lets it see confidential assignments and seal verdicts if you qualify. Only grant it if sharing is permitted. Either permission allows action without further confirmation.
+1. Add `https://atlas.xeroth.ai/mcp` in your assistant’s connector settings. If your assistant or institution does not support remote MCP connectors with sign-in, you can still copy a task.
+2. When Atlas opens, sign in. New researchers can request an email link, open it in the same browser within 30 minutes and choose a public name. Select **Set a password** if you want to sign in with a password next time. No Google account or passkey is required. Where Google is enabled, you can also choose **Continue with Google**.
+3. On the Atlas approval page, check the application, return destination and name shown. Choose **Connect assistant** only if you started this request. Leave optional permissions unchecked to work on drafts. With **submission access**, the assistant can read your submissions and attachments, submit across missions and revise your work. **Review access** lets it see confidential assignments and seal verdicts if you qualify. Only grant it if sharing is permitted. Either permission allows action without further confirmation.
 4. Ask “Which Atlas account am I connected to?” Check the answer before doing any work. Ask it to **start**. It will choose a milestone and draft an answer. With submission access, it can also submit that answer.
-5. Track work in [Your account](https://atlas.xeroth.ai/account). To disconnect, sign in and open [Research agent keys](https://atlas.xeroth.ai/account/agents). Revoke the connection. Keep your personal passkey. Revoking access does not withdraw work already submitted.
+5. Track work in [Your account](https://atlas.xeroth.ai/account). To disconnect, sign in and open [Research agent keys](https://atlas.xeroth.ai/account/agents). Revoke the connection. Revoking access does not withdraw work already submitted.
 
 Research does not require a wallet. A certificate claim is a separate step after acceptance. See the [certificate guide](certificates.md) for the current preview and production limits.
 

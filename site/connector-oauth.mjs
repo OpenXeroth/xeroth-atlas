@@ -3,8 +3,9 @@ import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResource
 import {agentAccount,agentAction} from "./agent-keys.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {mcp} from "./mcp.mjs";
-import {passkeySession} from "./passkeys.mjs";
-import {insist} from "./record.mjs";
+import {browserSession} from "./passkeys.mjs";
+import {emailLinks,loginPage} from "./account-email.mjs";
+import {insist,sha} from "./record.mjs";
 import {esc,heading,link,page} from "./views.mjs";
 
 // Atlas is its own authorization server and the only resource it protects is the connector.
@@ -41,27 +42,34 @@ function failure(error){
   if(error instanceof CimdFetchError)return text("This app could not be verified.",400);
   throw error;
 }
+const recent=a=>(a.passkeySignedAt || a.signedAt)>Math.floor(Date.now()/1000)-300;
+// Never apply consent shown for one account to a different browser session.
+const sessionProof=(req,handle)=>sha(handle+":"+(req.headers.get("cookie")||"").split(";").map(s=>s.trim()).find(s=>s.startsWith("__Host-atlas_session=")));
 async function approvalPage(req,env,api){
   const search=new URL(req.url).search;
   let request,details;
   try{request=await api.parseAuthRequest(req);details=await api.describeConsent(request);}catch(e){return failure(e);}
-  const researcher=await passkeySession(req,env);
-  if(researcher?.role!=="contributor")
-    return page("Connect your assistant",heading("Sign in to connect your assistant")+"<p><strong>"+esc(details.clientName)+"</strong> wants to act for you on Atlas. Sign in first.</p>"+
-      "<p>"+link("/account/passkeys?next="+encodeURIComponent("/authorize"+search),"Sign in with a passkey")+"</p>"+
-      "<p>No account yet? "+link("/account/email","Create one with your email address")+", then come back to this page.</p>",200,{"cache-control":"private,no-store"});
+  const researcher=await browserSession(req,env);
+  if(researcher?.role!=="contributor" || !recent(researcher)){
+    if(emailLinks(env) && new URL(req.url).origin===env.NATIVE_ORIGIN)return loginPage(req,env,details.clientName || "your assistant");
+    const suffix="?next="+encodeURIComponent("/authorize"+search);
+    return page("Connect your assistant",heading("Sign in to connect your assistant")+
+      "<p><strong>"+esc(details.clientName)+"</strong> wants to connect. Sign in to review the request. Nothing is shared until you approve.</p>"+
+      "<p>"+link("/account/passkeys"+suffix,"Sign in with a passkey")+"</p>",200,{"cache-control":"private,no-store","referrer-policy":"no-referrer"});
+  }
   const consent=await api.beginConsent(request);
-  const shown=page("Connect your assistant",heading("Let "+details.clientName+" act for you")+
+  const shown=page("Connect your assistant",heading("Connect "+details.clientName+"?")+
     "<p>"+(details.clientDomain ? "Published by <strong>"+esc(details.clientDomain)+"</strong>." : "This app named itself. Atlas has not verified the name.")+
     " After you decide, your browser returns to <strong>"+esc(details.redirectHost)+"</strong>.</p>"+
     (details.redirectIsLoopback ? "<p><strong>This sends access to an app on your own computer.</strong> Continue only if you just started connecting from it.</p>" : "")+
-    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. Your assistant can see your public credit, read Atlas and help draft an answer in your chat. Leave both options off to keep control of submissions and reviews. Revoke its assistant key on "+link("/account/agents","your assistant keys")+" to stop it.</p>"+
+    "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. Your assistant can see your public name, read Atlas and draft in chat. By default it cannot submit or review work. You can "+link("/account/agents","disconnect it")+" at any time.</p>"+
     '<form id="assist-consent" method="post" action="/authorize"><input type="hidden" name="handle" value="'+esc(consent.handle)+'">'+
+    '<input type="hidden" name="session" value="'+await sessionProof(req,consent.handle)+'">'+
     '<fieldset><legend>Optional permissions</legend>'+
     '<p>Any permission you select lets the assistant act under your name without asking you again.</p>'+
     '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit research for any work and revise my submissions. '+esc(licenceConsent)+'</label></p>'+
     '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label></p></fieldset>'+
-    '<p><button>Approve with my passkey</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form><script type="module" src="/authorize-milestones.mjs"></script>',
+    '<p><button name="decision" value="approve">Connect assistant</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form>',
     200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
   for(const [name,value] of consent.headers)if(name!=="content-security-policy")shown.headers.append(name,value);
   return shown;
@@ -74,11 +82,11 @@ async function decide(req,env,api){
       const denied=await api.denyConsent(req,handle);
       return new Response(null,{status:302,headers:denied.headers});
     }
-    const researcher=await passkeySession(req,env);
+    const researcher=await browserSession(req,env);
     insist(researcher?.role==="contributor","Sign in with your researcher account",403);
     // The optional submission checkbox carries the licence authorization.
-    insist(researcher.passkeySignedAt>Math.floor(Date.now()/1000)-300,
-      "Confirm with your passkey to approve",403);
+    insist(recent(researcher) && form.get("session")===await sessionProof(req,handle),
+      "Sign in again and review this request before connecting.",403);
     const approved=await api.approveConsent(req,handle,{scope:[]});
     const client=await api.describeConsent(approved.request);
     const submit=form.get("submit_licensed")==="yes",review=form.get("review")==="yes";

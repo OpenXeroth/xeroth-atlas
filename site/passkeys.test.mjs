@@ -97,23 +97,25 @@ test("locked-out researcher recovery binds the email, account and exposed key an
  assert.equal((await remove("one")).status,200);await assert.rejects(remove("two"),/another sign-in passkey/);
 });
 
-test("Atlas's own email link opens one contributor account for the address it was sent to, once",async()=>{
+test("one-time links bind the verified browser and address and issue a session without a passkey",async()=>{
  const db=new DatabaseSync(":memory:");
- db.exec("PRAGMA foreign_keys=ON;CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,key_hash)");
+ db.exec("PRAGMA foreign_keys=ON;CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,key_hash,disabled DEFAULT 0)");
  const origin="https://atlas.example",email="new@example.edu",sent=[];
  const env={...envFor(db),NATIVE_ORIGIN:origin,ATLAS_EMAIL_ENROLMENT:"open",CERTIFICATE_EMAIL_FROM:"atlas@example",CLAIM_EMAIL:{async send(m){sent.push(m);return {messageId:"m"};}}};
- const post=(path,body)=>accountEmail(new Request(origin+path,{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)}),env);
+ const post=(op,body,cookie="")=>accountEmail(new Request(origin+"/account/email/"+op,{method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)}),env);
  assert.equal((await accountEmail(new Request(origin+"/account/email"),env)).status,200);
- assert.deepEqual(await (await post("/account/email/send",{email})).json(),{sent:true});
+ const response=await post("send",{email,next:"//example.org"});
+ assert.deepEqual(await response.json(),{sent:true});
  assert.equal(sent[0].to[0],email);
- const code=/oobCode=([a-f0-9]{64})/.exec(sent[0].text)[1];
- await assert.rejects(post("/account/email/verify",{email:"other@example.edu",code,credit:"New"}),/expired, was used/);
- const ok=await post("/account/email/verify",{email,code,credit:"New researcher"});
- assert.deepEqual(await ok.json(),{enrol:true});
- await assert.rejects(post("/account/email/verify",{email,code,credit:"Again"}),/expired, was used/);
- const a=await emailEnrolment(new Request(origin+"/account/passkeys",{headers:{cookie:ok.headers.get("set-cookie").split(";")[0]}}),env);
- assert.equal(a.email,email);
- env.DB.batch(createEmailAccount(env,a,"SELECT 1",[]));
+ const cookie=response.headers.get("set-cookie").split(";")[0];
+ const code=/#oobCode=([a-f0-9]{64})/.exec(sent[0].text)[1];
+ await assert.rejects(post("verify",{email,code,credit:"New"}),/latest link/);
+ const ok=await post("verify",{email:"other@example.edu",code,credit:"New researcher",role:"editor"},cookie);
+ assert.deepEqual(await ok.json(),{next:"/account"});
+ assert.match(ok.headers.get("set-cookie"),/__Host-atlas_session=r_/);
+ await assert.rejects(post("verify",{email,code,credit:"Again"},cookie),/latest link/);
+ assert.equal(db.prepare("SELECT email FROM account_email_identities").get().email,email);
+ assert.equal(db.prepare("SELECT role FROM desk_accounts").get().role,"contributor");
  assert.equal(db.prepare("SELECT credit FROM desk_accounts").get().credit,"New researcher");
 });
 
@@ -144,7 +146,7 @@ test("account delivery logs exclude sign-in links, addresses and provider echoes
 
 test("a new tab resumes only the public task paired with its verified email link",async()=>{
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,key_hash)");
+  db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,key_hash,disabled DEFAULT 0)");
   const origin="https://atlas.example",email="pilot@example.invalid",messages=[];
   const env={...envFor(db),NATIVE_ORIGIN:origin,ATLAS_EMAIL_ENROLMENT:"open",CERTIFICATE_EMAIL_FROM:"atlas@example.invalid",
     CLAIM_EMAIL:{async send(m){messages.push(m);return {messageId:"local"};}}};
@@ -157,17 +159,17 @@ test("a new tab resumes only the public task paired with its verified email link
     const message=messages.at(-1).text;
     assert.ok(!message.includes(revision) && !message.includes("milestone"));
     const cookie=r.headers.get("set-cookie");
-    assert.match(cookie,/Path=\/account\/email\/verify; Max-Age=1800; Secure; HttpOnly; SameSite=Strict/);
+    assert.match(cookie,/Path=\/; Max-Age=1800; Secure; HttpOnly; SameSite=Strict/);
     const code=/oobCode=([a-f0-9]{64})/.exec(message)[1];
     assert.ok(!cookie.includes(code) && !cookie.includes(email));
     return {cookie:cookie.split(";")[0],code};
   };
   const first=await send(),second=await send();
   const verify=async(code,cookie)=>(await post("verify",{code,credit:"Pilot"},cookie)).json();
-  assert.deepEqual(await verify(first.code,second.cookie),{enrol:true});
-  assert.deepEqual(await verify(second.code,second.cookie),{enrol:true,task});
+  await assert.rejects(verify(first.code,second.cookie),/latest link/);
+  assert.deepEqual(await verify(second.code,second.cookie),{next:"/contribute?"+task});
   const last=await send();
-  assert.deepEqual(await verify(last.code,last.cookie.replace("m1","m2")),{enrol:true});
+  await assert.rejects(verify(last.code,last.cookie+"a"),/latest link/);
   db.close();
 });
 

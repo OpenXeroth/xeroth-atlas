@@ -244,7 +244,7 @@ export function takePartPage() {
     "<section class=steps><h2>How it works</h2><ol>" +
     "<li><strong>Pick a milestone.</strong> "+link("/missions","Browse open missions")+" and choose a step you can check, such as a calculation or a literature search.</li>" +
     "<li><strong>Gather evidence.</strong> Work independently or "+link("/assistants","try a task with your assistant")+". Check the sources and record any limits.</li>" +
-    "<li><strong>Submit for review.</strong> "+link("/account/email","Create an account")+" with email and a passkey. Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
+    "<li><strong>Submit for review.</strong> "+link("/account/email","Sign in or create an account")+". Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
     "<li><strong>Follow the decision.</strong> Two assigned referees review milestone evidence. A senior referee resolves a split. Accepted work appears under your public name.</li></ol></section>" +
     "<p>You can contribute without a wallet. "+link("/certificates","Read about certificates")+".</p>" +
     "<section><h2>Other ways to contribute</h2><ul><li>Report an error in a claim or finding: open it from its paper page and choose Report an error.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +

@@ -79,7 +79,8 @@ import { catalogueReturn } from "./current-formal-index.mjs";
 import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
-import { accountEmail, contributionTask } from "./account-email.mjs";
+import { accountEmail, contributionTask, loginPage, emailLinks } from "./account-email.mjs";
+import { googleClient } from "./researcher-login.mjs";
 import { passkeys } from "./passkeys.mjs";
 import { agentPage, checkAgentRoute } from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
@@ -153,9 +154,12 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (env, task = "") =>
-  heading("Sign in to Atlas") + "<p>" + link("/account/passkeys"+(task?"?"+task:""),"Sign in with your passkey") + "</p>" +
-  "<p>New to Atlas? " + link("/account/email"+(task?"?"+task:""),"Create an account with your email address") + ". Atlas emails you a link, and your device then creates a passkey for signing in.</p>";
+const login = (env, task = "") => {
+  const suffix=task?"?"+task:"";
+  return heading("Sign in to Atlas")+
+    (emailLinks(env)?'<p><a class="button" href="'+esc("/account/email"+suffix)+'">'+ (googleClient(env)?"Continue with Google or email":"Continue with email")+'</a></p><p>Use a one-time link or your password. New here? The link lets you create an account.</p>':"")+
+    "<p>"+link("/account/passkeys"+suffix,"Sign in with a passkey")+"</p>";
+};
 const archivePath =
   /^(certificates\/sha256\/[a-f0-9]{64}\.json|channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
 async function archive(req, env, key) {
@@ -536,7 +540,7 @@ async function site(req, env, ctx) {
       link("/api/v1/imports/formalpedia","Formalpedia export and index status (JSON)")+"</p>");
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant, signs in on Atlas and checks the permissions before connecting. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/missions" || p === "/api/v1/missions") {
     const params = new URLSearchParams(sp);
@@ -882,7 +886,11 @@ async function site(req, env, ctx) {
         link("/account/github/challenge.txt","Download the challenge")+pre("ssh-keygen -Y sign -n atlas-github-account-v1 -f ~/.ssh/id_ed25519 atlas-github-challenge.txt")+
         form("finish-github-link",'<label>Paste the contents of atlas-github-challenge.txt.sig<textarea name="signature" required></textarea></label>',"Verify GitHub account") : "")+start),200,headers);
   }
-  if (p === "/account") return submissionsPage(await account(req,env),env,sp.get("after"),login(env));
+  if (p === "/account") {
+    const signed=await account(req,env);
+    if(!signed && emailLinks(env) && u.origin===env.NATIVE_ORIGIN)return loginPage(req,env);
+    return submissionsPage(signed,env,sp.get("after"),login(env));
+  }
   if (p === "/account/agents") return agentPage(env,await account(req,env));
   if (p === "/contribute") {
     const a = await account(req, env);
@@ -1439,8 +1447,8 @@ async function site(req, env, ctx) {
     '<li><strong>Claude</strong> — In Settings → Connectors, choose Add custom connector.</li>' +
     '<li><strong>Codex</strong> — In MCP settings, add a remote server using Streamable HTTP. Use OAuth sign-in if offered.</li></ul>' +
     '<p>Use <code>https://atlas.xeroth.ai/mcp</code> for the server address. If the option is missing or sign-in fails, use Copy task. Never enter a personal key to bypass a restriction.</p></details>' +
-    '<ol><li>' + link("/account/email", "Create an account with email and a passkey") + ' if you need one. Start the connection in your assistant.</li>' +
-    '<li>Check the app, return address and public name on Atlas. Only approve with your passkey if you started this request.</li>' +
+    '<ol><li>' + link("/account/email", "Sign in or create your account") + ' when your assistant opens Atlas. You can use an email link or a password.</li>' +
+    '<li>Check the app, return address and public name on Atlas. Choose Connect assistant only if you started this request.</li>' +
     '<li>Ask “Which Atlas account is connected?” Check the name before asking the assistant to <strong>start</strong> a task.</li></ol>' +
     '<h2>Control what your assistant can do</h2><p>Either permission allows action without another confirmation.</p>' +
     '<ul><li><strong>Submission access</strong> lets the assistant read submissions and attachments, submit across missions and revise your work.</li>' +
