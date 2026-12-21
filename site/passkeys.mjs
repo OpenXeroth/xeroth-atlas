@@ -1,7 +1,7 @@
 import {recoveryGuard,recoverySession} from "./researcher-recovery.mjs";
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server";
 import {all,first,insist,sha,sql,words} from "./record.mjs";
-import {emailEnrolment,createEmailAccount} from "./account-email.mjs";
+import {emailLinks,emailEnrolment,createEmailAccount} from "./account-email.mjs";
 import {esc,heading,link,page} from "./views.mjs";
 
 const tables=[
@@ -103,10 +103,15 @@ export async function passkeys(req,env,a){
     return page("Atlas passkeys",heading("Atlas passkeys")+
       (a?(a.recovery?"<p>Recovery verified. Add a replacement passkey for "+esc(a.credit)+", then sign in.</p>":a.enrolment?"<p>Email verified. Add a passkey for "+esc(a.credit)+", then use it to sign in.</p>":"<p>Signed in as "+esc(a.credit)+".</p>")+
         '<label>Device name<input id="device" maxlength=100 value="My passkey"></label><button data-op="enroll">Add a passkey</button>'+
-        rows.map(r=>"<p>"+esc(r.label)+(rows.length>1?' <button data-revoke="'+esc(r.id)+'">Remove sign-in passkey</button>':' · only sign-in passkey')+'</p>' ).join(""):"<p>Use a passkey already registered to your Atlas account.</p>")+
+        rows.map(r=>"<p>"+esc(r.label)+(rows.length>1?' <button data-revoke="'+esc(r.id)+'">Remove sign-in passkey</button>':' · only sign-in passkey')+'</p>' ).join(""):"<p>Use a passkey already registered to your Atlas account. Choose your saved Atlas passkey and confirm with your fingerprint, face or device PIN.</p>")+
       '<button data-op="signin">Sign in with a passkey</button>'+(a?'<button data-op="signout">Sign out</button>':'')+
-      '<p id="status" role="status"></p>'+link("/account/agents","Manage research agent keys")+' · '+link("/contribute","Contribution desk")+'<script type="module" src="/passkey-ui.mjs"></script>',200,
-      {"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'"});}
+      '<p id="status" role="status"></p>'+
+      (!a ? '<details><summary>Can’t find your passkey?</summary>' +
+        '<p>Check your password manager for atlas.xeroth.ai. If you saved the passkey on your phone, choose the option to use another device and scan the QR code with that phone.</p>' +
+        (emailLinks(env) ? '<p>If you never finished signing up, ' + link("/account/email","start email setup again") +
+          '. Open the new link in the same browser. Email verification alone cannot replace an existing passkey.</p>' : '') +
+        '</details>' : '<p>'+link("/account/agents","Manage research agent keys")+' · '+link("/contribute","Contribution desk")+'</p>')+'<script type="module" src="/passkey-ui.mjs"></script>',200,
+      {"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});}
   insist(req.method==="POST" && req.headers.get("origin")===origin && req.headers.get("content-type")?.split(";")[0]==="application/json","Passkey requests require this Atlas origin",403);
   if(env.INTAKE_LIMIT){const ok=await env.INTAKE_LIMIT.limit({key:"passkey:"+ (req.headers.get("cf-connecting-ip")||"local")});insist(ok.success,"Too many passkey requests",429);}
   const chunks=[];let size=0;for await(const part of req.body||[]){size+=part.byteLength;insist(size<=30000,"Passkey response too large",413);chunks.push(part);}

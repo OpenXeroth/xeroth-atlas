@@ -807,7 +807,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     '<details id="task-text" open><summary>Task to share</summary><textarea id="research-brief" readonly rows="9" aria-label="Task to share with your assistant">' + esc(brief) + '</textarea></details>' +
     '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a> · <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT in a new tab</a></p><h2>When you have a result</h2><p>Check the sources and calculations before you enter your finding. Describe how the assistant helped. Atlas shows you a preview before you submit.</p>' +
     link(submission,"Review and submit my work")+"" + '<script type="module" src="/copy-task.mjs"></script>',200,
-    {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
+    {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
 
 function reportList(title, items) {

@@ -217,12 +217,18 @@ export async function homePage(env) {
   const latest = errors.filter(machineChecked)
     .sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || ""))).slice(0, 4);
   return page("Atlas checks published science",
-    "<section class=hero><h1>Atlas checks published science, one claim at a time.</h1>" +
-    "<p class=lead>Explore claims from published papers. Compare the wording with a proof, calculation or measurement. If a step is missing, follow an open question or investigate it with your assistant.</p>" +
+    '<section class=hero><div><div class=eyebrow>Xeroth Atlas</div>' +
+    '<h1>Check the science, <em>one claim at a time.</em></h1>' +
+    '<p class=lead>Trace a claim back to the paper. Compare it with a proof, calculation or measurement. Investigate what remains open, on your own or with an AI assistant.</p>' +
+    '<div class=actions><a class=button href=/papers>Explore papers <span aria-hidden=true>→</span></a>' +
+    '<a class="button secondary" href=/missions>Find a mission <span aria-hidden=true>→</span></a></div></div>' +
+    '<a class=scene href="/papers/1904.10695?record=claims%2Fc003"><span class=scene-label>Optics · Claim 003</span>' +
+    '<img src=/optics.svg width=500 height=345 alt="">' +
+    '<span class=scene-note>Check an imaging claim <span aria-hidden=true>→</span></span></a></section><div class=strip>' +
     "<p class=tally>So far Atlas has read " + link("/papers", plural(groups.length, "paper")) + ", recorded " + plural(claims, "claim") +
       (feed.checked_at ? " and linked " + plural(proved, "formal target") + " marked proved in the " + link("/proof-returns","historical register") + "." : ". Proof counts are temporarily unavailable.") +
       "</p>" + (all ? "<p>" + link("/findings", plural(errors.length, "reported concern")) + " · " +
-        link("/findings?checked=machine",errors.filter(machineChecked).length.toLocaleString("en-GB")+" with recorded machine checks") + "</p>" : unavailable) + "</section>" +
+        link("/findings?checked=machine",errors.filter(machineChecked).length.toLocaleString("en-GB")+" with recorded machine checks") + "</p>" : unavailable) + "</div>" +
     (latest.length ? "<section><h2>Reported concerns with machine checks</h2>" + latest.map((f) => findingCard(f, true)).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
     "<section><h2>Open missions</h2>" +
     (missions === null ? "<p>Open missions are temporarily unavailable. Please try again shortly.</p>" :

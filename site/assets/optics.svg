@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 345" fill="none">
+  <title>Light passing through a scattering layer</title>
+  <defs>
+    <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="0.85" fill="#91a789"/>
+    </pattern>
+    <radialGradient id="halo">
+      <stop stop-color="#fffef2"/><stop offset="1" stop-color="#ecf2cb" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass">
+      <stop stop-color="#e6eddf"/><stop offset="1" stop-color="#91ab95"/>
+    </linearGradient>
+    <path id="front" d="M-10 69Q30 172-10 275" stroke="#51755c" stroke-width="1.35"/>
+    <g id="speck">
+      <circle r="3"/><circle cx="10" cy="21" r="5"/><circle cx="-5" cy="34" r="2"/>
+      <circle cx="-2" cy="13" r="1.5"/><circle cx="13" cy="2" r="1.5"/>
+    </g>
+  </defs>
+  <circle cx="250" cy="172" r="159" fill="url(#grid)" opacity=".68"/>
+  <g stroke="#829a80">
+    <circle cx="250" cy="172" r="148" stroke-dasharray="1 5"/>
+    <circle cx="250" cy="172" r="128" opacity=".55"/>
+    <path d="M0 172H500M250 24V320" stroke-dasharray="4 5"/>
+  </g>
+  <circle cx="381" cy="172" r="120" fill="url(#halo)"/>
+  <path fill="#aec8a7" opacity=".56" d="M0 97L165 97 242 65 381 172 514 73V271L381 172 242 279 165 247H0Z"/>
+  <g opacity=".8">
+    <use href="#front" x="14"/><use href="#front" x="37"/><use href="#front" x="60"/>
+    <use href="#front" x="83"/><use href="#front" x="106"/><use href="#front" x="129"/>
+  </g>
+  <g stroke="#365f47" stroke-width="1.1">
+    <path d="M0 97H165L235 126 381 172 505 211M0 122H165L235 225 381 172 505 127"/>
+    <path d="M0 147H165L235 65 381 172 505 263M0 197H165L235 279 381 172 505 81"/>
+    <path d="M0 222H165L235 94 381 172 505 238M0 247H165L235 250 381 172 505 106"/>
+    <path d="M0 172H165L235 188 381 172 505 158"/>
+    <ellipse cx="165" cy="172" rx="15" ry="107" fill="url(#glass)" fill-opacity=".75"/>
+    <path d="M220 59L253 41V285L220 303Z" fill="#b0c4a8" fill-opacity=".79"/>
+    <path d="M253 41L260 46V290L253 285Z" fill="#86a288"/>
+    <path d="M220 303L227 308L260 290L253 285Z" fill="#739179"/>
+  </g>
+  <g fill="#365f47">
+    <use href="#speck" x="231" y="63"/><use href="#speck" x="231" y="102"/>
+    <use href="#speck" x="231" y="141"/><use href="#speck" x="231" y="180"/>
+    <use href="#speck" x="231" y="219"/><use href="#speck" x="231" y="258"/>
+  </g>
+  <g stroke="#365f47">
+    <circle cx="381" cy="172" r="49" stroke-dasharray="2 4"/>
+    <circle cx="381" cy="172" r="37"/>
+    <path d="M381 111V233M320 172H442"/>
+    <circle cx="381" cy="172" r="7" fill="#fffdf0" stroke-width="2"/>
+  </g>
+</svg>

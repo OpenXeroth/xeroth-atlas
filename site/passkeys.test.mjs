@@ -170,3 +170,20 @@ test("a new tab resumes only the public task paired with its verified email link
   assert.deepEqual(await verify(last.code,last.cookie.replace("m1","m2")),{enrol:true});
   db.close();
 });
+
+test("passkey help only offers email setup when registration is open",async()=>{
+  const {passkeys}=await import("./passkeys.mjs");
+  const db=new DatabaseSync(":memory:");
+  const origin="https://atlas.example";
+  const env={...envFor(db),NATIVE_ORIGIN:origin,ATLAS_EMAIL_ENROLMENT:"open",CERTIFICATE_EMAIL_FROM:"test@example.invalid",CLAIM_EMAIL:{}};
+  for (const preview of [false,true]) {
+    const r=await passkeys(new Request(origin+"/account/passkeys"),{...env,PREVIEW_KEY:preview?"test":undefined});
+    const page=await r.text();
+    assert.match(page,/Sign in with a passkey/);
+    assert.match(page,/another device/);
+    assert.equal(page.includes('href="/account/email"'),!preview);
+    assert.match(r.headers.get("content-security-policy"),/img-src 'self'/);
+    assert.match(r.headers.get("cache-control"),/no-store/);
+  }
+  db.close();
+});

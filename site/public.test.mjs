@@ -67,6 +67,9 @@ test("home retains paper evidence and reports unavailable missions when the writ
   const home = await (await homePage(e)).text();
   assert.equal(errors.mock.callCount(), 1);
   assert.match(home, /Open missions are temporarily unavailable/);
+  assert.ok(home.includes("href=https://open.xeroth.ai/") && home.includes("src=/xeroth-green.png"));
+  assert.ok(home.includes('href="/papers/1904.10695?record=claims%2Fc003"'));
+  assert.doesNotMatch(home, /fonts\.(googleapis|gstatic)\.com/);
   assert.doesNotMatch(home, /0 research missions/);
   assert.match(home, /read <a href="\/papers">1 paper<\/a>, recorded 2 claims and linked 1 formal target marked proved/);
 });
