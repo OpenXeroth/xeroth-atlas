@@ -195,6 +195,15 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
+  if (p === "/api/v1/software") {
+    if (req.method !== "GET" && req.method !== "HEAD")
+      return json({error:"Use GET or HEAD"},405,{allow:"GET, HEAD"});
+    // Only the public source revision. A publication has its own software pin.
+    const commit = env.SOFTWARE_COMMIT;
+    const known = typeof commit === "string" && /^[a-f0-9]{40}$/.test(commit);
+    const response = json({software_commit:known ? commit : null},known ? 200 : 503);
+    return req.method === "HEAD" ? new Response(null,response) : response;
+  }
   // Pages from before the public site was rebuilt send readers to the page that now does their job.
   const moved = { "/explore": "/papers", "/proofs": "/papers", "/library": "/papers", "/changes": "/papers",
     "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions" };
@@ -527,7 +536,7 @@ async function site(req, env, ctx) {
       link("/api/v1/imports/formalpedia","Formalpedia export and index status (JSON)")+"</p>");
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. A referee reviews every submission before it is published.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nTo contribute, the researcher creates an account at /account/email, adds the connector https://atlas.xeroth.ai/mcp to their assistant and signs in with their passkey when asked. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/missions" || p === "/api/v1/missions") {
     const params = new URLSearchParams(sp);
@@ -729,6 +738,8 @@ async function site(req, env, ctx) {
         try {
           if(await sourceAvailable(env,data.record.id)) {
             data.source_files=sourcePath(data.record.id);
+          } else {
+            data.source_files_status="absent from licensed export";
           }
         } catch (err) {
           if (err.status!==503) throw err;

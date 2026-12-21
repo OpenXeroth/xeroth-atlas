@@ -90,3 +90,22 @@ test("current catalogue matches both original identifiers and retains an absent 
   assert.deepEqual(missing,{snapshot,matched:false});
   assert.equal((await catalogueReturn(env,gen,{...row,environment:"0".repeat(40)})).matched,false);
 });
+
+test("historical decisions keep their credit when originals are absent or temporarily inaccessible", async () => {
+  const {proofPage} = await import("./proof-returns.mjs");
+  const record = {...row, submissions:[{id:"s1", status:"ACCEPTED", author:"Ada"}]};
+  const render = (fields) => proofPage({record,checked_at:row.changed_at,...fields},new URLSearchParams()).text();
+  const absent = await render({source_files_status:"absent from licensed export"});
+  const unknown = await render({source_files_status:"archive unavailable"});
+  const present = await render({source_files:"/files"});
+  for (const page of [absent, unknown, present]) {
+    assert.match(page,/Ada · ACCEPTED/);
+    assert.match(page,/does not show a fresh Lean replay/);
+    assert.match(page,/proof-submissions\/s1/);
+  }
+  assert.match(absent,/licensed export omits this target/);
+  assert.match(unknown,/could not check the archive/);
+  assert.doesNotMatch(unknown,/omits this target/);
+  for (const page of [absent, unknown]) assert.doesNotMatch(page,/original\.lean/);
+  assert.match(present,/files\/submissions\/s1\/original\.lean/);
+});

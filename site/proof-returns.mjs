@@ -171,7 +171,7 @@ export function proofPage(data, params) {
   const stamp = data.checked_at ? "<p class=dim>Register checked " + esc(data.checked_at) + "</p>" :
     "<p>Register unavailable. Please try again later.</p>";
   const api = "/api/v1/proof-returns" + (r ? "/" + url(r.id) : params.size ? "?" + params : "");
-  const scope = "<p>A formal result applies to the exact statement and assumptions in its Lean environment. Compare these with the paper before citing it.</p>";
+  const scope = "<p>The register preserves historical decisions. A “Proved” entry alone does not show a fresh Lean replay. Compare the formal statement and assumptions with the paper before citing it.</p>";
   if (!r) {
     const next = new URLSearchParams(params);
     next.set("after", String(data.next));
@@ -191,7 +191,10 @@ export function proofPage(data, params) {
     "</h1><p><strong>" + esc(r.status) + "</strong> · <code>" + esc(r.theorem) + "</code></p>" + scope +
     "<p>Lean environment <code>" + esc(r.environment) + "</code></p>" + stamp +
     (data.source_files ? "<p>" + link(data.source_files+"/statement.lean","Read the formal statement") + " · " +
-      link(data.source_files,"Source files and hashes (JSON)") + "</p>" : "<p>Source files unavailable for this target.</p>") +
+      link(data.source_files,"Source files and hashes (JSON)") + "</p>" :
+      data.source_files_status === "absent from licensed export"
+        ? "<p>The licensed export omits this target. Atlas preserves the decision and attribution, but you cannot replay the original proof from this archive.</p>"
+        : "<p>Source files unavailable for this target. Atlas could not check the archive.</p>") +
     (r.papers?.length ? "<h2>Compare with the paper</h2><ul>" + r.papers.map(p=>{
       const path="/papers/"+url(p.paper.replace(/v[0-9]+$/,""));
       return "<li>"+link(path,p.paper)+(p.claims || []).map(c=>" · "+link(path+"?record="+url("claims/"+c),c)).join("")+"</li>";

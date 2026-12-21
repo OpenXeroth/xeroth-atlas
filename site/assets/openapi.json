@@ -10,6 +10,30 @@
     }
   ],
   "paths": {
+    "/api/v1/software": {
+      "get": {
+        "summary": "Public source revision reported by the responding Atlas service",
+        "description": "The revision is specific to this response. A scientific publication records the software that produced it separately.",
+        "responses": {
+          "200": {
+            "description": "Atlas source commit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["software_commit"],
+                  "properties": {
+                    "software_commit": {"type": "string", "pattern": "^[a-f0-9]{40}$"}
+                  }
+                }
+              }
+            }
+          },
+          "503": {"description": "Source revision unavailable. The software_commit field is null."}
+        }
+      }
+    },
     "/api/v1/records": {
       "get": {
         "parameters": [

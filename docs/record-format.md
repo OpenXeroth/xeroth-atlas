@@ -8,6 +8,8 @@ The public view joins the immutable record to its dated upstream observations, r
 
 A release names its parent publication, expected base revisions, exact envelope hashes and download-chunk hashes. Restore walks the parent chain to reconstruct heads, relations, aliases, decisions and observations. Each artifact declares its purpose, licence, byte length and SHA-256. The Formalpedia export file includes a provenance header. Its byte digest differs from the accepted solution digest when that header is present.
 
+To reproduce a website issue, include the `software_commit` returned by [the running service](https://atlas.xeroth.ai/api/v1/software). It identifies the public source revision reported for that request. HTTP 503 with a null value means the revision is unknown. To reproduce a scientific publication, use the software revision in its archived release and the exact record revisions it cites. The live site may have changed since publication.
+
 Dataset references may name an external archive, version, checksum, access conditions, subset and scientific use. Raw observations, training inputs, weights and numerical collections stay in their external archives.
 
 The single-assessment desk and editor question decisions publish `editorially_reviewed`. A self-assessment publishes `self_reviewed`. Historical releases retain the review status originally declared, including `scientifically_reviewed`. The archived decision identifies the basis available at the time.
