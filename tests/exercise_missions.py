@@ -180,6 +180,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     assert b'href="/work"' not in board and b"/collections?kind=gap" not in board
     guide = request("/assistants", raw=True)
     assert b"Copy task" in guide and b"Revoke an assistant key" in guide
+    assert all(term in guide for term in (b"ChatGPT", b"Claude", b"Codex", b"Leave both optional permissions off", b"Copy task"))
     overview = request("/missions/" + quote(mission_id, safe=""), raw=True)
     assert overview.index(b"/assistant?milestone=m1") < overview.index(b"What is already known")
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)

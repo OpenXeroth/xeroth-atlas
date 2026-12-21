@@ -232,7 +232,9 @@ The deployment-private `REVIEW_PAIR_POLICY` sets the version, minimum reciprocal
 
 ## Deploying Atlas
 
-Deploy with `cd site && npm ci && npm test && npx wrangler deploy --config <installation config>`, with `SOFTWARE_COMMIT` set to the merged commit.
+The tracked configuration is for local use. For an existing installation, compare the active version, bindings, asset settings and migration tag with the proposed release. Build the reviewed revision with the locked Wrangler client, set `SOFTWARE_COMMIT` to the merged commit and upload an inactive version. Confirm resource identities and secret inheritance before assigning traffic. Keep the compatible previous version available for rollback. A code rollback does not rewind stored data.
+
+A SQLite writer can optionally enable a dedicated integrity reader. Set `INTEGRITY_GOOGLE_SUB` to a separate service account’s numeric subject. It needs no storage access. Send a short-lived Google ID token for the exact audience `NATIVE_ORIGIN/internal/integrity` as bearer authorization on GET to that address. Without this binding access is closed. The reader checks foreign keys, publication hashes, parent links and archive order. It returns publication and archive pins and a single digest of application schema and ordered rows. Compare privately during a quiet interval. Concurrent changes can alter the digest even when the publication is unchanged. A mismatch calls for investigation. This full scan excludes external objects and does not establish backup freshness or prove that a restore works.
 
 The GitHub reader supports the Worker secret `GITHUB_PUBLIC_CLIENT`, containing the organisation-owned OAuth application's client ID and secret separated by a colon. Atlas uses HTTP Basic authentication only on GET requests to GitHub’s public API. The app can read public data without asking for repository or user grants. Keep this credential in the deployment secret stores. [GitHub public-data authentication and limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-oauth-apps)
 
