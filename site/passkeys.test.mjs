@@ -130,3 +130,32 @@ test("account delivery logs exclude sign-in links, addresses and provider echoes
     assert.ok(!log.includes(token));
   }
 });
+
+test("a new tab resumes only the public task paired with its verified email link",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,key_hash)");
+  const origin="https://atlas.example",email="pilot@example.invalid",messages=[];
+  const env={...envFor(db),NATIVE_ORIGIN:origin,ATLAS_EMAIL_ENROLMENT:"open",CERTIFICATE_EMAIL_FROM:"atlas@example.invalid",
+    CLAIM_EMAIL:{async send(m){messages.push(m);return {messageId:"local"};}}};
+  const post=(op,body,cookie="")=>accountEmail(new Request(origin+"/account/email/"+op,{method:"POST",
+    headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify({email,...body})}),env);
+  const record="urn:xeroth-atlas:question:12ad386b-88eb-847f-a527-f4807decdac5",revision="a".repeat(64);
+  const task=new URLSearchParams({record,revision,milestone:"m1"}).toString();
+  const send=async()=>{
+    const r=await post("send",{task:task+"&next=https://example.invalid&revise=private"});
+    const message=messages.at(-1).text;
+    assert.ok(!message.includes(revision) && !message.includes("milestone"));
+    const cookie=r.headers.get("set-cookie");
+    assert.match(cookie,/Path=\/account\/email\/verify; Max-Age=1800; Secure; HttpOnly; SameSite=Strict/);
+    const code=/oobCode=([a-f0-9]{64})/.exec(message)[1];
+    assert.ok(!cookie.includes(code) && !cookie.includes(email));
+    return {cookie:cookie.split(";")[0],code};
+  };
+  const first=await send(),second=await send();
+  const verify=async(code,cookie)=>(await post("verify",{code,credit:"Pilot"},cookie)).json();
+  assert.deepEqual(await verify(first.code,second.cookie),{enrol:true});
+  assert.deepEqual(await verify(second.code,second.cookie),{enrol:true,task});
+  const last=await send();
+  assert.deepEqual(await verify(last.code,last.cookie.replace("m1","m2")),{enrol:true});
+  db.close();
+});

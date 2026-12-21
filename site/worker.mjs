@@ -79,7 +79,7 @@ import { catalogueReturn } from "./current-formal-index.mjs";
 import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
-import { accountEmail } from "./account-email.mjs";
+import { accountEmail, contributionTask } from "./account-email.mjs";
 import { passkeys } from "./passkeys.mjs";
 import { agentPage, checkAgentRoute } from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
@@ -153,9 +153,9 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (env, _record = "", passkeyUrl = "/account/passkeys") =>
-  heading("Sign in to Atlas") + "<p>" + link(passkeyUrl,"Sign in with your passkey") + "</p>" +
-  "<p>New to Atlas? " + link("/account/email","Create an account with your email address") + ". Atlas emails you a link, and your device then creates a passkey for signing in.</p>";
+const login = (env, task = "") =>
+  heading("Sign in to Atlas") + "<p>" + link("/account/passkeys"+(task?"?"+task:""),"Sign in with your passkey") + "</p>" +
+  "<p>New to Atlas? " + link("/account/email"+(task?"?"+task:""),"Create an account with your email address") + ". Atlas emails you a link, and your device then creates a passkey for signing in.</p>";
 const archivePath =
   /^(certificates\/sha256\/[a-f0-9]{64}\.json|channels\/stable\.json|releases\/[a-f0-9]{64}\/(?:manifest\.json|records-00000\.jsonl\.gz)|objects\/sha256\/[a-f0-9]{2}\/[a-f0-9]{64}|records\/urn(?:%3A|:)xeroth-atlas(?:%3A|:)[a-z_]+(?:%3A|:)[a-f0-9-]{36}\/[a-f0-9]{64}\.json|imports\/formalpedia\/[a-f0-9]{40}\/(?:manifest\.json|catalogue\.sqlite\.gz))$/i;
 async function archive(req, env, key) {
@@ -879,7 +879,7 @@ async function site(req, env, ctx) {
     if (!a)
       return page(
         "Contribute",
-        login(env,sp.get("record") || "", "/account/passkeys?"+new URLSearchParams(sp)),
+        login(env,contributionTask(sp)),
       );
     const edit = sp.get("revise")
       ? await first(
