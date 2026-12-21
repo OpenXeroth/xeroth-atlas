@@ -125,7 +125,11 @@ const message = {
 };
 async function integrity() {
   const namespace = await mf.getDurableObjectNamespace("NATIVE_WRITER");
-  return namespace.get(namespace.idFromName("atlas-native-science")).integrity();
+  // Miniflare invalidates RPC stubs when the bundle changes. Retain only scalar values.
+  const {publication, archived, sha256} = await namespace.get(namespace.idFromName("atlas-native-science")).integrity();
+  assert.match(sha256, /^[a-f0-9]{64}$/);
+  const pin = row => row && {seq: row.seq, id: row.id};
+  return {publication: pin(publication), archived: pin(archived), sha256};
 }
 class AssetMismatch extends Error {}
 async function smoke(build, expected) {
