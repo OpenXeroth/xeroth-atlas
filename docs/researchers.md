@@ -16,7 +16,7 @@ The [historical proof record](https://atlas.xeroth.ai/api/v1/proof-returns/8e898
 
 Choose **View claim and sources**, then **Link to this exact record**. Save the resulting address. It identifies the collection you read, even if a later reading changes the claim. **Record data** opens the fields and source revision for that collection. Follow the paper link to compare the location, premises and scope with the original text.
 
-The historical proof register is maintained separately. Open a linked formal target to see its assumptions, environment, credited submissions and original proof. Different formal targets can have different outcomes. A calculation, a formal proof and a measurement each answer a different question.
+The historical proof register is maintained separately. Open a linked formal target to see the recorded decision, environment and credited submissions. Where the licensed export includes the target, compare the statement with the original proof and check its SHA-256 against the linked submission record. Two accepted submissions have no original in this export. The historical decision alone does not establish a fresh Lean replay. Different formal targets can have different outcomes. A calculation, a formal proof and a measurement each answer a different question.
 
 ## Try a task with any chat assistant
 

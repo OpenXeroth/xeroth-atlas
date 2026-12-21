@@ -919,6 +919,10 @@ test("public historical links preserve target, contributor, source scope and cla
   const page=await get("/proof-returns/"+id);
   for(const text of [row.theorem,row.environment,"submission-"+submission,"Alice &lt;B&gt;","claims%2Fc003","Source files unavailable"])assert.ok(page.includes(text),text);
   assert.equal(JSON.parse(await get("/api/v1/proof-returns/"+id)).record.id,id);
+  assert.match(page,/does not show a fresh Lean replay/);
+  const instructions=await get("/llms.txt");
+  assert.match(instructions,/check the review decision/i);
+  assert.doesNotMatch(instructions,/referee reviews every submission/i);
   assert.match(await get("/checks/lean"),/Kernel replay receipts/);
   assert.match(await get("/downloads"),/channels\/stable.json/);
 });
