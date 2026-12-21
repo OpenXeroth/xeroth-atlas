@@ -59,11 +59,13 @@ export async function accountEmail(req,env){
   if(req.method==="GET" && pathname==="/account/email")return loginPage(req,env);
   if(req.method==="GET" && pathname==="/account/email/google" && googleClient(env)){
     // Never run the Google library on a page containing a password, email link or consent request.
-    return page("Continue with Google",heading("Continue with Google")+
+    // Google validates the embedding origin. Share no path or query. Allow only
+    // the widget's two inline styles on this isolated page, never inline scripts.
+    return page("Continue with Google",heading("Choose your Google account")+
       '<div id="google-button"></div><p role="status" id="status">Loading Google…</p>'+
       link("/account/email","Use email instead")+'<script src="/google-login.mjs" type="module"></script>',200,
-      {...headers,"cross-origin-opener-policy":"same-origin-allow-popups",
-        "content-security-policy":"default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+      {...headers,"referrer-policy":"strict-origin","cross-origin-opener-policy":"same-origin-allow-popups",
+        "content-security-policy":"default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style 'sha256-88QphsXJQwxKP9xXR175ZSMzpaq6Swzj9u3QQ+G2Wig='; style-src-attr 'unsafe-hashes' 'sha256-qhuPdMIyitsie5l+rVqi1rLMM5kKX8GH2i6ece7IvkY='; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
   }
   insist(req.method==="POST" && req.headers.get("origin")===origin && req.headers.get("content-type")?.split(";")[0]==="application/json","Use this Atlas origin",403);
   const chunks=[];let length=0;for await(const part of req.body||[]){length+=part.length;insist(length<=12288,"Email request too large",413);chunks.push(part);}

@@ -94,3 +94,27 @@ test("Google checks the signature, intended client, time, nonce and control of t
     await assert.rejects(verify(change),{status:403});
   await assert.rejects(verify({},(await generateKeyPair("RS256")).publicKey),{status:403});
 });
+
+test("only the isolated Google button page shares the site origin with Google",async()=>{
+  const {env,post}=fixture();
+  const page=path=>accountEmail(new Request(origin+path),env);
+  const route="/account/email/google";
+  await assert.rejects(page(route),{status:403});
+  env.GOOGLE_WEB_CLIENT_ID=client;
+  const login=await page("/account/email");
+  assert.equal(login.headers.get("referrer-policy"),"no-referrer");
+  assert.doesNotMatch(login.headers.get("content-security-policy"),/google\.com/);
+  const start=await post("begin-google",{next:"/authorize?state=private"});
+  const data=await start.json();
+  assert.equal(data.client,client);
+  assert.match(data.nonce,/^[0-9a-f]{64}$/);
+  const widget=await page(route);
+  assert.equal(widget.headers.get("referrer-policy"),"strict-origin");
+  assert.equal(widget.headers.get("cross-origin-opener-policy"),"same-origin-allow-popups");
+  const policy=widget.headers.get("content-security-policy");
+  assert.match(policy,/script-src 'self' https:\/\/accounts\.google\.com\/gsi\/client;/);
+  assert.doesNotMatch(policy,/unsafe-inline|unsafe-eval/);
+  const html=await widget.text();
+  assert.match(html,/google-login\.mjs/);
+  assert.doesNotMatch(html,/password|state=private|oobCode|<form/);
+});
