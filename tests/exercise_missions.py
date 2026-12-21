@@ -175,6 +175,9 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
 
     home = request("/", raw=True)
     assert proposal["title"].encode() in home and b'href="/assistants"' in home
+    board = request("/missions", raw=True)
+    assert b'href="/missions?disposition=available"' in board and b'href="/assistants"' in board
+    assert b'href="/work"' not in board and b"/collections?kind=gap" not in board
     guide = request("/assistants", raw=True)
     assert b"Copy task" in guide and b"Revoke an assistant key" in guide
     overview = request("/missions/" + quote(mission_id, safe=""), raw=True)

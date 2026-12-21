@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
+import {missionList} from "./missions.mjs";
 import test from "node:test";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
 
 test("a dependent milestone consumes the archived acceptance for each exact prerequisite",async()=>{
   const db=new DatabaseSync(":memory:");
   db.exec("CREATE TABLE relations(id,revision,target,consumed,type,role); CREATE TABLE revisions(id,revision,kind,seq,body); CREATE TABLE publications(seq,archived)");
-  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args)})})}};
-  const mission={id:"study",revision:"v2",content:{mission:{milestones:[
+  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)})})})}};
+  const mission={id:"study",revision:"v2",content:{opportunity:{},mission:{milestones:[
     {id:"sample"},{id:"method"},{id:"result",depends_on:["sample","method"]}]}}};
+  db.prepare("INSERT INTO revisions VALUES('study','v2','question',0,?)").run(JSON.stringify(mission));
+  const completed = async () => (await missionList(env,[mission]))[0].milestones_with_evidence;
   let seq=0;
   function lodge(id,milestone,extra={}){
     const s=++seq, revision="rev-"+id;
@@ -24,11 +27,15 @@ test("a dependent milestone consumes the archived acceptance for each exact prer
   lodge("pending","sample",{archived:0});lodge("unrelated","sample",{reviewed:"other"});
   lodge("rejected","sample",{verdict:"reject"});
   await assert.rejects(milestoneDependencies(env,mission,"result"),{code:"prerequisite_unmet",field:"depends_on",limit:"sample"});
+  assert.equal(await completed(),0);
   lodge("observations","sample");
+  lodge("duplicate","sample");
+  assert.equal(await completed(),1);
   await assert.rejects(milestoneDependencies(env,mission,"result"),{code:"prerequisite_unmet",field:"depends_on",limit:"method"});
   lodge("protocol","method");
   assert.deepEqual(await milestoneDependencies(env,mission,"result"),[
     {milestone:"sample",id:"observations",revision:"rev-observations"},
     {milestone:"method",id:"protocol",revision:"rev-protocol"}]);
+  assert.equal(await completed(),2);
   db.close();
 });

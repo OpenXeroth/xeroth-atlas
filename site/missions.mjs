@@ -1,5 +1,5 @@
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
-import { milestoneCompletion } from "./milestone-dependencies.mjs";
+import { completionsSQL, milestoneCompletion } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
 import { missionProposalPack } from "./mission-proposal-pack.mjs";
 import { sourceFidelity } from "./worked-instance.mjs";
@@ -630,24 +630,23 @@ export function missionBrief(m) {
 }
 
 export async function missionList(env, results) {
-  const out = [];
-  for (const r of results) {
-    const row = await first(
-      env,
-      "SELECT body FROM revisions WHERE id=? AND revision=?",
-      r.id,
-      r.revision,
-    );
-    const q = JSON.parse(row.body);
-    const evidence = await all(
-      env,
-      `SELECT DISTINCT json_extract(v.body,'$.content.milestone.id') AS m FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision
-       WHERE e.target=? AND v.kind='investigation' AND json_extract(v.body,'$.content.gap') IS NULL AND json_extract(v.body,'$.content.milestone.id') IS NOT NULL
-       AND EXISTS(SELECT 1 FROM relations x JOIN revisions d ON d.id=x.id AND d.revision=x.revision WHERE x.target=v.id AND x.consumed=v.revision AND d.kind='review_decision' AND json_extract(d.body,'$.content.basis')<>'self')`,
-      q.id,
-    );
+  if (!results.length) return [];
+  // Resolve the whole page in two writer calls. Only the active crew count is needed here.
+  const hasCrew = await first(env, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_crew'");
+  const crewCount = hasCrew ? `(SELECT count(*) FROM mission_crew c JOIN desk_accounts a
+      ON a.id=c.account WHERE c.mission=q.id AND a.disabled=0)` : "0";
+  const rows = await all(env, `SELECT q.body, ${crewCount} AS members,
+      (SELECT json_group_array(DISTINCT milestone) FROM (${completionsSQL})
+       WHERE target=q.id AND consumed=q.revision) AS completed
+    FROM json_each(?) item JOIN revisions q ON q.id=json_extract(item.value,'$[0]')
+      AND q.revision=json_extract(item.value,'$[1]') AND q.kind='question'
+    ORDER BY item.key`, JSON.stringify(results.map(r => [r.id, r.revision])));
+  insist(rows.length === results.length, "Mission revision unavailable", 503);
+  return rows.map((row, i) => {
+    const r = results[i], q = JSON.parse(row.body);
+    const completed = new Set(JSON.parse(row.completed));
     const ms = milestonesOf(q);
-    out.push({
+    return {
       id: q.id,
       revision: q.revision,
       title: q.content.title,
@@ -656,14 +655,11 @@ export async function missionList(env, results) {
       opportunity_class: q.content.opportunity.opportunity_class,
       proposed_by: q.content.mission?.proposed_by?.name || null,
       milestones: ms.length,
-      milestones_with_evidence: ms.filter((m) =>
-        evidence.some((e) => e.m === m.id),
-      ).length,
-      crew: (await crew(env, q.id)).length,
+      milestones_with_evidence: ms.filter(m => completed.has(m.id)).length,
+      crew: row.members,
       url: "/missions/" + url(q.id),
-    });
-  }
-  return out;
+    };
+  });
 }
 
 const basisLabel = (b) =>
@@ -688,9 +684,9 @@ export function missionsPage(list, sp, next, signedIn) {
       " · " +
       link("/missions/how", "How missions are checked") +
       " · " +
-      link("/work", "Starter tasks") +
+      link("/missions?disposition=available", "Available missions") +
       " · " +
-      link("/collections?kind=gap", "Gaps recorded in papers") +
+      link("/assistants", "Try a task with an AI assistant") +
       "</p>" +
       '<form><label>Search missions<input name=q value="' +
       esc(sp.get("q") || "") +
@@ -743,7 +739,7 @@ export function missionsPage(list, sp, next, signedIn) {
             )
             .join("") +
           "</ul>"
-        : "<p>No missions match.</p>") +
+        : '<p>No missions match. <a href="/missions">Clear the filters</a> or try a shorter search.</p>') +
       (next ? link("/missions?" + next, "More missions") : ""),
   );
 }
