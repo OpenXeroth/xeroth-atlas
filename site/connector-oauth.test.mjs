@@ -828,6 +828,7 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
 test("connector permissions survive refresh and gate both discovery and direct calls",async()=>{
   for(const rights of [{},{submit:true},{review:true}]){
     const env=await setup(),client=await register_client(env);
+    seedMission(env.db);
     const {response}=await approve(env,client,rights);
     const code=new URL(response.headers.get("location")).searchParams.get("code");
     const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
@@ -839,6 +840,18 @@ test("connector permissions survive refresh and gate both discovery and direct c
       assert.equal(prompts.includes("review"),!!rights.review);
       const start=(await rpc("tools/call",{name:"start",arguments:{}})).result.content[0].text;
       if(!rights.submit)assert.match(start,/Leave submission to the researcher/);
+      const task=async(name,args)=>(await rpc("tools/call",{name,arguments:args})).result.content[0].text;
+      const next=await task("next_milestone",{});
+      assert.equal(next,await task("get_task",{record:missionId,revision:missionRevision,milestone:"m1"}));
+      assert.match(next,/pack_sha256: [a-f0-9]{64}/);
+      if(rights.submit) {
+        assert.match(next,/PIN FOR submit/);
+        assert.doesNotMatch(next,/DRAFT ONLY/);
+      } else {
+        assert.match(next,/^DRAFT ONLY/);
+        assert.match(next,/Leave submission to the researcher/);
+        assert.doesNotMatch(next,/PIN FOR submit|call to submit/);
+      }
       for(const name of ["submit","revise","my_work","get_submission","next_review","submit_review","review"]){
         const allowed=!!(name.includes("review")?rights.review:rights.submit);
         assert.equal(names.includes(name),allowed,name);
