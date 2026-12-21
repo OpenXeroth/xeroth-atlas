@@ -225,6 +225,17 @@ function statusLines(st = {}, support) {
     ["Match with the paper", MATCH[st.source_correspondence] || st.source_correspondence], ["Support", support]].filter(([, x]) => x);
   return "<dl>" + rows.map(([k, x]) => "<dt>" + k + "</dt><dd>" + esc(String(x).replaceAll("_", " ")) + "</dd>").join("") + "</dl>";
 }
+// The correction form needs the exact stored value for comparison. Its link
+// only needs the field and index, plus a readable label on the record page.
+function correctionLink(record, content, item) {
+  const {field, index, value} = item;
+  const collection = field === "author" && content.authors[index].role === "Source collection";
+  const label = collection && value === "Aether" ? "Source collection · Historical Atlas archive"
+    : item.label + " · " + (field === "locator" ? sourceLabel(value) : value);
+  const params = new URLSearchParams({task_type:"35", record:record.id, revision:record.revision,
+    metadata_field:field + "." + index});
+  return "<li>" + link("/contribute?" + params, label) + "</li>";
+}
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -502,7 +513,7 @@ export function showRecord(v) {
     (c.metadata_correction ? "<h2>Accepted metadata correction</h2>"+dl({field:c.metadata_correction.field,previous:c.metadata_correction.before,corrected:c.metadata_correction.value,evidence:c.metadata_correction.reason})+
       link("/records/"+url(c.metadata_correction.target.id)+"/revisions/"+c.metadata_correction.target.revision,"Open the corrected record") : "")+
     (v.metadata_corrections?.length ? "<h2>Reviewed changes to the displayed metadata</h2><ul>"+v.metadata_corrections.map(m=>"<li>"+esc(m.before)+" → "+esc(m.value)+" · "+link("/records/"+url(m.id)+"/revisions/"+m.revision,"Read the correction")+"</li>").join("")+"</ul>" : "")+
-    (v.recorded_publication ? "<details><summary>Correct metadata or attribution</summary><ul>"+metadataFields(c).map(m=>"<li>"+link("/contribute?"+new URLSearchParams({task_type:"35",record:r.id,revision:r.revision,metadata_field:m.field+"."+m.index}),m.label+" · "+m.value)+"</li>").join("")+"</ul></details>" : "")+
+    (v.recorded_publication ? "<details><summary>Correct metadata or attribution</summary><ul>"+metadataFields(c).map(m => correctionLink(r, c, m)).join("")+"</ul></details>" : "")+
     "<h2>Revision and reuse</h2>" +
     link(hist, r.revision) +
     "<p>" +

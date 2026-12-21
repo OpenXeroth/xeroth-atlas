@@ -22,3 +22,20 @@ test("archived provenance and program text remain available unchanged",()=>{
   assert.deepEqual(opportunityCopy(record.opportunity).known_results,["Atlas checked this.",code]);
   assert.equal(JSON.stringify(record),bytes);
 });
+
+test("published correction links label the archive and preserve exact field selectors and credit",async()=>{
+  const {showRecord}=await import("./views.mjs");
+  const record={id:"q",revision:"1".repeat(64),kind:"question",content:{
+    title:"Paper",body:"Details",authors:[{name:"Aether",role:"Source collection"},{name:"Aether Jones",role:"Researcher"}],
+    contributors:[],relations:[],artifacts:[],supersedes:[],
+    sources:[{url:"https://example.org/paper",locator:"aether2/records/1909.04681/claims/c023.txt"}]
+  }};
+  const before=JSON.stringify(record);
+  const html=showRecord({record,recorded_publication:12,observations:[]});
+  const menu=html.split("Correct metadata or attribution</summary>")[1].split("</details>")[0];
+  assert.match(menu,/metadata_field=author\.0">Source collection · Historical Atlas archive/);
+  assert.match(menu,/metadata_field=author\.1">Author name 2 · Aether Jones/);
+  assert.match(menu,/metadata_field=locator\.0">Source locator 1 · Paper 1909\.04681 · claims\/c023\.txt/);
+  assert.doesNotMatch(menu,/aether2\//);
+  assert.equal(JSON.stringify(record),before);
+});
