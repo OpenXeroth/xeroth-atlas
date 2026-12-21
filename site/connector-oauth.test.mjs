@@ -144,6 +144,38 @@ test("approval needs the researcher's own fresh passkey, then the token defaults
   assert.equal((await call(env,null,{method:"tools/list"})).status,401);
 });
 
+const endpoint = "https://atlas.xeroth.ai/api/v1/software";
+const publicRevision = "ab01234567".repeat(4);
+function readSoftware(commit, method = "GET") {
+  const req = new Request(endpoint + "?software_commit=" + "e".repeat(40), {method});
+  return worker.fetch(req, {SOFTWARE_COMMIT:commit, PREVIEW_KEY:"private fixture"});
+}
+
+test("only the current public revision is returned without storage or sign-in", async () => {
+  for (const commit of [publicRevision, "f".repeat(40)]) {
+    const result = await readSoftware(commit);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.equal(result.headers.get("set-cookie"), null);
+    assert.deepEqual(await result.json(), {software_commit:commit});
+  }
+  const head = await readSoftware(publicRevision, "HEAD");
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+  const declined = await readSoftware(publicRevision, "POST");
+  assert.equal(declined.status, 405);
+  assert.equal(declined.headers.get("allow"), "GET, HEAD");
+});
+
+test("an unavailable revision stays unknown and never reflects raw configuration", async () => {
+  for (const value of [undefined, "local-development", publicRevision+"x", [publicRevision], "9".repeat(39)]) {
+    const result = await readSoftware(value);
+    assert.equal(result.status, 503);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await result.json(), {software_commit:null});
+  }
+});
+
 test("the restricted preview is open to visitors, unlisted by search engines, and registers only invited researchers",async()=>{
   const env={PREVIEW_KEY:"preview-secret",CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"atlas@example",ATLAS_EMAIL_ENROLMENT:"open",NATIVE_ORIGIN:origin};
   assert.equal(emailLinks(env),false);assert.equal(emailLinks({CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"atlas@example",ATLAS_EMAIL_ENROLMENT:"open"}),true);

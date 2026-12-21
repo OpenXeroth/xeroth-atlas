@@ -195,6 +195,15 @@ async function site(req, env, ctx) {
     target.search = u.search;
     return Response.redirect(target.href, 308);
   }
+  if (p === "/api/v1/software") {
+    if (req.method !== "GET" && req.method !== "HEAD")
+      return json({error:"Use GET or HEAD"},405,{allow:"GET, HEAD"});
+    // Only the public source revision. A publication has its own software pin.
+    const commit = env.SOFTWARE_COMMIT;
+    const known = typeof commit === "string" && /^[a-f0-9]{40}$/.test(commit);
+    const response = json({software_commit:known ? commit : null},known ? 200 : 503);
+    return req.method === "HEAD" ? new Response(null,response) : response;
+  }
   // Pages from before the public site was rebuilt send readers to the page that now does their job.
   const moved = { "/explore": "/papers", "/proofs": "/papers", "/library": "/papers", "/changes": "/papers",
     "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions" };
