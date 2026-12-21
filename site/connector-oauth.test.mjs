@@ -932,3 +932,50 @@ test("a copied task reads one mission revision and includes the exact pack for e
   assert.equal((await get(route+"unknown")).status,404);
   env.db.close();
 });
+
+test("only the researcher can confirm a preview and read the matching private receipt", async () => {
+  const env = await setup(), files = new Map();
+  env.STAGING = {put: async (key, value) => { files.set(key, value); return {}; },
+    get: async key => files.has(key) ? new Response(files.get(key)) : null};
+  seedMission(env.db);
+  env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
+  const owner = await signedIn(env), other = await signedIn(env,0,"b");
+  const get = (path, cookie) => worker.fetch(new Request(origin + path, {headers:{cookie}}),env,ctx);
+  const post = (path, cookie, body) => worker.fetch(new Request(origin + "/actions/" + path, {
+    method:"POST", headers:{origin,cookie,accept:"application/json"},body,
+  }),env,ctx);
+  const form = new FormData();
+  const submission = work({record:missionId, revision:missionRevision, milestone:"m1"});
+  for(const [key,value] of Object.entries({...submission, save_preview:"yes", contact:"private@example.invalid",
+    attachment1_purpose:"explanation"})) form.set(key,value);
+  form.set("attachment1_text",new Blob(["Local review notes.\n"]),"note.md");
+  const response = await post("preview",owner,form);
+  assert.equal(response.status,200);
+  const {preview_url,saved_preview,preview} = await response.json();
+  const page = await get(preview_url, owner);
+  assert.equal(page.headers.get("cache-control"),"private,no-store");
+  const html = await page.text();
+  for(const item of ["Alice Researcher",missionRevision,submission.finding,"note.md",submission.locator])
+    assert.ok(html.includes(item),item);
+  assert.doesNotMatch(html,/private@example|name=attest[^>]*checked/);
+  assert.equal((await get(preview_url,other)).status,410);
+  const confirm = who => post("submit",who,new URLSearchParams({saved_preview,attest:"yes",finding:"overridden"}));
+  assert.equal((await confirm(other)).status,410);
+  assert.equal((await post("submit",owner,new URLSearchParams({saved_preview}))).status,422);
+  assert.equal(env.db.prepare("SELECT count(*) AS n FROM drafts").get().n,0);
+  const {id,receipt_url} = await (await confirm(owner)).json();
+  assert.ok(id);
+  assert.equal((await (await confirm(owner)).json()).id,id);
+  const rows = env.db.prepare("SELECT owner,nonce,proposal,contact FROM drafts").all();
+  assert.equal(rows.length,1);
+  const row=rows[0], proposal=JSON.parse(row.proposal);
+  assert.deepEqual([row.owner,row.nonce,proposal.credit,proposal.body],["a",preview,"Alice Researcher",submission.finding]);
+  assert.equal(row.contact,"private@example.invalid");
+  assert.ok(!row.proposal.includes(row.contact));
+  assert.equal((await get(receipt_url,other)).status,404);
+  const receipt = await get(receipt_url,owner);
+  assert.equal(receipt.status,200);
+  assert.equal(receipt.headers.get("cache-control"),"private,no-store");
+  assert.match(await receipt.text(),/received/);
+  env.db.close();
+});
