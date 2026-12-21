@@ -313,6 +313,7 @@ td {
 .example h2 {
   margin-top: 0;
 }
+label[hidden],
 [data-gap-field][hidden] {
   display: none;
 }
