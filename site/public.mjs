@@ -1,7 +1,7 @@
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
 // Every page is built from the records Atlas already keeps; nothing here is hand-written per paper.
 import { esc, link, mathText, page, url } from "./views.mjs";
-import { paperGroups, paperRows } from "./aether.mjs";
+import { paperGroups, paperRows, sourceView } from "./aether.mjs";
 import { proofFeed } from "./proof-returns.mjs";
 import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
@@ -97,6 +97,7 @@ function resultStatus(r, proof) {
   if (r.fields.withdrawal) return ["withdrawn", "Withdrawn"];
   const t = r.fields.type || r.kind;
   if (t === "proof") {
+    if (proof === "Mixed") return ["open", "Formal targets have different statuses"];
     if (proof === "Proved") return ["proved", "Formal target marked proved"];
     if (proof === "Disproved") return ["error", "Formal target marked disproved"];
     return ["open", "No conclusive proof status recorded"];
@@ -107,7 +108,7 @@ function resultStatus(r, proof) {
 }
 
 export async function paperPage(env, slug, sp = new URLSearchParams()) {
-  if (sp.has("record") || sp.get("view") === "files") return paperRecordPage(env, slug, sp);
+  if (sp.has("record") || sp.has("snapshot") || sp.get("view") === "files") return paperRecordPage(env, slug, sp);
   const d = await paperRows(env, slug);
   insist(d, "Atlas has not read this paper", 404);
   const { group: g, rows } = d;
@@ -116,7 +117,10 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   const proofs = new Map();
   for (const t of feed.rows)
     for (const p of t.papers || [])
-      if (base(p.paper) === base(g.paper_version || g.slug) && p.result) proofs.set(p.result, t.status);
+      if (p.paper === (g.paper_version || g.slug) && p.result) {
+        const prior = proofs.get(p.result);
+        proofs.set(p.result, prior && prior !== t.status ? "Mixed" : t.status);
+      }
   const byId = (a, b) => a.key.localeCompare(b.key, "en", { numeric: true });
   const claims = rows.filter((r) => r.kind === "claim").sort(byId);
   const results = rows.filter((r) => r.key.startsWith("results/")).sort(byId);
@@ -130,10 +134,11 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     const flagged = errors.filter((f) => f.claims.includes(id));
     const states = tests.map((r) => resultStatus(r, proofs.get(r.key.split("/")[1])));
     const lead = c.fields.withdrawal ? ["withdrawn", "Withdrawn by Atlas"] : flagged.length ? ["error", "Concern reported"] :
-      states.find((s) => s[0] === "proved") || states.find((s) => s[0] === "calc") || states[0] || ["none", "Not yet checked"];
+      new Set(states.map(s => s[1])).size > 1 ? ["open", "See the separate checks below"] :
+      states[0] || ["none", "Not yet checked"];
     return "<li class=claim data-status=" + lead[0] + " id=" + esc(id) + "><p class=claim-status>" + esc(lead[1]) +
       (c.fields.location ? " <span>" + esc(c.fields.location) + "</span>" : "") + "</p>" +
-      "<p class=claim-text>" + mathText(c.fields.statement || c.title) + "</p>" +
+      "<p class=claim-text>" + mathText(c.fields.statement || c.title) + "</p><p>" + link(record(c), "View claim and sources") + "</p>" +
       (c.fields.withdrawal ? "<p class=claim-note>" + esc(c.fields.withdrawal) + "</p>" : "") +
       flagged.map((f) => "<p class=claim-note>" + link("#" + f.id, "See the reported concern") + ": " + mathText(f.headline) + "</p>").join("") +
       (tests.length ? "<ul class=claim-tests>" + tests.map((r, i) =>
@@ -203,8 +208,8 @@ export async function homePage(env) {
   const [groups, all, feed, missions] = await Promise.all([paperGroups(env), findings(env), proofFeed(env),
     query(env, "questions", new URLSearchParams({ disposition: "available", limit: "4" })).then(r => missionList(env, r.results))
       .catch(() => { console.error("home: missions unreadable"); return null; })]);
-  const papers = new Set(groups.map((g) => base(g.paper_version || g.slug)));
-  const proved = feed.rows.filter((t) => t.status === "Proved" && (t.papers || []).some((p) => papers.has(base(p.paper)))).length;
+  const papers = new Set(groups.map((g) => g.paper_version || g.slug));
+  const proved = feed.rows.filter((t) => t.status === "Proved" && (t.papers || []).some((p) => papers.has(p.paper))).length;
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0), 0);
   const errors = (all || []).filter((f) => f.kind === "error");
   const open = (missions || []).filter((m) => m.disposition === "available");
@@ -267,11 +272,17 @@ const prose = (t) => String(t || "").split(/\n{2,}/).map((p) => "<p>" + mathText
 
 // One record of a paper, in plain words, with the evidence it carries.
 export async function paperRecordPage(env, slug, sp) {
-  const d = await paperRows(env, slug);
-  insist(d, "Atlas has not read this paper", 404);
-  const { group: g, rows } = d;
-  const top = "<p class=crumb>" + link("/papers", "Papers") + " / " + link("/papers/" + url(g.slug), g.title) + "</p>";
-  if (sp.get("view") === "files") {
+  insist(sp.getAll("snapshot").length <= 1, "Choose one corpus snapshot", 400);
+  const d = await paperRows(env, slug, sp.get("snapshot"));
+  insist(d, "Paper unavailable in this collection", 404);
+  const { group: g, rows, snapshot } = d;
+  const root = "/papers/" + url(g.slug);
+  const pinned = sp.has("snapshot");
+  const suffix = pinned ? "&snapshot=" + snapshot : "";
+  const recordUrl = key => root + "?record=" + url(key) + suffix;
+  const top = "<p class=crumb>" + link("/papers", "Papers") + " / " + link(root, pinned ? "Current paper" : g.title) + "</p>" +
+    (pinned ? "<p>Saved collection " + esc(snapshot.slice(0, 12)) + ". The current record may have changed.</p>" : "");
+  if (sp.get("view") === "files" || (pinned && !sp.has("record"))) {
     const groups = new Map();
     for (const r of [...rows].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }))) {
       const k = kindName(r.kind);
@@ -279,7 +290,7 @@ export async function paperRecordPage(env, slug, sp) {
     }
     return page("Records for " + g.title, top + "<h1>Public records for this paper</h1>" +
       [...groups].map(([k, list]) => "<h2>" + esc(k) + " (" + list.length + ")</h2><ul class=papers>" + list.map((r) =>
-        "<li>" + link("/papers/" + url(g.slug) + "?record=" + url(r.key), r.fields.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) +
+        "<li>" + link(recordUrl(r.key), r.fields.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) +
         (r.fields.withdrawal ? "<p>Withdrawn</p>" : "") + "</li>").join("") + "</ul>").join(""));
   }
   const key = sp.get("record") || "";
@@ -292,23 +303,31 @@ export async function paperRecordPage(env, slug, sp) {
   }
   const feed = await proofFeed(env);
   const id = r.key.split("/")[1];
-  const proofs = feed.rows.filter((t) => (t.papers || []).some((p) => base(p.paper) === base(g.paper_version || g.slug) &&
+  const proofs = feed.rows.filter((t) => (t.papers || []).some((p) => p.paper === (g.paper_version || g.slug) &&
     (r.key.startsWith("results/") ? p.result === id : r.key.startsWith("claims/") && (p.claims || []).includes(id))));
   const f = r.fields;
+  const source = !pinned && r.blob && r.path ? (await sourceView(g, r, snapshot)).record : null;
+  const saved = root + "?record=" + url(key) + "&snapshot=" + snapshot;
   const fieldRows = LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
-    (k === "claim" ? f.claim.split(/[,\s]+/).filter(Boolean).map((c) => link("/papers/" + url(g.slug) + "#" + c, c)).join(", ") : mathText(f[k])) + "</dd>").join("");
-  return page(r.fields.title || r.title, top + "<p class=paper-meta>" + esc(kindName(r.kind)) + "</p><h1 class=paper-title>" +
-    mathText(f.title || (r.title === r.key ? r.key.split("/").pop() : r.title)) + "</h1>" +
+    (k === "claim" ? f.claim.split(/[,\s]+/).filter(Boolean).map((c) => link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c)).join(", ") : mathText(f[k])) + "</dd>").join("");
+  const title = f.title || (r.kind === "claim" ? "Claim " + id + " in " + g.title :
+    r.title === r.key ? r.key.split("/").pop() : r.title);
+  return page(title, top + "<p class=paper-meta>" + esc(kindName(r.kind)) + "</p><h1 class=paper-title>" +
+    mathText(title) + "</h1>" +
+    (g.paper_version && /^\d{4}\.\d{4,5}v\d+$/.test(g.paper_version) ?
+      "<p>" + link("https://arxiv.org/abs/" + g.paper_version, "Read the paper on arXiv · " + g.paper_version) + "</p>" : "") +
     (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
-    (proofs.length ? "<h2>Lean proof</h2><ul>" + proofs.map((t) => "<li>" + mathText(t.title || t.theorem || "Lean statement") + ": <strong>" +
+    "<p>" + (pinned ? link(root + "?record=" + url(key), "Check the current record before reporting an error") :
+      link(saved, "Link to this exact record")) + " · " + link("/api/v1/collections/" + url(g.slug) + "?record=" + url(key) + "&snapshot=" + snapshot, "Record data") + "</p>" +
+    (proofs.length ? "<h2>Historical proof register</h2><p>These are separate checks of formal statements under their own assumptions. Compare each with the paper before citing it.</p><ul>" + proofs.map((t) => "<li>" + link("/proof-returns/" + url(t.id), t.title || t.theorem || "Lean statement") + " · <strong>" +
       esc(t.status === "Proved" ? "proved" : t.status === "Disproved" ? "disproved" : "not yet proved") + "</strong>" +
       (t.theorem ? " · Lean theorem <code>" + esc(t.theorem) + "</code>" : "") +
       ((t.submissions || []).find((s) => s.status === "ACCEPTED") ? " · proof by " + esc(t.submissions.find((s) => s.status === "ACCEPTED").author) : "") +
-      "</li>").join("") + "</ul><p>" + link("/papers/" + url(g.slug) + "?view=files", "The Lean source files are listed with this paper's records") + "</p>" : "") +
+      "</li>").join("") + "</ul><p>" + link(root + "?view=files" + suffix, "Browse this paper’s records") + "</p>" : "") +
     (r.check_output ? "<h2>Calculation output</h2><pre>" + esc(r.check_output) + "</pre>" : "") +
     (f.account ? "<section class=report>" + prose(f.account) + "</section>" : "") +
-    (r.file ? "<p>" + link("/papers/" + url(g.slug) + "?record=" + url(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
-    (r.id ? "<section class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(r.id), "Report an error in this record") +
+    (r.file ? "<p>" + link(recordUrl(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
+    (source ? "<section class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(source.id) + "&revision=" + source.revision, "Report an error in this record") +
       ". Sign in or create an account first; a referee assesses the report and the decision is published with this record.</p></section>" : "") +
-    "<p>" + link("/papers/" + url(g.slug), "Back to the paper") + "</p>");
+    "<p>" + link(root, pinned ? "Open the current paper" : "Back to the paper") + "</p>");
 }

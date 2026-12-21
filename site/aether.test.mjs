@@ -6,6 +6,7 @@ import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { corpus, aetherRecord, syncCorpus } from "./aether.mjs";
+import { paperPage } from "./public.mjs";
 import { publicSources } from "./missions.mjs";
 import { sha } from "./record.mjs";
 
@@ -126,6 +127,10 @@ test("word search, paper record, native citation and historical snapshot agree",
   assert.match(result.record.fields.statement, /insufficient/);
   const imported = await aetherRecord(env, row.id, null, snapshot);
   assert.equal(imported.status.review, "superseded");
+  const html = await (await paperPage(env,"1234.56789",new URLSearchParams({record:row.key}))).text();
+  assert.ok(html.includes("/contribute?task_type=18&amp;record=" + encodeURIComponent(row.id) +
+    "&amp;revision=" + imported.record.revision));
+  assert.ok(html.includes("claims%2Fc003&amp;snapshot=" + snapshot));
   assert.equal(
     (await aetherRecord(env, row.id, imported.record.revision)).record.revision,
     imported.record.revision,
