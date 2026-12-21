@@ -125,7 +125,9 @@ export async function passkeys(req,env,a){
   }
   if(pathname==="/account/passkeys/signout"){
     const token=readCookie(req,"__Host-atlas_session");if(token)await sql(env,"DELETE FROM passkey_sessions WHERE digest=?",await sha(token)).run();
-    const headers=new Headers({"cache-control":"no-store"});for(const name of ["atlas_key","__Host-atlas_session","__Host-atlas_flow","__Host-atlas_enrol"])headers.append("set-cookie",cookie(name,"",0));
+    const headers=new Headers({"cache-control":"no-store"});
+    for(const name of ["atlas_key","__Host-atlas_session","__Host-atlas_flow","__Host-atlas_enrol","__Host-atlas_recovery"])
+      headers.append("set-cookie",cookie(name,"",0));
     return Response.json({signed_out:true},{headers});
   }
   insist(false,"Unknown passkey operation",404);
