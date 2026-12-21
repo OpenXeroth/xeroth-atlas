@@ -78,6 +78,17 @@ test("locked-out researcher recovery binds the email, account and exposed key an
  const result=await redeem(email,code);assert.equal(result.status,303);
  const cookie=result.headers.get("set-cookie").split(";")[0];
  const recovered=await recoverySession(new Request(blank,{headers:{cookie}}),env);assert.equal(recovered.id,"a");
+ const signout=await passkeys(new Request(origin+"/account/passkeys/signout",{
+   method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:"{}",
+ }),env);
+ assert.equal(signout.status,200);
+ const cleared=signout.headers.getSetCookie();
+ for(const name of ["__Host-atlas_session","__Host-atlas_recovery","__Host-atlas_enrol","__Host-atlas_flow","atlas_key"])
+   assert.ok(cleared.includes(name+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"),name);
+ const remaining=cleared.some(line=>line.startsWith(cookie.split("=")[0]+"=; Path=/; Max-Age=0;"))?"":cookie;
+ assert.equal(await recoverySession(new Request(blank,{headers:{cookie:remaining}}),env),undefined);
+ // Leaving this browser does not cancel the contributor's separate recovery code.
+ assert.equal((await redeem(email,code)).status,303);
  db.exec("INSERT INTO account_passkeys VALUES('one','a','atlas.example','phone','key',0,0,NULL)");
  await assert.rejects(redeem(email,code),/Invalid/);
  const remove=id=>passkeys(new Request(origin+"/account/passkeys/revoke",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({id})}),env,{id:"a",role:"contributor"});
