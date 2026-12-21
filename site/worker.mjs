@@ -1099,6 +1099,7 @@ async function site(req, env, ctx) {
               hidden("exchange",old.author_response?.exchange||sp.get("exchange")||"")+hidden("response_pack",(await responsePack()).sha256)+
               link("/author-correspondence","Read the exact question and authorised response") : "")+
             (metadata ? "<h2>Correct metadata or attribution</h2>"+'<label><input type="radio" name="task_type" value="35" checked> Correct '+esc(metadata.label)+'</label>'+
+              (/aether/i.test(metadata.value) ? "<p>The value below is the exact text in the published record. Historical names and paths are preserved for citation.</p>" : "")+
               dl({current_value:metadata.value})+hidden("metadata_field",metadata.key)+hidden("metadata_before",metadata.value)+hidden("metadata_previous",metadata.previous)+hidden("metadata_pack",(await metadataPack()).sha256)+
               field("metadata_evidence_sha256","SHA-256 of supporting evidence, if attaching multiple files",false,old.metadata_correction?.evidence_sha256||"",false)+
               field("metadata_value","Corrected value",false,old.metadata_correction?.value||"",false)+field("metadata_reason","How does the cited primary source establish the correction?",true,old.metadata_correction?.reason||"",false) : "")+
