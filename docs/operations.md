@@ -106,7 +106,7 @@ For recovery, keep the current writer and its pending work intact. Reconstruct t
 
 The historical register at `/proof-returns` preserves the last direct Prove2Me observation on 4 December 2026. Its 1,415 targets cover 140 public missions. Each target page also resolves its UUID, Lean name and full Mathlib revision against the currently indexed Formalpedia export on Atlas. Two historical targets were absent from the 4 December export and retain their original dated outcomes.
 
-The upstream proof collector and its schedule have been retired. To verify all 1,415 archived rows, run `python3 scripts/sync_proof_returns.py`. A previously downloaded file can be checked offline with `--file`. The GCP workflow `atlas-formal-index` runs the Formalpedia name index job; its source is [refresh_formal_index.yaml](../scripts/refresh_formal_index.yaml). It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
+The upstream proof collector and its schedule have been retired. To verify all 1,415 archived rows, run `python3 scripts/sync_proof_returns.py`. A previously downloaded file can be checked offline with `--file`. Cloud Scheduler invokes the [Formalpedia name index job](../scripts/cloud_formal_index.py) directly. It runs without a Prove2Me credential. Original provenance URLs remain in the archived records.
 
 ## Research collections
 
@@ -171,6 +171,8 @@ When the desk has two eligible appointed referee accounts, it draws a pair at ra
 The referee desk offers a ten-table qualification in checking pooled integer counts from rounded proportions. The account privately lodges the minimum count, maximum count and compatibility judgement together for each table. All three must agree with integer rounding bounds for the item to score. Nine correct tables qualify for this method. Failed attempts and their successors retain their own receipts. Qualification is independent of appointment and Stripe identity.
 
 The current formal-name index is built from the Git-verified index shards for each environment in the observed Formalpedia export. Cloud Run reconciles the numbers of theorems, definitions and submissions against the export manifest before publishing a searchable generation. Content-addressed compressed blocks are held in private GCS and served from public R2. The publication identity has access only to the formal index route. Exact lookups resolve the UUID-sharded statement, check the credited solution and distinguish the accepted submission hash from the exported proof hash after import rewriting. The current prefix search is available at `/api/v1/library/current?q=PREFIX` and on the library page. The older navigation and dependency index has its own snapshot.
+
+During indexing, requests for the current export can return HTTP 503. For exploratory browsing, [allow the previous export](https://atlas.xeroth.ai/api/v1/library/current?q=Nat&allow_previous=1). Both `/api/v1/library/current` and `/api/v1/library/live` accept this option. If `index_current` is false, cite the returned `snapshot` and label it as an earlier export. For a current prior-proof check, omit `allow_previous`, retry after indexing and confirm that `snapshot` equals `latest_observed`. A missing result in an earlier export cannot establish absence in a newer one.
 
 ## A disputed referee decision
 

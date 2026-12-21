@@ -1308,14 +1308,24 @@
               "minLength": 1,
               "maxLength": 300
             }
+          },
+          {
+            "name": "allow_previous",
+            "in": "query",
+            "required": false,
+            "description": "Set to 1 to allow the last complete export during indexing. For a current proof check, omit this option and retry if the service returns 503.",
+            "schema": {
+              "type": "string",
+              "enum": ["1"]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Pinned export and first 30 matches. A more flag indicates a longer prefix can narrow the results."
+            "description": "Up to 30 matches. If more is true, narrow the prefix. When index_current is false, snapshot identifies the previous export used and latest_observed identifies the export still indexing."
           },
           "503": {
-            "description": "The observed export has not finished indexing."
+            "description": "The requested export is still indexing or temporarily unavailable."
           }
         }
       }
@@ -1339,11 +1349,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "allow_previous",
+            "in": "query",
+            "required": false,
+            "description": "Set to 1 to allow the last complete export during indexing. For a current proof check, omit this option and retry if the service returns 503.",
+            "schema": {
+              "type": "string",
+              "enum": ["1"]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Latest observed release pin and exact matches by environment"
+            "description": "Exact matches by environment. When index_current is false, snapshot identifies the previous export used and latest_observed identifies the export still indexing."
           },
           "503": {
             "description": "Export unavailable"
