@@ -131,7 +131,8 @@ function view(title, body, path) {
 // ---------- reading the store ----------
 
 async function tables(env) {
-  return new Set((await all(env, "SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r.name));
+  const privateAuth=new Set(["researcher_passwords","researcher_sessions","signin_requests","signin_limits"]);
+  return new Set((await all(env, "SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r.name).filter(name=>!privateAuth.has(name)));
 }
 async function rows(env, have, name, query, ...args) {
   return have.has(name) ? all(env, query, ...args) : [];

@@ -2,7 +2,7 @@ import { all, first, insist } from "./record.mjs";
 import { claimStatuses } from "./certificate-claim.mjs";
 import { certificateTransactions } from "./certificate-ledger.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
-import { dl, heading, link, page, url } from "./views.mjs";
+import { esc, dl, heading, link, page, url } from "./views.mjs";
 import { explorerTx } from "./certificate-ledger.mjs";
 import { prepareRounds } from "./referee-round.mjs";
 import { checkResult } from "./submission-check.mjs";
@@ -69,8 +69,10 @@ export async function submissionsPage(account, env, after, signIn) {
   const headers = { "cache-control": "private,no-store" };
   if (!account || account.role === "mission_reader") return page("Sign in to Atlas", signIn, 200, headers);
   const { results, next } = await submissionStatuses(env, account, after, 30);
+  headers["content-security-policy"]="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
   return page("Your submissions", heading("Your submissions") +
-    link("/my-certificates", "Your certificates") + " · " + link("/account/passkeys", "Manage passkeys") + " · " + link("/account/agents", "Manage research agent keys") +
+    '<p>Signed in as <strong>'+esc(account.credit)+'</strong> <button data-op="signout">Sign out</button></p><p role="status" id="status"></p><script type="module" src="/passkey-ui.mjs"></script>'+
+    link("/my-certificates", "Your certificates") + " · " + link("/account/email", "Set or reset a password") + " · " + link("/account/passkeys", "Manage passkeys") + " · " + link("/account/agents", "Manage research agent keys") +
     (results.length ? results.map(s => {
       const c = s.certificate;
       return "<section><h2>" + link("/contributions/" + url(s.id), s.title || s.id) + "</h2>" +

@@ -59,7 +59,8 @@ async function approve(env,client,{age=0,decision="approve",account="a",submit=f
   const html=await page.text();
   const handle=/name="handle" value="([^"]+)"/.exec(html)?.[1];
   const binding=page.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
-  const body=new URLSearchParams({handle,decision});
+  const session=/name="session" value="([^"]+)"/.exec(html)?.[1];
+  const body=new URLSearchParams({handle,decision,session});
   if(submit)body.set("submit_licensed","yes");if(review)body.set("review","yes");
   return {page,html,cookie,response:await connector(new Request(origin+"/authorize",{method:"POST",headers:{origin,cookie:cookie+"; "+binding,"content-type":"application/x-www-form-urlencoded"},body}),env,ctx)};
 }
@@ -86,7 +87,7 @@ test("an assistant discovers the sign-in, registers, and is refused every connec
   assert.equal(noStore.status,404,"without the KV namespace the connector is off, never anonymous");
 });
 
-test("approval needs the researcher's own fresh passkey, then the token defaults to drafts",async()=>{
+test("approval with a passkey needs a recent sign-in and defaults to drafts",async()=>{
   const env=await setup();
   const client=await register_client(env);
   const anonymous=await connector(new Request(authorizeUrl(client)),env,ctx);
@@ -104,7 +105,7 @@ test("approval needs the researcher's own fresh passkey, then the token defaults
   assert.equal(keysIssued(env),0);
 
   for(const options of [{age:3600},{age:3600,submit:true}]){
-    await assert.rejects(approve(env,client,options),{status:403,message:/Confirm with your passkey/});
+    await assert.rejects(approve(env,client,options),{status:403,message:/Sign in again/});
   }
   assert.equal(keysIssued(env),0,"a refused approval issues no key");
 
@@ -928,7 +929,7 @@ test("public historical links preserve target, contributor, source scope and cla
 });
 
 test("both sign-in choices preserve an exact error report and exclude unrelated fields", async()=>{
-  const env=await setup();
+  const env={...await setup(),ATLAS_EMAIL_ENROLMENT:"open",CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"sender@example.invalid"};
   const task=new URLSearchParams({record:"urn:xeroth-atlas:source:106e30e1-fc07-925a-606d-11808e5f9d5b",
     revision:"a".repeat(64),task_type:"18"});
   const r=await worker.fetch(new Request(origin+"/contribute?"+task+"&revise=secret&next=/authorize"),env,ctx);
@@ -1014,4 +1015,43 @@ test("only the researcher can confirm a preview and read the matching private re
   assert.equal(receipt.headers.get("cache-control"),"private,no-store");
   assert.match(await receipt.text(),/received/);
   env.db.close();
+});
+
+test("an email sign-in resumes the same assistant, binds consent to the session and grants drafts only",async()=>{
+  const sent=[];
+  const env={...await setup(),ATLAS_EMAIL_ENROLMENT:"open",CERTIFICATE_EMAIL_FROM:"sender@example.invalid",
+    CLAIM_EMAIL:{async send(mail){sent.push(mail);return {messageId:"fixture"};}}};
+  const client=await register_client(env),url=authorizeUrl(client);
+  const entry=await connector(new Request(url),env,ctx);
+  const page=await entry.text();
+  assert.match(page,/Email me a sign-in link/);
+  assert.match(page,/Sign in with a password/);
+  assert.doesNotMatch(page,/name="handle"/);
+  const next=url.slice(origin.length);
+  const post=(op,body,cookie="")=>worker.fetch(new Request(origin+"/account/email/"+op,{method:"POST",
+    headers:{origin,cookie,"content-type":"application/json",accept:"application/json"},body:JSON.stringify(body)}),env,ctx);
+  const send=await post("send",{email:"pilot@example.invalid",next});
+  const code=/#oobCode=([0-9a-f]{64})/.exec(sent[0].text)[1];
+  assert.doesNotMatch(sent[0].text,/authorize|client_id|state=/);
+  const signed=await post("verify",{code,credit:"Pilot"},send.headers.get("set-cookie").split(";")[0]);
+  assert.deepEqual(await signed.json(),{next});
+  const cookie=signed.headers.get("set-cookie").split(";")[0];
+  const screen=await connector(new Request(url,{headers:{cookie}}),env,ctx);
+  const html=await screen.text();
+  assert.match(html,/Connect assistant/);
+  assert.doesNotMatch(html,/Approve with my passkey|<input[^>]+checked/);
+  const handle=/name="handle" value="([^"]+)"/.exec(html)[1];
+  const session=/name="session" value="([^"]+)"/.exec(html)[1];
+  const binding=screen.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
+  const decide=as=>connector(new Request(origin+"/authorize",{method:"POST",headers:{origin,cookie:as+"; "+binding},
+    body:new URLSearchParams({handle,session,decision:"approve"})}),env,ctx);
+  await assert.rejects(decide(await signedIn(env)),{status:403});
+  assert.equal(keysIssued(env),0);
+  const result=await decide(cookie);
+  const back=new URL(result.headers.get("location"));
+  assert.equal(back.searchParams.get("state"),"st");
+  const token=await (await exchange(env,client,{grant_type:"authorization_code",code:back.searchParams.get("code"),
+    redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+  const tools=(await (await call(env,token.access_token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
+  assert.ok(tools.includes("get_task") && !tools.includes("submit") && !tools.includes("submit_review"));
 });

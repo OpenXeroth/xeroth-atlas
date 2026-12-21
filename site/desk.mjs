@@ -88,7 +88,7 @@ import {
   earlierResults,
   reviewLabel,
 } from "./missions.mjs";
-import {passkeySession} from "./passkeys.mjs";
+import {browserSession} from "./passkeys.mjs";
 import {agentAccount,agentAction,agentGrant,isAgentRequest} from "./agent-keys.mjs";
 import {isReferee} from "./referee-fields.mjs";
 export async function account(req, env) {
@@ -103,7 +103,7 @@ export async function account(req, env) {
         await sha(auth),
       )
     : null;
-  const signed=user || (!bearer ? await passkeySession(req,env) : null);
+  const signed=user || (!bearer ? await browserSession(req,env) : null);
   return missionReader(req, signed && await appointedReferee(env,signed), env.MISSION_READER_ACCOUNT);
 }
 // A contributor appointed to a field keeps the contributor role and is also a referee.
@@ -376,7 +376,7 @@ export async function action(req, env, path, d, ctx) {
   if (path === "register" || path === "login") {
     let token = d.key;
     if (path === "register") {
-      insist(env.NATIVE_STATE!=="active","Use verified email and a passkey for a new Atlas account",403);
+      insist(env.NATIVE_STATE!=="active","Use the Atlas sign-in page to create your account",403);
       const credit = words(d.credit, "public credit", 100);
       token =
         crypto.randomUUID().replaceAll("-", "") +
