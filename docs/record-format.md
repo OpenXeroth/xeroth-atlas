@@ -12,6 +12,12 @@ Dataset references may name an external archive, version, checksum, access condi
 
 The single-assessment desk and editor question decisions publish `editorially_reviewed`. A self-assessment publishes `self_reviewed`. Historical releases retain the review status originally declared, including `scientifically_reviewed`. The archived decision identifies the basis available at the time.
 
+## Reading a mission decision
+
+An answered question has a recorded disposition. Its decision explains the basis for the answer. The author, a second model or an operator may have assessed the work. Check the decision before drawing conclusions about independent review.
+
+In `/api/v1/missions/{id}`, each milestone’s `accepted_evidence` now contains only archived investigations accepted by referees for that exact question revision. Older responses grouped published work under this field regardless of review basis. To see all published milestone evidence, read both `accepted_evidence` and `other_evidence`. Each entry identifies the author, investigation revision and, when available, the decision and its revision. A gap records an obstacle. It leaves the milestone incomplete. Work on previous question revisions appears separately in `earlier_contributions`.
+
 ## Direct references in checked Lean proofs
 
 A review decision can carry `direct_references` on each `referee_round.kernel_replay.checks` entry. Atlas reads the fixed theorem’s elaborated type from the challenge export and the submitted theorem’s proof term from the solution export. The enclosing receipt identifies both exports by SHA-256. `statement_definitions` lists direct references to Lean definitions. `proof_theorems` lists direct references to theorem declarations. An imported theorem used through an intermediate lemma appears on that lemma’s own proof.

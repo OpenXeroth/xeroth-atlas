@@ -565,7 +565,8 @@ test("a client that cannot invoke prompts gets the same start and review text fr
 test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
   const {env,tool}=await researcherSession();
   const {query}=await import("./api.mjs"),{missionView}=await import("./missions.mjs");
-  const states=async()=>Object.fromEntries((await missionView(env,await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams()))).milestones.map(m=>[m.id,m.state]));
+  const detail=async()=>missionView(env,await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams()));
+  const states=async()=>Object.fromEntries((await detail()).milestones.map(m=>[m.id,m.state]));
   const m2={record:missionId,revision:missionRevision,milestone:"m2"};
   assert.equal((await states()).m2,"waiting for m1","a milestone whose prerequisite has no accepted completion is not shown as open");
   assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
@@ -577,7 +578,14 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   env.db.prepare("INSERT INTO relations VALUES('inv1','i1','explores',?,?,'revision investigated')").run(missionId,missionRevision);
   const decision=round=>JSON.stringify({content:{target:{id:"inv1",revision:"i1"},...(round?{referee_round:round}:{})}});
   env.db.prepare("INSERT INTO revisions VALUES('dec1','d1','review_decision','Decision',?,'{}',2)").run(decision(null));
-  assert.notEqual((await states()).m1,"evidence accepted");
+  // A later decision on the question cites this work. It must not supply the review basis.
+  env.db.prepare("INSERT INTO revisions VALUES('review','r','review_decision','Question',?,'{}',2)")
+    .run(JSON.stringify({content:{target:{id:missionId,revision:missionRevision},basis:"operator"}}));
+  env.db.prepare("INSERT INTO relations VALUES('review','r','requires','inv1','i1','support')").run();
+  const m1=(await detail()).milestones[0];
+  assert.equal(m1.state,"published without referee acceptance");
+  assert.deepEqual(m1.accepted_evidence,[]);
+  assert.deepEqual(m1.other_evidence.map(e=>[e.id,e.decision,e.decision_revision,e.basis]),[["inv1","dec1","d1",null]]);
   assert.match((await states()).m2,/^waiting for m1/);
   assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
   assert.doesNotMatch((await tool("next_milestone")).content[0].text,/MILESTONE m2/);
@@ -586,6 +594,17 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   env.db.prepare("UPDATE revisions SET body=? WHERE id='dec1'").run(decision({verdict:"accept"}));
   assert.deepEqual([(await states()).m1,(await states()).m2],["evidence accepted","open"]);
   assert.match((await tool("get_task",m2)).content[0].text,/MILESTONE m2: General case/);
+  const accepted=(await detail()).milestones[0];
+  assert.deepEqual(accepted.accepted_evidence.map(e=>e.id),["inv1"]);
+  assert.deepEqual(accepted.other_evidence,[]);
+  env.db.exec("UPDATE publications SET archived=0 WHERE seq=2");
+  assert.equal((await detail()).milestones[0].accepted_evidence.length,0);
+  env.db.exec("UPDATE publications SET archived=1 WHERE seq=2");
+  const original=await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams());
+  const other=await missionView(env,{...original,record:{...original.record,revision:"e".repeat(64)}});
+  assert.deepEqual(other.earlier_contributions.map(e=>e.id),["inv1"]);
+  assert.equal(other.milestones[0].state,"open");
+  assert.equal(other.milestones[1].state,"waiting for m1");
 });
 
 const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics",title:"Does the sample claim extend past n=1?",question:"Decide whether the sample claim holds for every n.",
