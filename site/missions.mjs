@@ -1,5 +1,5 @@
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
-import { completionsSQL, milestoneCompletion } from "./milestone-dependencies.mjs";
+import { completionsSQL } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
 import { missionProposalPack } from "./mission-proposal-pack.mjs";
 import { sourceFidelity } from "./worked-instance.mjs";
@@ -517,16 +517,20 @@ export async function missionView(env, view) {
         view.question_review.revision,
       )
     : null;
+  // Evaluate the whole dependency list against one view of the public archive.
+  const completed = new Set((await all(env,
+    `SELECT DISTINCT milestone FROM (${completionsSQL}) WHERE target=? AND consumed=?`,
+    q.id, q.revision,
+  )).map(row => row.milestone));
   const milestones = [];
   for (const m of milestonesOf(q)) {
     const evidence = accepted.filter((x) => x.milestone === m.id && !x.gap_reason);
     const gaps=accepted.filter(x=>x.milestone===m.id && x.gap_reason);
     // Whether a milestone is complete, and so whether a later one may start, is decided by one rule: see milestone-dependencies.mjs.
-    const unmet = [];
-    for (const id of m.depends_on || []) if (!(await milestoneCompletion(env, q, id))) unmet.push(id);
+    const unmet = (m.depends_on || []).filter(id => !completed.has(id));
     milestones.push({
       ...m,
-      state: (await milestoneCompletion(env, q, m.id))
+      state: completed.has(m.id)
         ? "evidence accepted"
         : evidence.length
           ? evidence.every((e) => !e.basis || e.basis === "self")
@@ -678,7 +682,8 @@ export function missionsPage(list, sp, next, signedIn) {
   return page(
     "Missions",
     heading("Missions") +
-      "<p>Each mission is an open research question drawn from the Atlas record, broken into milestones that can be checked. Take one on, work a milestone, and submit your evidence: Lean proofs, calculations, counterexamples, literature searches or experiments. Accepted evidence is published with your credit.</p>" +
+      "<p>Choose an available research question and work on one milestone. You can contribute a proof, calculation, counterexample, literature search or experiment. Published work carries your credit.</p>" +
+      "<p>“Answered” records a decision about the question. The milestone count includes only evidence accepted by referees and archived for this exact version. Open the mission to see how the decision was made.</p>" +
       "<p>" +
       link("/missions/propose", "Propose a mission") +
       " · " +

@@ -39,7 +39,7 @@ import { gapFields, gapScriptIntegrity } from "./gap-return.mjs";
 import { needsComparison } from "./blind-readback.mjs";
 import { admitPaper } from "./admit-paper.mjs";
 import { passageRoute } from "./source-passage.mjs";
-import { readMilestonePack } from "./milestone-pack.mjs";
+import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
 import { proofOpeningQueue, receiveOpening } from "./proof-opening.mjs";
 import { receiveProof } from "./proof-admission.mjs";
 import { receiveCalculation, nextCodeReviewProgram } from "./calculation-admission.mjs";
@@ -568,15 +568,14 @@ async function site(req, env, ctx) {
     );
   if (missionRoute) {
     const id = decodeURIComponent(missionRoute[2]);
-    const m = await missionView(
-      env,
-      await query(env, "questions/" + url(id), new URLSearchParams()),
-    );
+    const view = await query(env, "questions/" + url(id), new URLSearchParams());
+    const m = await missionView(env, view);
     if (missionRoute[3] === "/assistant") {
       insist(!missionRoute[1],"Unknown mission resource",404);
       const step=m.milestones.find(x=>x.id===sp.get("milestone"));
       insist(step,"Unknown milestone",404);
-      const packs=await Promise.all(step.evidence.map(kind=>readMilestonePack(env,{record:m.id,revision:m.revision,milestone:step.id,evidence_kind:kind})));
+      // All evidence kinds share this exact record and its resolved public sources.
+      const packs=await Promise.all(step.evidence.map(kind=>milestonePack(view.record,step.id,kind,m.sources)));
       return assistantMilestonePage(m,step.id,packs);
     }
     if (missionRoute[3]) return txt(missionBrief(m));

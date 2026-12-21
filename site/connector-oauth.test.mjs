@@ -870,3 +870,33 @@ test("both sign-in choices preserve an exact error report and exclude unrelated 
     assert.ok(html.includes('href="/account/'+path+'?'+task.toString().replaceAll("&","&amp;")+'"'));
   assert.doesNotMatch(html,/revise=secret|next=/);
 });
+
+test("a copied task reads one mission revision and includes the exact pack for every method", async()=>{
+  const env=await setup();
+  seedMission(env.db);
+  env.db.exec(readFileSync(new URL("../migrations/library.sql",import.meta.url),"utf8"));
+  const kinds=["argument","calculation","counterexample"];
+  env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].evidence',json(?)) WHERE id=?")
+    .run(JSON.stringify(kinds),missionId);
+  const get=path=>worker.fetch(new Request(origin+path),env,ctx);
+  const route="/missions/"+encodeURIComponent(missionId)+"/assistant?milestone=";
+  const prepare=env.DB.prepare;
+  let reads=0;
+  env.DB.prepare=query=>{
+    if(query.includes("AS effective_status"))reads++;
+    return prepare(query);
+  };
+  const r=await get(route+"m1");
+  assert.equal(r.status,200);
+  const html=await r.text();
+  assert.equal(reads,1);
+  for(const evidence_kind of kinds){
+    const params=new URLSearchParams({record:missionId,revision:missionRevision,milestone:"m1",evidence_kind});
+    const pack=await (await get("/api/v1/task-pack?"+params)).json();
+    assert.ok(html.includes("Pack fingerprint: "+pack.sha256));
+    params.set("revision","a".repeat(64));
+    assert.equal((await get("/api/v1/task-pack?"+params)).status,404);
+  }
+  assert.equal((await get(route+"unknown")).status,404);
+  env.db.close();
+});
