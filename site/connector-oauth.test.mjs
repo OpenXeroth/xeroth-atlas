@@ -1442,6 +1442,16 @@ for(const [legacy,suffix] of [[false,"\n"],[true,"\n"],[true,""],[true,"\r\n"]])
   assert.equal(draft.status,"accepted",draft.feedback);
 });
 
+test("a truncated or altered capture cannot establish a saved text match",async()=>{
+  const {savedOutputs}=await import("./saved-output.mjs");
+  const run={file:"a",status:"succeeded",exit:0,stdout_bytes:4,stdout_sha256:await sha("1\n2\n")};
+  const saved={status:"did_not_run",file:await sha("1\r\n2")};
+  const receipt={checks:[run,saved]};
+  for(const stdout_tail of ["2\n","1\r\n2","1\n3\n"])
+    assert.deepEqual(savedOutputs(receipt,{a:{stdout_tail}}),[]);
+  assert.deepEqual(savedOutputs(receipt,{a:{stdout_tail:"1\n2\n"}}),[saved.file]);
+});
+
 test("both the author and referee see different stdout on the two isolated runs",async()=>{
   const {env,id,author,bea}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print(4)"});
   const row=env.db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
@@ -1460,14 +1470,4 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
   const success={file:"a",status:"succeeded",exit:0,stdout_bytes:16,stdout_sha256:"b"};
   for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
-});
-
-test("a truncated or altered capture cannot establish a saved text match",async()=>{
-  const {savedOutputs}=await import("./saved-output.mjs");
-  const run={file:"a",status:"succeeded",exit:0,stdout_bytes:4,stdout_sha256:await sha("1\n2\n")};
-  const saved={status:"did_not_run",file:await sha("1\r\n2")};
-  const receipt={checks:[run,saved]};
-  for(const stdout_tail of ["2\n","1\r\n2","1\n3\n"])
-    assert.deepEqual(savedOutputs(receipt,{a:{stdout_tail}}),[]);
-  assert.deepEqual(savedOutputs(receipt,{a:{stdout_tail:"1\n2\n"}}),[saved.file]);
 });
