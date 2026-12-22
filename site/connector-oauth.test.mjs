@@ -523,6 +523,41 @@ const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:
   models:"Gemini 3 Pro",effort:"medium",...change});
 const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
 
+test("a tested gap is reviewable without completing the milestone",async()=>{
+  const gap={gap_reason:"missing_premise",gap_passage:"Apply the lemma for every n.",
+    gap_missing:"The lemma assumes n is positive.",gap_searches:"Section 2 and the cited lemma."};
+  const {env,id,author,bea,cal}=await refereeSession({...gap,finding:"The lemma needs a premise."});
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const task=(await author("get_task",pin)).content[0].text;
+  const {gapReasons}=await import("./gap-return.mjs");
+  for(const [reason,spec] of Object.entries(gapReasons)){
+    assert.ok(task.includes(reason) && task.includes(spec.test),reason);
+    for(const field of Object.keys(spec.fields))assert.ok(task.includes("gap_"+field));
+  }
+  assert.ok(id);
+  const correction={...work(pin),submission_id:id,...gap,finding:"Positivity is not stated in the lemma's application."};
+  const invalid=await author("revise",{...correction,gap_searches:""});
+  assert.equal(invalid.structuredContent.field,"gap_searches");
+  const revised=await author("revise",correction);
+  assert.equal(revised.structuredContent.submission_id,id,JSON.stringify(revised));
+  for(const review of [bea,cal]){
+    const pack=(await review("next_review")).content[0].text;
+    assert.ok(pack.includes(gap.gap_missing) && pack.includes(gapReasons.missing_premise.test));
+    const vote=verdict(pinOf(pack),{reason:"The cited lemma does require positivity."});
+    assert.equal((await review("submit_review",vote)).structuredContent.field,"gap_test");
+    const result=await review("submit_review",{...vote,gap_test:"Checked section 2 and the lemma. The premise is missing."});
+    assert.equal(result.structuredContent.sealed,true,JSON.stringify(result));
+  }
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(env.db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+  const mission=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  const step=mission.milestones.find(m=>m.id===pin.milestone);
+  assert.equal(step.gaps.length,1);
+  assert.equal(step.state,"open");
+  assert.equal(step.accepted_evidence.length,0);
+});
+
 test("two appointed referees take the same submission, seal matching verdicts, and the milestone is settled",async()=>{
   const {env,id,bea,cal,dee}=await refereeSession();
   const packs=[];
@@ -1460,39 +1495,4 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
   const success={file:"a",status:"succeeded",exit:0,stdout_bytes:16,stdout_sha256:"b"};
   for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
-});
-
-test("a tested gap is reviewable without completing the milestone",async()=>{
-  const gap={gap_reason:"missing_premise",gap_passage:"Apply the lemma for every n.",
-    gap_missing:"The lemma assumes n is positive.",gap_searches:"Section 2 and the cited lemma."};
-  const {env,id,author,bea,cal}=await refereeSession({...gap,finding:"The lemma needs a premise."});
-  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
-  const task=(await author("get_task",pin)).content[0].text;
-  const {gapReasons}=await import("./gap-return.mjs");
-  for(const [reason,spec] of Object.entries(gapReasons)){
-    assert.ok(task.includes(reason) && task.includes(spec.test),reason);
-    for(const field of Object.keys(spec.fields))assert.ok(task.includes("gap_"+field));
-  }
-  assert.ok(id);
-  const correction={...work(pin),submission_id:id,...gap,finding:"Positivity is not stated in the lemma's application."};
-  const invalid=await author("revise",{...correction,gap_searches:""});
-  assert.equal(invalid.structuredContent.field,"gap_searches");
-  const revised=await author("revise",correction);
-  assert.equal(revised.structuredContent.submission_id,id,JSON.stringify(revised));
-  for(const review of [bea,cal]){
-    const pack=(await review("next_review")).content[0].text;
-    assert.ok(pack.includes(gap.gap_missing) && pack.includes(gapReasons.missing_premise.test));
-    const vote=verdict(pinOf(pack),{reason:"The cited lemma does require positivity."});
-    assert.equal((await review("submit_review",vote)).structuredContent.field,"gap_test");
-    const result=await review("submit_review",{...vote,gap_test:"Checked section 2 and the lemma. The premise is missing."});
-    assert.equal(result.structuredContent.sealed,true,JSON.stringify(result));
-  }
-  const {processScienceDecisions}=await import("./desk.mjs");
-  await processScienceDecisions(env,ctx,id);
-  assert.equal(env.db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
-  const mission=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
-  const step=mission.milestones.find(m=>m.id===pin.milestone);
-  assert.equal(step.gaps.length,1);
-  assert.equal(step.state,"open");
-  assert.equal(step.accepted_evidence.length,0);
 });
