@@ -697,6 +697,28 @@ async function proposalSession(){
 }
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
+test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
+  const {env,author,bea}=await refereeSession();
+  const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
+  const known=revision=>"https://atlas.xeroth.ai/records/"+encodeURIComponent(id)+"/revisions/"+revision;
+  env.ARCHIVE={head:async()=>null};
+  env.db.prepare("INSERT INTO revisions VALUES(?,?,'source','Claim',?,?,1)")
+    .run(id,"a".repeat(64),JSON.stringify({content:{}}),JSON.stringify({review:"superseded"}));
+  const links=["a","b"].map(c=>known(c.repeat(64)));
+  const request=new Request(origin,{headers:{cookie:await signedIn(env)}});
+  await assert.rejects(action(request,env,"mission-preview",{...proposalForm,known:links[1]},ctx),/Source revision unavailable/);
+  assert.ok((await action(request,env,"mission-preview",{...proposalForm,known:links[0]},ctx)).data.preview);
+  env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.known_results',json(?)) WHERE id=?")
+    .run(JSON.stringify(links.map(url=>"[Claim]("+url+")")),missionId);
+  const task=await author("get_task",{record:missionId,revision:missionRevision,milestone:"m1"});
+  const review=await bea("next_review");
+  for(const result of [task,review]){
+    const text=result.content[0].text;
+    assert.ok(text.includes("Superseded source: "+links[0]),text.slice(0,200));
+    assert.ok(text.includes("Source revision unavailable: "+links[1]));
+  }
+});
+
 test("a mission proposal goes from proposal through two referees' submit_review verdicts to the editor's acceptance and m1 open",async()=>{
   const {env,id,bea,cal,editor}=await proposalSession();
   const packs=[];
@@ -1627,6 +1649,23 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
 });
 
+test("changing source status warns the second reader without replacing the evidence they seal",async()=>{
+  const {env,db,claude,codex,pack,input}=await pairedSession();
+  const id="urn:xeroth-atlas:source:"+crypto.randomUUID(),revision="b".repeat(64);
+  const href="https://atlas.xeroth.ai/records/"+encodeURIComponent(id)+"/revisions/"+revision;
+  env.ARCHIVE={head:async()=>null};
+  db.prepare("INSERT INTO revisions VALUES(?,?,'source','Claim',?,?,1)")
+    .run(id,revision,JSON.stringify({content:{}}),JSON.stringify({review:"current"}));
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.known_results',json(?)) WHERE id=?")
+    .run(JSON.stringify([href]),missionId);
+  const first=await pack(claude);
+  assert.doesNotMatch(first,/Challenged source/);
+  db.prepare("UPDATE revisions SET status=? WHERE id=?").run(JSON.stringify({review:"challenged"}),id);
+  const second=await pack(codex);
+  assert.ok(second.includes("Challenged source: "+href),second.slice(0,240));
+  assert.equal(input(first,"Claude 4").review_digest,input(second,"GPT-5").review_digest);
+});
+
 test("only same-author, same-milestone companion references reach the author and assigned pair",async()=>{
   const {db,id,claude,codex,author,pack,input}=await pairedSession();
   const a=await pack(claude);
@@ -1669,6 +1708,9 @@ test("a legacy output needs a completed historical check, a working program and 
   assert.doesNotMatch(current,/Legacy file roles/);
   assert.equal((await bea("submit_review",verdict(pinOf(current),{output_confirmation:"a".repeat(64)}))).structuredContent.code,"calculation_not_rerun");
   db.prepare("UPDATE submission_checks_v2 SET due=unixepoch('2026-12-06') WHERE draft=?").run(id);
+  const desk=await (await deskPageFor(env,"b","/review-desk/submissions/"+id)).text();
+  assert.match(desk,/Inspect and confirm legacy output/);
+  assert.doesNotMatch(desk,/Atlas refuses an accept/);
   for(const tool of [bea,cal]){
     const packet=(await tool("next_review",{id})).content[0].text;
     assert.match(packet,/Legacy file roles/);

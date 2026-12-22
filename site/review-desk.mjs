@@ -150,9 +150,16 @@ export function kindOf(p){
 export function checkSummary(d){
   const calc=d.calculation_replay?.receipt;
   if(calc){
-    const saved=savedOutputs(calc),runs=calc.checks.filter(c=>!saved.includes(c.file)),good=runs.filter(c=>c.status==="succeeded"&&c.exit===0).length;
-    return good===runs.length&&good ? {ok:true,text:"Program ran"+(saved.length?", saved output matches":"")} :
-      {ok:false,text:good+" of "+runs.length+" files ran. Atlas refuses an accept."};
+    const p=d.proposal, saved=p.milestone&&!p.experiment&&!p.printed_number?savedOutputs(calc):[];
+    const runs=calc.checks.filter(c=>!saved.includes(c.file)&&!d.legacy_reports?.files.includes(c.file));
+    const good=runs.filter(c=>c.status==="succeeded"&&c.exit===0&&d.calculation_replay.excerpts?.[c.file]?.repeatability?.status!=="run failed").length;
+    if(!good||good!==runs.length)return {ok:false,text:good+" of "+runs.length+" programs ran successfully. Atlas refuses an accept."};
+    if((p.printed_number&&calc.comparison?.outcome!=="matches") ||
+       (p.calculation_replay&&calc.calculation_replay?.outcome!=="matches") ||
+       (p.experiment&&!["prediction_supported","prediction_contradicted"].includes(calc.experiment?.outcome)))
+      return {ok:false,text:"The required comparison failed. Atlas refuses an accept."};
+    if(d.legacy_reports)return {ok:null,text:"Inspect and confirm legacy output before accepting"};
+    return {ok:true,text:"Program ran"+(saved.length?", saved output matches":"")};
   }
   if(d.proof_replay)return d.proof_replay.objections?.length?{ok:false,text:"Lean proof failed"}:{ok:true,text:"Lean proof checked"};
   if(d.proof_opening)return {ok:null,text:"Lean statement checks ready"};

@@ -23,7 +23,7 @@ import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
-import { evidenceKinds, missionView, publicSources } from "./missions.mjs";
+import { evidenceKinds, missionView, publicSources, sourceNotices } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, sha, sql } from "./record.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { missionTask } from "./mission-review.mjs";
@@ -85,7 +85,7 @@ async function taskText(env,{record,revision,milestone},canSubmit){
     "PREREQUISITES",...(m.opportunity?.prerequisites||[]),
     "RESOURCES",m.opportunity?.resources,...m.programs.map(p=>p.name+" "+p.url+" SHA-256 "+p.sha256),
     "REVIEW CRITERIA",m.opportunity?.review_criteria,"LIMITS",m.opportunity?.limits,
-    "KNOWN RESULTS",...(m.opportunity?.known_results||[]).map(x=>"- "+x),"",
+    "KNOWN RESULTS",...m.source_notices,...(m.opportunity?.known_results||[]).map(x=>"- "+x),"",
     "SOURCES (open each one you rely on and record that you opened it)",...m.sources.map(s=>"- "+sourceLine(s)),"",
     "MILESTONE "+step.id+": "+step.title,step.task,"",
     "DONE WHEN",step.done_when,"",
@@ -324,7 +324,7 @@ function milestoneDetails(m){
 }
 
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work.
-async function reviewPack(env,row){
+async function reviewPack(env,row,notices=[]){
   const p=JSON.parse(row.proposal);
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
@@ -335,6 +335,7 @@ async function reviewPack(env,row){
   const proposing=missionTask(p)===24;
   if(proposing){
     const o=p.opportunity;
+    notices.push(...await sourceNotices(env,o.known_results));
     lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)","Why it matters: "+o.importance,
       "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
       "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
@@ -347,6 +348,7 @@ async function reviewPack(env,row){
   lines.push("","SOURCES THE SUBMISSION CITES (open each one you rely on)",...(step?.pack?.body.sources||mission?.sources||[]).map(s=>"- "+sourceLine(s)),
     ...(p.source?["- "+[p.source,p.locator].filter(Boolean).join(" — ")]:[]));
   if(step){
+    notices.push(...(mission?.source_notices||[]));
     const given=step.pack?.body || mission?.milestones.find(m=>m.id===step.id);
     lines.push("","MISSION: "+(mission?.title||p.target.id),mission?.statement||"",
       "MILESTONE "+step.id+": "+(given?.title||step.title||""),given?.task||"","",
@@ -428,7 +430,11 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   if(id==null || id==="")demand(open.length,"no_review_waiting","assignment",null,404);
   const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
   demand(row,"assignment_unknown","id",null,404);
-  const packet=await reviewPack(env,row);
+  // A live catalogue warning can change between seals. Keep the exact cited
+  // revision in the evidence and label current status separately.
+  const notices=[];
+  const packet=await reviewPack(env,row,notices);
+  const warnings=notices.length?"\n\nCURRENT SOURCE STATUS (advisory, outside the pinned submission)\n"+notices.join("\n"):"";
   const proposal=JSON.parse(row.proposal);
   // New submissions can arrive between seals. Keep navigation outside the evidence digest.
   const related=await companions(env,row.id,proposal);
@@ -438,10 +444,10 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
-    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+context;
+    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+warnings+context;
   }
   demand(!pairedOnly,"paired_review_unavailable","paired_only",null,409);
-  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+context+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
+  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+warnings+context+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
 }
 
 const limits={reason:3000};
