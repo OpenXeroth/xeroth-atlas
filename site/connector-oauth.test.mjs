@@ -1768,3 +1768,67 @@ test("confidential review consent does not authorise public audit publication",a
   assert.ok(names.includes("submit_review"));
   assert.ok(!names.includes("submit_audit")&&!names.includes("next_audit"));
 });
+
+// The old mission-submit handler fingerprinted canonical(fields) directly.
+async function originalProposal(db,id,change=()=>{}){
+  const {canonical,sha}=await import("./record.mjs");
+  const p=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  delete p.proposal_pack_sha256;
+  delete p.mission_referee_pack;
+  change(p);
+  const proposal=canonical(p),nonce=await sha(proposal);
+  db.prepare("UPDATE drafts SET nonce=?,proposal=? WHERE id=?").run(nonce,proposal,id);
+  return {proposal,nonce};
+}
+
+test("an original mission is bound to its saved terms through paired seals, desk and editor publication",async()=>{
+  const {env,db,id,claude,codex,input}=await pairedSession();
+  const {data:preview}=await action(new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}}),env,"mission-preview",proposalForm,ctx);
+  db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(preview.public_fields),id);
+  const stored=await originalProposal(db,id,p=>{p.opportunity.attempts=["First search"];});
+  const {reviewPage}=await import("./review-queue.mjs");
+  const desk=await reviewPage(env,{id:"b",role:"contributor",referee:true},true);
+  const shown=desk.results.find(r=>r.id===id).proposal;
+  assert.equal(shown.proposal_pack_sha256,stored.nonce);
+  assert.equal(shown.original_proposal,true);
+  assert.ok(!shown.credit && !shown.proposed_by);
+  for(const [tool,model] of [[claude,"claude-opus-4-6"],[codex,"gpt-5.4"]]){
+    const packet=(await tool("next_review",{paired_only:true})).content[0].text;
+    for(const s of [missionId,missionRevision,"predates separate task packs",proposalForm.distinguishing,
+      proposalForm.review_criteria,"First search","done when: "+proposalForm.milestone2_done,"Dependencies: m1"])
+      assert.ok(packet.includes(s),s);
+    assert.doesNotMatch(packet,/Alice/);
+    const pin=pinOf(packet);
+    assert.equal(pin.digest,stored.nonce);
+    const fields=input(packet,model,proposalVerdict(pin,{models:model}));
+    const send=change=>tool("submit_review",{...fields,...change});
+    assert.equal((await send({pack_sha256:preview.public_fields.proposal_pack_sha256})).structuredContent.code,"pack_sha256_changed");
+    assert.equal((await send({prior_query:"never searched"})).structuredContent.code,"prior_work_unknown");
+    const result=await send({});
+    assert.ok(result.structuredContent?.sealed,JSON.stringify(result));
+  }
+  for(const table of ["referee_assignments","referee_companions"]){
+    const test=JSON.parse(db.prepare("SELECT body FROM "+table+" WHERE draft=? AND revision=?").get(id,stored.nonce).body).mission_review_test;
+    assert.equal(test.pack,stored.nonce);
+    assert.equal(test.criterion,proposalForm.milestone1_done);
+  }
+  assert.equal(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal,stored.proposal);
+  db.prepare("INSERT INTO desk_accounts VALUES('e','Edna Editor','editor','ke',0)").run();
+  await decide(new Request(origin,{headers:{cookie:await signedIn(env,0,"e")}}),env,id);
+  const published=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='question' AND id<>?").get(missionId).body);
+  assert.ok(!Object.hasOwn(published.content.mission,"proposal_pack_sha256"));
+});
+
+test("a missing modern pin, incomplete saved terms and a changed original stay out of the queue",async()=>{
+  const {env,id,bea}=await proposalSession();
+  const db=env.db;
+  const stored=await originalProposal(db,id);
+  const unavailable=async()=>assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.opportunity.review_criteria','replaced') WHERE id=?").run(id);
+  await unavailable();
+  for(const change of [p=>p.mission_referee_pack=1,p=>p.milestones[0].done_when="",p=>p.opportunity.prior_work_search.queries=[],p=>delete p.target.revision]){
+    db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(stored.proposal,id);
+    await originalProposal(db,id,change);
+    await unavailable();
+  }
+});

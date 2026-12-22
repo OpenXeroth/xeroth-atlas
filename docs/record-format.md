@@ -61,3 +61,14 @@ diagnostic for each report. Failed executions remain failures. The published
 receipt distinguishes exact saved stdout in `saved_outputs` from reports in
 `unverified_output_reports`. It retains the original receipt digest. Neither
 classification alters the uploaded bytes or the private execution record.
+
+### Mission proposals submitted before separate task packs
+
+The first submission originally committed to the canonical proposal in full.
+For a complete proposal with neither a proposal pack nor a referee pack flag,
+Atlas verifies that commitment against the stored revision. The private review
+view labels the original submission fingerprint and uses it for the review
+form's pack field. The assigned referee can inspect the exact source revision,
+search, criteria, dependencies and milestone tests. A submission that cannot
+be verified stays out of the paired queue. Publication preserves the original
+proposal format. The review view never writes a replacement pack to the draft.

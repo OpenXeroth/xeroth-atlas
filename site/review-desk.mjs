@@ -1,7 +1,7 @@
 import {reviewPage} from "./review-queue.mjs";
 import {teamRoute} from "./paired-review.mjs";
 import {effortField} from "./ai-disclosure.mjs";
-import {missionTask,missionReviewPack} from "./mission-review.mjs";
+import {missionTask,missionReviewPack,originalTerms} from "./mission-review.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import {replicationReviewForm} from "./independent-replication.mjs";
 import {measurementReviewForm} from "./measurement.mjs";
@@ -46,7 +46,7 @@ function missionAssessmentFields(p) {
   const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
     values.map(([value,text])=>'<option value="'+esc(value)+'">'+esc(text)+'</option>').join("")+'</select></label>';
   const search=p.opportunity?.prior_work_search;
-  return link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
+  return (p.original_proposal?"<p>"+esc(originalTerms)+"</p>":"")+link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
     hidden("review_input_pack",proposal?p.proposal_pack_sha256:p.milestone.pack.sha256)+
     (proposal ? select("review_milestone","Milestone checked",p.milestones.map(m=>[m.id,m.title+" — "+m.done_when]))+
       select("review_prior_source","Prior-work source checked",search.sources.map(s=>[s,s]))+
