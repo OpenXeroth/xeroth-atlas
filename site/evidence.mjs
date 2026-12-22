@@ -73,3 +73,14 @@ export function checkStatus(r, proof, index) {
   if (t === "measurement" || t === "comparison") return ["calc", "Measurement comparison recorded"];
   return ["open", "Recorded"];
 }
+
+// A withdrawn check remains in the history. Only the claim's own withdrawal
+// removes it from the current list.
+export function claimStatus(claim, flagged, states) {
+  if (claim.fields.withdrawal) return ["withdrawn", "Withdrawn by Atlas"];
+  if (flagged) return ["error", "Concern reported"];
+  const current = states.filter(([kind]) => kind !== "withdrawn");
+  if (!current.length) return ["none", states.length ? "No current check · prior checks withdrawn" : "Not yet checked"];
+  return current.find(([kind]) => kind === "error") ||
+    (new Set(current.map(([,label]) => label)).size > 1 ? ["open", "See the separate checks below"] : current[0]);
+}

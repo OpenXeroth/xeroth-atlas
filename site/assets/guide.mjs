@@ -25,7 +25,7 @@ if (filter) {
   const status = filter.querySelector("[role=status]");
   const more = document.querySelector("#claims > button");
   const batch = 6;
-  const labels = { gap: "Could not check", withdrawn: "Withdrawn checks", proved: "Formal proof", error: "Concern, discrepancy or disproof", calc: "Calculation or comparison", open: "Other checks", none: "Not yet checked" };
+  const labels = { gap: "Could not check", proved: "Formal proof", error: "Concern, discrepancy or disproof", calc: "Calculation or comparison", open: "Other checks", none: "No current check" };
   for (const state of new Set(items.map(item => item.dataset.status))) {
     select.add(new Option(labels[state] || state, state));
   }

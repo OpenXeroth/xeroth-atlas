@@ -1,4 +1,4 @@
-import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus } from "./evidence.mjs";
+import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus } from "./evidence.mjs";
 import { atlasText, paperText, paperFields } from "./atlas-copy.mjs";
 import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
@@ -153,9 +153,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     const tests = index.tests.get(c.key) || [];
     const flagged = errors.filter((f) => f.claims.includes(id));
     const states = tests.map((r) => checkStatus(r, proofs.get(r.key.split("/")[1]), index));
-    const lead = c.fields.withdrawal ? ["withdrawn", "Withdrawn by Atlas"] : flagged.length ? ["error", "Concern reported"] :
-      states.find(s => s[0] === "error") || (new Set(states.map(s => s[1])).size > 1 ? ["open", "See the separate checks below"] :
-      states[0] || ["none", "Not yet checked"]);
+    const lead = claimStatus(c, flagged.length, states);
     return "<li class=claim data-status=" + lead[0] + " id=" + esc(id) + "><details><summary class=claim-status>" +
       esc(paperText(c.fields.location || id)) + " <span>" + esc(lead[1]) + "</span></summary>" +
       "<p class=claim-text>" + mathText(paperText(c.fields.statement || c.title)) + "</p><p>" + link(record(c), "View claim and sources or report an error") + "</p>" + paperTask(g,record(c),c.key) +
@@ -166,7 +164,10 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
         (r.fields.correspondence && /differs|as proved/i.test(r.fields.correspondence) && r.fields.note ? "<p>" + mathText(paperText(r.fields.note)) + "</p>" : "") +
         "</li>").join("") + "</ul>" : "") + "</details></li>";
   };
-  const proved = [...proofs.values()].filter((s) => s === "Proved").length;
+  const proved = [...proofs].filter(([id,status]) => {
+    const result = index.records.get("results/"+id);
+    return status === "Proved" && result && evidenceKind(result) !== "gap" && !result.fields.withdrawal;
+  }).length;
   const current = claims.filter((c) => !c.fields.withdrawal);
   return page(g.title,
     "<p class=crumb>" + link("/papers", "Papers") + "</p>" +
