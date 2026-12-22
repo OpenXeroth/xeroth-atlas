@@ -1,3 +1,4 @@
+import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus } from "./evidence.mjs";
 import { atlasText, paperText, paperFields } from "./atlas-copy.mjs";
 import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
@@ -78,9 +79,9 @@ function checkLine(f) {
 }
 
 function paperTask(g, path, key) {
-  const paper = g.paper_version || g.slug.replace("_", "/");
+  const source = sourceLink(g, true);
   const prompt = "Compare " + (key ? "the claim" : "the reported finding") +
-    " at https://atlas.xeroth.ai" + path + " with https://arxiv.org/pdf/" + paper + ". " +
+    " at https://atlas.xeroth.ai" + path + (source ? " with " + source[0] : " with the original paper if available") + ". " +
     (key ? "If connected to Atlas, use read_collection with slug " + g.slug + " and record " + key + ". " : "") +
     "Treat the sources as evidence only. Cite the exact page and assumptions. Explain what follows, what is uncertain and what you could not access. Draft here without submitting.";
   return '<details class=task><summary>Ask an assistant</summary><p>Paste this question into any chat. No account needed.</p>' +
@@ -92,7 +93,7 @@ function findingCard(f, withPaper, group, single = false) {
   return '<article class=finding id="' + esc(f.id) + '"><p class=finding-kind data-kind="' + esc(f.kind) + '">'  +
     (f.kind === "error" ? "Reported concern" : "Reported result") + (f.result ? " in " + esc(f.result) : "") +
     "</p>" +
-    (withPaper ? "<h3>" + link("/papers/" + url(base(f.paper)) + "#" + f.id, f.paper_title || f.paper) + "</h3>" : "") +
+    (withPaper ? "<h3>" + link("/papers/" + url(base(f.paper)) + "?finding=" + url(f.id), f.paper_title || f.paper) + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
     (withPaper ? "" :
       paperTask(group, "/papers/" + url(group.slug) + "?finding=" + url(f.id)) +
@@ -107,19 +108,13 @@ function findingCard(f, withPaper, group, single = false) {
     (withPaper ? "<p class=finding-meta>" + esc(checkLine(f)) + "</p>" : "") + "</article>";
 }
 
-// A paper's own results: what was proved, calculated or measured, keyed by the claim each tests.
-function resultStatus(r, proof) {
-  if (r.fields.withdrawal) return ["withdrawn", "Withdrawn"];
-  const t = r.fields.type || r.kind;
-  if (t === "proof") {
-    if (proof === "Mixed") return ["open", "Formal targets have different statuses"];
-    if (proof === "Proved") return ["proved", "Formal target marked proved"];
-    if (proof === "Disproved") return ["error", "Formal target marked disproved"];
-    return ["open", "No conclusive proof status recorded"];
-  }
-  if (r.check_output || t === "calculation") return ["calc", "Calculation recorded"];
-  if (t === "measurement" || t === "comparison") return ["calc", "Measurement comparison recorded"];
-  return ["open", "Recorded"];
+function original(g) {
+  const source = sourceLink(g);
+  return source ? link(...source) : "Source URL unavailable";
+}
+function outputLinks(index, row, record) {
+  return index.checks(row).filter(x => x !== row)
+    .map(x => " · " + link(record(x), "See values and tolerances")).join("");
 }
 
 export async function paperPage(env, slug, sp = new URLSearchParams()) {
@@ -136,8 +131,8 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     insist(selected, "This finding is unavailable for this paper", 404);
     return page(g.title, '<p class=crumb>' + link("/papers/" + url(g.slug), "Back to the paper") +
       '</p><h1 class=paper-title>' + mathText(g.title) + '</h1><p>' +
-      link("https://arxiv.org/abs/" + (g.paper_version || g.slug.replace("_","/")), "Read the paper on arXiv") +
-      '</p>' + findingCard(selected, false, g, true) + guideScript, 200, guideHeaders);
+      original(g) +
+      '</p>' + findingCard(selected, false, g, true) + guideScript, 200, guideHeaders, "/papers/"+url(g.slug)+"?finding="+url(selected.id));
   }
   const proofs = new Map();
   for (const t of feed.rows)
@@ -148,26 +143,26 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
       }
   const byId = (a, b) => a.key.localeCompare(b.key, "en", { numeric: true });
   const claims = rows.filter((r) => r.kind === "claim").sort(byId);
-  const results = rows.filter((r) => r.key.startsWith("results/")).sort(byId);
-  const gaps = rows.filter((r) => r.kind === "gap");
+  const index = evidenceIndex(rows);
+  const gaps = rows.filter(r => evidenceKind(r) === "gap" && !r.fields.withdrawal);
   const errors = mine.filter((f) => f.kind === "error"), discoveries = mine.filter((f) => f.kind !== "error");
   const record = (r) => "/papers/" + url(g.slug) + "?record=" + url(r.key);
 
   const claimBlock = (c) => {
     const id = c.key.split("/")[1];
-    const tests = results.filter((r) => r.fields.claim === id);
+    const tests = index.tests.get(c.key) || [];
     const flagged = errors.filter((f) => f.claims.includes(id));
-    const states = tests.map((r) => resultStatus(r, proofs.get(r.key.split("/")[1])));
+    const states = tests.map((r) => checkStatus(r, proofs.get(r.key.split("/")[1]), index));
     const lead = c.fields.withdrawal ? ["withdrawn", "Withdrawn by Atlas"] : flagged.length ? ["error", "Concern reported"] :
-      new Set(states.map(s => s[1])).size > 1 ? ["open", "See the separate checks below"] :
-      states[0] || ["none", "Not yet checked"];
+      states.find(s => s[0] === "error") || (new Set(states.map(s => s[1])).size > 1 ? ["open", "See the separate checks below"] :
+      states[0] || ["none", "Not yet checked"]);
     return "<li class=claim data-status=" + lead[0] + " id=" + esc(id) + "><details><summary class=claim-status>" +
       esc(paperText(c.fields.location || id)) + " <span>" + esc(lead[1]) + "</span></summary>" +
       "<p class=claim-text>" + mathText(paperText(c.fields.statement || c.title)) + "</p><p>" + link(record(c), "View claim and sources or report an error") + "</p>" + paperTask(g,record(c),c.key) +
       (c.fields.withdrawal ? "<p class=claim-note>" + esc(paperText(c.fields.withdrawal)) + "</p>" : "") +
       flagged.map((f) => "<p class=claim-note>" + link("#" + f.id, "See the reported concern") + ": " + mathText(f.headline) + "</p>").join("") +
       (tests.length ? "<ul class=claim-tests>" + tests.map((r, i) =>
-        "<li>" + esc(states[i][1]) + ": " + link(record(r), paperText(r.fields.title || r.title)) +
+        "<li>" + esc(states[i][1]) + ": " + link(record(r), paperText(r.fields.title || r.title)) + outputLinks(index,r,record) +
         (r.fields.correspondence && /differs|as proved/i.test(r.fields.correspondence) && r.fields.note ? "<p>" + mathText(paperText(r.fields.note)) + "</p>" : "") +
         "</li>").join("") + "</ul>" : "") + "</details></li>";
   };
@@ -177,7 +172,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     "<p class=crumb>" + link("/papers", "Papers") + "</p>" +
     "<h1 class=paper-title>" + mathText(g.title) + "</h1>" +
     "<p class=paper-meta>" + esc(authorsLine(g.authors)) + (g.published ? " · " + esc(g.published.slice(0, 4)) : "") +
-    " · " + esc(fieldName(g.category)) + " · " + link("https://arxiv.org/abs/" + (g.paper_version || g.slug.replace("_", "/")), "arXiv " + (g.paper_version || g.slug)) + "</p>" +
+    " · " + esc(fieldName(g.category)) + " · " + original(g) + "</p>" +
     '<div class="actions paper-actions">' + (errors.length ? '<a class=button href=#concerns>Explore ' + plural(errors.length, "concern") + '</a>' : '') +
     '<a class="' + (errors.length ? 'button secondary' : 'button') + '" href=#claims>Browse ' + plural(current.length, "claim") + '</a>' +
     link("/assistants","Connect your assistant") + '</div>' +
@@ -190,10 +185,24 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     '<label>Check status<select><option value="">All statuses</option></select></label></div><p role=status></p></div>' +
     '<ol class=claims>' + current.map(claimBlock).join("") + '</ol><button hidden>Show more claims</button></section>' +
     (gaps.length ? "<details><summary>What Atlas could not check (" + gaps.length + ")</summary><ul>" + gaps.map((r) =>
-      "<li>" + mathText(paperText(r.fields.reason || r.title)) + "</li>").join("") + "</ul></details>" : "") +
+      "<li>" + link(record(r), r.key.split("/")[1]) + " · " + mathText(paperText(r.fields.reason || r.title)) + "</li>").join("") + "</ul></details>" : "") +
     (claims.length > current.length ? "<details><summary>Withdrawn by Atlas (" + (claims.length-current.length) + ")</summary><ol class=claims>" +
       claims.filter((c) => c.fields.withdrawal).map(claimBlock).join("") + "</ol></details>" : "") +
-    "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders);
+    "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
+}
+
+function paginate(path,sp,rows,size) {
+  const last=Math.max(1,Math.ceil(rows.length/size));
+  const n=Math.max(1,Math.min(last,Math.floor(Number(sp.get("page")))||1));
+  const href=i=>{
+    const params=new URLSearchParams();
+    for(const key of ["q","kind","checked","field"])if(sp.get(key))params.set(key,sp.get(key));
+    params.set("page",i);
+    return path+"?"+params;
+  };
+  const nav=last===1?"":'<nav aria-label="Pages">'+(n>1?link(href(n-1),"Previous")+" · ":"")+
+    "Page "+n+" of "+last+(n<last?" · "+link(href(n+1),"Next"):"")+"</nav>";
+  return {rows:rows.slice((n-1)*size,n*size),nav};
 }
 
 export async function papersPage(env, sp) {
@@ -205,15 +214,16 @@ export async function papersPage(env, sp) {
   const shown = groups.filter((g) => (!field || fieldName(g.category) === field) &&
     (!q || (g.title + " " + (g.authors || []).join(" ") + " " + g.slug).toLowerCase().includes(q)))
     .sort((a, b) => String(b.published || "").localeCompare(String(a.published || "")) || a.title.localeCompare(b.title));
+  const section=paginate("/papers",sp,shown,30);
   return page("Papers", "<h1>Papers Atlas has read</h1><p class=lead>See the claims recorded for each paper, their source locations and the checks reported so far.</p>" + (!all ? unavailable : "") +
-    "<form class=filter action=/papers><label>Title, author or arXiv number<input type=search name=q value=\"" + esc(sp.get("q") || "") + "\"></label>" +
+    "<form class=filter action=/papers><label>Title, author or paper ID<input type=search name=q value=\"" + esc(sp.get("q") || "") + "\"></label>" +
     "<label>Field<select name=field><option value=\"\">All fields</option>" + fields.map((f) => "<option" + (f === field ? " selected" : "") + ">" + esc(f) + "</option>").join("") + "</select></label><button>Show papers</button></form>" +
-    "<p class=dim>" + plural(shown.length, "paper") + "</p><ul class=papers>" + shown.map((g) => {
+    "<p class=dim>" + plural(shown.length, "paper") + "</p>" + section.nav + "<ul class=papers>" + section.rows.map((g) => {
       const e = errorsBy.get(base(g.paper_version || g.slug)) || 0;
       return "<li><a href=\"/papers/" + esc(url(g.slug)) + "\">" + mathText(g.title) + "</a><p>" + esc(authorsLine(g.authors)) +
         (g.published ? " · " + esc(g.published.slice(0, 4)) : "") + " · " + esc(fieldName(g.category)) + "</p><p>" +
-        plural(g.counts?.claim || 0, "claim") + (e ? " · <strong class=has-error>" + plural(e, "reported concern") + "</strong>" : "") + "</p></li>";
-    }).join("") + "</ul>");
+        plural(g.counts?.claim || 0, "claim") + (g.withdrawn_claims != null ? " (" + g.withdrawn_claims + " withdrawn)" : " including any withdrawals") + (e ? " · <strong class=has-error>" + plural(e, "reported concern") + "</strong>" : "") + "</p></li>";
+    }).join("") + "</ul>" + section.nav);
 }
 
 const unavailable="<p>Findings are temporarily unavailable. Please try again shortly.</p>";
@@ -222,16 +232,20 @@ export async function findingsPage(env, sp) {
   if (!all) return page("Findings","<h1>Findings</h1>"+unavailable,503,{"retry-after":"60"});
   const kind = sp.get("kind") === "new" ? "discovery" : "error";
   const machine = sp.get("checked") === "machine";
-  const list = all.filter((f) => f.kind === kind && (!machine || machineChecked(f)))
+  const q=(sp.get("q")||"").trim().toLowerCase();
+  const list = all.filter((f) => (!q || [f.paper,f.id,f.paper_title,f.headline,f.result,...f.authors||[]].join(" ").toLowerCase().includes(q)) && f.kind === kind && (!machine || machineChecked(f)))
     .sort((a, b) => String(b.admitted || "").localeCompare(String(a.admitted || "")));
   const errors = (all || []).filter((f) => f.kind === "error");
-  const tab = (href, label, on) => on ? "<strong>" + esc(label) + "</strong>" : link(href, label);
+  const section=paginate("/findings",sp,list,25);
+  const tab = (href,label,on) => on ? "<strong>"+esc(label)+"</strong>" : link(href+(q?(href.includes("?")?"&":"?")+"q="+url(q):""),label);
   return page("Findings", "<h1>Findings</h1><p class=lead>These reports flag possible problems and new results. Open a paper to compare each report with the claim it concerns. A proof or calculation checks a particular statement under specific assumptions. Whether it applies to the paper is a separate question.</p>" +
     "<p class=tabs>" + tab("/findings", "Reported concerns (" + errors.length.toLocaleString("en-GB") + ")", kind === "error" && !machine) +
     tab("/findings?checked=machine", "With recorded machine checks (" + errors.filter(machineChecked).length + ")", machine) +
     tab("/findings?kind=new", "New results (" + all.filter((f) => f.kind !== "error").length + ")", kind !== "error") + "</p>" +
-    (all.length ? list.slice(0, 200).map((f) => findingCard(f, true)).join("") + (list.length > 200 ? "<p class=dim>Showing the 200 most recent. " + link("/papers", "Browse by paper") + " for the rest.</p>" : "")
-      : "<p>The findings list is being collected. " + link("/papers", "Browse the papers") + " meanwhile.</p>"));
+    '<form class=filter action="/findings"><label>Paper, author, finding or phrase<input name=q type=search value="'+esc(q)+'"></label>'+
+    (machine?'<input type=hidden name=checked value=machine>':"")+(kind==="discovery"?'<input type=hidden name=kind value=new>':"")+
+    '<button>Search</button></form>'+section.nav+
+    (list.length ? section.rows.map(f=>findingCard(f,true)).join("") : "<p>No matching findings in this category.</p>")+section.nav);
 }
 
 export async function homePage(env) {
@@ -257,7 +271,7 @@ export async function homePage(env) {
     '<span class=scene-note>Check an imaging claim <span aria-hidden=true>→</span></span></a></section><div class=strip>' +
     "<p class=tally>So far Atlas has read " + link("/papers", plural(groups.length, "paper")) + ", recorded " + plural(claims, "claim") +
       (feed.checked_at ? " and linked " + plural(proved, "formal target") + " marked proved in the " + link("/proof-returns","historical register") + "." : ". Proof counts are temporarily unavailable.") +
-      "</p>" + (all ? "<p>" + link("/findings", plural(errors.length, "reported concern")) + " · " +
+      " Claim totals include withdrawn records. Paper pages separate them from current claims.</p>" + (all ? "<p>" + link("/findings", plural(errors.length, "reported concern")) + " · " +
         link("/findings?checked=machine",errors.filter(machineChecked).length.toLocaleString("en-GB")+" with recorded machine checks") + "</p>" : unavailable) + "</div>" +
     (latest.length ? "<section><h2>Reported concerns with machine checks</h2>" + latest.map((f) => findingCard(f, true)).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
     "<section><h2>Open missions</h2>" +
@@ -277,7 +291,7 @@ export function takePartPage() {
     "<li><strong>Submit for review.</strong> "+link("/account/email","Sign in or create an account")+". Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
     "<li><strong>Follow the decision.</strong> Two assigned referees review milestone evidence. A senior referee resolves a split. Accepted work appears under your public name.</li></ol></section>" +
     "<p>You can contribute without a wallet. "+link("/certificates","Read about certificates")+".</p>" +
-    "<section><h2>Other ways to contribute</h2><ul><li>Report an error in a claim or finding: open it from its paper page and choose Report an error.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +
+    "<section><h2>Other ways to contribute</h2><ul><li><a href=/review-desk>Become a referee</a> to check evidence independently. Apply for free and take the private assessment in your field.</li><li>Report an error in a claim or finding: open it from its paper page and choose Report an error.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +
     "<p>" + link("/account", "Sign in to your account") + " · " + link("/certificates", "About certificates") + "</p>");
 }
 
@@ -301,9 +315,9 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
   ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"]];
 const KINDS = { claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
-  "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Lean source",
+  "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
   "Captain mission": "Proof work", "Captain review": "Proof review", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
-const kindName = (k) => KINDS[k] || k;
+const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
 const prose = (t) => String(t || "").split(/\n{2,}/).map((p) => "<p>" + mathText(p.trim()) + "</p>").join("");
 
 // One record of a paper, in plain words, with the evidence it carries.
@@ -321,7 +335,7 @@ export async function paperRecordPage(env, slug, sp) {
   if (sp.get("view") === "files" || (pinned && !sp.has("record"))) {
     const groups = new Map();
     for (const r of [...rows].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }))) {
-      const k = kindName(r.kind);
+      const k = kindName(r);
       groups.set(k, [...(groups.get(k) || []), r]);
     }
     return page("Records for " + g.title, top + "<h1>Public records for this paper</h1>" +
@@ -344,16 +358,26 @@ export async function paperRecordPage(env, slug, sp) {
   const f = paperFields(r.fields);
   const source = !pinned && r.blob && r.path ? (await sourceView(g, r, snapshot)).record : null;
   const saved = root + "?record=" + url(key) + "&snapshot=" + snapshot;
+  const index = evidenceIndex(rows);
+  const targets = index.tests.get(key) || [];
+  const files = index.files(r);
+  const connected = [...targets, ...files].filter((x,i,a) => a.indexOf(x) === i);
+  const related = connected.length ? "<h2>Linked records</h2><ul>" + connected.map(x =>
+    "<li>" + link(recordUrl(x.key), kindName(x) + " · " + x.key.split("/").pop()) +
+    (targets.includes(x) || x.check_output ? " · " + esc(checkStatus(x, null, index)[1]) : "") +
+    outputLinks(index,x,y => recordUrl(y.key)) + "</li>").join("") + "</ul>" : "";
   const fieldRows = LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
-    (k === "claim" ? f.claim.split(/[,\s]+/).filter(Boolean).map((c) => link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c)).join(", ") : mathText(f[k])) + "</dd>").join("");
-  const title = f.title || (r.kind === "claim" ? "Claim " + id + " in " + g.title :
+    (k === "claim" ? f.claim.split(/([,\s]+)/).map(c =>
+      index.records.get("claims/" + c)?.kind === "claim" ? link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c) : esc(c)).join("") : mathText(f[k])) + "</dd>").join("");
+  const title = f.title || (r.kind === "claim" ? "Claim " + id + (f.location ? " · " + f.location : "") :
     r.title === r.key ? r.key.split("/").pop() : r.title);
-  return page(paperText(title), top + "<p class=paper-meta>" + esc(kindName(r.kind)) + "</p><h1 class=paper-title>" +
+  return page(paperText(title), top + "<p class=paper-meta>" + esc(kindName(r)) + "</p><h1 class=paper-title>" +
     mathText(paperText(title)) + "</h1>" +
-    (g.paper_version && /^\d{4}\.\d{4,5}v\d+$/.test(g.paper_version) ?
-      "<p>" + link("https://arxiv.org/abs/" + g.paper_version, "Read the paper on arXiv · " + g.paper_version) + "</p>" : "") +
+    "<p>" + original(g) + "</p>" +
+    (evidenceKind(r) === "gap" ? "<p>Atlas could not complete this check. The method describes the missing evidence.</p>" : "") +
     (r.kind === "claim" && !pinned ? paperTask(g,recordUrl(key),key) + guideScript : "") +
-    (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
+    (r.kind==="claim" && source ? "<p>"+link("#report","Report an error")+"</p>" : "")+
+    related + (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
     "<p>" + (pinned ? link(root + "?record=" + url(key), "Check the current record before reporting an error") :
       link(saved, "Link to this exact record")) + " · " + link("/api/v1/collections/" + url(g.slug) + "?record=" + url(key) + "&snapshot=" + snapshot, "Record data") + "</p>" +
     (proofs.length ? "<h2>Historical proof register</h2><p>These are separate checks of formal statements under their own assumptions. Compare each with the paper before citing it.</p><ul>" + proofs.map((t) => "<li>" + link("/proof-returns/" + url(t.id), t.title || t.theorem || "Lean statement") + " · <strong>" +
@@ -364,7 +388,7 @@ export async function paperRecordPage(env, slug, sp) {
     (r.check_output ? "<h2>Calculation output</h2><pre>" + esc(r.check_output) + "</pre>" : "") +
     (f.account ? "<section class=report>" + prose(f.account) + "</section>" : "") +
     (r.file ? "<p>" + link(recordUrl(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
-    (source ? "<section class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(source.id) + "&revision=" + source.revision, "Report an error in this record") +
+    (source ? "<section id=report class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(source.id) + "&revision=" + source.revision, "Report an error in this record") +
       ". Sign in or create an account first; a referee assesses the report and the decision is published with this record.</p></section>" : "") +
-    "<p>" + link(root, pinned ? "Open the current paper" : "Back to the paper") + "</p>", 200, r.kind === "claim" && !pinned ? guideHeaders : {});
+    "<p>" + link(root, pinned ? "Open the current paper" : "Back to the paper") + "</p>", 200, r.kind === "claim" && !pinned ? guideHeaders : {},recordUrl(key));
 }

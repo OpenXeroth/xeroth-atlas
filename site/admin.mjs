@@ -345,7 +345,7 @@ async function researcher(env, id) {
   await part("Assistant tool requests, newest first", "admin_connector_calls", "SELECT at,tool FROM admin_connector_calls WHERE account=? ORDER BY id DESC LIMIT 500", [["When", (r) => when(r.at)], ["Tool", (r) => h(r.tool)]]);
   await part("Role decisions", "native_role_decisions", "SELECT role,reason,appointed_at FROM native_role_decisions WHERE account=?", [["Role", (r) => h(r.role)], ["Reason", (r) => h(r.reason)], ["When", (r) => when(r.appointed_at)]]);
   await part("Stripe identity check", "referee_identity", "SELECT * FROM referee_identity WHERE account=?", [["Mode", (r) => h(r.mode)], ["Checkout", (r) => h(r.checkout)], ["Stripe session", (r) => h(r.session)], ["Verified", (r) => when(r.verified_at) || "not verified"]]);
-  await part("Referee qualification", "referee_qualifications", "SELECT * FROM referee_qualifications WHERE account=?", [["Record", (r) => text(r)]]);
+  await part("Referee qualification", "referee_qualifications", "SELECT account,skill,completed_at,score,receipt FROM referee_qualifications WHERE account=?", [["Record", (r) => text(r)]]);
   await part("Referee fields", "reviewer_fields", "SELECT field,mode,standing,appointed_at FROM reviewer_fields WHERE reviewer=?", [["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]]);
   await part("Missions joined", "mission_crew", "SELECT mission,joined_at FROM mission_crew WHERE account=?", [["Mission", (r) => a("/admin/missions/" + enc(r.mission), r.mission)], ["Joined", (r) => when(r.joined_at)]]);
   out.push(await block("Submissions", async () => draftTable(env, have, map, await rows(env, have, "drafts", "SELECT * FROM drafts WHERE owner=?", id))));
@@ -816,6 +816,7 @@ async function data(env) {
 }
 
 async function tableRows(env, name, q) {
+  insist(!["referee_qualifications","referee_applications"].includes(name),"Use the review desk",403);
   insist((await tables(env)).has(name), "No such table", 404);
   const offset = Math.max(0, Number(q.get("offset")) || 0), limit = 100;
   const list = await all(env, 'SELECT * FROM "' + name.replace(/"/g, "") + '" LIMIT ? OFFSET ?', limit, offset);
@@ -851,6 +852,7 @@ async function file(env, q) {
   const b = bucketOf(env, name);
   insist(b, "Unknown store", 404);
   const key = (name === "FEED" ? FEED : "") + (q.get("key") || "");
+  insist(!key.startsWith("referee-qualification/"),"Private assessment",403);
   const o = await b.get(key);
   insist(o, "No such file", 404);
   const bytes = await o.arrayBuffer();

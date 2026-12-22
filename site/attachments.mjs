@@ -22,7 +22,7 @@ export async function attachments(d) {
     await allowedText(purpose, text);
     // Atlas reruns Python 3 only, so a calculation in another language is refused before it is stored.
     if (purpose === "calculation")
-      demand(!notPython(text, d.evidence_kind === "calculation"), "calculation_not_python", "attachment" + n + "_text", null);
+      demand(!notPython(text, false), "calculation_not_python", "attachment" + n + "_text", null);
     const h = await sha(data);
     demand(!result.some((x) => x.meta.sha256 === h), "attachment_duplicate", "attachment" + n + "_text", null);
     result.push({

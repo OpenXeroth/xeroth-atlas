@@ -55,6 +55,7 @@ export async function certificateRegister(req, env) {
   return page(
     "Research certificates",
     heading("Research certificates") +
+    "<p>Research credit is recorded with published work. An entitlement, when enabled, is a separate record. Minting is optional and requires a separate claim. Base Sepolia is a test network. Live issuance is off. You never need a wallet to contribute or referee.</p>" +
       (results.length
         ? results
             .map((r) => {

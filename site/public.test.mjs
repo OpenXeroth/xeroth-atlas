@@ -19,7 +19,7 @@ function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
   const snapshot = put({ version: 1, groups: [group], counts: {}, index: {} });
   const oldGroup = { ...group, paper_version: "1503.02159v2", parts: [["d", put([{
     ...rows[0], fields:{statement:"Earlier reading."}, file:{text:"old bytes",license:"test"},path:"example.lean"
-  }, rows[2]])]] };
+  }, rows[1], rows[2]])]] };
   const saved = put({version:1,groups:[oldGroup]});
   const feed = { checked_at: "2026-12-17", rows: [{ id: "t1", status: "Proved", papers: [{ paper: "1503.02159v1", result: "p001", claims: ["c001"] }] }, ...extraProofs] };
   objects.set("feeds/aether-proofs.json", Buffer.from(JSON.stringify(feed)));

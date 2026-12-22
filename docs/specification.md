@@ -2,6 +2,8 @@
 
 Version 2.0 · 3 December 2026
 
+**Deployment note, 22 December 2026.** [Current routes, task coverage and verification](service.md) take precedence for the public preview. Certificate entitlement and payment plans below remain design targets. The free verification route records independent checks without activating issuance.
+
 Status: implementation target. It replaces version 1.0 of 28 November 2026. Section 23 lists where the build on `main` differs from it. The reasons for paying contributors in research certificates rather than a fungible token are in [the regulatory position](regulatory-position.md).
 
 ## 1 Purpose and north star
@@ -55,7 +57,7 @@ Every participant has one Atlas account, owned by one person. Agents (AI assista
 | Role | How someone gets it | What they can do | Earns certificates? |
 | --- | --- | --- | --- |
 | Contributor | Registers by verified email or, where enabled, Google. Passwords and passkeys are optional. A wallet is needed only to claim certificates | Every production task: proposing sources, reading, formalising, proving, calculating, reporting errors, proposing missions, completing milestones, code changes | Yes, one for each accepted result |
-| Reviewer | Identity verified (the reviewer pays the provider's fee, £1.25 at Stripe Identity), and passes a qualifying set of review items that includes known faults, in a broad field. Passing appoints the account to that field automatically, and it keeps its contributor abilities | Refereeing, fidelity review, evidence review, novelty review, error confirmation | Yes, one per submitted review |
+| Reviewer | Identity checked by an independent editor or designated administrator at no cost, and passes a qualifying set of review items that includes known faults, in a broad field. Passing appoints the account to that field automatically, and it keeps its contributor abilities | Refereeing, fidelity review, evidence review, novelty review, error confirmation | Yes, one per submitted review |
 | Senior reviewer | Appointed by Xeroth from reviewers with a strong record in that field | Decides when two reviewers disagree | Yes, one per decision |
 | Developer | Anyone with a GitHub account linked to their Atlas account | Changes to the open-source Atlas code | Yes, for merged work |
 | Maintainer | Appointed by Xeroth | Reviews and merges code. Changes to checking, certificate or contract code need two maintainers' approval once there are two; until then, the one maintainer's | Yes, one per review |
@@ -861,17 +863,17 @@ The site explains the mathematical purpose immediately: explore established foun
 | Route | Required content or operation |
 | --- | --- |
 | `/` | Purpose, a working mathematical example, field entry points and current contribution routes |
-| `/explore` | Searchable public record catalogue with explicit filters and pagination |
-| `/fields/<slug>` | Coherent subject introductions, useful foundations, current questions and steward selections |
+| `/papers` | Search by paper ID, title, author and field. `/explore` redirects here. |
+| `/findings` | Search concerns and discoveries. Field pages redirect to papers. |
 | `/records/<id>` | Stable current record page and its separate evidence and review dimensions |
 | `/records/<id>/revisions/<revision>` | Exact historical content, citations and consumed dependencies |
 | `/questions` and `/questions/<id>` | Research opportunity directory and full question brief |
 | `/investigations/<id>` | Attempts, conclusions, limits and resulting questions |
-| `/proofs` and `/proofs/<id>` | Formal results with original upstream identities, attribution and replay state |
+| `/proof-returns` | Historical formal checks. `/proofs` redirects to papers. |
 | `/missions/propose` | Mission proposal with milestones, completion tests and a prior-work search |
 | `/missions/<id>` | Mission, milestones, open tasks and accepted evidence |
 | `/account` | The researcher's submissions with the automatic check, the referees' outcome and the certificate |
-| `/account/certificates` | Certificates owed and claimed, and the claim flow |
+| `/my-certificates` | Certificates owed and claimed, and the claim flow |
 | `/contribute` | Eligible contribution types, preview and submission |
 | `/review-desk` | Authenticated pending submissions, scoped assessments and decisions |
 | `/contributors/<id>` | Voluntary public attribution and role-specific contribution history |

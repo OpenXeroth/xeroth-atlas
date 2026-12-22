@@ -1,3 +1,4 @@
+import {notPython} from "./calculation-replay.mjs";
 import {calculationInterface,replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
@@ -47,7 +48,7 @@ import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistere
 import { requiredCalculation } from "./calculation-admission.mjs";
 import { requiredProof, reviewedProofDigest } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
-import { contributionAward,identityMode } from "./contribution-certificates.mjs";
+import { contributionAward,identityMode,reviewMode } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
 import { recuse } from "./review-recusal.mjs";
 import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
@@ -108,7 +109,7 @@ export async function account(req, env) {
 }
 // A contributor appointed to a field keeps the contributor role and is also a referee.
 export async function isAppointed(env,id){
-  const mode=identityMode(env);
+  const mode=reviewMode(env);
   return Boolean(mode && await first(env,"SELECT 1 FROM sqlite_master WHERE name='reviewer_fields'") &&
     await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND mode=?",id,mode));
 }
@@ -278,6 +279,7 @@ async function prepared(env, d, a) {
       ? { new_source: true, field: words(d.field, "research field", 120, "field") }
       : {field: target.content.field}),
     assistance,
+    ...(d.milestone && d.sources_opened ? {sources_opened:words(d.sources_opened,"sources opened",fieldLimits.sources_opened)} : {}),
     target: pin(target),
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
@@ -345,7 +347,16 @@ async function prepared(env, d, a) {
       }
     } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
     const replayInterface=!gap && milestone.evidence_kind==="calculation" && calculationInterface(target,milestonesOf(target).find(m=>m.id===milestone.id));
-    if(replayInterface) fields.calculation_replay=await replaySpec(replayInterface,fields.artifacts);
+    if(replayInterface) {
+      fields.calculation_replay=await replaySpec(replayInterface,fields.artifacts);
+      const program=files.find(f=>f.meta.purpose==="calculation");
+      demand(!notPython(new TextDecoder().decode(program.data),true),"calculation_not_python","attachment",null);
+    }
+    if (!d.evidence && !gap && milestone.evidence_kind==="calculation") {
+      const file=files.find(f=>f.meta.purpose==="calculation");
+      demand(file,"calculation_attachment_required","attachment",1);
+      fields.source=file.meta.url;
+    }
     if(!gap && milestone.evidence_kind==="lean_proof")
       insist(files.some(f=>f.meta.purpose==="proof"),"The proof pack requires a Lean proof attachment");
     if(!gap && milestone.evidence_kind==="experiment"){

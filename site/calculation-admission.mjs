@@ -4,7 +4,7 @@ import {experimentObservation} from "./preregistered-experiment.mjs";
 import {comparePrintedOutput} from "./printed-number.mjs";
 import {Failure,canonical,first,hex,insist,sha,sql} from "./record.mjs";
 
-const table = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
+export const receiptTable = `CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(
  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL, body TEXT NOT NULL,
  digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))`;
 export const calculationImage = "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mission-calc@sha256:cfa73c42a0a0f75a2a9948afb52a960acf70e61ef2084879d795477f589a6fc1";
@@ -17,7 +17,7 @@ export const needsCalculation = f => Boolean(f.printed_number || (f.milestone &&
 // This identity receives only the input for a reproducible calculation. Referee assignments,
 // planted-control labels, account details and the author's explanation stay in the desk.
 export async function nextCodeReviewProgram(env) {
-  await sql(env,table).run();
+  await sql(env,receiptTable).run();
   const d=await first(env,`SELECT id,nonce,owner,proposal FROM drafts d
     WHERE status IN ('received','screening','review') AND json_extract(proposal,'$.code_review_version')=1
     AND json_type(proposal,'$.printed_number')='object'
@@ -58,7 +58,7 @@ export async function receiveCalculation(env, data) {
   if(f.experiment)scope.experiment=await experimentObservation(env,data.draft,data.revision,f.experiment,data);
   const body=canonical({build:data.build,image:data.image,result_sha256:data.result_sha256,target:f.target,...scope,revision:data.revision,checks});
   const digest=await sha(body);
-  await sql(env,table).run();
+  await sql(env,receiptTable).run();
   await sql(env,`INSERT INTO milestone_calculation_receipts(draft,revision,body,digest,excerpts) SELECT id,nonce,?,?,? FROM drafts
     WHERE id=? AND nonce=? AND status IN ('received','screening','review') ON CONFLICT DO NOTHING`,body,digest,canonical(excerpts),data.draft,data.revision).run();
   const stored=await first(env,"SELECT digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",data.draft,data.revision);
@@ -66,7 +66,7 @@ export async function receiveCalculation(env, data) {
   return {digest};
 }
 export async function calculationReplayResult(env,draft){
-  await sql(env,table).run();
+  await sql(env,receiptTable).run();
   const row=await first(env,"SELECT digest,body FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
   if(!row)return null;
   insist(await sha(row.body)===row.digest,"Calculation replay receipt digest differs",409);
@@ -79,7 +79,7 @@ export async function requiredCalculation(env,draft,proposal) {
   if(!needsCalculation(proposal)) return null;
   const files=filesOf(proposal);
   insist(files.length>0,"Attach the calculation source before accepting a calculation milestone",409);
-  await sql(env,table).run();
+  await sql(env,receiptTable).run();
   const row=await first(env,"SELECT body,digest,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
   if(!row || await sha(row.body)!==row.digest)throw new Failure(409,"Atlas has not yet received its own rerun of this calculation for this revision, so an accept cannot be sealed. Wait and call next_review again later, or reject the work if it cannot be accepted without the rerun.",{code:"calculation_rerun_pending",field:"verdict",limit:null});
   const receipt=JSON.parse(row.body);

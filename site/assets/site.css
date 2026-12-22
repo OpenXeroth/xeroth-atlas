@@ -596,3 +596,5 @@ header a[href="/assistants"] { color: var(--link); font-weight: 700; }
   .paper-title { font-size: 1.8rem; }
   .paper-actions .button { padding-inline: 8px; }
 }
+
+footer .footer-row p a { text-decoration: underline; text-underline-offset: .16em; }

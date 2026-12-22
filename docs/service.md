@@ -1,0 +1,82 @@
+# Atlas preview on 22 December 2026
+
+## Start here
+
+Read [a paper](https://atlas.xeroth.ai/papers/2602.03146), search [findings](https://atlas.xeroth.ai/findings), or take a step on the [mission board](https://atlas.xeroth.ai/missions). A paper’s claim count includes withdrawals. The paper separates those from the current claims. A gap means Atlas lacks a check. A numerical discrepancy concerns a recorded comparison and may be explained by different assumptions or rounding. The [historical proof register](https://atlas.xeroth.ai/proof-returns) concerns specific formal statements.
+
+The collection is selective. Source files can be available only by locator. When investigating a mismatch, start with the exact paper version, record, snapshot, original source and program digest. Preserve older revisions. Use **Report an error** on the exact record for independent adjudication. The public snapshot audit covered rendering and links across 322 papers, including 12,519 gap links, 767 shared result links and 631 output files with differences. These are structural checks. Source fidelity, proof correspondence and false alarm rates need independent scientific review.
+
+## Become a referee
+
+1. Visit the [review desk](https://atlas.xeroth.ai/review-desk) and sign in with your own contribution account. Choose **Apply for free identity verification**. Provide a public professional profile at an institution or directory. Keep your code private until the check.
+2. An independent editor or designated administrator checks the directory themselves and verifies your code in a live meeting or through independently established institutional contact. They record the method, decision and reasons. No one may verify themselves or register a second referee identity. Check the desk for the outcome. A refusal includes reasons and permits reapplication.
+3. Once verified, select a field. Complete ten private items without assistance. At least nine correct verdicts appoint you to that field. You can resume an unfinished sitting. A failed sitting has a 24-hour wait before retrying.
+4. Return to the desk for assignments. Two eligible people must be available for a draw. Membership of a public crew does not confer reviewer access. Decline any conflict. Inspect the exact contribution and source, document the strongest competing interpretation and seal your verdict. For proposals, try to meet each completion test with the easiest possible example. Explain whether that would advance the question and whether each dependency is logically necessary.
+5. An independent senior referee adjudicates a split. An error report or challenge starts a separate decision on a published record. Author revisions require fresh checks. Editors monitor outstanding applications and decisions, and the operator handles staffing and senior appointments. There is no guaranteed response time.
+
+Credit on the scientific record is separate from certificate entitlements. Payments and live certificate issuance are off. No wallet is needed. See [privacy](https://atlas.xeroth.ai/privacy) before sharing unpublished work.
+
+## Interfaces
+
+| Need | Website and HTTP | Assistant |
+| --- | --- | --- |
+| Cite a paper | /papers/{slug}?record={key}&snapshot={digest} and /api/v1/collections/{slug} with the same parameters | read_collection with slug, record and snapshot. Preserve original identifiers and citations. |
+| Share a finding | /papers/{slug}?finding={id} | Open that URL. The server returns one finding. |
+| Browse formal metadata | /api/v1/library for the completed import, /api/v1/imports/formalpedia for dates and coverage | search_formalpedia for imported records, search_current_formal_names for the current export |
+| Browse tasks | /api/v1/missions and /api/v1/missions/{id} | find_missions and get_mission for progress, next_milestone for a suggestion, get_task for the exact revision and step |
+| Submit a milestone | /contribute and /account | Optional submission grant. submit, get_submission and revise use the returned submission_id for follow-up. Legacy id works if consistent. my_work gives summaries. |
+| Review | /review-desk | Separate review permission plus a matching appointment and assignment. Never send exam material to an assistant. |
+
+A question can be answered with no accepted milestone. Inspect the decision basis and evidence for that revision. Reading a dependent task is allowed while submission is locked. Submission-enabled suggestions reduce overlap for 30 minutes. Anyone may still replicate work. Joining a public crew requires a separate choice.
+
+A calculation without a prescribed function runs as a script. Attach Python in attachment1_text with attachment1_purpose set to calculation. Original attached work can omit the external evidence URL. Give the filename in locator and list sources_opened separately. The isolated run precedes a new automated assessment. Outputs are untrusted data. Inspect the receipt image, exit status, bounded output and limitations. A model assessment cannot accept a milestone.
+
+Verify the server using atlas_connection and the exact https://atlas.xeroth.ai/mcp address. Disconnect an unexpected service. The reference SDK, Codex CLI and Claude Code have local transport exercises. These do not establish compatibility with any specific hosted ChatGPT or Claude account or plan. Never infer permission from tool discovery.
+
+## Task evidence register
+
+This is the scope of the local checks. Each implementation reference names a relevant test or inspection point. No row certifies a live scientific outcome, financial eligibility or an external provider. The historical table in section 23 of the specification describes earlier work.
+
+| Task | Purpose | Route or restriction | Local check or implementation |
+| --- | --- | --- | --- |
+| 1 | Record a claim, with quotation, conditions, definitions, units and regime | Target-specific contribution or prerequisite | [source-claim.test.mjs](../site/source-claim.test.mjs) |
+| 2 | Record a reading gap | Target-specific contribution or prerequisite | [source-reading-gap.test.mjs](../site/source-reading-gap.test.mjs) |
+| 3 | Referee a reading | Assigned review or audit | [reading-review.mjs](../site/reading-review.mjs) |
+| 4 | Second referee | Assigned review or audit | [reading-review.mjs](../site/reading-review.mjs) |
+| 5 | Write the Lean statement of a claim | Target-specific contribution or prerequisite | [formal-statement.test.mjs](../site/formal-statement.test.mjs) |
+| 6 | Blind read-back (Lean into plain English without seeing the paper) | Target-specific contribution or prerequisite | [blind-contributor.test.mjs](../site/blind-contributor.test.mjs) |
+| 7 | Fidelity review (does the Lean say what the paper says?) | Assigned review or audit | [mission-review.test.mjs](../site/mission-review.test.mjs) |
+| 8 | Write a definition an accepted statement needs | Target-specific contribution or prerequisite | [proof-prerequisites.mjs](../site/proof-prerequisites.mjs) |
+| 9 | Plan a target as lemmas and milestones | Target-specific contribution or prerequisite | [proof-plan.test.mjs](../site/proof-plan.test.mjs) |
+| 10 | Prove a target | Target-specific contribution or prerequisite | [proof-admission.test.mjs](../site/proof-admission.test.mjs) |
+| 11 | Disprove a target | Target-specific contribution or prerequisite | [target-disproof.test.mjs](../site/target-disproof.test.mjs) |
+| 12 | Prove a lemma in an approved plan | Target-specific contribution or prerequisite | [proof-plan.test.mjs](../site/proof-plan.test.mjs) |
+| 13 | Port proofs to a new Lean or Mathlib version | Target-specific contribution or prerequisite | [contributor-proof-port.test.mjs](../site/contributor-proof-port.test.mjs) |
+| 14 | Reproduce a paper's printed numbers | Target-specific contribution or prerequisite | [printed-number.test.mjs](../site/printed-number.test.mjs) |
+| 15 | Review calculation code for hard-coded answers | Assigned review or audit | [calculation-review.test.mjs](../site/calculation-review.test.mjs) |
+| 16 | Match a claim to independent measured data | Target-specific contribution or prerequisite | [measurement.test.mjs](../site/measurement.test.mjs) |
+| 17 | Run an experiment for a milestone | Target-specific contribution or prerequisite | [preregistered-experiment.mjs](../site/preregistered-experiment.mjs) |
+| 18 | Report an error | Target-specific contribution or prerequisite | [error-report.test.mjs](../site/error-report.test.mjs) |
+| 19 | Confirm or refute an error report | Assigned review or audit | [error-review-service.mjs](../site/error-review-service.mjs) |
+| 20 | Write the corrected statement beside the original | Target-specific contribution or prerequisite | [scientific-correction.mjs](../site/scientific-correction.mjs) |
+| 21 | Contact the authors and record their reply | Author correspondence requires separate authority | [author-response.mjs](../site/author-response.mjs) |
+| 22 | Propose a mission | Mission proposal | [missions.test.mjs](../site/missions.test.mjs) |
+| 23 | Prior-work search, with queries and sources listed | Target-specific contribution or prerequisite | [prior-work-search.test.mjs](../site/prior-work-search.test.mjs) |
+| 24 | Review a mission proposal | Assigned review or audit | [mission-review.test.mjs](../site/mission-review.test.mjs) |
+| 25 | Complete a milestone | Website or delegated milestone submission | [connector-oauth.test.mjs](../site/connector-oauth.test.mjs) |
+| 26 | Review milestone evidence | Assigned review or audit | [mission-review.test.mjs](../site/mission-review.test.mjs) |
+| 27 | Resolve a disagreement between two reviewers (senior reviewer) | Independent senior appointment | [senior-review.mjs](../site/senior-review.mjs) |
+| 28 | Prove a new theorem built from existing results | Target-specific contribution or prerequisite | [proof-opening.test.mjs](../site/proof-opening.test.mjs) |
+| 29 | Novelty and usefulness review | Assigned review or audit | [mission-review.test.mjs](../site/mission-review.test.mjs) |
+| 30 | Plain-English explanation of a record | Target-specific contribution or prerequisite | [record-explanation.test.mjs](../site/record-explanation.test.mjs) |
+| 31 | A journal on Atlas's approved list accepts a paper built on Atlas results | External evidence or maintainer decision. Live award off | [document-credit.mjs](../site/document-credit.mjs) |
+| 32 | Independent replication of an Atlas result | Target-specific contribution or prerequisite | [independent-replication.test.mjs](../site/independent-replication.test.mjs) |
+| 33 | Challenge an accepted result successfully | Target-specific contribution or prerequisite | [scientific-challenge.mjs](../site/scientific-challenge.mjs) |
+| 34 | Audit a randomly drawn accepted item | Assigned review or audit | [random-audit.test.mjs](../site/random-audit.test.mjs) |
+| 35 | Correct record metadata or attribution | Target-specific contribution or prerequisite | [metadata-correction.test.mjs](../site/metadata-correction.test.mjs) |
+| 36 | Merged pull request that closes an issue labelled for a certificate | External evidence or maintainer decision. Live award off | [merged-document.test.mjs](../site/merged-document.test.mjs) |
+| 37 | Merged pull request on an unlabelled issue, accepted by a maintainer | External evidence or maintainer decision. Live award off | [merged-document.test.mjs](../site/merged-document.test.mjs) |
+| 38 | Review a pull request (maintainer) | External evidence or maintainer decision. Live award off | [pull-review.mjs](../site/pull-review.mjs) |
+| 39 | Report a security vulnerability | External evidence or maintainer decision. Live award off | [maintainer-credit.test.mjs](../site/maintainer-credit.test.mjs) |
+| 40 | Build a calculator for a class of claims | Target-specific contribution or prerequisite | [calculator-trial.test.mjs](../site/calculator-trial.test.mjs) |
+| 41 | Documentation and contributor guides | External evidence or maintainer decision. Live award off | [document-credit.mjs](../site/document-credit.mjs) |

@@ -97,7 +97,7 @@ test("approval with a passkey needs a recent sign-in and defaults to drafts",asy
   assert.ok(shown.html.includes(licenceConsent) && shown.html.includes("127.0.0.1") && shown.html.includes("Alice Researcher"));
   assert.doesNotMatch(shown.html,/<input[^>]+(?:checked|required|name="submit")/);
   assert.match(shown.html,/name="submit_licensed"[^<]*CC BY 4.0/);
-  assert.match(shown.html,/submit research for any work/);
+  assert.match(shown.html,/submit mission milestone evidence/);
   assert.match(shown.html,/submit assigned reviews/);
   assert.match(shown.html,/without asking you again/);
   assert.match(shown.page.headers.get("content-security-policy"),/script-src 'self'/);
@@ -253,7 +253,7 @@ test("a signed-in researcher goes from next_milestone to get_task, submit, get_s
   env.db.prepare("INSERT INTO submission_checks_v2(draft,nonce,status,due,verdict,report) SELECT id,nonce,'completed',0,'corrections_needed','Objection 1: the step from n=1 to n=2 is not justified.' FROM drafts WHERE id=?").run(receipt.submission_id);
   const checked=(await tool("get_submission",{id:receipt.submission_id})).structuredContent;
   assert.deepEqual([checked.gemini_check.verdict,checked.gemini_check.report],["corrections_needed","Objection 1: the step from n=1 to n=2 is not justified."]);
-  assert.deepEqual(checked.referees,{outcome:null,status:"received",note:null});
+  assert.deepEqual(checked.referees,{outcome:null,status:"pending",note:null});
   assert.deepEqual(checked.certificate,{owed:false});
 
   const mine=(await tool("my_work")).structuredContent.submissions;
@@ -304,11 +304,11 @@ test("a researcher answers a check's objection with revise, and both revisions s
   const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
   const input={...work(pin),pack_sha256:digest};
   const {submission_id:id}=(await tool("submit",input)).structuredContent;
-  await tool("get_submission",{id});
+  await tool("get_submission",{submission_id:id});
   saveCheck(env,id,"corrections_needed",objection);
   const original=env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
 
-  const fixed={...input,id,method:"Substitute n=1, then show the step to n=2 by the stated identity.",limits:"Only n=1 and the step to n=2 are covered."};
+  const fixed={...input,submission_id:id,method:"Substitute n=1, then show the step to n=2 by the stated identity.",limits:"Only n=1 and the step to n=2 are covered."};
   const revised=await tool("revise",fixed);
   assert.ok(!revised.isError,JSON.stringify(revised));
   assert.equal(revised.structuredContent.submission_id,id);
@@ -329,7 +329,7 @@ test("a researcher answers a check's objection with revise, and both revisions s
   assert.deepEqual([seen.gemini_check.verdict,seen.status],["supported","received"]);
 
   const refused=async change=>{const r=await tool("revise",{...fixed,...change});assert.ok(r.isError);return r.structuredContent;};
-  assert.deepEqual(await refused({id:"nobody"}),{code:"submission_unknown",field:"id",limit:null});
+  assert.deepEqual(await refused({submission_id:"nobody"}),{code:"submission_unknown",field:"id",limit:null});
   assert.deepEqual(await refused({milestone:"m3"}),{code:"revision_pin_changed",field:"milestone",limit:null});
   assert.deepEqual(await refused({title:"t".repeat(181)}),{code:"title_too_long",field:"title",limit:180});
 });
@@ -603,7 +603,7 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   const states=async()=>Object.fromEntries((await detail()).milestones.map(m=>[m.id,m.state]));
   const m2={record:missionId,revision:missionRevision,milestone:"m2"};
   assert.equal((await states()).m2,"waiting for m1","a milestone whose prerequisite has no accepted completion is not shown as open");
-  assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
+  assert.match((await tool("get_task",m2)).content[0].text,/SUBMISSION LOCKED until referee acceptance of m1/);
 
   // m1 has archived evidence with a review decision, but no referee round accepted it.
   env.db.prepare("INSERT INTO publications VALUES(2,'p2',?,1)").run(JSON.stringify({parent:"p1"}));
@@ -621,7 +621,7 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
   assert.deepEqual(m1.accepted_evidence,[]);
   assert.deepEqual(m1.other_evidence.map(e=>[e.id,e.decision,e.decision_revision,e.basis]),[["inv1","dec1","d1",null]]);
   assert.match((await states()).m2,/^waiting for m1/);
-  assert.equal((await tool("get_task",m2)).structuredContent.code,"prerequisite_unmet");
+  assert.match((await tool("get_task",m2)).content[0].text,/SUBMISSION LOCKED until referee acceptance of m1/);
   assert.doesNotMatch((await tool("next_milestone")).content[0].text,/MILESTONE m2/);
 
   // The referees accept it: now every reader sees m1 done and m2 open.
@@ -787,8 +787,9 @@ test("a calculation attachment that is plainly not Python is refused before it i
   assert.deepEqual((await send("function solve(x) { return x; }\n")).structuredContent,wrong);
   assert.deepEqual((await send("const x = 1;\nconsole.log(x)\n")).structuredContent,wrong);
   assert.deepEqual((await send("let y = 2\nconsole.log(y)\n")).structuredContent,wrong);
-  assert.deepEqual((await send("print(1+1)\n")).structuredContent,wrong,"a calculation milestone needs a def");
+  assert.match(task,/No function is prescribed/);
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,0,"nothing is stored");
+  assert.ok(!(await send("# weight function w(x)\nprint(1+1)\n")).isError);
   assert.ok(!(await send("def solve(x):\n    return x\n")).isError);
 });
 
@@ -857,6 +858,13 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
   assert.equal(seen.status,"received");
   assert.equal(seen.receipt.checks[0].status,"did_not_run");
   assert.equal(seen.detail[file],"JavaScript is not Python");
+  env.db.prepare("UPDATE milestone_calculation_receipts SET body=?,excerpts=? WHERE draft=?").run(
+    JSON.stringify({checks:[{file,stdout_bytes:12}]}),JSON.stringify({[file]:{stdout_tail:"answer"}}),id);
+  const reread = await author("get_submission",{submission_id:id});
+  assert.deepEqual(reread.structuredContent.revisions[0].atlas_rerun.output[file],
+    {stdout_tail:"answer",stderr_tail:"",stdout_truncated:true});
+  for (const tool of ["get_submission","revise"])
+    assert.equal((await author(tool,{id,submission_id:"other"})).structuredContent.code,"submission_id_conflict");
 });
 
 test("connector permissions survive refresh and gate both discovery and direct calls",async()=>{
@@ -1125,4 +1133,37 @@ test("MCP identity, discovery and saved collection calls agree",async()=>{
   assert.equal(current.structuredContent.available,false);
   assert.deepEqual(await tool("search_aether"),current);
   assert.deepEqual(await tool("read_aether_collection",{slug:"test"}),await tool("read_collection",{slug:"test"}));
+});
+
+test("the whole mission tool and API present Atlas labels while task pins keep original citations",async()=>{
+  const {env,tool}=await researcherSession();
+  env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.sources[0].correspondence','Aether source','$.content.sources[0].locator','aether2/records/123/claims/c010.txt') WHERE id=?").run(missionId);
+  const result=await tool("get_mission",{id:missionId});
+  const detail=JSON.parse(result.content[0].text);
+  assert.equal(detail.sources[0].correspondence,"Atlas source");
+  assert.doesNotMatch(JSON.stringify(result),/Aether source|aether2\/records/);
+  const rest=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  assert.deepEqual(detail.sources,rest.sources);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const receipt=await tool("submit",{...work(pin),pack_sha256:digest});
+  assert.ok(receipt.structuredContent.submission_id,JSON.stringify(receipt));
+  const stored=JSON.parse(env.db.prepare("SELECT proposal FROM drafts").get().proposal);
+  assert.equal(stored.milestone.pack.body.sources[0].correspondence,"Aether source");
+});
+
+test("concurrent suggestions spread out without exposing contributors or locking replication",async()=>{
+  const {env,tool}=await researcherSession();
+  env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
+  const second=await assistantFor(env,"b");
+  const names=await Promise.all([tool("next_milestone"),second("next_milestone")]);
+  const steps=names.map(r=>/MILESTONE (m\d+):/.exec(r.content[0].text)?.[1]);
+  assert.deepEqual(steps.sort(),["m1","m3"]);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const task=(await tool("get_task",pin)).content[0].text;
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec(task)[1];
+  assert.ok((await tool("submit",{...work(pin),pack_sha256:digest})).structuredContent.submission_id);
+  assert.match((await second("get_task",pin)).content[0].text,/Pending submissions for this step and revision: 1/);
+  assert.match((await second("next_milestone")).content[0].text,/MILESTONE m3:/);
+  assert.match((await second("get_task",pin)).content[0].text,/MILESTONE m1:/);
 });

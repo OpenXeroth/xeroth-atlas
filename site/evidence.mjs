@@ -1,0 +1,75 @@
+// Interpret published paper rows without modifying the source, its hash or its identity.
+// In the record format, type on a gap describes the check that is missing.
+export function evidenceKind(r) {
+  return /^results\/g[0-9a-z]+$/.test(r.key) ? "gap" : r.kind;
+}
+
+export function sourceLink(g, pdf = false) {
+  const z = /^zenodo-(\d+)$/.exec(g.slug);
+  if (z) return ["https://zenodo.org/records/" + z[1], "Zenodo " + z[1]];
+  const paper = g.paper_version || g.slug.replace("_", "/");
+  if (!/^(?:\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})(?:v\d+)?$/i.test(paper)) return null;
+  return ["https://arxiv.org/" + (pdf ? "pdf/" : "abs/") + paper, "arXiv " + paper];
+}
+
+export function artifactName(r) {
+  const path = r.path || r.key;
+  if (path.endsWith(".check")) return "Check output";
+  if (path.endsWith(".py")) return "Python source";
+  if (path.endsWith(".lean")) return "Lean source";
+  return "Paper file";
+}
+
+export function outcome(text) {
+  const lines = [...(text || "").matchAll(/^[\w.() -]+: (NOT[ _])?REPRODUCED\b/gm)];
+  const failed = lines.filter(x => x[1]).length;
+  return lines.length ? {reproduced: lines.length - failed, not_reproduced: failed} : null;
+}
+
+export function evidenceIndex(rows) {
+  const records = new Map(rows.map(r => [r.key, r]));
+  const tests = new Map();
+  const related = new Map();
+  const connect = (a, b) => {
+    if (!records.has(b) || a === b) return;
+    if (!related.has(a)) related.set(a, new Set());
+    related.get(a).add(b);
+  };
+  for (const r of rows) {
+    for (const k of [...(r.evidence || []).map(e => e.key), ...(r.results || [])]) {
+      connect(r.key, k);
+      if (records.has(k)) connect(k, r.key);
+    }
+    if (!r.key.startsWith("results/") || !r.fields.claim) continue;
+    for (const id of new Set(r.fields.claim.split(/[,\s]+/))) {
+      const claim = "claims/" + id;
+      if (records.get(claim)?.kind !== "claim") continue;
+      if (!tests.has(claim)) tests.set(claim, []);
+      tests.get(claim).push(r);
+    }
+  }
+  const byId = (a,b) => a.key.localeCompare(b.key,"en",{numeric:true});
+  for (const list of tests.values()) list.sort(byId);
+  const files = r => [...(related.get(r.key) || [])].map(k => records.get(k)).sort(byId);
+  const checks = r => [r, ...files(r)].filter(x => x.check_output && !x.fields.withdrawal);
+  return {records, tests, files, checks};
+}
+
+export function checkStatus(r, proof, index) {
+  if (r.fields.withdrawal) return ["withdrawn", "Withdrawn"];
+  if (evidenceKind(r) === "gap") return ["gap", "Could not check"];
+  const outputs = index.checks(r).map(x => outcome(x.check_output));
+  if (outputs.some(o => o?.not_reproduced)) return ["error", outputs.some(o => o?.reproduced)
+    ? "Mixed results · some values not reproduced" : "Values not reproduced"];
+  if (outputs.some(o => o?.reproduced)) return ["calc", "Recorded values reproduced"];
+  const t = r.fields.type || r.kind;
+  if (t === "proof") {
+    if (proof === "Mixed") return ["open", "Formal targets have different statuses"];
+    if (proof === "Proved") return ["proved", "Formal target marked proved"];
+    if (proof === "Disproved") return ["error", "Formal target marked disproved"];
+    return ["open", "No conclusive proof status recorded"];
+  }
+  if (r.check_output || t === "calculation") return ["calc", "Calculation recorded"];
+  if (t === "measurement" || t === "comparison") return ["calc", "Measurement comparison recorded"];
+  return ["open", "Recorded"];
+}

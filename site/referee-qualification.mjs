@@ -1,6 +1,6 @@
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 import { esc, heading, hidden, link, page, pre } from "./views.mjs";
-import { appointField, identityMode, prepareCertificates } from "./contribution-certificates.mjs";
+import { appointField, reviewMode, prepareCertificates } from "./contribution-certificates.mjs";
 import { broadFields } from "./referee-fields.mjs";
 
 const route = "/review-desk/qualification";
@@ -30,9 +30,10 @@ async function loadItems(env) {
   const object = await env.STAGING?.get(itemsKey);
   insist(object, "Referee qualification items are not loaded", 503);
   const bank = await object.json();
+  insist(bank && typeof bank==="object" && Object.keys(bank).length,"No assessments available",503);
   for (const [field, items] of Object.entries(bank)) {
     insist(broadFields.includes(field) && Array.isArray(items) && items.length === 10 &&
-      items.every(i => ["accept","reject"].includes(i.verdict) && i.mission && i.revision && i.source && i.passage && i.work) &&
+      new Set(items.map(i=>i?.work)).size===10 && items.every(i => i && ["accept","reject"].includes(i.verdict) && i.mission && i.revision && i.source && i.passage && i.work) &&
       items.filter(i => i.fault && i.verdict === "reject").length >= 3, "Referee qualification items are invalid", 503);
   }
   return bank;
@@ -65,7 +66,7 @@ function view(field, attempt, note = "") {
 
 function chooser(fields, note = "") {
   return page("Referee qualification", heading("Qualify as a referee") + note +
-    "<p>Pay the verification fee and pass Stripe Identity first. Then qualify in the field you can judge. Passing makes you a referee in that field.</p>" +
+    "<p>Complete the identity check first. Then qualify in the field you can judge. Passing makes you a referee in that field.</p>" +
     "<p>" + link("/review-desk/identity","Referee identity verification") + "</p>" +
     "<ul>" + fields.map(f => "<li>" + link(route + "?" + new URLSearchParams({field:f}),f) + "</li>").join("") + "</ul>" +
     link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
@@ -80,10 +81,11 @@ function answersFrom(items, form) {
 }
 
 export async function qualification(req, env, account) {
-  insist(account && account.role !== "mission_reader", "Sign in to your contribution account", 401);
+  insist(account && !account.agentKey && account.role !== "mission_reader", "Sign in to your contribution account", 401);
   insist(account.role === "contributor" || account.role === "reviewer", "Only researcher and referee accounts qualify as referees", 403);
-  const mode = identityMode(env);
+  const mode = reviewMode(env);
   insist(mode, "Referee qualification has not opened", 503);
+  if (mode === "human") insist(!req.headers.has("authorization"),"Use your personal browser session",403);
   const bank = await loadItems(env);
   await prepareCertificates(env);
   await sql(env,schema).run();
@@ -97,17 +99,21 @@ export async function qualification(req, env, account) {
     submitted = new URLSearchParams(body);
   } else insist(req.method === "GET", "Use POST", 405);
   const field = submitted.get("field");
-  if (!field) return chooser(Object.keys(bank));
-  insist(bank[field], "Unknown field", 404);
-  const skill = skillOf(field);
+  if (!field) return chooser(Object.keys(bank), mode === "human" ?
+    "<p>Free assessment. Work alone. After a failed sitting you can retry in 24 hours.</p>" : "");
+  insist(Object.hasOwn(bank,field), "Unknown field", 404);
+  const skill = skillOf(field) + (mode === "human" ? "/human" : "");
   const load = () => first(env,"SELECT * FROM referee_qualifications WHERE account=? AND skill=? ORDER BY rowid DESC LIMIT 1",account.id,skill);
-  if (!posting) return view(field, await load());
+
   const verified = await first(env,"SELECT 1 FROM referee_identity WHERE account=? AND mode=? AND verified_at IS NOT NULL",account.id,mode);
   if (!verified) return chooser(Object.keys(bank),"<p>Verify your identity before qualifying.</p>");
+  if (!posting) return view(field, await load());
   if (submitted.has("previous")) {
     const previous = submitted.get("previous");
     const prev = await load();
     if (prev?.previous === previous) return view(field, prev);
+    if (mode === "human" && prev?.completed_at)
+      insist(Date.now()-Date.parse(prev.completed_at)>=86400000,"Review your field before trying again. Allow 24 hours between assessments.",429);
     insist(previous === (prev?.id || "") && (!prev || prev.score != null && prev.score < 9), "Assessment changed",409);
     await sql(env,`INSERT INTO referee_qualifications(id,account,skill,previous,items) VALUES(?,?,?,?,?)
       ON CONFLICT(account,skill,previous) DO NOTHING`,crypto.randomUUID(),account.id,skill,previous,canonical(newItems(bank[field]))).run();

@@ -8,7 +8,7 @@ Xeroth Atlas publishes scientific claims, their evidence, corrections and unreso
 - [Browse papers](https://atlas.xeroth.ai/papers) or [find an open mission](https://atlas.xeroth.ai/missions). You can read and try a task before signing in.
 - [Connect an assistant](https://atlas.xeroth.ai/assistants) to draft in chat. You can separately authorize submissions and assigned reviews. Check the permissions on the sign-in page.
 
-Atlas records a certificate for each distinct accepted contribution. The preview installation exercises claims into a contributor-controlled wallet on Base Sepolia. Public mainnet issuance is awaiting owner acceptance and live screening. Read the [certificate and claim guide](docs/certificates.md), [specification](docs/specification.md) and [regulatory position](docs/regulatory-position.md).
+[Apply to referee](https://atlas.xeroth.ai/review-desk) for free. Another person checks your professional identity before a private field assessment. Scientific credit remains separate from certificates. Live certificate issuance and payments are off. [See the current service and testing limits](docs/service.md).
 
 ## Run the record locally
 

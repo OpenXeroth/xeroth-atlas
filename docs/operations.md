@@ -160,9 +160,7 @@ The optional `mathlib` profile uses a pinned Mathlib image and admits a maintain
 
 ## Referee identity
 
-The private account route `/review-desk/identity` starts Stripe Checkout for the referee's verification fee, then opens Stripe Identity's hosted document and matching-selfie check. Set `STRIPE_IDENTITY_KEY` as a Worker secret and configure `STRIPE_IDENTITY_MODE` and `STRIPE_REFEREE_PRICE` for the same Stripe environment. Configure the sandbox on the restricted preview and the live credentials on production after the sandbox exercise. The restricted key needs access to create and retrieve Checkout and Identity verification sessions. The current signed-in account can resume the same attempt after returning from Stripe.
-
-Atlas reads the current status directly from Stripe, verifies the account and attempt, and stores the Stripe references and timestamp in the backed-up private writer. Test and live rows use different keys. A verified identity does not grant a review role. Field qualification, duplicate-account checks and independent assignment precede the first scientific judgement. [Stripe Identity sessions](https://docs.stripe.com/api/identity/verification_sessions/create)
+Production uses free human verification. See [current service](service.md). An independent editor or designated administrator opens `/review-desk/identity` to inspect the queue, check field staffing and document the independent contact and decision. Never request document uploads. An applicant cannot approve their own request. Use a separate contributor account for research if your existing account has an editor role. Keep Stripe settings absent and certificate issuance off. Provider fixtures remain isolated.
 
 ### Paired editorial review
 
@@ -190,9 +188,11 @@ The [public test receipts](../examples/certificate-sepolia.json) cover one synth
 
 ## Certificate entitlements on the native desk
 
+The following certificate mechanics describe separate test configurations. Live payment and issuance are off.
+
 A reading referee (tasks 3 and 4), an error referee (task 19) or the adjudicator of a split (task 27) can earn a separate service certificate. The public receipt identifies the signed work. The original private discussion stays on the desk. In a split, compare the two initial commitments and the senior commitment with the recovered private reports for the same revision. The senior account must be independent of the original pair and the author. The signed decision earns one certificate whichever way it goes. [Senior task pack](https://atlas.xeroth.ai/api/v1/task-packs/senior-review)
 
-A researcher becomes a referee without an operator step. At `/review-desk/identity` they pay the fee and pass Stripe Identity. At `/review-desk/qualification` they sit the qualification for a broad field and, with at least 9 of 10 right, are appointed to that field in this deployment's mode, with the receipt recorded as the evidence in `reviewer_fields`. Their account role does not change: a contributor who qualifies stays a contributor, keeps everything a contributor can do and is also drawn as a referee. Referee draws, senior appointments, certificate eligibility and audits pick accounts by their appointment in the broad field, whether the role is contributor or reviewer.
+After independent verification, a contributor or reviewer can sit the assessment. Passing with at least nine of ten appoints the candidate to the broad field without changing the account role. Free verification uses distinct appointments and receipts. A failed candidate must wait 24 hours to retry. Production human reviews preserve the eligibility check inside the publication transaction, with no certificate creation.
 
 The qualification items are private, because their answers must not be public. Each broad field has ten written items, at least three with a planted fault, taken from its open missions. They are kept in the private research repository at `referee/qualification-items.json`. At deploy, upload that file to the `STAGING` bucket under the key `referee-qualification/items.json`. The Worker reads it at run time. A missing or malformed file, or a field with other than ten items or fewer than three planted faults, closes the qualification with an error instead of weakening it. A new broad field needs its ten items written from its open missions before its label is added.
 

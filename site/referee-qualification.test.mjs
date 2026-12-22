@@ -112,15 +112,26 @@ test("a new researcher pays, passes identity, qualifies and is appointed referee
   await assert.rejects(ask({id:"ed",role:"editor"},"GET","field=Statistics"),{status:403});
 });
 
-test("two matching sealed verdicts settle a milestone and a split goes to the senior referee",async()=>{
+for(const human of [true,false]) test((human?"free":"provider")+" identity, two matching sealed verdicts settle a milestone and a split goes to the senior referee",async()=>{
   const {db,env,researcher,verify,sit}=fixture();
   const author=researcher("author"),dan=researcher("dan");
+  if(human) {
+    delete env.STRIPE_IDENTITY_MODE;
+    env.REFEREE_HUMAN_PREVIEW="yes";
+    env.db=db;
+  }
+  const check=async account=>{
+    if(!human)return verify(account);
+    const {prepareCertificates}=await import("./contribution-certificates.mjs");
+    await prepareCertificates(env);
+    db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES(?,'human',?,'2020')").run(account.id,account.id);
+  };
   const referees=["ana","ben","cara"].map(researcher);
-  for(const account of [...referees,dan]){await verify(account);}
+  for(const account of [...referees,dan]){await check(account);}
   for(const account of referees)assert.match((await sit(account,"Machine learning theory")).html,/Passed with 10\/10/);
-  await verify(author);
+  await check(author);
   await sit(dan,"Statistics");                       // a referee in another field
-  const bystander=researcher("eve");await verify(bystander); // verified but never qualified
+  const bystander=researcher("eve");await check(bystander); // verified but never qualified
   await prepareRounds(env);
   await enableScienceDecisions(env);
   const milestone=id=>{
@@ -187,4 +198,41 @@ test("the private items are read from staging, and a missing or malformed file c
   env.STAGING=staging({"Statistics":bank.Statistics});
   assert.match(await (await ask(ana,"GET",get)).text(),/Start assessment/);
   await assert.rejects(ask(ana,"GET","field=Machine learning theory"),{status:404},"a field the file does not cover");
+});
+
+import {humanIdentity,enrolment} from "./referee-enrolment.mjs";
+import {identityMode,reviewMode} from "./contribution-certificates.mjs";
+
+test("independent documented free check, private exam, standing, no certificate mode", async()=>{
+  const {env,db,researcher,sit,ask,signIn}=fixture();
+  delete env.STRIPE_IDENTITY_MODE;
+  env.REFEREE_HUMAN_PREVIEW="yes";
+  const a=researcher("candidate"),other=researcher("other");
+  const ed={id:"editor",role:"editor"};
+  db.prepare("INSERT INTO desk_accounts(id,role) VALUES('editor','editor')").run();
+  const call=(actor,body)=>humanIdentity(new Request(origin+"/review-desk/identity",body ?
+    {method:"POST",headers:{origin},body:new URLSearchParams(body)}:{}),env,actor);
+  assert.equal(identityMode(env),null);
+  assert.equal(reviewMode(env),"human");
+  assert.match(await enrolment(env,a),/Apply for free/);
+  const profile="https://example.org/faculty/person";
+  assert.equal((await call(a,{profile,declare:"yes"})).status,303);
+  const {id}=db.prepare("SELECT id FROM referee_applications").get();
+  assert.ok((await (await call(a)).text()).includes(id));
+  assert.ok(!(await (await call(ed)).text()).includes(id));
+  const approve={method:"live meeting",decision:"verified",code:id,expected:profile,independent:"yes",reason:"Recognised in a meeting and checked the institutional entry."};
+  await assert.rejects(call(other,approve),{status:403});
+  env.ADMIN_ACCOUNTS=a.id;
+  await assert.rejects(call(a,approve),{status:409});
+  await assert.rejects(call(ed,{...approve,code:"wrong"}),{status:409});
+  assert.match(await (await ask(a,"POST",{field:"Statistics",previous:""})).text(),/Verify your identity/);
+  assert.equal((await call(ed,approve)).status,303);
+  await assert.rejects(call(ed,approve),{status:409});
+  assert.equal(isReferee(await signIn(a.id)),false);
+  assert.match((await sit(a,"Statistics",1)).html,/Passed with 9/);
+  assert.ok(isReferee(await signIn(a.id)));
+  assert.match(await enrolment(env,a),/Appointed in Statistics/);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM contribution_certificates").get().n,0);
+  assert.equal(identityMode(env),null);
+  await assert.rejects(ask(a,"GET","field=constructor"),{status:404});
 });

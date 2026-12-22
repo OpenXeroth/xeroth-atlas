@@ -132,7 +132,10 @@ export async function mcp(req, env, researcher, via) {
     server.registerTool(
       name,
       {
-        description: name==="get_record" ? "Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version." : "Read public Atlas " + path,
+        description: name==="search_formalpedia" ? "Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions." :
+          name==="find_work" ? "Search public questions by topic and disposition. Use next_milestone for an actionable task." :
+          name==="get_task_brief" ? "Read a question overview by id. Use get_task with the revision and milestone for submission instructions." :
+          name==="get_record" ? "Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version." : "Read public Atlas " + path,
         inputSchema: schema,
         annotations: {
           readOnlyHint: true,

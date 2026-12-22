@@ -1,3 +1,4 @@
+import {processing} from "./information.mjs";
 import {logConnector} from "./admin.mjs";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResourceServer} from "@cloudflare/workers-oauth-provider";
 import {agentAccount,agentAction} from "./agent-keys.mjs";
@@ -64,11 +65,12 @@ async function approvalPage(req,env,api){
     " After you decide, your browser returns to <strong>"+esc(details.redirectHost)+"</strong>.</p>"+
     (details.redirectIsLoopback ? "<p><strong>This sends access to an app on your own computer.</strong> Continue only if you just started connecting from it.</p>" : "")+
     "<p>You are signed in as <strong>"+esc(researcher.credit)+"</strong>. Your assistant can see your public name, read Atlas and draft in chat. It can stay connected between chats. By default it cannot submit or review work. You can "+link("/account/agents","disconnect it")+" at any time.</p>"+
+    processing +
     '<form id="assist-consent" method="post" action="/authorize"><input type="hidden" name="handle" value="'+esc(consent.handle)+'">'+
     '<input type="hidden" name="session" value="'+await sessionProof(req,consent.handle)+'">'+
     '<fieldset><legend>Optional permissions</legend>'+
     '<p>Any permission you select lets the assistant act under your name without asking you again.</p>'+
-    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit research for any work and revise my submissions. '+esc(licenceConsent)+'</label></p>'+
+    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit mission milestone evidence and revise my own milestone submissions. '+esc(licenceConsent)+'</label></p>'+
     '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label></p></fieldset>'+
     '<p><button name="decision" value="approve">Connect assistant</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form>',
     200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});

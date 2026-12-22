@@ -16,6 +16,13 @@ export function identityMode(env) {
   return env.STRIPE_IDENTITY_MODE === "live" ? "live" :
     env.STRIPE_IDENTITY_MODE === "test" && env.PREVIEW_KEY ? "test" : null;
 }
+// Human verification authorises scientific review only. It never switches on
+// payment, service awards, claims or the certificate ledger.
+export function reviewMode(env) {
+  if (!env.STRIPE_IDENTITY_MODE && (env.NATIVE_ORIGIN === "https://atlas.xeroth.ai" ||
+      (env.PREVIEW_KEY && env.REFEREE_HUMAN_PREVIEW === "yes"))) return "human";
+  return identityMode(env);
+}
 export function prepareCertificates(env) {
   return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, awards)]);
 }
@@ -23,7 +30,7 @@ export function prepareCertificates(env) {
 // that broad field. The appointment keeps the account's role: a contributor stays a contributor.
 export async function appointField(env, data) {
   const field = broadField(words(data.field, "field", 120)), standing = words(data.standing, "field qualification evidence", 1500);
-  const mode = identityMode(env);
+  const mode = reviewMode(env);
   insist(mode,"Referee identity verification is closed",409);
   await prepareCertificates(env);
   await sql(env,`INSERT INTO reviewer_fields(reviewer,field,mode,standing,appointed_at)
@@ -39,7 +46,7 @@ export async function appointField(env, data) {
 // The science writer calls this in its publication transaction. It owes one certificate
 // to the owner of this independently accepted submission, even without a connected wallet.
 export async function contributionAward(env,draft,record,round) {
-  const mode=identityMode(env);
+  const mode=reviewMode(env);
   const none = {qualified:false, contribution:null, write:() => []};
   if (!round || !mode || !record.content.field) return none;
   await prepareCertificates(env);
@@ -91,6 +98,16 @@ export async function contributionAward(env,draft,record,round) {
   if (declaration) {
     await sql(env,`CREATE TABLE IF NOT EXISTS proved_statements(
       declaration TEXT PRIMARY KEY, publication TEXT NOT NULL REFERENCES publications(id))`).run();
+  }
+  if (mode === "human") {
+    // Keep the same transactional eligibility guard even without an entitlement.
+    await sql(env,`CREATE TABLE IF NOT EXISTS independent_publications(
+      draft TEXT PRIMARY KEY REFERENCES drafts(id), publication TEXT NOT NULL REFERENCES publications(id),
+      researcher TEXT NOT NULL REFERENCES desk_accounts(id))`).run();
+    return {qualified:true,contribution:null,write:publication=>[
+      sql(env,`INSERT INTO independent_publications VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?))`,
+        draft.id,publication,...args,publication),
+      ...(declaration ? [sql(env,"INSERT INTO proved_statements(declaration,publication) VALUES(?,?)",declaration,publication)] : [])]};
   }
   return {qualified:true,contribution, write:publication=>[sql(env,`INSERT INTO contribution_certificates
     (contribution,account,draft,draft_revision,record,revision,publication,field,mode)

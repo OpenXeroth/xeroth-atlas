@@ -1,5 +1,7 @@
 # Research certificates
 
+**Preview status, 22 December 2026.** Live issuance and payments are off. Free referee verification conveys no financial rights. This document describes the certificate design and isolated tests.
+
 Atlas records one entitlement for a distinct accepted contribution. The public register links the result, revision, sealed review commitments and scientific acceptance manifest. A contributor can work and receive credit before connecting a wallet.
 
 Open your contribution desk and select the entitlement to claim. Prove control of the receiving wallet, complete the required declaration (legal name, date of birth and country) and sign the claim for the named network, contract, contribution and revision. At the claim Atlas checks your name and date of birth against the UK Sanctions List, your wallet against the sanctioned digital currency addresses on the US OFAC list, and your declared region and network location against the occupied areas of Ukraine named in the UK Russia sanctions regulations. Your date of birth is kept private. A held or cancelled claim stays out of the mint queue, and a held claim is sent to the operator for review. A successful mint delivers the certificate directly to the claimant. The public register shows its finalized transaction. Later transfers are recorded on Base.
