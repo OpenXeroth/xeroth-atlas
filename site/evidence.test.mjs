@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {checkStatus,sourceLink,artifactName,evidenceIndex,evidenceKind} from "./evidence.mjs";
+import {claimStatus,checkStatus,sourceLink,artifactName,evidenceIndex,evidenceKind} from "./evidence.mjs";
 import {contributionTask} from "./account-email.mjs";
 import {notPython} from "./calculation-replay.mjs";
 
@@ -30,4 +30,12 @@ test("only the selected public metadata field resumes, Python comments are harml
   params.append("metadata_field","title.0");
   assert.equal(contributionTask(params),"");
   assert.equal(notPython('# weight function w(x)\n"""\nfunction sample(x)\n"""\nprint(1)',false),null);
+});
+
+test("withdrawing a result does not withdraw the claim or hide an active check",()=>{
+  const claim={fields:{}}, withdrawn=checkStatus({fields:{withdrawal:"Replaced"}}), gap=["gap","Could not check"];
+  assert.deepEqual(claimStatus(claim,0,[withdrawn]),["none","No current check · prior checks withdrawn"]);
+  assert.deepEqual(claimStatus(claim,0,[withdrawn,gap]),gap);
+  assert.equal(claimStatus(claim,1,[withdrawn])[0],"error");
+  assert.equal(claimStatus({fields:{withdrawal:"Superseded"}},0,[gap])[0],"withdrawn");
 });

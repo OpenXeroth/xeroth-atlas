@@ -1,5 +1,5 @@
 import {missionPrograms} from "./mission-programs.mjs";
-import { paperText, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
+import { paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { completionsSQL } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
@@ -210,6 +210,12 @@ export const reviewLabel = (basis) =>
 // The fields of a proposal, exactly as they will be reviewed. The anchor is
 // the Atlas record the mission starts from, or a newly cited public source.
 export async function proposalFields(env, d, a, resolveTarget, citedSource) {
+  insist(![d.resources,d.attempts,d.known].some(localReference),
+    "A local file is unavailable to other researchers. Cite a public version with its fingerprint or include the reproducible steps.");
+  if (missingProgram(d.resources,[])) {
+    const files=await missionPrograms({content:{opportunity:{known_results:lines(d.known,"known result")}}});
+    insist(!missingProgram(d.resources,files),"The named script is missing. Provide a public link or include its complete fingerprinted source.");
+  }
   const newSource = d.target === "new";
   const anchor = newSource
     ? await citedSource(
@@ -540,8 +546,8 @@ export async function missionView(env, view) {
       AND status IN ('received','screening','review','revision requested') GROUP BY phase,step`, q.id,q.revision);
   const stages = {};
   for (const x of pending) stages[x.phase]=(stages[x.phase]||0)+x.n;
-  const opportunity=opportunityCopy(q.content.opportunity);
   const programs=await missionPrograms(q);
+  const opportunity=opportunityCopy(q.content.opportunity,[...programs,...(q.content.artifacts||[])]);
   if (programs.length && opportunity.resources?.includes('["known"][-4:]'))
     opportunity.resources=opportunity.resources.replace("Save this JSON", "Save https://atlas.xeroth.ai/api/v1/missions/"+url(q.id)+" as JSON")
       .replace('["known"][-4:]','["opportunity"]["known_results"][-4:]');

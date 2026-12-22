@@ -160,9 +160,9 @@ const choices = (values, selected = "") =>
         "</option>",
     )
     .join("");
-const login = (env, task = "") => {
+const login = (env, task = "", nested = false) => {
   const suffix=task?"?"+task:"";
-  return heading("Sign in to Atlas")+
+  return (nested ? "<h2>Sign in to Atlas</h2>" : heading("Sign in to Atlas"))+
     (emailLinks(env)?'<p><a class="button" href="'+esc("/account/email"+suffix)+'">'+ (googleClient(env)?"Continue with Google or email":"Continue with email")+'</a></p><p>Use a one-time link or your password. New here? The link lets you create an account.</p>':"")+
     "<p>"+link("/account/passkeys"+suffix,"Sign in with a passkey")+"</p>";
 };
@@ -667,7 +667,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/my-certificates" || p === "/account/certificates") {
     const a=await account(req,env);
-    if (!a) return page("Your certificates",heading("Your certificates")+login(env));
+    if (!a) return page("Your certificates",heading("Your certificates")+login(env,"",true));
     const rows=await myCertificates(env,a);
     const transactions = rows.length ? await certificateTransactions(env,a) : new Map();
     const claims = rows.length ? await claimStatuses(env,a) : new Map();
@@ -1250,7 +1250,7 @@ async function site(req, env, ctx) {
   }
   if (p === "/review-desk") {
     const a = await account(req, env);
-    if (!a) return page("Review desk",introduction()+login(env,"next=/review-desk"));
+    if (!a) return page("Review desk",introduction()+login(env,"next=/review-desk",true));
     if (a.role === "contributor" && !a.referee)
       return page("Review desk",introduction()+await enrolment(env,a)+"<p>"+link("/author-correspondence","Your author correspondence")+"</p>");
     const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");

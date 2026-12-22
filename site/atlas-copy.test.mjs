@@ -39,3 +39,20 @@ test("published correction links label the archive and preserve exact field sele
   assert.doesNotMatch(menu,/aether2\//);
   assert.equal(JSON.stringify(record),before);
 });
+
+test("a missing proposal file keeps its name and never becomes a clickable local download",()=>{
+  const o={resources:"Details. [Offline bundle](/mnt/data/work/scout/pilot.tar.gz)",
+    attempts:["[First attempt](sandbox:/mnt/data/check.py)","More at https://example.org/mnt/data/project"]};
+  const copy=opportunityCopy(o);
+  assert.equal(copy.resources,"Details. Offline bundle (pilot.tar.gz is unavailable in the published record)");
+  assert.match(copy.attempts[0],/check\.py is unavailable/);
+  assert.equal(copy.attempts[1],o.attempts[1]);
+  assert.match(o.resources,/\/mnt\/data/);
+  const missing=opportunityCopy({resources:"Attached script two_target_pilot.py, SHA-256 814d9a0fea4e95797933bbfc040aaff38a9f3de15695dfb6819c116f93abe936.",
+    known_results:["The attached exact calculation prints two numbers."]});
+  const script={resources:"Attached script sample.py, SHA-256 "+"c".repeat(64)};
+  assert.equal(opportunityCopy(script,[{sha256:"c".repeat(64)}]).resources,script.resources);
+  assert.match(opportunityCopy(script,[{sha256:"d".repeat(64)}]).resources,/unavailable/);
+  assert.match(missing.resources,/unavailable/);
+  assert.doesNotMatch(missing.known_results[0],/attached/);
+});

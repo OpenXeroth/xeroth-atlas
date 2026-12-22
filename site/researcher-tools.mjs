@@ -1,3 +1,4 @@
+import {needsCalculation} from "./calculation-admission.mjs";
 import { sourceLine } from "./atlas-copy.mjs";
 import { z } from "zod";
 import { query } from "./api.mjs";
@@ -197,6 +198,12 @@ async function receipt(env,via,d,checked){
 }
 
 // Atlas's own rerun of an attached calculation: the same record the referee pack shows, with its status and any reason it did not run.
+function rerunState(receipt) {
+  return receipt.checks.map(c=>c.status || "unknown").join(", ");
+}
+function progress(status,rerun,check,referees){
+  return {submission:status,execution:rerun,automated_check:check.status,referees:referees.state};
+}
 async function atlasRerun(env,draft,revision){
   if(!await tableExists(env,"milestone_calculation_receipts"))return null;
   const r=await first(env,"SELECT digest,body,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft,revision);
@@ -235,11 +242,15 @@ async function getSubmission(env,researcher,id){
     sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
   const outcome=await refereeOutcome(env,row);
+  const latest=revisions.at(-1);
+  const execution=latest.atlas_rerun?.receipt ? rerunState(latest.atlas_rerun.receipt) :
+    (needsCalculation(proposal) ? "pending" : null);
   return {id:row.id,submission_id:row.id,status:row.status,title:proposal.title,submitted,revisions,
+    progress:progress(row.status,execution,latest.gemini_check,outcome),
     atlas_rerun:revisions.at(-1).atlas_rerun, referee_state:outcome.state,
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
-    gemini_check:await checkResult(env,row,proposal),
+    gemini_check:latest.gemini_check,
     referees:{outcome:outcome.verdict,status:outcome.state,note:row.feedback||null},
     certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim && claim.status!=="expired" ? claim.status : "not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
 }
@@ -410,10 +421,12 @@ export function researcherTools(server,env,researcher,via){
       const runs=ready ? await all(env,`SELECT r.draft,r.body FROM milestone_calculation_receipts r
         JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision WHERE d.owner=? AND d.id IN (SELECT value FROM json_each(?))`,
         researcher.id,JSON.stringify(results.map(r=>r.id))) : [];
-      const states=new Map(runs.map(r=>[r.draft,JSON.parse(r.body).checks.map(c=>c.status).join(", ")]));
-      return text({submissions:results.map(({check,feedback,...r})=>({...r,submission_id:r.id,
-        gemini_check:{status:check.status,verdict:check.verdict},referee_state:r.referees.state,
-        atlas_rerun:states.get(r.id) || (r.evidence_kind==="calculation" ? "pending" : null)})),next});
+      const states=new Map(runs.map(r=>[r.draft,rerunState(JSON.parse(r.body))]));
+      return text({submissions:results.map(({check,feedback,awaitsExecution,...r})=>{
+        const execution=states.get(r.id) ?? (awaitsExecution ? "pending" : null);
+        return {...r,submission_id:r.id,progress:progress(r.status,execution,check,r.referees),
+          gemini_check:{status:check.status,verdict:check.verdict},referee_state:r.referees.state,atlas_rerun:execution};
+      }),next});
     }));
   }
   if(via.review){
