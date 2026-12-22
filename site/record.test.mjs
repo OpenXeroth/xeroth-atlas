@@ -31,8 +31,9 @@ test("intake rejects duplicate fields before preview", async () => {
 
 test("calculation intake accepts Python and its text output with their original hashes", async () => {
   for (const source of ["from fractions import Fraction\nprint(Fraction(1, 3))\n", "1/3 2/3\n"]) {
-    const [{ meta, data }] = await attachments({attachment1_text:source, attachment1_purpose:"calculation"});
-    assert.equal(meta.purpose, "calculation");
+    const purpose=source.startsWith("from ")?"calculation":"output";
+    const [{ meta, data }] = await attachments({attachment1_text:source, attachment1_purpose:purpose});
+    assert.equal(meta.purpose,purpose);
     assert.equal(new TextDecoder().decode(data), source);
     assert.equal(meta.sha256, Buffer.from(await crypto.subtle.digest("SHA-256", data)).toString("hex"));
     await assert.rejects(attachments({attachment1_text:source, attachment1_purpose:"proof"}), {code:"attachment_not_lean_source",field:"attachment"});

@@ -207,7 +207,7 @@ function seedMission(db){
 }
 async function researcherSession(){
   const objects=new Map();
-  const env={...(await setup()),STAGING:{put:async(k,v)=>{if(objects.has(k))return null;objects.set(k,v);return {};},get:async k=>objects.has(k)?{arrayBuffer:async()=>objects.get(k).slice().buffer}:null}};
+  const env={...(await setup()),STAGING:{put:async(k,v)=>{if(objects.has(k))return null;objects.set(k,v);return {};},get:async k=>objects.has(k)?{arrayBuffer:async()=>new Uint8Array(objects.get(k)).slice().buffer}:null}};
   seedMission(env.db);
   const client=await register_client(env);
   const code=new URL((await approve(env,client,{submit:true,review:true})).response.headers.get("location")).searchParams.get("code");
@@ -1366,4 +1366,98 @@ test("a changed packet cannot be quietly delivered to the second assistant",asyn
   assert.match((await claude("next_review",{paired_only:true})).content[0].text,/Paired assistant/);
   db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title','changed') WHERE id=?").run(id);
   assert.equal((await codex("next_review")).structuredContent.code,"review_evidence_changed");
+});
+
+test("software reports are private, idempotent, owner scoped and available to a draft connection",async()=>{
+  const {env,bea}=await refereeSession();
+  const tool=await assistantFor(env,"a",{});
+  const args={title:"Missing text",steps:"Read get_task",actual:"<script>unpublished</script>",expected:"Full task",verification:"Read the task again"};
+  for(const [client,toolName] of [[tool,"start"],[bea,"review"]])assert.match((await client(toolName)).content[0].text,/report_problem/);
+  const res=await tool("report_problem",args);
+  assert.ok(!res.isError,JSON.stringify(res));
+  assert.deepEqual((await tool("report_problem",args)).structuredContent,res.structuredContent);
+  const {reference,software_commit}=res.structuredContent;
+  assert.equal(software_commit,env.SOFTWARE_COMMIT);
+  assert.equal(env.db.prepare("SELECT COUNT(connection) n FROM software_problems").get().n,1);
+  assert.equal((await bea("get_problem",{reference})).structuredContent.code,"problem_unknown");
+  const {problemInbox}=await import("./software-problems.mjs");
+  const url=origin+"/admin/problems";
+  const inbox=await problemInbox(new Request(url),env);
+  assert.match(inbox,/&lt;script&gt;/);
+  assert.doesNotMatch(inbox,/<script>/);
+  await problemInbox(new Request(url,{method:"POST",headers:{origin},body:new URLSearchParams({reference,status:"investigating"})}),env);
+  const status=await tool("get_problem",{reference});
+  assert.equal(status.structuredContent.status,"investigating");
+  assert.doesNotMatch(JSON.stringify(status),/unpublished/);
+});
+
+test("the proposal carries its dependencies, permitted evidence and exact formal statement, and unpinned questions are withheld",async()=>{
+  const {env,id,bea}=await proposalSession();
+  const p=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  const save=()=>env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(p),id);
+  p.milestones[0].formal_challenge={theorem:"demo",source:"theorem demo : True := by trivial"};
+  p.milestones[1].depends_on=["m1"];
+  save();
+  const pack=(await bea("next_review")).content[0].text;
+  for(const word of ["Dependencies: none","Dependencies: m1","Evidence kinds: "+p.milestones[0].evidence.join(", "),"theorem demo : True := by trivial","No fixed Lean statement is stored."])
+    assert.ok(pack.includes(word),word);
+  delete p.proposal_pack_sha256;
+  save();
+  assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
+  assert.ok((await bea("submit_review",proposalVerdict(pinOf(pack)))).isError);
+});
+
+test("Python calculations reject saved text and clock output before review, and allow stderr",async()=>{
+  const {attachments}=await import("./attachments.mjs");
+  const upload=text=>attachments({attachment1_text:text,attachment1_purpose:"calculation"});
+  for(const text of ["1/3 2/3\n","result: 100","print(42\n"])await assert.rejects(upload(text),{code:"calculation_not_python"});
+  const code="import sys,time\nstarted=time.perf_counter()\nprint(42)\nelapsed=time.perf_counter()-started\n";
+  await assert.rejects(upload(code+"print(elapsed)"),{code:"timing_on_stdout"});
+  await upload(code+"print(elapsed,file=sys.stderr)");
+});
+
+for(const legacy of [false,true])test("a program and saved stdout reach a decision, legacy="+legacy,async()=>{
+  const {env,id,bea,cal}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print('result: 42')",attachment2_purpose:"output",attachment2_text:"result: 42\n"});
+  const row=env.db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
+  const p=JSON.parse(row.proposal);
+  const [program,output]=p.artifacts;
+  if(legacy){
+    output.purpose="calculation";
+    env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(p),id);
+  }
+  const {receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
+  await receiveCalculation(env,{draft:id,revision:row.nonce,image:calculationImage,build:crypto.randomUUID(),result_sha256:"e".repeat(64),
+    results:[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:output.sha256,stdout_bytes:output.bytes,stdout:"result: 42\n"},
+      ...(legacy?[{input_sha256:output.sha256,ran:false,detail:"not Python: invalid syntax"}]:[])]});
+  for(const client of [bea,cal]){
+    const pack=(await client("next_review")).content[0].text;
+    assert.match(pack,/stdout_tail":"result: 42/);
+    if(legacy)assert.match(pack,/Saved files verified/);
+    const result=await client("submit_review",verdict(pinOf(pack)));
+    assert.equal(result.structuredContent.sealed,true,JSON.stringify(result));
+  }
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const draft=env.db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+});
+
+test("both the author and referee see different stdout on the two isolated runs",async()=>{
+  const {env,id,author,bea}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print(4)"});
+  const row=env.db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
+  const file=JSON.parse(row.proposal).artifacts[0].sha256;
+  const {receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
+  const run={input_sha256:file,ran:true,exit:0,stdout_sha256:"c".repeat(64),stdout_bytes:2,stdout:"4\n"};
+  await receiveCalculation(env,{draft:id,revision:row.nonce,image:calculationImage,build:crypto.randomUUID(),result_sha256:"e".repeat(64),
+    results:[run],initial_results:[{...run,stdout_sha256:"b".repeat(64)}]});
+  const result=await author("get_submission",{id});
+  assert.equal(result.structuredContent.atlas_rerun.output[file].repeatability.status,"different");
+  assert.match((await bea("next_review")).content[0].text,/repeatability.*different/);
+});
+
+test("an exit failure or unrelated text cannot be recognised as saved stdout",async()=>{
+  const {savedOutputs}=await import("./saved-output.mjs");
+  const success={file:"a",status:"succeeded",exit:0,stdout_bytes:16,stdout_sha256:"b"};
+  for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
+    assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
 });

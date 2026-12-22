@@ -1,3 +1,4 @@
+import {problemInbox} from "./software-problems.mjs";
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
 // Only accounts listed in ADMIN_ACCOUNTS, signed in with their own passkey, can open it.
@@ -121,7 +122,7 @@ const NAV = [
   ["/admin", "Overview"], ["/admin/researchers", "Researchers"], ["/admin/missions", "Missions"],
   ["/admin/submissions", "Submissions"], ["/admin/reviews", "Reviews"], ["/admin/certificates", "Certificates"],
   ["/admin/correspondence", "Correspondence"], ["/admin/agents", "Agents"], ["/admin/findings", "Papers and findings"],
-  ["/admin/spending", "Spending"], ["/admin/data", "All data"],
+  ["/admin/problems", "Software reports"], ["/admin/spending", "Spending"], ["/admin/data", "All data"],
 ];
 function view(title, body, path) {
   const nav = "<nav class=admin-nav>" + NAV.map(([p, l]) => p === path ? "<strong>" + h(l) + "</strong>" : a(p, l)).join("") + "</nav>";
@@ -205,6 +206,10 @@ export async function admin(req, env) {
   if (p.startsWith("/admin/agents/")) return view("Agent", await agent(env, p.slice(14)), "/admin/agents");
   if (p === "/admin/findings") return view("Papers and findings", await findings(env, q), p);
   if (p === "/admin/spending") return view("Spending", await spending(env), p);
+  if (p === "/admin/problems") {
+    const body=await problemInbox(req,env);
+    return body instanceof Response?body:view("Software reports",body,p);
+  }
   if (p === "/admin/data") return view("All data", await data(env), p);
   if (p.startsWith("/admin/data/table/")) return view("Table " + decodeURIComponent(p.slice(18)), await tableRows(env, decodeURIComponent(p.slice(18)), q), "/admin/data");
   if (p === "/admin/data/files") return view("Stored files", await files(env, q), "/admin/data");
