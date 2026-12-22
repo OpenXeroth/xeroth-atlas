@@ -236,3 +236,92 @@ test("independent documented free check, private exam, standing, no certificate 
   assert.equal(identityMode(env),null);
   await assert.rejects(ask(a,"GET","field=constructor"),{status:404});
 });
+
+import {applyFoundingDecision,resolveApplication} from "./founding-decision.mjs";
+import {waiverMethod} from "./referee-eligibility.mjs";
+
+async function foundingFixture(){
+  const f=fixture(),{env,db,researcher}=f;
+  delete env.STRIPE_IDENTITY_MODE;
+  env.REFEREE_HUMAN_PREVIEW="yes";
+  env.ADMIN_ACCOUNTS="owner";
+  const admin=researcher("owner"),candidate=researcher("founder"),other=researcher("other");
+  const profile="https://example.org/member/founder";
+  const h=v=>sha("fixture\n"+v);
+  const policy={salt:"fixture",owner:await h(admin.id),researcher:await h("person@example.org"),profile:await h(profile)};
+  await enrolment(env,candidate);
+  db.exec("CREATE TABLE account_email_identities(owner TEXT UNIQUE,email TEXT)");
+  db.prepare("INSERT INTO account_email_identities VALUES(?,?)").run(candidate.id,"Person@example.org");
+  const call=(actor,body)=>humanIdentity(new Request(origin+"/review-desk/identity",body ?
+    {method:"POST",headers:{origin},body:new URLSearchParams(body)}:{}),env,actor);
+  await call(candidate,{profile:profile+"/",declare:"yes"});
+  db.exec("UPDATE referee_applications SET requested='2026-12-22T12:00:00.000Z'");
+  return {...f,call,profile,admin,candidate,other,policy};
+}
+
+test("only the original pending application gets an owner waiver, with no verification, role or exam credit",async()=>{
+  const {env,db,call,profile,admin,candidate,other,policy,sit,ask}=await foundingFixture();
+  const id=db.prepare("SELECT id FROM referee_applications").get().id;
+  assert.equal(await resolveApplication(env,policy),"waived for researcher account");
+  assert.equal(await resolveApplication(env,policy),"waived for researcher account");
+  const row=db.prepare("SELECT * FROM referee_applications").get();
+  assert.equal(row.method,waiverMethod);
+  assert.equal(row.verifier,null);
+  assert.equal(row.decision,null);
+  assert.ok(row.decided && row.reason.includes("No independent identity check"));
+  assert.match(await enrolment(env,candidate),/owner waived/);
+  assert.doesNotMatch(await (await call(admin)).text(),/member\/founder/);
+  assert.doesNotMatch(await enrolment(env,candidate),/Review identity requests/);
+  assert.match(await (await ask(candidate,"GET","")).text(),/owner waived/);
+  await call(candidate,{cancel:id});
+  const approval={expected:profile,code:id,independent:"yes",method:"live meeting",reason:"Independently identified by a colleague",decision:"verified"};
+  await assert.rejects(call(admin,approval),{status:409});
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_identity").get().n,0);
+  assert.match((await sit(candidate,"Machine learning theory",2)).html,/8\/10/);
+  assert.equal(db.prepare("SELECT count(*) n FROM reviewer_fields").get().n,0);
+  await assert.rejects(sit(candidate,"Machine learning theory",1),{status:429});
+  db.exec("UPDATE referee_qualifications SET completed_at='2022-01-01T00:00:00Z'");
+  assert.match((await sit(candidate,"Machine learning theory",1)).html,/Passed with 9\/10/);
+  assert.equal(db.prepare("SELECT role FROM desk_accounts WHERE id='founder'").get().role,"contributor");
+  assert.equal(identityMode(env),null);
+  assert.match(await (await ask(other,"GET","field=Statistics")).text(),/Verify your identity/);
+  await call(other,{profile:"https://example.org/other",declare:"yes"});
+  await call(admin,{...approval,expected:"https://example.org/other",code:db.prepare("SELECT id FROM referee_applications WHERE applicant='other'").get().id});
+  await sit(other,"Machine learning theory");
+  await prepareRounds(env);
+  for(const owner of ["owner","founder"]){
+    db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'')").run(owner,owner,"n-"+owner,
+      JSON.stringify({mode:"investigation",field:label,milestone:{id:"m1"}}));
+    await drawRounds(env,owner);
+    const seats=db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=?").all(owner).map(x=>x.reviewer);
+    assert.equal(seats.includes(candidate.id),owner!==candidate.id);
+  }
+});
+
+test("wrong policy, late, duplicate, disabled, decided or changed applicant fails closed",async()=>{
+  const {env,db,policy}=await foundingFixture();
+  const decide=()=>resolveApplication(env,policy);
+  for(const key of ["owner","researcher","profile","salt"])
+    assert.doesNotMatch(await resolveApplication(env,{...policy,[key]:"changed"}),/^waived/);
+  for(const q of ["UPDATE referee_applications SET requested='2026-12-22T12:14:00.000Z'",
+    "UPDATE referee_applications SET decision='declined'","UPDATE desk_accounts SET disabled=1",
+    "UPDATE account_email_identities SET email='someone@example.org'",
+    "INSERT INTO referee_applications(id,applicant,profile,requested) SELECT 'x','owner',profile,requested FROM referee_applications"]){
+    db.exec("SAVEPOINT before_case");db.exec(q);
+    assert.doesNotMatch(await decide(),/^waived/);db.exec("ROLLBACK TO before_case; RELEASE before_case");
+  }
+  db.exec("UPDATE referee_applications SET applicant='owner'");
+  assert.equal(await decide(),"waived for administrator");
+  db.exec("INSERT INTO referee_applications(id,applicant,profile,requested) VALUES('second','other','https://example.org/other','2026-12-22T12:00:00Z')");
+  assert.throws(()=>db.prepare("UPDATE referee_applications SET method=? WHERE id='second'").run(waiverMethod),/UNIQUE/);
+  assert.equal(db.prepare("SELECT count(*) n FROM reviewer_fields").get().n,0);
+});
+
+test("a changed private selector cannot activate the scheduled decision",async t=>{
+  const {env,db,policy}=await foundingFixture();
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-22T12:30:00Z")});
+  const prod={...env,PREVIEW_KEY:null,NATIVE_STATE:"active",NATIVE_ORIGIN:"https://atlas.xeroth.ai",
+    STAGING:{get:async()=>({json:async()=>policy}),put:()=>assert.fail("No receipt for a changed policy")}};
+  await applyFoundingDecision(prod);
+  assert.equal(db.prepare("SELECT method FROM referee_applications").get().method,null);
+});

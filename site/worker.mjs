@@ -1,5 +1,6 @@
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
+import {applyFoundingDecision} from "./founding-decision.mjs";
 import { enrolment, humanIdentity, introduction } from "./referee-enrolment.mjs";
 import { reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
@@ -1544,6 +1545,7 @@ const worker = {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
+    ctx.waitUntil(applyFoundingDecision(env));
     ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishAudits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };

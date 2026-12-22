@@ -1,4 +1,5 @@
 import { all, first, insist, sha, sql, words } from "./record.mjs";
+import {applicationSchema,reviewEligibility} from "./referee-eligibility.mjs";
 import { identitySchema } from "./referee-identity.mjs";
 import { broadField } from "./referee-fields.mjs";
 
@@ -24,7 +25,7 @@ export function reviewMode(env) {
   return identityMode(env);
 }
 export function prepareCertificates(env) {
-  return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, awards)]);
+  return env.DB.batch([sql(env, identitySchema), sql(env, fields), sql(env, awards), ...(reviewMode(env)==="human" ? [sql(env,applicationSchema)] : [])]);
 }
 // A researcher or referee with verified identity who has passed a field qualification is appointed to
 // that broad field. The appointment keeps the account's role: a contributor stays a contributor.
@@ -35,7 +36,7 @@ export async function appointField(env, data) {
   await prepareCertificates(env);
   await sql(env,`INSERT INTO reviewer_fields(reviewer,field,mode,standing,appointed_at)
     SELECT a.id,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM desk_accounts a
-    JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
+    JOIN ${reviewEligibility(mode)} i ON i.account=a.id AND i.mode=?
     WHERE a.id=? AND a.role IN ('contributor','reviewer') AND a.disabled=0 AND a.id<>?
     ON CONFLICT(reviewer,field,mode) DO NOTHING`,field,mode,standing,mode,data.reviewer,env.MISSION_READER_ACCOUNT || "").run();
   const appointment=await first(env,"SELECT field,standing,appointed_at FROM reviewer_fields WHERE reviewer=? AND field=? AND mode=?",data.reviewer,field,mode);
