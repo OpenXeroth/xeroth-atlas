@@ -500,7 +500,7 @@ async function reviews(env) {
     await rows(env, have, "referee_assignments", "SELECT * FROM referee_assignments ORDER BY assigned_at DESC"))));
   out.push(await block("Referees appointed to fields", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]],
     await rows(env, have, "reviewer_fields", "SELECT * FROM reviewer_fields"))));
-  out.push(await block("Qualification attempts", async () => table([["Attempt", (r) => tree(r)]], await rows(env, have, "referee_qualifications", "SELECT * FROM referee_qualifications"))));
+  out.push(await block("Qualification attempts", async () => table([["Attempt", (r) => tree(r)]], await rows(env, have, "referee_qualifications", "SELECT id,account,skill,score,completed_at,receipt FROM referee_qualifications"))));
   out.push(await block("Planted-fault checks on referees", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Expected", (r) => h(r.expected)], ["Correct", (r) => r.correct ? "yes" : "no"]],
     await rows(env, have, "control_scores", "SELECT * FROM control_scores"))));
   out.push(await block("Referees held from reviewing", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Held", (r) => when(r.held_at)], ["Cleared at score", (r) => h(r.cleared_score)]],
@@ -599,7 +599,7 @@ async function correspondence(env, q) {
 export {logMail} from "./mail.mjs";
 
 // Keep only request categories. Even a caller-supplied tool name can contain private text.
-const connectorTools=new Set(["atlas_connection","whoami","start","next_milestone","get_task","submit","revise","get_submission","my_work","review","next_review","submit_review"]);
+const connectorTools=new Set(["atlas_connection","whoami","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
 export async function logConnector(env, researcher, req) {
   try {
     const body = await req.json().catch(() => null);
@@ -816,7 +816,7 @@ async function data(env) {
 }
 
 async function tableRows(env, name, q) {
-  insist(!["referee_qualifications","referee_applications"].includes(name),"Use the review desk",403);
+  insist(!["referee_qualifications","referee_assistance","ai_activity","referee_applications"].includes(name),"Use the review desk",403);
   insist((await tables(env)).has(name), "No such table", 404);
   const offset = Math.max(0, Number(q.get("offset")) || 0), limit = 100;
   const list = await all(env, 'SELECT * FROM "' + name.replace(/"/g, "") + '" LIMIT ? OFFSET ?', limit, offset);

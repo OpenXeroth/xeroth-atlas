@@ -66,7 +66,7 @@ function fixture(){
     let row=attempt_(account.id);
     if(row?.score!=null||!row){await ask(account,"POST",{field,previous:row?.id||""});row=attempt_(account.id);}
     const items=JSON.parse(row.items);
-    const answers={field,attempt:row.id};
+    const answers={field,attempt:row.id,responsible:"yes",use:"manual"};
     items.forEach((item,i)=>{answers["verdict"+i]=i<wrong ? (item.verdict==="accept"?"reject":"accept") : item.verdict;});
     return {html:await (await ask(account,"POST",answers)).text(),answers};
   };
@@ -324,4 +324,22 @@ test("a changed private selector cannot activate the scheduled decision",async t
     STAGING:{get:async()=>({json:async()=>policy}),put:()=>assert.fail("No receipt for a changed policy")}};
   await applyFoundingDecision(prod);
   assert.equal(db.prepare("SELECT method FROM referee_applications").get().method,null);
+});
+
+test("a prior pass can gain a dated self-report without changing the original receipt or appointment",async()=>{
+  const {db,ask,sit,researcher,verify}=fixture();
+  const ana=researcher("ana");
+  await verify(ana);
+  const {answers}=await sit(ana,"Statistics");
+  const original=()=>db.prepare("SELECT * FROM referee_qualifications").get();
+  const before=original();
+  db.exec("DELETE FROM referee_assistance");
+  const add={field:"Statistics",attempt:answers.attempt,add:"yes",responsible:"yes",models:"Demo 1",effort:"unavailable"};
+  await assert.rejects(ask(ana,"POST",{...add,effort:""}),{code:"effort_required"});
+  const page=await (await ask(ana,"POST",add)).text();
+  assert.match(page,/Demo 1 · effort unavailable/);
+  assert.match(page,/Reported by you/);
+  await assert.rejects(ask(ana,"POST",add),{status:409});
+  assert.deepEqual(original(),before);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM reviewer_fields").get().n,1);
 });

@@ -1,6 +1,6 @@
+import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
-import {applyFoundingDecision} from "./founding-decision.mjs";
 import { enrolment, humanIdentity, introduction } from "./referee-enrolment.mjs";
 import { reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
@@ -364,7 +364,7 @@ async function site(req, env, ctx) {
       (a?pre(a.declaration)+form("submit-blind-reading",hidden("token",a.token)+hidden("declaration_sha",a.declaration_sha)+
       ["reading","assumptions","conclusion","limits"].map(k=>field(k,({reading:"Plain-English statement",assumptions:"Domain and assumptions",conclusion:"Conclusion",limits:"Limits"})[k],true)).join("")+
       '<label><input required type="checkbox" name="unseen" value="yes"> I have not seen the paper or its Atlas record for this task</label>'+
-      field("reviewer_models","Models used, one per line (leave empty if you used none)",true,"",false)+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading under CC BY 4.0</label>',"Submit reading")+
+      field("reviewer_models","Models used, one per line (leave empty if you used none)",true,"",false)+effortField+'<label><input required type="checkbox" name="licence" value="yes"> Atlas may publish my reading under CC BY 4.0</label>',"Submit reading")+
       form("submit-blind-reading",hidden("token",a.token)+hidden("return","yes"),"Return this assignment"):
       form("draw-blind-reading","","Draw a declaration")),200,{"cache-control":"private,no-store"});
   }
@@ -1158,7 +1158,7 @@ async function site(req, env, ctx) {
             esc((old.builds_on || []).map((x) => x.id).join("\n") || sp.get("builds_on") || "") +
             "</textarea>" +
             (selectedStep || old.milestone ? '<label>Sources you opened (optional, up to 4,000 characters)<textarea name="sources_opened" maxlength=4000>'+esc(old.sources_opened||"")+'</textarea></label>' : "")+
-            '<label>Material assistance and prior exposure (1–1,000 characters)<textarea required maxlength="1000" name="assistance">'+esc(old.assistance||"")+'</textarea></label>'  + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) +
+            '<label>Material assistance and prior exposure (1–1,000 characters)<textarea required maxlength="1000" name="assistance">'+esc(old.assistance||"")+'</textarea></label>'  + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) + effortField +
             Array.from(
               { length: 6 },
               (_, i) =>
@@ -1382,7 +1382,7 @@ async function site(req, env, ctx) {
                       field("reason", isReferee(a) ? "What you checked, what you found and why" : "Assessment", true) +
                       (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
                       (isReferee(a) ?
-                        field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) :
+                        field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) + effortField + "<p>You take responsibility for the verdict submitted under your name.</p>" :
                         '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>') ,
                     d.round?.senior_assignment ? "Resolve the disputed review" : isReferee(a) ? "Submit final assessment for this revision" : "Retain assessment",
                   )) +
@@ -1545,7 +1545,6 @@ const worker = {
     env = bindings(env);
     if (env.CERTIFICATE_CHAIN_ID && env.CERTIFICATE_CONTRACT)
       ctx.waitUntil(refreshSanctionsIfDue(env));
-    ctx.waitUntil(applyFoundingDecision(env));
     ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishAudits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };

@@ -78,7 +78,8 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   assert.throws(()=>db.exec("UPDATE drafts SET nonce='changed' WHERE id='contradicted'"),/frozen/);
   const ordinary=await draft("normal");
   const assignments=()=>db.prepare("SELECT count(*) n FROM referee_assignments WHERE draft='normal'").get().n;
-  assert.equal(assignments(),0);
+  assert.equal(assignments(),1);
+  assert.equal(db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=\x27normal\x27").get().reviewer,"peer","only the eligible peer may start");
   for(let i=0;i<10;i++){
     const verdict=i%2?"reject":"accept";
     const item=await draft("failed-recheck-"+i,"requalification",verdict);

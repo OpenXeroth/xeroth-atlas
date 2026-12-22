@@ -216,7 +216,7 @@ async function researcherSession(){
   return {env,tool,token:issued.access_token};
 }
 const work=pin=>({target:pin.record,revision:pin.revision,milestone:pin.milestone,evidence_kind:"argument",title:"The base case",finding:"The claim holds for n=1 by direct substitution.",method:"Substitute n=1 into both sides and compare.",
-  limits:"Only n=1 is covered.",next:"Extend the argument to all n.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An AI assistant drafted this and I checked it.",author_models:"Claude Sonnet 5.5"});
+  limits:"Only n=1 is covered.",next:"Extend the argument to all n.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An AI assistant drafted this and I checked it.",author_models:"Claude Sonnet 5.5",effort:"high"});
 
 test("a signed-in researcher goes from next_milestone to get_task, submit, get_submission and my_work",async()=>{
   const {env,tool,token}=await researcherSession();
@@ -496,9 +496,9 @@ test("an action posted without a submission is refused as unknown instead of fai
 });
 
 // Two appointed referees each take the same submission through the connector and seal their verdicts.
-async function assistantFor(env,account){
+async function assistantFor(env,account,permissions={submit:true,review:true}){
   const client=await register_client(env);
-  const code=new URL((await approve(env,client,{submit:true,review:true,account})).response.headers.get("location")).searchParams.get("code");
+  const code=new URL((await approve(env,client,{...permissions,account})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
 }
@@ -520,7 +520,7 @@ async function refereeSession(extra={}){
   return {env,id,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
 }
 const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",reason:"Opened https://example.org/paper section 2, substituted n=1 on both sides and compared them: both agree and the step is justified.",
-  models:"Gemini 3 Pro",...change});
+  models:"Gemini 3 Pro",effort:"medium",...change});
 const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
 
 test("two appointed referees take the same submission, seal matching verdicts, and the milestone is settled",async()=>{
@@ -646,7 +646,7 @@ const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
   milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
-  deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5"};
+  deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5",effort:"high"};
 const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
   reason:"The proposal is checkable and its milestones have tests.",...change});
@@ -873,7 +873,7 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
   assert.deepEqual(reread.structuredContent.revisions[0].atlas_rerun.output[file],
     {stdout_tail:"answer",stderr_tail:"",stdout_truncated:true});
   for (const tool of ["get_submission","revise"])
-    assert.equal((await author(tool,{id,submission_id:"other"})).structuredContent.code,"submission_id_conflict");
+    assert.equal((await author(tool,{id,submission_id:"other",author_models:"test-model",effort:"high"})).structuredContent.code,"submission_id_conflict");
 });
 
 test("connector permissions survive refresh and gate both discovery and direct calls",async()=>{
@@ -1175,4 +1175,96 @@ test("concurrent suggestions spread out without exposing contributors or locking
   assert.match((await second("get_task",pin)).content[0].text,/Pending submissions for this step and revision: 1/);
   assert.match((await second("next_milestone")).content[0].text,/MILESTONE m3:/);
   assert.match((await second("get_task",pin)).content[0].text,/MILESTONE m1:/);
+});
+
+test("the first referee can seal immediately, then a later appointment fills only the vacant seat",async()=>{
+  const {env,id,bea,cal}=await refereeSession();
+  const db=env.db;
+  db.exec("DELETE FROM reviewer_fields WHERE reviewer='c'");
+  const first=pinOf((await bea("next_review")).content[0].text);
+  const seats=()=>db.prepare("SELECT reviewer,commitment FROM referee_assignments WHERE draft=? ORDER BY seat").all(id);
+  assert.deepEqual(seats().map(r=>r.reviewer),["b"]);
+  assert.ok((await bea("submit_review",verdict(first,{models:"none"}))).isError);
+  assert.ok((await bea("submit_review",verdict(first,{effort:" "}))).isError);
+  assert.equal(seats()[0].commitment,null);
+  const saved=(await bea("submit_review",verdict(first))).structuredContent;
+  assert.ok(saved.sealed && saved.received_at.endsWith("Z"));
+  assert.equal(seats()[0].commitment,saved.assessment);
+  assert.equal(db.prepare("SELECT count(*) n FROM assessments WHERE draft=?").get(id).n,0);
+  assert.throws(()=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(id),/verdicts conflict/);
+  assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
+  db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','test','fixture','2000')");
+  const second=pinOf((await cal("next_review")).content[0].text);
+  assert.deepEqual(seats().map(r=>r.reviewer),["b","c"]);
+  assert.equal(seats()[0].commitment,saved.assessment);
+  assert.equal(second.revision,first.revision);
+  assert.ok((await cal("submit_review",verdict(second))).structuredContent.sealed);
+  assert.equal(db.prepare("SELECT count(*) n FROM assessments WHERE draft=?").get(id).n,2);
+});
+
+test("a draft-only connection can complete a shared assessment, never see keys, grade it or reuse access",async()=>{
+  const {env,bea,author}=await refereeSession();
+  const db=env.db;
+  const {qualification}=await import("./referee-qualification.mjs");
+  const ask=body=>qualification(new Request(origin+"/review-desk/qualification"+(body?"":"?field=Statistics"),
+    body?{method:"POST",headers:{origin},body:new URLSearchParams({field:"Statistics",...body})}:{}),env,{id:"d",role:"contributor"});
+  const tool=await assistantFor(env,"d",{});
+  db.exec("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('d','test','attempt','2000')");
+  const connector=db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='d' ORDER BY rowid DESC").get().id;
+  env.STAGING.get=async()=>({json:async()=>({Statistics:Array.from({length:10},(_,i)=>({
+    mission:"demo",revision:"pinned",passage:"example",source:"demo",work:"work "+i,secret:"never expose",fault:i<4,verdict:i<4?"reject":"accept"}))})});
+  await ask({previous:""});
+  const attempt=db.prepare("SELECT id FROM referee_qualifications WHERE account='d'").get().id;
+  assert.ok((await tool("get_assessment")).isError);
+  const other=db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='b'").get().id;
+  await assert.rejects(ask({attempt,connector:other}),{status:403});
+  assert.equal((await ask({attempt,connector})).status,303);
+  for(const denied of [bea,author])assert.ok((await denied("get_assessment")).isError);
+  const shared=(await tool("get_assessment")).structuredContent;
+  assert.equal(shared.items.length,10);
+  assert.doesNotMatch(JSON.stringify(shared.items),/fault|verdict|secret|never expose/);
+  const answers=shared.items.map(({item,work})=>({item,verdict:Number(work.slice(-1))<4?"reject":"accept",reason:"Check <script>"})).reverse();
+  const save=delta=>tool("draft_assessment",{invitation:shared.invitation,models:"Demo 2",effort:"high",answers,...delta});
+  for(const invalid of [{models:"none"},{effort:""},{answers:answers.map(a=>({...a,item:1}))},{invitation:"stale"}])
+    assert.ok((await save(invalid)).isError);
+  await ask({attempt,stop:"yes"});
+  assert.ok((await save({})).isError);
+  await ask({attempt,connector});
+  assert.ok((await save({})).isError);
+  db.exec("UPDATE referee_assistance SET expires=0");
+  assert.ok((await tool("get_assessment")).isError);
+  await ask({attempt,connector});
+  const {invitation}= (await tool("get_assessment")).structuredContent;
+  const saved=(await save({invitation})).structuredContent;
+  assert.ok(saved.received_at.endsWith("Z"));
+  assert.ok((await tool("get_assessment")).isError);
+  assert.ok((await save({invitation})).isError);
+  assert.equal(db.prepare("SELECT score FROM referee_qualifications WHERE id=?").get(attempt).score,null);
+  const html=await (await ask()).text();
+  assert.match(html,/Check &lt;script&gt;/);
+  assert.equal(html.match(/ selected>/g).length,10);
+  const form={attempt,draft:invitation,...Object.fromEntries(answers.map(a=>["verdict"+(a.item-1),a.verdict]))};
+  await assert.rejects(ask(form),{status:422});
+  await assert.rejects(ask({...form,draft:"stale",responsible:"yes"}),{status:409});
+  const result=await (await ask({...form,responsible:"yes"})).text();
+  assert.match(result,/Passed with 10\/10/);
+  assert.match(result,/Demo 2 · effort high/);
+  assert.equal(db.prepare("SELECT count(*) n FROM reviewer_fields WHERE reviewer='d' AND field='Statistics'").get().n,1);
+});
+
+test("delegated submissions require matching effort and preserve server receipt time across retries",async()=>{
+  const {env,tool}=await researcherSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const input={...work(pin),pack_sha256:digest,author_models:"Demo 2\nDemo 3",effort:"medium\nunavailable"};
+  for(const change of [{author_models:"none"},{effort:"high"},{effort:""},{author_models:" "}])
+    assert.ok((await tool("submit",{...input,...change})).isError);
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,0);
+  const {submission_id}=(await tool("submit",input)).structuredContent;
+  const read=async()=>(await tool("get_submission",{submission_id})).structuredContent.revisions[0];
+  const first=await read();
+  assert.ok(first.received_at.endsWith("Z"));
+  assert.deepEqual(first.reported_ai,[{model:"Demo 2",effort:"medium"},{model:"Demo 3",effort:"unavailable"}]);
+  await tool("submit",input);
+  assert.equal((await read()).received_at,first.received_at);
 });

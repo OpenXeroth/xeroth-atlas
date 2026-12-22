@@ -69,7 +69,7 @@ async function approvalPage(req,env,api){
     '<form id="assist-consent" method="post" action="/authorize"><input type="hidden" name="handle" value="'+esc(consent.handle)+'">'+
     '<input type="hidden" name="session" value="'+await sessionProof(req,consent.handle)+'">'+
     '<fieldset><legend>Optional permissions</legend>'+
-    '<p>Any permission you select lets the assistant act under your name without asking you again.</p>'+
+    '<p>Any permission you select lets the assistant act under your name without asking you again. You remain responsible for the work. You can share a private referee assessment separately from the review desk.</p>'+
     '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit mission milestone evidence and revise my own milestone submissions. '+esc(licenceConsent)+'</label></p>'+
     '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label></p></fieldset>'+
     '<p><button name="decision" value="approve">Connect assistant</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form>',
