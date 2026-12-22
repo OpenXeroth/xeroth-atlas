@@ -15,7 +15,7 @@ import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
-import { evidenceKinds, missionView, publicSources } from "./missions.mjs";
+import { evidenceKinds, missionView, publicSources, sourceNotices } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, sha, sql } from "./record.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { missionTask } from "./mission-review.mjs";
@@ -77,7 +77,7 @@ async function taskText(env,{record,revision,milestone},canSubmit){
     "PREREQUISITES",...(m.opportunity?.prerequisites||[]),
     "RESOURCES",m.opportunity?.resources,...m.programs.map(p=>p.name+" "+p.url+" SHA-256 "+p.sha256),
     "REVIEW CRITERIA",m.opportunity?.review_criteria,"LIMITS",m.opportunity?.limits,
-    "KNOWN RESULTS",...(m.opportunity?.known_results||[]).map(x=>"- "+x),"",
+    "KNOWN RESULTS",...m.source_notices,...(m.opportunity?.known_results||[]).map(x=>"- "+x),"",
     "SOURCES (open each one you rely on and record that you opened it)",...m.sources.map(s=>"- "+sourceLine(s)),"",
     "MILESTONE "+step.id+": "+step.title,step.task,"",
     "DONE WHEN",step.done_when,"",
@@ -324,7 +324,7 @@ async function reviewPack(env,row){
   if(proposing){
     const o=p.opportunity;
     lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)","Why it matters: "+o.importance,
-      "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
+      "Known results:",...await sourceNotices(env,o.known_results),...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
       "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
       "First action: "+o.first_action,"Deliverable: "+o.deliverable,"Review criteria: "+o.review_criteria,"Prerequisites: "+o.prerequisites.join("; "),
       "Resources: "+o.resources,"Limits: "+o.limits,"","MILESTONES",...p.milestones.flatMap(milestoneDetails));
@@ -335,6 +335,7 @@ async function reviewPack(env,row){
   lines.push("","SOURCES THE SUBMISSION CITES (open each one you rely on)",...(mission?.sources||[]).map(s=>"- "+sourceLine(s)),
     ...(p.source?["- "+[p.source,p.locator].filter(Boolean).join(" — ")]:[]));
   if(step){
+    lines.push(...(mission?.source_notices||[]));
     const given=mission?.milestones.find(m=>m.id===step.id);
     lines.push("","MISSION: "+(mission?.title||p.target.id),mission?.statement||"",
       "MILESTONE "+step.id+": "+(given?.title||step.title||""),given?.task||"","",

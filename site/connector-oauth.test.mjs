@@ -662,6 +662,28 @@ async function proposalSession(){
 }
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
+test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
+  const {env,author,bea}=await refereeSession();
+  const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
+  const known=revision=>"https://atlas.xeroth.ai/records/"+encodeURIComponent(id)+"/revisions/"+revision;
+  env.ARCHIVE={head:async()=>null};
+  env.db.prepare("INSERT INTO revisions VALUES(?,?,'source','Claim',?,?,1)")
+    .run(id,"a".repeat(64),JSON.stringify({content:{}}),JSON.stringify({review:"superseded"}));
+  const links=["a","b"].map(c=>known(c.repeat(64)));
+  const request=new Request(origin,{headers:{cookie:await signedIn(env)}});
+  await assert.rejects(action(request,env,"mission-preview",{...proposalForm,known:links[1]},ctx),/Source revision unavailable/);
+  assert.ok((await action(request,env,"mission-preview",{...proposalForm,known:links[0]},ctx)).data.preview);
+  env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.known_results',json(?)) WHERE id=?")
+    .run(JSON.stringify(links.map(url=>"[Claim]("+url+")")),missionId);
+  const task=await author("get_task",{record:missionId,revision:missionRevision,milestone:"m1"});
+  const review=await bea("next_review");
+  for(const result of [task,review]){
+    const text=result.content[0].text;
+    assert.ok(text.includes("Superseded source: "+links[0]),text.slice(0,200));
+    assert.ok(text.includes("Source revision unavailable: "+links[1]));
+  }
+});
+
 test("a mission proposal goes from proposal through two referees' submit_review verdicts to the editor's acceptance and m1 open",async()=>{
   const {env,id,bea,cal,editor}=await proposalSession();
   const packs=[];

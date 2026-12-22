@@ -235,6 +235,25 @@ export async function aetherRecord(env, id, revision, pin) {
   if (!r || sourceId(g, r) !== id) return null;
   return sourceView(g, r, cat.snapshot, revision);
 }
+// Follow only explicit replacements within this paper and this catalogue.
+// A missing link, different paper or cycle cannot establish a current claim.
+export async function replacementClaim(env,id,snapshot){
+  const cat=await catalogue(env,snapshot);
+  const identity=id.slice(idPrefix.length).replaceAll("-","");
+  const g=cat?.m.groups.find(x=>x.family==="Papers" && x.identity===identity.slice(0,24));
+  if(!g)return null;
+  let row=await rowAt(env,g,identity.slice(24));
+  const seen=new Set();
+  while(row?.fields.withdrawal){
+    if(seen.has(row.key))return null;
+    seen.add(row.key);
+    const match=/^superseded by (?:(.+)\/)?(claims\/[a-z]\d+)$/.exec(row.fields.withdrawal);
+    if(!match || (match[1] && match[1]!==g.slug))return null;
+    row=await rowAt(env,g,(await sha(match[2])).slice(0,8));
+    if(row?.key!==match[2])return null;
+  }
+  return seen.size ? item(g,row,cat.snapshot).url : null;
+}
 export async function sourceView(g, r, snapshot, revision) {
   const id = sourceId(g, r);
   const f = r.fields;
