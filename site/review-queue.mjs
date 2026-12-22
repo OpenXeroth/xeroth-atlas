@@ -1,3 +1,4 @@
+import {reviewSeats} from "./paired-review.mjs";
 import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { all, first, insist } from "./record.mjs";
@@ -46,13 +47,14 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       (SELECT json_group_array(json_object('verdict',json_extract(body,'$.verdict'),'commitment',commitment,
           'body',CASE WHEN ? THEN json(body) WHEN EXISTS(SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?)
           THEN json_object('reason',json_extract(body,'$.reason'),'inspected',json_extract(body,'$.inspected')) END,'salt',CASE WHEN ? THEN salt END))
-        FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
+        FROM ${reviewSeats} WHERE draft=d.id AND revision=d.nonce
         HAVING COUNT(commitment)=2) AS revealed,
       (SELECT reviewer=? FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS senior,
       (SELECT json_extract(body,'$.verdict') FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS adjudication,
       (SELECT count(*) FROM referee_assignments WHERE draft=d.id AND revision=d.nonce) AS assigned,
+      EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce AND c.reviewer=?) AS paired,
       COALESCE((SELECT json_object('id',commitment,'body',json(body))
-         FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=? AND commitment IS NOT NULL),
+         FROM ${reviewSeats} WHERE draft=d.id AND revision=d.nonce AND reviewer=? AND commitment IS NOT NULL),
       (SELECT json_object('id',s.id,'reviewer',s.reviewer,'body',json(s.body)) FROM assessments s
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
@@ -62,7 +64,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.calculator')='object' OR json_type(d.proposal,'$.proof_port')='object' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
-      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
+      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
       +editor, account.id, +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
   const next = rows.length > limit ? rows[limit-1].id : null;
   const results = rows.slice(0,limit).map(row => {
@@ -91,6 +93,11 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict : "senior review required"),
       reports: revealed.map(r => editor ? r : {verdict:r.verdict,commitment:r.commitment,...(row.senior ? {body:r.body} : {})}),
     } : null;
+    if (row.paired && round && !revealed.length) {
+      row.assessment=null;
+      round.outcome="Waiting for both assistant reviews";
+    }
+    if(!row.paired)delete row.paired;
     if (!machine && row.senior) round.senior_assignment = true;
     delete row.senior;
     delete row.adjudication;

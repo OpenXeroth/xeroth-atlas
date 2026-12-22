@@ -1,3 +1,4 @@
+import {teamRoute,teamPage} from "./paired-review.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
@@ -409,6 +410,11 @@ async function site(req, env, ctx) {
   if(p==="/api/v1/task-packs/source-claim"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await sourceClaimPack());
+  }
+  if(p===teamRoute){
+    const a=await account(req,env);
+    if(!a && req.method==="GET")return page("Paired reviews",login(env,"next=/review-desk",true));
+    return teamPage(req,env,a);
   }
   if (p === "/review-desk/qualification") {
     const a = await account(req,env);
@@ -1287,6 +1293,7 @@ async function site(req, env, ctx) {
       "Review desk",
       heading("Review desk") + (isReferee(a) ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
         (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
+        (isReferee(a)&&reviewMode(env)==="human" ? '<p><a class=button href="/review-desk/assistants">Review with Claude and Codex</a></p>' : "")+
         await enrolment(env,a) +
         (isReferee(a) && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
@@ -1326,7 +1333,8 @@ async function site(req, env, ctx) {
                     field("reason", "Private reason for stepping aside", true), "Decline this review")
                 : "") +
               (isReferee(a) && d.proposal.prior_work?.review_method && !d.assessment ? form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query") : "")+
-              (isReferee(a) && d.assessment
+              (isReferee(a) && d.paired ? "<p>"+link(teamRoute,"View paired review status")+"</p>" :
+              isReferee(a) && d.assessment
                 ? "<p>Your assessment is final for this revision.</p>"
                 : form(
                     "assess",

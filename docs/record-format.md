@@ -35,3 +35,7 @@ A certificate-bearing publication commits the contribution identifier in its eve
 The current reader at `/api/v1/certificates/{contribution}/manifest.json` reconstructs the same bytes. The response supplies `X-Atlas-Sha256`. The owner's certificate page links both the manifest and its publication.
 
 A new Lean proof milestone or port requires each accepting referee to open its two-kernel result before sealing. The private queue returns the receipt under `proof_replay` and its canonical digest under `proof_replay_sha256`. Include that digest in the accepting assessment. A referee can reject a submission while a replay is pending. The accepted result carries `proof_review_version` 1. The public decision and its entitlement manifest retain `proof_reviews`, identifying the receipt and the two accepting commitments. In a split round one is the senior referee’s commitment. Archived decisions made before this change retain their original fields.
+
+## Paired assistant reviews
+
+A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person.

@@ -1,3 +1,4 @@
+import {assignmentsTable,reviewSeats,teamSchema,pairedGuard} from "./paired-review.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -19,29 +20,22 @@ import { reviewMode, prepareCertificates } from "./contribution-certificates.mjs
 import { prepareControls, scoreControls } from "./review-controls.mjs";
 import { seniorTable } from "./senior-review.mjs";
 
-export const assignmentsTable = `CREATE TABLE IF NOT EXISTS referee_assignments (
-  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
-  seat INTEGER NOT NULL CHECK(seat IN (0,1)), reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
-  assigned_at TEXT NOT NULL, body TEXT, salt TEXT, commitment TEXT UNIQUE,
-  PRIMARY KEY(draft,revision,seat), UNIQUE(draft,revision,reviewer),
-  CHECK ((body IS NULL AND salt IS NULL AND commitment IS NULL) OR
-         (body IS NOT NULL AND salt IS NOT NULL AND commitment IS NOT NULL)))`;
-
+export {assignmentsTable};
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v4
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v5
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
   AND NOT (NEW.status IN ('closed','revision requested') AND EXISTS (SELECT 1 FROM technical_returns t WHERE t.draft=OLD.id AND t.revision=OLD.nonce))
-  AND (EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce)
+  AND (EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=OLD.id AND revision=OLD.nonce)
     OR EXISTS (SELECT 1 FROM review_recusals WHERE draft=OLD.id AND revision=OLD.nonce))
-  AND NOT EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce
+  AND NOT EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=OLD.id AND revision=OLD.nonce
     GROUP BY draft,revision HAVING COUNT(commitment)=2 AND
     (NEW.status='accepted' AND MIN(json_extract(body,'$.verdict'))='accept' AND MAX(json_extract(body,'$.verdict'))='accept'
      OR NEW.status IN ('closed','revision requested') AND MIN(json_extract(body,'$.verdict'))='reject' AND MAX(json_extract(body,'$.verdict'))='reject'))
   AND NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=OLD.id AND s.revision=OLD.nonce AND s.commitment IS NOT NULL
     AND ((NEW.status='accepted' AND json_extract(s.body,'$.verdict')='accept') OR
          (NEW.status IN ('closed','revision requested') AND json_extract(s.body,'$.verdict')='reject'))
-    AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=OLD.id AND revision=OLD.nonce
+    AND EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=OLD.id AND revision=OLD.nonce
       GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2))
   BEGIN SELECT RAISE(ABORT,'Assigned referee verdicts conflict with this decision'); END`;
 
@@ -49,7 +43,8 @@ export async function prepareRounds(env) {
   await prepareControls(env);
   await prepareExchanges(env);
   await sql(env,recusals).run();
-  await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable), sql(env, decisionGate), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
+  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await prepareCertificates(env);
   await preparePairHolds(env);
   await prepareDraws(env);
@@ -66,7 +61,7 @@ export async function drawRounds(env, draft = null) {
       (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
        AND v.revision=json_extract(d.proposal,'$.target.revision')))`)} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
     FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
-    WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
+    WHERE (? IS NULL OR d.id=?) AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce) AND d.status IN ('received','screening','review')
     GROUP BY d.id,d.nonce HAVING COUNT(r.seat)<2
   ), pools AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.field,d.filled,d.occupied,(SELECT json_group_array(id) FROM (
@@ -117,38 +112,47 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
   const body = canonical({...fields, verdict});
   const salt = crypto.randomUUID();
   const commitment = await sha(canonical([draft.id, draft.nonce, salt, JSON.parse(body)]));
-  const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=referee_assignments.reviewer
-    WHERE d.id=referee_assignments.draft AND d.nonce=referee_assignments.revision AND d.owner<>a.id
+  const side=account.paired;
+  const table=side?.provider==="Codex"?"referee_companions":"referee_assignments";
+  const provider=side?.provider==="Codex"?"codex":"claude";
+  const bound=side ? `EXISTS(SELECT 1 FROM referee_companions c JOIN referee_teams t ON t.reviewer=c.reviewer
+    JOIN contributor_agent_keys k ON k.id=t.${provider} AND k.owner=c.reviewer AND k.revoked_at IS NULL
+    WHERE c.draft=${table}.draft AND c.revision=${table}.revision AND c.reviewer=${table}.reviewer
+      AND c.${provider}=k.id AND k.id=? AND c.packet=?
+      AND NOT EXISTS(SELECT 1 FROM drafts dr JOIN referee_pair_holds h
+        ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : pairedGuard;
+  const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=${table}.reviewer
+    WHERE d.id=${table}.draft AND d.nonce=${table}.revision AND d.owner<>a.id
     AND d.status IN ('received','screening','review') AND a.role IN ('contributor','reviewer') AND a.disabled=0)`;
   if(source)await prepareReadingCredits(env);
   if(codeReview)await prepareServiceCredits(env,codeStore);
   if(missionReview)await prepareServiceCredits(env,missionStore);
   if(errorReport)await prepareErrorReviewCredits(env);
   const results = await env.DB.batch([
-    sql(env, `UPDATE referee_assignments SET body=?,salt=?,commitment=?
-      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live} AND NOT (${suspendedSeat("referee_assignments")})`, body, salt, commitment, ...key),
+    sql(env, `UPDATE ${table} SET body=?,salt=?,commitment=?
+      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live} AND ${bound} AND NOT (${suspendedSeat(table)})`, body, salt, commitment, ...key,...(side?[side.key,side.packet]:[])),
     sql(env, `UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')
-      AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=drafts.id AND revision=drafts.nonce AND commitment=?)`, draft.id,draft.nonce,commitment),
-    ...(fields.reported_ai ? stamp(env,"referee_assignments",draft.id,commitment) : []),
+      AND EXISTS (SELECT 1 FROM ${table} WHERE draft=drafts.id AND revision=drafts.nonce AND commitment=?)`, draft.id,draft.nonce,commitment),
+    ...(fields.reported_ai ? stamp(env,table,draft.id,commitment) : []),
     // No assessment enters the editorial or finance views until both reports are committed.
     sql(env, `INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
-      SELECT commitment,draft,reviewer,revision,body FROM referee_assignments WHERE draft=? AND revision=?
-      AND (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=? AND revision=?)=2
+      SELECT commitment,draft,reviewer,revision,body FROM ${reviewSeats} WHERE draft=? AND revision=?
+      AND (SELECT COUNT(commitment) FROM ${reviewSeats} WHERE draft=? AND revision=?)=2
       ORDER BY seat ON CONFLICT(id) DO NOTHING`, draft.id,draft.nonce,draft.id,draft.nonce),
     ...scoreControls(env,draft.id,draft.nonce),
     ...accrueReadingReview(env,draft,account.id,source,commitment),
     ...(codeReview ? accrueCodeReview(env,draft,account.id,codeReview,commitment) : []),
     ...(missionReview ? accrueMissionReview(env,draft,account.id,missionReview,commitment) : []),
     ...(errorReport ? accrueErrorReview(env,draft,account.id,errorReport,JSON.parse(draft.proposal).field,commitment) : []),
-    sql(env, `SELECT body,commitment,(SELECT status FROM drafts WHERE id=draft) AS status FROM referee_assignments
+    sql(env, `SELECT body,commitment,(SELECT status FROM drafts WHERE id=draft) AS status FROM ${table}
       WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NOT NULL`, ...key),
   ]);
   const stored = results.at(-1).results[0];
   insist(stored?.commitment, "The revision or referee appointment changed", 409);
   insist(stored.body === body, "Your verdict is already sealed for this revision", 409);
   if(env.REVIEW_PAIR_POLICY){
-    const peers=await all(env,"SELECT reviewer FROM referee_assignments WHERE draft=? AND revision=? AND commitment IS NOT NULL",draft.id,draft.nonce);
-    if(peers.length===2)for(const peer of peers)await checkReciprocalPair(env,draft,peer.reviewer);
+    const peers=await all(env,`SELECT reviewer FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL`,draft.id,draft.nonce);
+    if(peers.length===2)for(const peer of peers.slice(0,side?1:2))await checkReciprocalPair(env,draft,peer.reviewer);
   }
   return {data: {assessment: stored.commitment, status: stored.status}};
 }

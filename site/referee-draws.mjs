@@ -1,3 +1,4 @@
+import {reviewSeats,companions} from "./paired-review.mjs";
 import {all,canonical,first,hex,insist,sql,words} from "./record.mjs";
 
 // The roster is private. Its membership can reveal field appointments and recusals.
@@ -73,14 +74,15 @@ export function selectionEvidence(draws){
 }
 
 export async function pairHistory(env,author,reviewer,month){
+  await sql(env,companions).run();
   const rows=await all(env,`SELECT json_array_length(roster.members) AS pool,json_array_length(d.picks) AS seats,
     EXISTS(SELECT 1 FROM json_each(d.picks) WHERE value=?) AS selected,
-    CASE WHEN (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=d.draft AND revision=d.revision)=2
+    CASE WHEN (SELECT COUNT(commitment) FROM ${reviewSeats} WHERE draft=d.draft AND revision=d.revision)=2
       THEN (SELECT json_extract(a.body,'$.verdict') FROM referee_assignments a WHERE a.draft=d.draft AND a.revision=d.revision
         AND a.reviewer=? AND a.assigned_at=d.drawn_at) END AS verdict,
-    CASE WHEN (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=d.draft AND revision=d.revision)=2
-      THEN (SELECT json_extract(peer.body,'$.verdict') FROM referee_assignments peer WHERE peer.draft=d.draft AND peer.revision=d.revision
-        AND peer.reviewer<>? LIMIT 1) END AS peer_verdict
+    CASE WHEN (SELECT COUNT(commitment) FROM ${reviewSeats} WHERE draft=d.draft AND revision=d.revision)=2
+      THEN (SELECT json_extract(peer.body,'$.verdict') FROM ${reviewSeats} peer WHERE peer.draft=d.draft AND peer.revision=d.revision
+        AND (peer.reviewer<>? OR json_extract(peer.body,'$.assistant_review.assistant')='Codex') LIMIT 1) END AS peer_verdict
     FROM referee_draws d JOIN referee_draw_rosters roster ON roster.id=d.roster
     WHERE d.owner=? AND d.drawn_at>=? AND d.drawn_at<strftime('%Y-%m-%d',?,'+1 month')
       AND EXISTS(SELECT 1 FROM json_each(roster.members) WHERE value=?)
@@ -170,7 +172,7 @@ export async function checkReciprocalPair(env,draft,reviewer){
     Number.isSafeInteger(policy.approvals) && policy.approvals>=2,"Invalid private review integrity policy",503);
   const entry=await first(env,`SELECT d.owner,substr(d.drawn_at,1,7) AS month FROM referee_draws d
     WHERE d.draft=? AND d.revision=? AND EXISTS(SELECT 1 FROM json_each(d.picks) WHERE value=?)
-    AND (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=d.draft AND revision=d.revision)=2
+    AND (SELECT COUNT(commitment) FROM ${reviewSeats} WHERE draft=d.draft AND revision=d.revision)=2
     ORDER BY d.id DESC LIMIT 1`,draft.id,draft.nonce,reviewer);
   if(!entry || entry.owner===reviewer)return;
   if(!await first(env,"SELECT 1 FROM referee_draws WHERE owner=? AND drawn_at>=? LIMIT 1",reviewer,entry.month+"-01"))return;

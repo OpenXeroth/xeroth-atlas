@@ -1,5 +1,6 @@
+import {reviewSeats} from "./paired-review.mjs";
 import { all, first, insist, sha, sql, words } from "./record.mjs";
-import {applicationSchema,reviewEligibility} from "./referee-eligibility.mjs";
+import {applicationSchema,reviewEligibility,waiverMethod} from "./referee-eligibility.mjs";
 import { identitySchema } from "./referee-identity.mjs";
 import { broadField } from "./referee-fields.mjs";
 
@@ -56,16 +57,21 @@ export async function contributionAward(env,draft,record,round) {
   const independentOfGap=round.gap_resolution?.outcome==="refuted" ? `AND NOT EXISTS(
     SELECT 1 FROM original_gap_parties old WHERE old.id=json_extract(d.proposal,'$.gap_resolution.gap.id')
     AND old.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND old.account=a.id)` : "";
+  const paired=!!round.assistant_pair;
+  if(paired && mode!=="human") return none;
+  const identity=mode==="human" ? `(SELECT account,mode,verified_at FROM referee_identity WHERE verified_at IS NOT NULL
+    UNION ALL SELECT e.account,e.mode,p.decided FROM ${reviewEligibility(mode)} e JOIN referee_applications p
+    ON p.applicant=e.account AND p.method='${waiverMethod}' WHERE e.waived=1)` : "referee_identity";
   const eligible = `FROM drafts d WHERE d.id=? AND d.nonce=?
-    AND (SELECT COUNT(*) FROM referee_assignments r
+    AND (SELECT COUNT(*) FROM ${paired?reviewSeats:"referee_assignments"} r
       JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.field=? AND f.mode=?
       JOIN desk_accounts a ON a.id=r.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
-      JOIN referee_identity i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
+      JOIN ${identity} i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
       WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner ${independentOfGap}
         AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
         AND (json_extract(r.body,'$.basis')='independent_person' OR (
           json_extract(r.body,'$.basis')='second_model' AND json_extract(r.body,'$.independence.basis')='second_model'
-          AND json_type(r.body,'$.independence.author_models')='array'
+          AND ${paired?"json_extract(r.body,'$.assistant_review.assistant')=CASE r.seat WHEN 0 THEN 'Claude' ELSE 'Codex' END":"json_type(r.body,'$.independence.author_models')='array'"}
           AND json_array_length(r.body,'$.independence.reviewer_models')>0)))=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?

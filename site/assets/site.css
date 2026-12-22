@@ -395,6 +395,7 @@ button {
 input,
 textarea,
 select {
+  max-width: 100%;
   border: 1px solid #738878;
   border-radius: 3px;
   background: var(--surface);

@@ -1,3 +1,4 @@
+import {reviewSeats,pairReport} from "./paired-review.mjs";
 import {notPython} from "./calculation-replay.mjs";
 import {calculationInterface,replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -943,6 +944,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(calculation ? {calculation_sha256:calculation.digest} : {}),
     ...(independence ? {independence} : {}),
     ...(reported_ai ? {reported_ai} : {}),
+    ...(a.paired ? {assistant_review:pairReport(a.paired,reported_ai)} : {}),
     ...(readingTest ? {reading_gap_test:readingTest} : {}),
     ...(claimTest ? {claim_test:claimTest} : {}),
     ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
@@ -1074,7 +1076,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     "Assessment changed; reopen the review",
     409,
   );
-  const reports = await all(env, "SELECT commitment,body,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? ORDER BY seat",draft.id,draft.nonce);
+  const reports = await all(env, `SELECT commitment,body,reviewer,json_extract(body,'$.verdict') AS verdict FROM ${reviewSeats} WHERE draft=? AND revision=? ORDER BY seat`,draft.id,draft.nonce);
   const senior = await first(env, "SELECT commitment AS id,body,reviewer,json_extract(body,'$.verdict') AS verdict FROM senior_reviews WHERE draft=? AND revision=?",draft.id,draft.nonce);
   const adjudicated = reports.length === 2 && reports.every(r=>r.commitment) && reports[0].verdict !== reports[1].verdict && senior?.id && senior.verdict === "accept";
   insist(adjudicated || (reports.length === 2 && reports.every(r => r.commitment && r.verdict === "accept")),
@@ -1090,6 +1092,12 @@ async function writeDecision(env,draft,d,actor,ctx){
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
+  if(reports[0].reviewer===reports[1].reviewer){
+    const pair=evidenceReports.slice(0,2).map(r=>r.assistant_review);
+    insist(pair[0]?.assistant==="Claude" && pair[1]?.assistant==="Codex" && pair[0].packet_sha256===pair[1].packet_sha256 &&
+      pair[0].model!==pair[1].model && reviewMode(env)==="human","Incomplete paired review",409);
+    round.assistant_pair=pair;
+  }
   const f = JSON.parse(draft.proposal);
   const opening = await openingForAcceptance(env,draft,f);
   if (opening)
@@ -1098,19 +1106,19 @@ async function writeDecision(env,draft,d,actor,ctx){
   await checkMissionAwardLimits(env,draft,f);
   if (opening) {
     if (needsComparison(opening.checks)) {
-      const required=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments
+      const required=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats}
         WHERE draft=? AND revision=? AND commitment IS NOT NULL
         AND json_extract(body,'$.readback_comparison.opening_sha256') IS NOT ?`,draft.id,draft.nonce,opening.sha256);
       insist(required.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.opening_sha256===opening.sha256),
         "The sealed acceptance must compare this blinded reading with the source. Return the mission for a fresh revision.",409);
     }
     if (opening.checks.some(c=>c.fidelity_sha256)) {
-      const matching=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+      const matching=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
         AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.fidelity_confirmed')=1`,draft.id,draft.nonce);
       round.fidelity_confirmed=matching.n===2 || (adjudicated && matching.n===1 && JSON.parse(senior.body).readback_comparison?.fidelity_confirmed===true);
     }
     if (opening.checks.some(c=>c.prior_search)) {
-      const missing=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+      const missing=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
         AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.prior_search_confirmed') IS NOT 1`,draft.id,draft.nonce);
       insist(missing.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.prior_search_confirmed),"Prior proof candidates require a sealed comparison",409);
       round.prior_search_confirmed=true;
@@ -1180,7 +1188,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
   const calculation=await requiredCalculation(env,draft,f);
   if(calculation){
-    const stale=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+    const stale=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
       AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.calculation_sha256') IS NOT ?`,draft.id,draft.nonce,calculation.digest);
     insist(!stale.n && (!adjudicated || JSON.parse(senior.body).calculation_sha256===calculation.digest),"An accepting reviewer must inspect the same calculation run",409);
     if(f.printed_number || f.experiment){

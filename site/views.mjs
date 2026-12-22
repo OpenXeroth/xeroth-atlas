@@ -279,6 +279,8 @@ export function showRecord(v) {
         "</p>"
       : "") +
     recordBody(c.body) +
+    (c.referee_round?.assistant_pair ? '<h2>Two AI reviews under one referee</h2><p>One person takes responsibility for both verdicts. Model and effort are self-reported. Atlas records UTC times.</p><ul>'+
+      c.referee_round.assistant_pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
     workedConclusions(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
     prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +

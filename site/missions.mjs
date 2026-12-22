@@ -537,9 +537,11 @@ export async function missionView(env, view) {
   const current = contributions.filter(x => x.mission_revision === q.revision);
   // Public totals never identify applicants, drafts or individual reviews.
   const hasRounds=await first(env,"SELECT 1 FROM sqlite_master WHERE name='referee_assignments'");
+  const seats=hasRounds && await first(env,"SELECT 1 FROM sqlite_master WHERE name='referee_companions'") ?
+    "(SELECT draft,revision,commitment FROM referee_assignments UNION ALL SELECT draft,revision,commitment FROM referee_companions)" : "referee_assignments";
   const stage=hasRounds ? `CASE
     WHEN d.status='revision requested' THEN d.status
-    WHEN (SELECT count(a.commitment) FROM referee_assignments a WHERE a.draft=d.id AND a.revision=d.nonce)=2 THEN 'decision'
+    WHEN (SELECT count(a.commitment) FROM ${seats} a WHERE a.draft=d.id AND a.revision=d.nonce)=2 THEN 'decision'
     WHEN EXISTS(SELECT 1 FROM referee_assignments a WHERE a.draft=d.id AND a.revision=d.nonce) THEN 'assigned'
     ELSE d.status END` : "d.status";
   const pending = await all(env, `SELECT ${stage} AS phase, json_extract(proposal,'$.milestone.id') AS step, count(*) AS n FROM drafts d

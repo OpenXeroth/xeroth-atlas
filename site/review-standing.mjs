@@ -14,15 +14,17 @@ export function suspendedSeat(table) {
 }
 
 export async function installStandingRelease(env) {
-  const trigger="release_unsealed_reviews_on_hold_v1";
+  const trigger="release_unsealed_reviews_on_hold_v2";
   if (await first(env,"SELECT name FROM sqlite_master WHERE type='trigger' AND name=?",trigger)) return;
   const tables=["referee_assignments","senior_reviews"];
   const clear=(table,scope)=>`DELETE FROM ${table}
-    WHERE ${scope} commitment IS NULL AND EXISTS(
+    WHERE ${scope} commitment IS NULL
+    ${table==="referee_assignments"?"AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=referee_assignments.draft AND c.revision=referee_assignments.revision AND c.commitment IS NOT NULL)":""} AND EXISTS(
       SELECT 1 FROM drafts d WHERE d.id=${table}.draft AND d.nonce=${table}.revision
       AND d.status IN ('received','screening','review'))
     AND ${suspendedSeat(table)}`;
   await env.DB.batch([
+    sql(env,"DROP TRIGGER IF EXISTS release_unsealed_reviews_on_hold_v1"),
     sql(env,`CREATE TRIGGER IF NOT EXISTS ${trigger} AFTER INSERT ON review_holds
       WHEN NEW.cleared_score IS NULL BEGIN
       ${tables.map(t=>clear(t,"reviewer=NEW.reviewer AND ")+";").join("\n")}
