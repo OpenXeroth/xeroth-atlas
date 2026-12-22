@@ -124,7 +124,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     second = act("assess", second_report, key=assigned[1])
     assert second["assessment"] != receipts[0]["assessment"]
     for key, own, hidden in [(assigned[0], report, second_report), (assigned[1], second_report, report)]:
-        page = request("/review-desk", key=key, raw=True).decode()
+        page = request("/review-desk/submissions/" + draft["id"], key=key, raw=True).decode()
         assert own["reason"] in page and hidden["reason"] not in page
         assert "Your assessment is final for this revision." in page
 

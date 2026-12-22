@@ -5,12 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import { corpus, aetherRecord, syncCorpus } from "./aether.mjs";
+import { corpus, aetherRecord, replacementClaim, syncCorpus } from "./aether.mjs";
 import { paperPage } from "./public.mjs";
 import { publicSources } from "./missions.mjs";
 import { sha } from "./record.mjs";
 
-async function fixture(sourceProject) {
+async function fixture(sourceProject, replacements=[]) {
   const objects = new Map();
   const env = {
     PROOF_FEED_KEY: "test",
@@ -77,6 +77,9 @@ async function fixture(sourceProject) {
       statement: "Mean intensity is insufficient.",
     },
   };
+  const rows=[row];
+  for(const [key,withdrawal] of replacements)
+    rows.push({...row,key,suffix:(await sha(key)).slice(0,8),fields:{withdrawal}});
   const group = {
     slug: "1234.56789",
     identity: (await sha("1234.56789")).slice(0, 24),
@@ -85,7 +88,7 @@ async function fixture(sourceProject) {
     counts: { claim: 1 },
     count: 1,
     withdrawn: 1,
-    parts: [[suffix, await pack([row]), 1]],
+    parts: [[rows.map(r=>r.suffix).sort().at(-1), await pack(rows), rows.length]],
   };
   const index = {
     [(await sha("intensity")).slice(0, 2)]: await pack({ intensity: [0] }),
@@ -363,4 +366,15 @@ test("mission source resolution reads cited public revisions together without co
   assert.equal(reads,1);
   assert.equal(cited.url,"https://atlas.xeroth.ai/records/"+encodeURIComponent(refs[0].id)+"/revisions/v1");
   db.close();
+});
+
+test("a replacement link follows the same paper to a current claim and stops on cycles",async()=>{
+  for(const cycle of [false,true]){
+    const {env,snapshot}=await fixture(null,[["claims/c004","superseded by 1234.56789/claims/c005"],
+      ["claims/c005",cycle?"superseded by claims/c003":null]]);
+    const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789");
+    const link=await replacementClaim(env,record.id,snapshot);
+    if(cycle)assert.equal(link,null);
+    else assert.equal(link,"/collections/1234.56789?record=claims%2Fc005&snapshot="+snapshot);
+  }
 });
