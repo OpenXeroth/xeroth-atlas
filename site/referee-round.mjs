@@ -13,6 +13,7 @@ import { recusals } from "./review-recusal.mjs";
 import { all, canonical, first, insist, sha, sql } from "./record.mjs";
 import { broadSQL } from "./referee-fields.mjs";
 
+import {reviewEligibility} from "./referee-eligibility.mjs";
 import { reviewMode, prepareCertificates } from "./contribution-certificates.mjs";
 import { prepareControls, scoreControls } from "./review-controls.mjs";
 import { seniorTable } from "./senior-review.mjs";
@@ -69,7 +70,7 @@ export async function drawRounds(env, draft = null) {
   ), pools AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.field,d.filled,d.occupied,(SELECT json_group_array(id) FROM (
       SELECT a.id FROM desk_accounts a
-        JOIN referee_identity i ON i.account=a.id AND i.mode=? AND i.verified_at IS NOT NULL
+        JOIN ${reviewEligibility(mode)} i ON i.account=a.id AND i.mode=?
         JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=d.field
         WHERE a.role IN ('contributor','reviewer') AND a.disabled=0 AND a.id<>d.owner AND ${noPairHold("d.owner","a.id")}
         AND ${independentChallengerReview}

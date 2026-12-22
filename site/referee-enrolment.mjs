@@ -1,14 +1,10 @@
+import {reviewEligibility,waiverMethod,waiverNote} from "./referee-eligibility.mjs";
 import {all,first,insist,sql,words} from "./record.mjs";
 import {esc,hidden,link,page} from "./views.mjs";
 import {broadFields} from "./referee-fields.mjs";
 import {prepareCertificates,reviewMode} from "./contribution-certificates.mjs";
 
 const route = "/review-desk/identity";
-const schema = `CREATE TABLE IF NOT EXISTS referee_applications(
-  id TEXT PRIMARY KEY, applicant TEXT NOT NULL REFERENCES desk_accounts(id),
-  profile TEXT NOT NULL, requested TEXT NOT NULL, verifier TEXT REFERENCES desk_accounts(id),
-  decision TEXT CHECK(decision IN ('verified','declined','cancelled')), method TEXT, reason TEXT,
-  decided TEXT, CHECK(verifier IS NULL OR verifier<>applicant))`;
 const privateHeaders = {"cache-control":"private,no-store"};
 const form = (body, label) => '<form method=post action="'+route+'">'+body+"<button>"+label+"</button></form>";
 const canVerify = (env,a) => a.role==="editor" ||
@@ -17,7 +13,7 @@ const eligible = a => ["contributor","reviewer"].includes(a.role);
 
 export function introduction() {
   return '<h1>Become an Atlas referee</h1><p class=lead>Check a researcher’s evidence against the original sources. You can still contribute your own work.</p>'+
-    '<ol><li>Sign in and give a public professional profile. An independent editor or designated administrator checks your identity for free.</li>'+
+    '<ol><li>Sign in and give a public professional profile. An independent editor or designated administrator checks your identity for free. The founding administrator has a single documented exception to the identity step. Everyone takes the same field assessment.</li>'+
     '<li>Pass a private assessment in your field. You need at least 9 correct verdicts out of 10. Work alone and keep the items private.</li>'+
     '<li>Return here for assignments. Atlas draws two eligible referees. Neither can be the author. Decline conflicts before reviewing. Reports stay sealed until both are in. A split goes to an independent senior reviewer.</li></ol>'+
     '<p>Fields available for assessment include '+broadFields.map(esc).join(", ")+'. No payment, wallet or certificate is required. Certificate issuance is off.</p>'+
@@ -26,20 +22,21 @@ export function introduction() {
 }
 async function prepare(env) {
   await prepareCertificates(env);
-  await env.DB.batch([sql(env,schema),
+  await env.DB.batch([
     sql(env,"CREATE UNIQUE INDEX IF NOT EXISTS one_application ON referee_applications(applicant) WHERE decision IS NULL OR decision='verified'"),
     sql(env,"CREATE UNIQUE INDEX IF NOT EXISTS one_verified_profile ON referee_applications(profile) WHERE decision='verified'")]);
 }
 export async function enrolment(env,a) {
   if (reviewMode(env)!=="human") return link(route,"Referee identity verification")+" · "+link("/review-desk/qualification","Qualify as a referee");
   await prepare(env);
-  const row=await first(env,"SELECT decision FROM referee_applications WHERE applicant=? ORDER BY rowid DESC LIMIT 1",a.id);
+  const row=await first(env,"SELECT decision,method,decided FROM referee_applications WHERE applicant=? ORDER BY rowid DESC LIMIT 1",a.id);
   const fields=await all(env,"SELECT field FROM reviewer_fields WHERE reviewer=? AND mode='human' ORDER BY field",a.id);
+  const waived=row?.method===waiverMethod && row.decided;
   const verified=row?.decision==="verified";
   return (eligible(a) ? '<section><h2>Your referee status</h2><p>'+
-    (verified ? "Identity verified." : row && !row.decision ? "Identity check pending." : "Identity check needed.")+
+    (waived ? waiverNote : verified ? "Identity verified." : row && !row.decision ? "Identity check pending." : "Identity check needed.")+
     (fields.length ? " Appointed in "+fields.map(f=>esc(f.field)).join(", ")+"." : "")+'</p><p>'+
-    (verified ? link("/review-desk/qualification","Choose a field or resume assessment") :
+    (verified || waived ? link("/review-desk/qualification","Choose a field or resume assessment") :
       link(route,row && !row.decision ? "View your verification code" : "Apply for free identity verification"))+'</p></section>' : "")+
     (canVerify(env,a) ? "<p>"+link(route,"Review identity requests")+"</p>" : "");
 }
@@ -65,7 +62,7 @@ export async function humanIdentity(req,env,a) {
         crypto.randomUUID(),a.id,profile.href.replace(/\/$/,""),now).run();
       insist(inserted.meta.changes,"Application already pending or complete",409);
     } else if(data.has("cancel")) {
-      await sql(env,"UPDATE referee_applications SET decision='cancelled',decided=? WHERE id=? AND applicant=? AND decision IS NULL",now,data.get("cancel"),a.id).run();
+      await sql(env,"UPDATE referee_applications SET decision='cancelled',decided=? WHERE id=? AND applicant=? AND decision IS NULL AND decided IS NULL",now,data.get("cancel"),a.id).run();
     } else {
       insist(canVerify(env,a) && data.get("independent")==="yes","Independent verifier required",403);
       const method=data.get("method"), decision=data.get("decision"), id=data.get("code")?.trim();
@@ -74,10 +71,10 @@ export async function humanIdentity(req,env,a) {
       insist(reason.length>=20,"Document the independent check");
       // The applicant must show the code via a separately verified channel.
       const row=await first(env,`SELECT applicant FROM referee_applications
-        WHERE id=? AND profile=? AND applicant<>? AND decision IS NULL`,id||"",data.get("expected")||"",a.id);
+        WHERE id=? AND profile=? AND applicant<>? AND decision IS NULL AND decided IS NULL`,id||"",data.get("expected")||"",a.id);
       insist(row,"No matching independent application",409);
       const updates=[sql(env,`UPDATE referee_applications SET verifier=?,decision=?,method=?,reason=?,decided=?
-        WHERE id=? AND decision IS NULL AND applicant<>? AND EXISTS
+        WHERE id=? AND decision IS NULL AND decided IS NULL AND applicant<>? AND EXISTS
         (SELECT 1 FROM desk_accounts WHERE id=applicant AND disabled=0 AND role IN ('contributor','reviewer'))`,
         a.id,decision,method,reason,now,id,a.id)];
       if(decision==="verified") updates.push(sql(env,`INSERT INTO referee_identity(account,mode,attempt,verified_at)
@@ -90,7 +87,8 @@ export async function humanIdentity(req,env,a) {
   let html="<h1>Free referee identity check</h1>";
   if(eligible(a)){
     const row=await first(env,"SELECT * FROM referee_applications WHERE applicant=? ORDER BY rowid DESC LIMIT 1",a.id);
-    if(row?.decision==="verified")html+="<p>Verified. "+link("/review-desk/qualification","Take your field assessment")+"</p>";
+    if(row?.method===waiverMethod && row.decided)html+="<p>"+waiverNote+" "+link("/review-desk/qualification","Take your field assessment")+"</p>";
+    else if(row?.decision==="verified")html+="<p>Verified. "+link("/review-desk/qualification","Take your field assessment")+"</p>";
     else if(row && !row.decision) html+="<p>Waiting for an independent check of "+esc(row.profile)+". An editor or administrator will contact you through your public institution or meet you directly. Give them this code during the check only.</p><pre>"+esc(row.id)+"</pre>"+
       form(hidden("cancel",row.id),"Cancel request");
     else html+=(row?.decision==="declined"?"<p>Declined. "+esc(row.reason)+" You can apply again.</p>":"")+
@@ -101,12 +99,12 @@ export async function humanIdentity(req,env,a) {
   if(canVerify(env,a)){
     const active=await all(env,`SELECT f.field,count(DISTINCT f.reviewer) AS n
       FROM reviewer_fields f JOIN desk_accounts a ON a.id=f.reviewer AND a.disabled=0
-      JOIN referee_identity i ON i.account=f.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
+      JOIN ${reviewEligibility("human")} i ON i.account=f.reviewer AND i.mode=f.mode
       WHERE f.mode='human' GROUP BY f.field`);
     html+="<h2>Field appointments</h2><p>Conflicts, holds and prior work can reduce the eligible pool for each draw. Two seats are required, with a separate senior reviewer for disagreements.</p><ul>"+
       broadFields.map(f=>"<li>"+esc(f)+" · "+(active.find(x=>x.field===f)?.n||0)+" appointed</li>").join("")+"</ul>";
     const pending=await all(env,`SELECT a.profile,a.requested,d.credit FROM referee_applications a JOIN desk_accounts d ON d.id=a.applicant
-      WHERE a.decision IS NULL AND a.applicant<>? AND d.disabled=0 ORDER BY a.rowid LIMIT 50`,a.id);
+      WHERE a.decision IS NULL AND a.decided IS NULL AND a.applicant<>? AND d.disabled=0 ORDER BY a.rowid LIMIT 50`,a.id);
     html+="<h2>Independent checks</h2><p>Verify the institution and identity independently. Use a directory contact you find yourself or a live meeting with a known person. Match the code, check for duplicate identities and decline conflicts. Never ask for a password or ID upload.</p>"+
       (pending.map(r=>"<h3>"+esc(r.credit)+"</h3><p>"+esc(r.profile)+" · "+esc(r.requested)+"</p>"+
         form(hidden("expected",r.profile)+'<label>Code from applicant<input name=code required></label><label>Method<select name=method><option>live meeting</option><option>institutional contact</option></select></label>'+

@@ -1,6 +1,7 @@
 import { canonical, first, insist, sha, sql } from "./record.mjs";
 import { esc, heading, hidden, link, page, pre } from "./views.mjs";
 import { appointField, reviewMode, prepareCertificates } from "./contribution-certificates.mjs";
+import {reviewEligibility,waiverNote} from "./referee-eligibility.mjs";
 import { broadFields } from "./referee-fields.mjs";
 
 const route = "/review-desk/qualification";
@@ -66,7 +67,7 @@ function view(field, attempt, note = "") {
 
 function chooser(fields, note = "") {
   return page("Referee qualification", heading("Qualify as a referee") + note +
-    "<p>Complete the identity check first. Then qualify in the field you can judge. Passing makes you a referee in that field.</p>" +
+    "<p>Once eligible, choose the field you can judge. Passing makes you a referee in that field.</p>" +
     "<p>" + link("/review-desk/identity","Referee identity verification") + "</p>" +
     "<ul>" + fields.map(f => "<li>" + link(route + "?" + new URLSearchParams({field:f}),f) + "</li>").join("") + "</ul>" +
     link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
@@ -99,14 +100,15 @@ export async function qualification(req, env, account) {
     submitted = new URLSearchParams(body);
   } else insist(req.method === "GET", "Use POST", 405);
   const field = submitted.get("field");
+  const eligible = await first(env,`SELECT waived FROM ${reviewEligibility(mode)} WHERE account=? AND mode=? ORDER BY waived LIMIT 1`,account.id,mode);
+  if (!field && eligible?.waived) return chooser(Object.keys(bank),"<p>"+waiverNote+" Work alone. After a failed sitting you can retry in 24 hours.</p>");
   if (!field) return chooser(Object.keys(bank), mode === "human" ?
     "<p>Free assessment. Work alone. After a failed sitting you can retry in 24 hours.</p>" : "");
   insist(Object.hasOwn(bank,field), "Unknown field", 404);
   const skill = skillOf(field) + (mode === "human" ? "/human" : "");
   const load = () => first(env,"SELECT * FROM referee_qualifications WHERE account=? AND skill=? ORDER BY rowid DESC LIMIT 1",account.id,skill);
 
-  const verified = await first(env,"SELECT 1 FROM referee_identity WHERE account=? AND mode=? AND verified_at IS NOT NULL",account.id,mode);
-  if (!verified) return chooser(Object.keys(bank),"<p>Verify your identity before qualifying.</p>");
+  if (!eligible) return chooser(Object.keys(bank),"<p>Verify your identity before qualifying.</p>");
   if (!posting) return view(field, await load());
   if (submitted.has("previous")) {
     const previous = submitted.get("previous");
