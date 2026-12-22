@@ -326,12 +326,10 @@ def project(root, commit, paper_index, store, previous_titles=None):
                 f = {k: v for k, v in r.items() if k in FIELDS and v}
                 if f.get("withdrawal"):
                     f["withdrawal"] = f["withdrawal"].replace(str(root) + "/", "")
-                typ = r.get("type") or (
+                typ = (
                     "gap"
                     if r["id"].startswith("g")
-                    else "claim"
-                    if kind == "claims"
-                    else "result"
+                    else r.get("type") or ("claim" if kind == "claims" else "result")
                 )
                 title = next(
                     (
@@ -673,6 +671,10 @@ def project(root, commit, paper_index, store, previous_titles=None):
             raise ValueError("Record identity collision in " + slug)
         meta["identity"] = digest(slug.encode())[:24]
         meta["counts"] = dict(Counter(r["kind"] for r in group_rows))
+        meta["withdrawn_claims"] = sum(
+            r["kind"] == "claim" and bool(r["fields"].get("withdrawal"))
+            for r in group_rows
+        )
         meta["withdrawn"] = sum(bool(r["fields"].get("withdrawal")) for r in group_rows)
         meta["count"] = len(group_rows)
         meta["locator_only"] = sum(

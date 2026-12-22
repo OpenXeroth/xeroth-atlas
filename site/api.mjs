@@ -556,7 +556,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision,json_extract(qr.body,'$.content.basis') AS decision_basis FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,
@@ -574,6 +574,13 @@ export async function query(env, path, params) {
   };
 }
 export async function librarySearch(env, params) {
+  const run=await currentLibrary(env);
+  const page=await historicalSearch(env,params,run);
+  return {...page,catalogue:"Completed metadata import",generated_at:run?.manifest && run.snapshot===page.snapshot ?
+    JSON.parse(run.manifest).generated_at || null : null,
+    coverage_status:"/api/v1/imports/formalpedia",current_names:"/api/v1/library/current?q="};
+}
+async function historicalSearch(env, params, run) {
   const q = params.get("q") || "",
     after = Number(params.get("after") || 0);
   insist(
@@ -583,7 +590,6 @@ export async function librarySearch(env, params) {
     "Invalid library search",
     400,
   );
-  const run = await currentLibrary(env);
   if (!run) return { results: [], snapshot: null, next: null };
   const snapshot = params.get("snapshot") || run.snapshot;
   insist(

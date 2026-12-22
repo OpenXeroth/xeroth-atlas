@@ -24,8 +24,11 @@ const declared={
 
 // A program Atlas could never rerun: JavaScript declarations, or no function at all when the milestone declares one.
 export function notPython(text,needsFunction){
-  if(/\bfunction\s+[A-Za-z_$][\w$]*\s*\(/.test(text) || /^(?:const|let)\s+[\w$[{]/m.test(text))return "JavaScript";
-  if(needsFunction && !/^\s*(?:async\s+)?def\s+\w+\s*\(/m.test(text))return "no function";
+  // Only classify declarations in code. Strings, docstrings and comments may
+  // describe functions in another language. The isolated Python runner is authoritative.
+  const code = text.replace(/(?:'{3}[\s\S]*?'{3}|"{3}[\s\S]*?"{3}|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|#[^\n]*)/g," ");
+  if(/^[ \t]*(?:(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*\(|(?:const|let)\s+[\w$[{])/m.test(code))return "JavaScript";
+  if(needsFunction && !/^\s*(?:async\s+)?def\s+\w+\s*\(/m.test(code))return "no function";
   return null;
 }
 

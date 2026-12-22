@@ -22,12 +22,12 @@ for(const button of document.querySelectorAll("button[data-op],button[data-revok
       await post("verify",{id,response:credential.toJSON(),label:document.getElementById("device")?.value});
       const task = new URLSearchParams();
       const query = new URLSearchParams(location.search);
-      for (const field of ["record","revision","milestone","task_type"]) {
+      for (const field of ["record","revision","milestone","task_type","metadata_field"]) {
         if (query.has(field)) task.set(field,query.get(field));
       }
       const destination = registering ? "/account/passkeys" : "/contribute";
       const next=query.get("next");
-      if(!registering && (next==="/account/agents" || next?.startsWith("/authorize?"))){location.assign(next);return;}
+      if(!registering && (next==="/account/agents" || next==="/review-desk" || next?.startsWith("/authorize?"))){location.assign(next);return;}
       location.assign(task.size ? destination+"?"+task : destination);
     }catch(e){message.textContent=e.message;}finally{button.disabled=false;}
   });

@@ -1,3 +1,7 @@
+import {discovery,privacy,participation,processing} from "./information.mjs";
+import { missionPrograms } from "./mission-programs.mjs";
+import { enrolment, humanIdentity, introduction } from "./referee-enrolment.mjs";
+import { reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
 import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
@@ -88,7 +92,7 @@ import { agentPage, checkAgentRoute } from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { connector } from "./connector-oauth.mjs";
-import { missionView, missionBrief, missionList, missionsPage, missionPage, assistantMilestonePage, proposePage, howPage, milestonesOf, evidenceKinds } from "./missions.mjs";
+import { publicSources, missionView, missionBrief, missionList, missionsPage, missionPage, assistantMilestonePage, proposePage, howPage, milestonesOf, evidenceKinds } from "./missions.mjs";
 import { Failure, all, first, insist, fields, markdown, sha } from "./record.mjs";
 import { esc, url, link, entry, pre, dl, page, heading, listing, field, hidden, form, workedConclusions, prerequisiteChecks, showRecord } from "./views.mjs";
 import { isReferee } from "./referee-fields.mjs";
@@ -211,8 +215,13 @@ async function site(req, env, ctx) {
     return req.method === "HEAD" ? new Response(null,response) : response;
   }
   // Pages from before the public site was rebuilt send readers to the page that now does their job.
-  const moved = { "/explore": "/papers", "/proofs": "/papers", "/library": "/papers", "/changes": "/papers",
-    "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/about", "/questions": "/missions" };
+  if (["GET","HEAD"].includes(req.method)) {
+    if(p==="/privacy") return privacy();
+    if(p==="/terms") return participation();
+    if(p==="/robots.txt" || p==="/sitemap.xml") return discovery(env,p);
+  }
+  const moved = {"/investigations":"/missions", "/explore": "/papers", "/proofs": "/papers", "/library": "/papers", "/changes": "/papers",
+    "/work": "/missions", "/prior-work": "/missions/propose", "/governance": "/about", "/licensing": "/terms", "/questions": "/missions" };
   const movedTo = moved[p] || (/^\/(fields|datasets)\//.test(p) ? "/papers" : /^\/work\//.test(p) ? "/missions" : null);
   if (movedTo && ["GET", "HEAD"].includes(req.method)) return Response.redirect(u.origin + movedTo, 301);
   if (p === "/checks/lean" || p.startsWith("/checks/lean/challenges/") || p.startsWith("/checks/lean/solutions/") || (p === "/api/v1/checks/lean" || p === "/api/v1/checks/lean/ports" || p === "/api/v1/checks/lean/references")) return leanReceipts(req);
@@ -402,12 +411,13 @@ async function site(req, env, ctx) {
   }
   if (p === "/review-desk/qualification") {
     const a = await account(req,env);
-    if (!a && req.method === "GET") return page("Referee qualification",login(env));
+    if (!a && req.method === "GET") return page("Referee qualification",login(env,"next=/review-desk"));
     return qualification(req,env,a);
   }
   if (p === "/review-desk/identity") {
     const a = await account(req,env);
-    if (!a && req.method === "GET") return page("Referee identity",login(env));
+    if (!a && req.method === "GET") return page("Referee identity",login(env,"next=/review-desk"));
+    if (reviewMode(env)==="human") return humanIdentity(req,env,a);
     return refereeIdentity(req,env,a);
   }
   if(p.startsWith("/contributions/") && req.method==="GET"){
@@ -580,6 +590,16 @@ async function site(req, env, ctx) {
     return proposePage(a, anchor);
   }
   if (p === "/missions/how") return howPage();
+  const program=/^\/api\/v1\/missions\/([^/]+)\/programs\/([a-f0-9]{64})$/.exec(p);
+  if(program) {
+    const id=decodeURIComponent(program[1]),rev=sp.get("revision");
+    insist(/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(id) && /^[0-9a-f]{64}$/.test(rev||""),"Invalid mission pin",400);
+    const result=await query(env,"questions/"+url(id)+"/revisions/"+rev,new URLSearchParams());
+    const file=(await missionPrograms(result.record)).find(f=>f.sha256===program[2]);
+    insist(file,"Program unavailable",404);
+    return new Response(file.text,{headers:{"content-type":"text/plain; charset=utf-8","x-content-type-options":"nosniff",
+      "content-disposition":'attachment; filename="'+file.name+'"'}});
+  }
   const missionRoute =
     /^\/(api\/v1\/)?missions\/(urn(?::|%3A)xeroth-atlas(?::|%3A)question(?::|%3A)[a-f0-9-]{36})(\/brief|\/assistant)?$/i.exec(
       p,
@@ -593,7 +613,8 @@ async function site(req, env, ctx) {
       const step=m.milestones.find(x=>x.id===sp.get("milestone"));
       insist(step,"Unknown milestone",404);
       // All evidence kinds share this exact record and its resolved public sources.
-      const packs=await Promise.all(step.evidence.map(kind=>milestonePack(view.record,step.id,kind,m.sources)));
+      const sources=await publicSources(env,view.record);
+      const packs=await Promise.all(step.evidence.map(kind=>milestonePack(view.record,step.id,kind,sources)));
       return assistantMilestonePage(m,step.id,packs);
     }
     if (missionRoute[3]) return txt(missionBrief(m));
@@ -1135,6 +1156,7 @@ async function site(req, env, ctx) {
             '<label for="builds_on">Earlier Atlas results this builds on <span class=dim>one record ID per line, for example an accepted proof</span></label><textarea id="builds_on" name="builds_on">' +
             esc((old.builds_on || []).map((x) => x.id).join("\n") || sp.get("builds_on") || "") +
             "</textarea>" +
+            (selectedStep || old.milestone ? '<label>Sources you opened (optional, up to 4,000 characters)<textarea name="sources_opened" maxlength=4000>'+esc(old.sources_opened||"")+'</textarea></label>' : "")+
             '<label>Material assistance and prior exposure (1–1,000 characters)<textarea required maxlength="1000" name="assistance">'+esc(old.assistance||"")+'</textarea></label>'  + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) +
             Array.from(
               { length: 6 },
@@ -1151,7 +1173,7 @@ async function site(req, env, ctx) {
           "Preview contribution",
         ) +
         "")) +
-        '<p id="preview-status" role="alert" tabindex="-1"></p><script type="module" src="/preview-form.mjs"></script>'+
+        processing + '<p id="preview-status" role="alert" tabindex="-1"></p><script type="module" src="/preview-form.mjs"></script>'+
         "<h2>Your mission requests</h2>" +
         (
           await all(
@@ -1228,12 +1250,9 @@ async function site(req, env, ctx) {
   }
   if (p === "/review-desk") {
     const a = await account(req, env);
-    if (!a)
-      return page(
-        "Review desk",
-        login(env),
-      );
-    if (a.role === "contributor" && !a.referee) return page("Review desk",heading("Review desk") + link("/author-correspondence","Your author correspondence")+" · "+link("/review-desk/identity","Referee identity verification") + "<p>" + link("/review-desk/qualification","Qualify as a referee") + "</p>");
+    if (!a) return page("Review desk",introduction()+login(env,"next=/review-desk"));
+    if (a.role === "contributor" && !a.referee)
+      return page("Review desk",introduction()+await enrolment(env,a)+"<p>"+link("/author-correspondence","Your author correspondence")+"</p>");
     const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
     const questionPage =
       a.role === "editor"
@@ -1267,7 +1286,7 @@ async function site(req, env, ctx) {
       "Review desk",
       heading("Review desk") + (isReferee(a) ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
         (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
-        link("/review-desk/qualification","Qualify as a referee") +
+        await enrolment(env,a) +
         (isReferee(a) && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
         drafts
           .map(
@@ -1330,7 +1349,7 @@ async function site(req, env, ctx) {
                       (isReferee(a) && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+link("/api/v1/task-packs/error-review","Read the independent error referee instructions (task 19)") +
                         '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
                         field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
-                      (isReferee(a) && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>A completed reading review can earn its own certificate whether you accept or reject. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
+                      (isReferee(a) && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>Your assessment is recorded separately from the result. Live certificate issuance is off. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
                       (isReferee(a) && d.proposal.milestone?.pack?.body.approved_plan && d.proposal.milestone.pack.body.plan_root===d.proposal.milestone.id ? field("plan_use_comparison","Trace the completed proof through the accepted lemmas, including the inference where each is used",true,"",false) : "")+
                       (isReferee(a) && d.proposal.proof_plan ? hidden("plan_sha256",d.proposal.proof_plan.sha256)+pre(d.proposal.proof_plan.steps)+field("plan_comparison","Check how each lemma contributes to the fixed target",true,"",false) : "")+
                       (isReferee(a) && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+

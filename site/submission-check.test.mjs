@@ -61,3 +61,26 @@ test("a finished Vertex interaction without an assessment is retried with a fres
   await advanceCheck(env,{...kept,action:"save",status:"failed",interaction:"v-2",report:"Vertex ended the check with status failed. Atlas tried 3 times."});
   assert.match(await checkReceipt(env,{id:"d",nonce:"n",status:"received"},p),/Vertex ended the check with status failed/);
 });
+
+test("the current calculation waits for the exact run, includes stdout and closes stale checks", async()=>{
+  const db=new DatabaseSync(":memory:");
+  const text="print(6)", {sha}=await import("./record.mjs"), hash=await sha(text);
+  const env={STAGING:{get:async()=>new Response(text)},DB:{prepare:q=>({bind:(...a)=>({
+    all:()=>({results:db.prepare(q).all(...a)}),first:()=>db.prepare(q).get(...a),run:()=>({meta:db.prepare(q).run(...a)})})})}};
+  db.exec("CREATE TABLE drafts(id PRIMARY KEY,nonce,owner,status,proposal);CREATE TABLE revisions(id,revision,body)");
+  const p={target:{id:"mission",revision:"pin"},milestone:{id:"m1",evidence_kind:"calculation"},
+    artifacts:[{sha256:hash,bytes:text.length,purpose:"calculation"}]};
+  db.prepare("INSERT INTO drafts VALUES('d','n','owner','received',?)").run(JSON.stringify(p));
+  db.prepare("INSERT INTO revisions VALUES('mission','pin',?)").run(JSON.stringify({content:{body:"Check"}}));
+  const claim=()=>advanceCheck(env,{action:"claim"});
+  assert.deepEqual(await claim(),{});
+  const run=rev=>db.prepare("INSERT INTO milestone_calculation_receipts VALUES('d',?,?,?,?)").run(rev,
+    JSON.stringify({checks:[{file:hash,exit:0}]}),"h",JSON.stringify({[hash]:{stdout_tail:"6"}}));
+  run("earlier");
+  assert.deepEqual(await claim(),{});
+  run("n");
+  const {packet}=await claim();
+  assert.equal(packet.rerun.receipt.checks[0].exit,0);
+  assert.equal(packet.rerun.output[hash].stdout_tail,"6");
+  assert.match(await checkReceipt(env,{id:"d",nonce:"n",status:"superseded"},p),/replaced before the check finished/);
+});

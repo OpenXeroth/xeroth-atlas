@@ -1,3 +1,4 @@
+import { artifactName, evidenceKind, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
 import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
@@ -206,7 +207,10 @@ function item(g, r, snapshot) {
     id: sourceId(g, r),
     key: r.key,
     title: paperText(r.title),
-    kind: r.kind,
+    kind: evidenceKind(r),
+    ...(evidenceKind(r) === "gap" ? {missing_method: r.fields.type || null} : {}),
+    ...(r.kind === "paper artifact" ? {file_type: artifactName(r)} : {}),
+    ...(r.check_output ? {comparison: outcome(r.check_output)} : {}),
     withdrawal: paperText(r.fields.withdrawal) || null,
     url:
       "/collections/" +
@@ -398,7 +402,7 @@ export async function corpus(env, params, slug) {
     }
     if (params.get("kind"))
       groups = groups.filter((g) =>
-        Object.hasOwn(g.counts, params.get("kind")),
+        Object.hasOwn(g.counts, params.get("kind")) || (params.get("kind") === "gap" && g.family === "Papers" && g.withdrawn_claims == null),
       );
     if (params.get("family"))
       groups = groups.filter((g) => g.family === params.get("family"));
@@ -436,6 +440,15 @@ export async function corpus(env, params, slug) {
     const key = params.get("record");
     const row = await rowAt(env, g, (await sha(key)).slice(0, 8));
     insist(row && row.key === key, "Unknown source record", 404);
+    const paper = g.family === "Papers" ? sourceLink(g) : null;
+    const linked = {};
+    if (g.family === "Papers" && (row.kind === "claim" || row.evidence?.length)) {
+      const index = evidenceIndex((await Promise.all(g.parts.map(([, h]) => object(env,h)))).flat());
+      linked.linked_checks = (index.tests.get(key) || [row]).map(x => ({
+        ...item(g,x,snapshot),
+        outputs: index.checks(x).map(y => item(g,y,snapshot)),
+      }));
+    }
     return {
       ...common,
       record: {
@@ -444,9 +457,8 @@ export async function corpus(env, params, slug) {
         ...(row.external_artifacts
           ? { external_artifacts: row.external_artifacts }
           : {}),
-        ...(g.paper_version
-          ? { paper_url: "https://arxiv.org/abs/" + g.paper_version }
-          : {}),
+        ...linked,
+        ...(paper ? {paper_url: paper[0]} : g.paper_version ? {paper_url:"https://arxiv.org/abs/" + g.paper_version} : {}),
         source_access: "repository membership required",
         source_url:
           "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" +
@@ -484,7 +496,7 @@ export async function corpus(env, params, slug) {
   let position = offset,
     results = [];
   const filters = [...terms];
-  if (params.get("kind")) filters.push("kind:" + params.get("kind"));
+  if (params.get("kind") && params.get("kind") !== "gap") filters.push("kind:" + params.get("kind"));
   if (params.get("state")) filters.push("state:" + params.get("state"));
   const index = filters.length && g.search ? await object(env, g.search) : null;
   let pagesRead = 0;
@@ -506,7 +518,7 @@ export async function corpus(env, params, slug) {
     ) {
       const r = chunk[j];
       position++;
-      if (params.get("kind") && params.get("kind") !== r.kind) continue;
+      if (params.get("kind") && params.get("kind") !== evidenceKind(r)) continue;
       if (params.get("state") === "withdrawn" && !r.fields.withdrawal) continue;
       if (terms.length) {
         const matched = new Set(

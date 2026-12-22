@@ -13,7 +13,7 @@ import { recusals } from "./review-recusal.mjs";
 import { all, canonical, first, insist, sha, sql } from "./record.mjs";
 import { broadSQL } from "./referee-fields.mjs";
 
-import { identityMode, prepareCertificates } from "./contribution-certificates.mjs";
+import { reviewMode, prepareCertificates } from "./contribution-certificates.mjs";
 import { prepareControls, scoreControls } from "./review-controls.mjs";
 import { seniorTable } from "./senior-review.mjs";
 
@@ -57,7 +57,7 @@ export async function prepareRounds(env) {
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
 export async function drawRounds(env, draft = null) {
   await prepareRounds(env);
-  const mode = identityMode(env);
+  const mode = reviewMode(env);
   if (!mode) return;
   await sql(env, `WITH vacancies AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.proposal,${broadSQL(`COALESCE(NULLIF(json_extract(d.proposal,'$.field'),''),

@@ -49,7 +49,7 @@ function address(value){
 function destination(input,task){
   if(task)return "/contribute?"+task;
   const next=input.next;
-  if(next==="/account/agents")return next;
+  if(next==="/account/agents" || next==="/review-desk")return next;
   if(typeof next==="string" && next.startsWith("/authorize?") && next.length<=4096 && !/[#\x00-\x1f]/.test(next))return next;
   return "/account";
 }

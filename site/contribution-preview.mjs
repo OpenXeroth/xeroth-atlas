@@ -1,3 +1,4 @@
+import {processing} from "./information.mjs";
 import {dl, esc, form, heading, hidden, link, page, url} from "./views.mjs";
 import {hex, insist} from "./record.mjs";
 
@@ -62,6 +63,7 @@ export function previewPage(id, s) {
   if (!attachments.length) for (const file of s.files)
     attachments.push("<li>" + esc(file.name) + "<pre>" + esc(file.first) + "</pre></li>");
   return page("Contribution preview", heading("Review your contribution") +
+    processing +
     "<p>This preview is private. Submitting sends your work for review. If accepted, your credit, contribution and evidence files can become public. Your private contact address stays out of the public record.</p>" +
     revision + dl(Object.fromEntries(Object.entries(s.summary).filter(([, v]) => v))) +
     (attachments.length ? "<h2>Attached files</h2><ul>" + attachments.join("") + "</ul>" : "") +

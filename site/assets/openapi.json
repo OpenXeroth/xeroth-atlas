@@ -467,6 +467,46 @@
         }
       }
     },
+    "/api/v1/missions": {
+      "get": {
+        "summary": "List mission dispositions, decision bases and referee-accepted progress",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "disposition",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "results, next cursor and snapshot"
+          }
+        }
+      }
+    },
     "/api/v1/missions/{id}": {
       "get": {
         "parameters": [

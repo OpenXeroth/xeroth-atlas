@@ -42,6 +42,12 @@ export function contributionTask(params){
     if(!pattern.test(params.get(key)))return "";
     task.set(key,params.get(key));
   }
+  if (task.get("task_type") === "35" && params.has("metadata_field")) {
+    const value = params.get("metadata_field");
+    if (params.getAll("metadata_field").length !== 1 ||
+        !/^(?:title\.0|(?:author|locator|contributor)\.(?:0|[1-9]\d{0,5}))$/.test(value)) return "";
+    task.set("metadata_field", value);
+  }
   return task.toString();
 }
 function activeInvite(env,digest,email){
@@ -104,10 +110,11 @@ export function loginPage(req,env,assistant){
   const params=new URL(req.url).searchParams;
   const next=assistant?"/authorize"+new URL(req.url).search:params.get("next");
   const task=assistant?"":contributionTask(params);
-  const suffix=task?"?"+task:(next==="/account/agents" || next?.startsWith("/authorize?"))?"?next="+encodeURIComponent(next):"";
+  const suffix=task?"?"+task:(next==="/account/agents" || next==="/review-desk" || next?.startsWith("/authorize?"))?"?next="+encodeURIComponent(next):"";
   return page("Sign in to Atlas",'<section class="signin">'+heading("Sign in to Atlas")+
     (assistant?'<p id="assistant-request">Sign in to review the request from <strong>'+esc(assistant)+'</strong>. You choose what to share before connecting.</p>':'')+
-    '<div id="choices">'+(googleClient(env)?'<button id="google" type="button">Continue with Google</button><p>or use your email</p>':'')+
+    '<p>Read how Atlas uses your <a href="/privacy">account and research data</a> and the <a href="/terms">participation terms</a>.</p>'+
+    '<div id="choices">' +(googleClient(env)?'<button id="google" type="button">Continue with Google</button><p>or use your email</p>':'')+
     '<form method="post" id="atlas-email"><label>Email address<input required type="email" name="email" maxlength="254" autocomplete="username"></label>'+
     '<label id="current" hidden>Password<input type="password" name="password" autocomplete="current-password" maxlength="256" disabled></label>'+
     '<button id="continue">Email me a sign-in link</button><button type="button" class="switch" id="toggle">Sign in with a password</button>'+
