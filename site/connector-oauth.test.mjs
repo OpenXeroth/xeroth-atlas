@@ -1461,3 +1461,24 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
   for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
 });
+
+test("only a settled rejection ends pending review for the author",async()=>{
+  const {env,id,author,bea,cal,dee}=await refereeSession();
+  const status=async()=> (await author("get_submission",{id})).structuredContent.referees;
+  for(const referee of [bea,cal]){
+    const pack=pinOf((await referee("next_review")).content[0].text);
+    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject"}));
+    assert.equal(sealed.structuredContent.sealed,true,JSON.stringify(sealed));
+    if(referee===bea)assert.equal((await status()).outcome,null);
+  }
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  assert.equal((await status()).outcome,"reject");
+  const mine=(await author("my_work")).structuredContent.submissions.find(s=>s.id===id);
+  assert.equal(mine.referees.state,"settled");
+  assert.equal(mine.referees.verdict,"reject");
+  const cookie=await signedIn(env);
+  const page=await worker.fetch(new Request(origin+"/account",{headers:{cookie}}),env,ctx);
+  assert.match(await page.text(),/Settled: reject/);
+  assert.equal((await dee("get_submission",{id})).structuredContent.code,"submission_unknown");
+});
