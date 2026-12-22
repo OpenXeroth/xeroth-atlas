@@ -27,7 +27,7 @@ import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
 import { statementPack } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
 import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
-import { missionTask, missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
+import { missionTask, missionReviewPack, publishMissionReviews, originalTerms } from "./mission-review.mjs";
 import { submissionHistory, submissionsPage } from "./submission-history.mjs";
 import { publishSeniorCredits, seniorReviewPack } from "./senior-service.mjs";
 import { errorReviewPack, publishErrorReviewCredits } from "./error-review-service.mjs";
@@ -128,7 +128,7 @@ function missionAssessmentFields(p) {
   const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
     values.map(([value,text])=>'<option value="'+esc(value)+'">'+esc(text)+'</option>').join("")+'</select></label>';
   const search=p.opportunity?.prior_work_search;
-  return link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
+  return (p.original_proposal?"<p>"+esc(originalTerms)+"</p>":"")+link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
     hidden("review_input_pack",proposal?p.proposal_pack_sha256:p.milestone.pack.sha256)+
     (proposal ? select("review_milestone","Milestone checked",p.milestones.map(m=>[m.id,m.title+" — "+m.done_when]))+
       select("review_prior_source","Prior-work source checked",search.sources.map(s=>[s,s]))+

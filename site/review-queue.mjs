@@ -1,3 +1,4 @@
+import {reviewView} from "./mission-review.mjs";
 import {legacyReports} from "./saved-output.mjs";
 import {companions} from "./evidence-context.mjs";
 import {reviewSeats} from "./paired-review.mjs";
@@ -63,7 +64,9 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
-           OR (length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64
+           OR ((length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64 OR
+               (json_extract(d.proposal,'$.mode')='mission' AND json_type(d.proposal,'$.proposal_pack_sha256') IS NULL
+                AND json_type(d.proposal,'$.mission_referee_pack') IS NULL))
                AND length(trim(json_extract(d.proposal,'$.opportunity.review_criteria')))>0
                AND json_array_length(d.proposal,'$.milestones')>0
                AND json_array_length(d.proposal,'$.opportunity.prior_work_search.sources')>0))
@@ -74,8 +77,10 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
       +editor, account.id, +(role !== "reviewer"), +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
   const next = rows.length > limit ? rows[limit-1].id : null;
-  const results = rows.slice(0,limit).map(row => {
-    const proposal = JSON.parse(row.proposal);
+  const results = [];
+  for(const row of rows.slice(0,limit)){
+    const proposal = role==="reviewer" ? await reviewView(row) : JSON.parse(row.proposal);
+    if(role==="reviewer" && proposal.mode==="mission" && !proposal.proposal_pack_sha256)continue;
     if(row.calculator_trial)row.calculator_trial=JSON.parse(row.calculator_trial);else delete row.calculator_trial;
     if(row.proof_opening){const opening=JSON.parse(row.proof_opening);row.proof_opening_sha=opening.digest;row.proof_opening=opening.body;}
     else delete row.proof_opening;
@@ -110,11 +115,11 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     delete row.adjudication;
     delete row.revealed;
     delete row.assigned;
-    return {
+    results.push({
       ...row, proposal, round, assessment: !machine && row.assessment ? JSON.parse(row.assessment) : null,
       files: proposal.artifacts?.map(x => "/draft-files/" + row.id + "/" + x.sha256),
-    };
-  });
+    });
+  }
   if(!machine){
     for(const row of results)if(row.proposal.milestone){
       row.related_evidence=await companions(env,row.id,row.proposal);

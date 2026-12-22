@@ -19,7 +19,7 @@ import { milestonePack } from "./milestone-pack.mjs";
 import { evidenceKinds, missionView, publicSources } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, sha, sql } from "./record.mjs";
 import { requiredProof } from "./proof-admission.mjs";
-import { missionTask } from "./mission-review.mjs";
+import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
 import { checkResult } from "./submission-check.mjs";
 import { refereeOutcome, submissionStatuses } from "./submission-history.mjs";
 
@@ -311,8 +311,7 @@ function milestoneDetails(m){
 }
 
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work.
-async function reviewPack(env,row){
-  const p=JSON.parse(row.proposal);
+async function reviewPack(env,row,p){
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],["Assistance the author declared","assistance"],["Models the author declared","author_models"]])
@@ -322,6 +321,12 @@ async function reviewPack(env,row){
   const proposing=missionTask(p)===24;
   if(proposing){
     const o=p.opportunity;
+    if(p.original_proposal)lines.push("",originalTerms,
+      "Open the pinned source with get_record using id "+p.target.id+" and revision "+p.target.revision+".",
+      "Field: "+p.field,"Opportunity: "+o.opportunity_class+" — "+o.classification_basis,
+      "Distinguishing result: "+o.distinguishing_result,
+      ...(o.attempts||[]).map(x=>"Earlier attempt: "+x),
+      ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision));
     lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)","Why it matters: "+o.importance,
       "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
       "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
@@ -379,16 +384,17 @@ async function nextReview(env,researcher,id,pairedOnly=false){
       AND NOT EXISTS(SELECT 1 FROM review_controls v WHERE v.owner=d.owner AND v.revision=d.nonce)))
     ORDER BY c.draft IS NULL,r.assigned_at,r.rowid`,researcher.id,researcher.agentKey,researcher.agentKey,Number(pairedOnly),researcher.agentKey);
   // Only an assignment submit_review can seal is offered; the others stay on the browser review desk.
-  const open=rows.filter(r=>{
-    const p=JSON.parse(r.proposal);
-    return sealable(p) && (!pairedOnly || p.milestone || missionTask(p)===24);
-  });
-  const listing=open.map(r=>{const p=JSON.parse(r.proposal);return {id:r.id,title:p.title,kind:missionTask(p)===24?"mission proposal":p.milestone?.evidence_kind||"submission"};});
+  const open=[];
+  for(const r of rows){
+    const p=await reviewView(r);
+    if(sealable(p) && (!pairedOnly || p.milestone || missionTask(p)===24))open.push({...r,view:p});
+  }
+  const listing=open.map(r=>{const p=r.view;return {id:r.id,title:p.title,kind:missionTask(p)===24?"mission proposal":p.milestone?.evidence_kind||"submission"};});
   if(id==null || id==="")demand(open.length,"no_review_waiting","assignment",null,404);
   const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
   demand(row,"assignment_unknown","id",null,404);
-  const packet=await reviewPack(env,row);
-  const proposal=JSON.parse(row.proposal);
+  const proposal=row.view;
+  const packet=await reviewPack(env,row,proposal);
   // New submissions can arrive between seals. Keep navigation outside the evidence digest.
   const related=await companions(env,row.id,proposal);
   const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
@@ -427,10 +433,10 @@ async function submitReview(env,researcher,args,via){
   }
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
   demand(draft,"revision_changed","revision",null,409);
-  const p=JSON.parse(draft.proposal),step=p.milestone,proposing=missionTask(p)===24;
+  const p=await reviewView(draft),step=p.milestone,proposing=missionTask(p)===24;
   if(a.paired){
     demand(args.review_digest===a.paired.packet,"review_digest_required","review_digest",64);
-    demand(await sha(await reviewPack(env,draft))===a.paired.packet,"review_evidence_changed","revision",null,409);
+    demand(await sha(await reviewPack(env,draft,p))===a.paired.packet,"review_evidence_changed","revision",null,409);
   }
   demand(sealable(p),"review_desk_only","id",null,409);
   demand(typeof args.reason==="string" && args.reason.trim(),"reason_required","reason",limits.reason);

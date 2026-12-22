@@ -20,7 +20,7 @@ import {formalStatement,acceptFormalStatement} from "./formal-statement.mjs";
 import {publishSeniorCredits} from "./senior-service.mjs";
 import {preparePriorWork,rerunPriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
 import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
-import {missionReviewInput,publishMissionReviews} from "./mission-review.mjs";
+import {missionReviewInput,publishMissionReviews,reviewView} from "./mission-review.mjs";
 import {publishErrorReviewCredits} from "./error-review-service.mjs";
 import {enableScienceDecisions,isStandaloneScience,settleScienceDecisions} from "./science-decision.mjs";
 import {recordPairAudit} from "./referee-draws.mjs";
@@ -913,7 +913,10 @@ export async function assessDraft(env, ctx, a, draft, d) {
     gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
   }
   const codeInput = isReferee(a) ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
-  const missionInput = isReferee(a) ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
+  const view=isReferee(a) ? await reviewView(draft) : null;
+  if(view?.mode==="mission")
+    insist(view.proposal_pack_sha256,"The original proposal fingerprint could not be verified",409);
+  const missionInput = view ? await missionReviewInput(view,d,opening) : null;
   if(d.contributor_reading){
     insist(missionInput?.test.task_type===7 && d.reading_faithful==="yes","Confirm that the selected translation faithfully describes the Lean declaration",409);
     const receipt=await selectedBlindReading(env,draft,a.id,d.contributor_reading,opening.checks.find(c=>c.milestone===missionInput.test.milestone));

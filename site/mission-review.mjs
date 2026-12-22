@@ -2,9 +2,31 @@ import {formalTargets} from "./formal-statement.mjs";
 import fidelityPack from "../schemas/fidelity-review-pack-v1.json" with {type:"json"};
 import proposalPack from "../schemas/proposal-review-pack-v1.json" with {type:"json"};
 import milestonePack from "../schemas/milestone-review-pack-v1.json" with {type:"json"};
-import {canonical, insist, sha, words} from "./record.mjs";
+import {canonical, hex, insist, sha, words} from "./record.mjs";
 import {accrueService, missionStore, publishServiceCredits, sealedServiceManifest} from "./review-service-store.mjs";
 
+// Before the task-pack field existed, first submissions already committed to
+// all proposal fields. Reuse that commitment only in the private review view.
+// Never add a modern proposal pack to the submission or its publication.
+const text=x=>typeof x==="string" && x.trim().length>0;
+const list=x=>Array.isArray(x) && x.length>0 && x.every(text);
+export async function reviewView(row){
+  const p=JSON.parse(row.proposal);
+  if(p.mode!=="mission" || Object.hasOwn(p,"proposal_pack_sha256") ||
+    Object.hasOwn(p,"mission_referee_pack") || p.milestone || p.proof_plan)return p;
+  const o=p.opportunity, search=o?.prior_work_search;
+  if(![p.title,p.body,p.field,p.target?.id,o?.importance,o?.review_criteria,o?.classification_basis,
+      o?.distinguishing_result,o?.first_action,o?.deliverable,o?.resources,o?.limits,
+      search?.searched_at,search?.scope,search?.conclusion].every(text) ||
+    !hex(p.target.revision) || !text(o.opportunity_class) || ![o.known_results,o.prerequisites,search.sources,search.queries].every(list) ||
+    (o.attempts!=null && !Array.isArray(o.attempts)) || (p.related!=null && !Array.isArray(p.related)) ||
+    !Array.isArray(p.milestones) || p.milestones.length<2 ||
+    !p.milestones.every((m,i)=>m?.id==="m"+(i+1) && [m.title,m.task,m.done_when].every(text) && list(m.evidence)) ||
+    !hex(row.nonce) || await sha(canonical(p))!==row.nonce)return p;
+  return {...p,mission_referee_pack:1,proposal_pack_sha256:row.nonce,original_proposal:true};
+}
+
+export const originalTerms="This proposal predates separate task packs. Its submission fingerprint binds the original question, cited record revision, prior search, criteria and milestone tests. Assess whether the proposed work is well posed and checkable. The requested results are future work.";
 export const missionTask = p => p.mode === "mission" && p.proposal_pack_sha256 ? 24 :
   p.milestone?.pack && !p.gap ? 26 : null;
 const packs = {7:fidelityPack, 24:proposalPack, 26:milestonePack};
