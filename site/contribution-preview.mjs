@@ -1,3 +1,4 @@
+import {interfaceText} from "./calculation-replay.mjs";
 import {processing} from "./information.mjs";
 import {dl, esc, form, heading, hidden, link, page, url} from "./views.mjs";
 import {hex, insist} from "./record.mjs";
@@ -13,6 +14,10 @@ export async function savePreview(env, owner, input, result) {
     "Public credit": f.credit,
     "Contribution type": f.mode,
     "Mission milestone": [f.milestone?.id, f.milestone?.pack?.body?.title].filter(Boolean).join(" · "),
+    "Completion test": f.milestone?.pack?.body.completion_test,
+    "Evidence instructions": f.milestone?.pack?.body.instructions,
+    "Calculation requirements": f.milestone?.pack?.body.calculation_interface && interfaceText(f.milestone.pack.body.calculation_interface),
+    "Task pack SHA-256": f.milestone?.pack?.sha256,
     "Evidence type": f.milestone?.evidence_kind?.replaceAll("_", " "),
     "Title": f.title,
     "Finding": f.body || f.statement,

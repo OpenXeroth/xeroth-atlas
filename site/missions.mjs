@@ -570,8 +570,10 @@ export async function missionView(env, view) {
     const gaps = items.filter(x => x.gap_reason);
     // Whether a milestone is complete, and so whether a later one may start, is decided by one rule: see milestone-dependencies.mjs.
     const unmet = (m.depends_on || []).filter(id => !completed.has(id));
+    const replay=calculationInterface(q,m);
     milestones.push({
       ...m,
+      ...(replay?{calculation_interface:replay}:{}),
       pending_submissions: pending.filter(x=>x.step===m.id).reduce((n,x)=>n+x.n,0),
       unmet,
       state: completed.has(m.id)
@@ -673,6 +675,7 @@ export function missionBrief(m) {
         x.task +
         "\n\nDone when: " +
         x.done_when +
+        (x.calculation_interface?"\n\nFor calculation submissions only\n"+interfaceText(x.calculation_interface):"") +
         "\n\nYou can prepare " +
         x.evidence.map(kind => kind.replaceAll("_"," ")).join(" or ") + "." +
         (x.depends_on?.length
@@ -829,7 +832,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     "Sources to inspect:", ...m.sources.map(sourceLine),
     ...m.opportunity.prior_work_search.sources,
     "Evidence instructions for this revision:", ...packs,
-    ...(calculationInterface(m,step)?[interfaceText(calculationInterface(m,step))]:[]),
+    ...(step.calculation_interface?["For calculation submissions only",interfaceText(step.calculation_interface)]:[]),
     ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
     "Prepare one kind of evidence. Include the matching pack’s top-level sha256 as pack_sha256.",
     "Return the draft here with your sources, corrections, unresolved limits and anything you could not check. Leave submission to me."
@@ -917,6 +920,7 @@ export function missionPage(m, a) {
             richText(x.task) +
             "</p><p><strong>Done when:</strong> " +
             richText(x.done_when) +
+            (x.calculation_interface?"</p><h4>For calculation submissions only</h4><pre>"+esc(interfaceText(x.calculation_interface))+"</pre><p>":"") +
             "</p><p class=dim>Evidence: " +
             esc(x.evidence.map((e) => e.replaceAll("_", " ")).join(", ")) +
             (x.depends_on?.length

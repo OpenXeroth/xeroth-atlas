@@ -30,7 +30,9 @@ export async function milestonePack(target, milestoneID, kind, sources = target.
   const proof=kind==="lean_proof";
   const plan=proof && target.content.mission?.proof_plan;
   const lemma=plan && m.id!==plan.root && plan.steps.some(s=>s.milestone===m.id && s.statement===m.formal_challenge?.sha256);
+  const replay=kind==="calculation" && calculationInterface(target,m);
   const pack = {
+    ...(replay ? {calculation_interface:replay} : {}),
     version:"atlas.milestone-pack/1", task_type:proof?(lemma?12:10):(kind==="experiment"?17:25), target:pin(target), milestone:m.id, evidence_kind:kind,
     ...(plan ? {approved_plan:plan.sha256,plan_root:plan.root} : {}),
     title:m.title, task:m.task, completion_test:m.done_when, instructions:guidance[kind],
@@ -58,8 +60,8 @@ export async function readMilestonePack(env, fields) {
   const sources=await publicSources(env,record);
   const base=await milestonePack(record,fields.milestone,fields.evidence_kind,sources);
   const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
-  // The fixed pack body and its historic digest remain reproducible.
-  return {...pack,...(String(fields.gap)!=="1" && fields.evidence_kind==="calculation" && calculationInterface(record,milestonesOf(record).find(m=>m.id===fields.milestone))?{calculation_interface:calculationInterface(record,milestonesOf(record).find(m=>m.id===fields.milestone))}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
+  // The top-level alias is for older clients. Only the hashed body defines new work.
+  return {...pack,...(pack.body.calculation_interface?{calculation_interface:pack.body.calculation_interface}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
 }
 
 export async function gapPack(base){

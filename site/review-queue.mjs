@@ -1,3 +1,5 @@
+import {legacyReports} from "./saved-output.mjs";
+import {companions} from "./evidence-context.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
@@ -114,6 +116,11 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     };
   });
   if(!machine){
+    for(const row of results)if(row.proposal.milestone){
+      row.related_evidence=await companions(env,row.id,row.proposal);
+      const run=row.calculation_replay;
+      if(run)row.legacy_reports=await legacyReports(env,row,row.proposal,run.receipt,run.excerpts);
+    }
     for(const row of results)if(row.proposal.formal_statement)row.contributor_readings=await contributedReadings(env,row.id,row.nonce);
   }
   return {results,next};

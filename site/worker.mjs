@@ -7,6 +7,8 @@ import { reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
 import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
+import {reportNotice} from "./saved-output.mjs";
+import {companions,fixedTerms} from "./evidence-context.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
 import { savePreview, savedPreview, previewPage } from "./contribution-preview.mjs";
@@ -434,8 +436,11 @@ async function site(req, env, ctx) {
     const f=JSON.parse(row.proposal);
     const target=f.target;
     const mission=f.milestone && await first(env,"SELECT title FROM revisions WHERE id=? AND revision=?",target.id,target.revision);
+    const related=await companions(env,row.id,f);
     return page("Submission receipt",heading(f.title||"Your contribution")+"<p>Submission ID: "+esc(row.id)+"</p><p>Status: <strong>"+esc(row.status)+"</strong></p>"+
       (f.milestone?"<h2>Mission milestone</h2><p>"+link("/missions/"+url(target.id),mission?.title||target.id)+" · "+esc(f.milestone.id)+" · "+esc(f.milestone.pack?.body?.title||"")+" · "+esc(f.milestone.evidence_kind)+"</p>":"")+
+      (f.milestone?.pack?"<h2>Requirements at submission</h2>"+pre(f.milestone.pack):"")+
+      (related.length?"<h2>Related evidence</h2>"+related.map(x=>link("/contributions/"+x.id,x.kind+" · "+x.id)).join(" · "):"")+
       (target?"<p>"+link("/records/"+url(target.id)+"/revisions/"+url(target.revision),"Exact target revision")+"</p>":"")+
       (row.status==="received"?"<p>Atlas has received your work for review. A decision or request for changes will appear in your submission history.</p>":"")+
       (await checkReceipt(env,row,f))+(row.feedback?"<p>"+esc(row.feedback)+"</p>":"")+link("/contribute#submissions","Your submissions"),200,{"cache-control":"private,no-store"});
@@ -1308,6 +1313,8 @@ async function site(req, env, ctx) {
                 "Inspect the exact research record",
               ) +
               dl(d.proposal) +
+              (fixedTerms(d.proposal)?"<h3>Scope of this review</h3><pre>"+esc(fixedTerms(d.proposal))+"</pre>":"")+
+              (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +
               (d.proposal.reading_gap ? link("/api/v1/reading-gaps?paper="+url(d.proposal.reading_gap.paper),"Inspect earlier reading gaps for this paper") : "") +
               (d.proposal.source_claim ? link("/api/v1/source-claims?paper="+url(d.proposal.source_claim.paper),"Inspect previously accepted claims from this paper version") : "") +
               (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+workedConclusions(d.proof_opening)+pre(d.proof_opening) : "") +
@@ -1369,6 +1376,7 @@ async function site(req, env, ctx) {
                       (isReferee(a) && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
                       (isReferee(a) && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
                       (isReferee(a) && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
+                      (isReferee(a) && d.legacy_reports ? '<label><input type=checkbox name=output_confirmation value="'+esc(d.legacy_reports.digest)+'">'+esc(reportNotice(d.legacy_reports))+"</label>" : "")+
                       (isReferee(a) && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
                       (isReferee(a) && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
                         field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+

@@ -1461,3 +1461,64 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
   for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
 });
+
+test("only same-author, same-milestone companion references reach the author and assigned pair",async()=>{
+  const {db,id,claude,codex,author,pack,input}=await pairedSession();
+  const a=await pack(claude);
+  const {owner,proposal}=db.prepare("SELECT owner,proposal FROM drafts WHERE id=?").get(id);
+  const p=JSON.parse(proposal);
+  const add=(name,who=owner,target=p.target,step="m1",kind="calculation",extra={})=>{
+    const data={target,milestone:{id:step,evidence_kind:kind},body:"private companion text",...extra};
+    db.prepare("INSERT INTO drafts(id,owner,nonce,status,proposal,feedback,contact) VALUES(?,?,?,'closed',?,?,'')")
+      .run(name,who,"rev-"+name,JSON.stringify(data),"private decision");
+  };
+  add("companion");
+  add("unrelated-owner","d");
+  add("unrelated-revision",owner,{...p.target,revision:"a".repeat(64)});
+  add("unrelated-step",owner,p.target,"m2");
+  add("unrelated-kind",owner,p.target,"m1","argument");
+  add("unrelated-gap",owner,p.target,"m1","calculation",{gap:{}});
+  const b=await pack(codex);
+  assert.match(b,/calculation · companion · revision rev-companion/);
+  assert.doesNotMatch(b,/unrelated-|private decision|private companion text/);
+  assert.equal(input(a,"Claude 4").review_digest,input(b,"GPT-5").review_digest);
+  const own=(await author("get_submission",{submission_id:id})).structuredContent;
+  assert.deepEqual(own.related_evidence,[{id:"companion",revision:"rev-companion",kind:"calculation"}]);
+  assert.equal(own.revisions[0].task_pack.sha256,JSON.parse(proposal).milestone.pack.sha256);
+  assert.ok((await claude("submit_review",input(a,"claude-opus-4-6"))).structuredContent.sealed);
+});
+
+test("a legacy output needs a completed historical check, a working program and both referees' confirmation",async()=>{
+  const {env,id,bea,cal}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print(42)",attachment2_purpose:"output",attachment2_text:"Independent output: 42.00"});
+  const db=env.db,row=db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
+  const p=JSON.parse(row.proposal),[program,output]=p.artifacts;
+  output.purpose="calculation";
+  db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(p),id);
+  const {receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
+  await receiveCalculation(env,{draft:id,revision:row.nonce,image:calculationImage,build:crypto.randomUUID(),result_sha256:"e".repeat(64),
+    results:[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:"f".repeat(64),stdout_bytes:3,stdout:"42\n"},
+      {input_sha256:output.sha256,ran:false,detail:"not Python: invalid syntax (report.py, line 1)"}]});
+  db.exec("CREATE TABLE IF NOT EXISTS submission_checks_v2(draft,nonce,status,due)");
+  db.prepare("INSERT INTO submission_checks_v2(draft,nonce,status,due) VALUES(?,?,'completed',unixepoch('2026-12-16'))").run(id,row.nonce);
+  const current=(await bea("next_review",{id})).content[0].text;
+  assert.doesNotMatch(current,/Legacy file roles/);
+  assert.equal((await bea("submit_review",verdict(pinOf(current),{output_confirmation:"a".repeat(64)}))).structuredContent.code,"calculation_not_rerun");
+  db.prepare("UPDATE submission_checks_v2 SET due=unixepoch('2026-12-06') WHERE draft=?").run(id);
+  for(const tool of [bea,cal]){
+    const packet=(await tool("next_review",{id})).content[0].text;
+    assert.match(packet,/Legacy file roles/);
+    const confirmation=/output_confirmation ([a-f0-9]{64})/.exec(packet)[1];
+    const pin=pinOf(packet);
+    for(const value of [undefined,"0".repeat(64)])
+      assert.equal((await tool("submit_review",verdict(pin,{output_confirmation:value}))).structuredContent.code,"output_confirmation_required");
+    assert.ok((await tool("submit_review",verdict(pin,{output_confirmation:confirmation}))).structuredContent.sealed);
+  }
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+  const record=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body);
+  const replay=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body).content.referee_round.calculation_replay;
+  assert.deepEqual(replay.unverified_output_reports,[output.sha256]);
+  assert.equal(replay.saved_outputs,undefined);
+  assert.deepEqual(replay.checks.map(x=>x.file),[program.sha256]);
+  assert.equal(record.content.artifacts.find(x=>x.sha256===output.sha256).purpose,"output");
+});

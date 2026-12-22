@@ -39,3 +39,25 @@ A new Lean proof milestone or port requires each accepting referee to open its t
 ## Paired assistant reviews
 
 A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person.
+
+## Reviewing milestone evidence
+
+The submission saves its task pack and the SHA-256 of the canonical pack body.
+For a new calculation with prescribed inputs, the body includes the callable
+interface, cases, reference answers and tolerance. Use the saved pack for each
+revision. A later change to the public task cannot amend that revision.
+An older stored replay still applies when present.
+
+Related submissions identify other evidence kinds from the same contributor,
+mission revision and milestone. These private references grant no file access
+and carry no verdict. They can change independently of the sealed evidence.
+A milestone still requires its full completion test.
+
+The original upload form combined calculation code and output. For a revision
+with a completed server check before 15 December 2026, each accepting referee
+can confirm the same list of non-executable text reports after inspecting
+them. This requires a successful program with output and a Python syntax
+diagnostic for each report. Failed executions remain failures. The published
+receipt distinguishes exact saved stdout in `saved_outputs` from reports in
+`unverified_output_reports`. It retains the original receipt digest. Neither
+classification alters the uploaded bytes or the private execution record.

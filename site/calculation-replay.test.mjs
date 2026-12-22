@@ -69,9 +69,25 @@ test("replay of "+name+" passes a correct program and fails one that solves a di
       method:"Replay the function",limits:"Collapsed representatives",next:"Check the general proof",evidence:"https://example.org/mission",
       locator:"First milestone",assistance:"Disposable regression exercise",attachment1_purpose:"calculation",attachment1_text:source,
       title:correct?"Correct program":"Different example"};
+    if(correct){
+      for(const text of ["# def "+shown.function+"(x): pass\nprint(1)",
+        "def helper():\n    def "+shown.function+"(*args): pass\n",
+        "def "+shown.function+"(): pass\n",
+        "async def "+shown.function+"(*args): pass\n",
+        "def "+shown.function+"(*args, required): pass\n"]){
+        await assert.rejects(action(req,env,"preview",{...fields,attachment1_text:text},{}),
+          e=>e.code==="calculation_entry_point_invalid" && e.field==="attachment1_text" && e.explanation.includes(shown.function+"("));
+      }
+      assert.equal(blobs.size,0);
+      assert.equal(db.prepare("SELECT count(*) n FROM drafts").get().n,0);
+      const optional="@my_decorator\ndef "+shown.function+"(value: float, /, *args, dpi=1): pass\n";
+      await action(req,env,"preview",{...fields,attachment1_text:optional},{});
+    }
     const preview=(await action(req,env,"preview",fields,{})).data;
     const received=(await action(req,env,"submit",{...fields,preview:preview.preview,attest:"yes"},{})).data;
     const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(received.id),proposal=JSON.parse(draft.proposal);
+    assert.deepEqual(proposal.milestone.pack.body.calculation_interface,shown);
+    assert.deepEqual(proposal.milestone.pack,preview.public_fields.milestone.pack);
     const spec=proposal.calculation_replay;
     assert.equal(spec.source_sha256,await sha(source));
     assert.equal(spec.driver_sha256,await sha(spec.driver));
@@ -110,4 +126,22 @@ test("a submission stored with the old circle replay cannot be accepted until it
     artifacts:[{purpose:"calculation",sha256:"a".repeat(64)}],circle_replay:{version:1,source_sha256:"a".repeat(64),driver_sha256:"b".repeat(64)}};
   await assert.rejects(requiredCalculation({},{id:"d",nonce:"c".repeat(64)},legacy),
     e=>e.status===409 && e.code==="replay_superseded" && /Revise the submission/.test(e.message));
+});
+
+test("the assigned interface is hashed, isolated by evidence kind and independent of later declarations",async()=>{
+  const {milestonePack}=await import("./milestone-pack.mjs");
+  const {fixedTerms}=await import("./evidence-context.mjs");
+  const calc=await milestonePack(circle,"m1","calculation");
+  const arg=await milestonePack(circle,"m1","argument");
+  assert.equal(arg.body.calculation_interface,undefined);
+  const changed=structuredClone(circle);
+  changed.content.mission.milestones[0].calculation_interface={...calc.body.calculation_interface,tolerance:"1e-4"};
+  assert.notEqual(calc.sha256,(await milestonePack(changed,"m1","calculation")).sha256);
+  const show=pack=>fixedTerms({milestone:{pack}});
+  assert.match(show(calc),/Changed input/);
+  assert.match(show(calc),/1e-9/);
+  assert.doesNotMatch(show(arg),/solve\(|0\.35/);
+  const legacy=structuredClone(calc);
+  delete legacy.body.calculation_interface;
+  assert.doesNotMatch(show(legacy),/solve\(|0\.35/);
 });

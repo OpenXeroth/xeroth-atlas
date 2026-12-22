@@ -1,6 +1,6 @@
 import {reviewSeats,pairReport} from "./paired-review.mjs";
-import {notPython} from "./calculation-replay.mjs";
-import {calculationInterface,replaySpec} from "./calculation-replay.mjs";
+import {validateEntryPoint} from "./python-source.mjs";
+import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
@@ -348,11 +348,11 @@ async function prepared(env, d, a) {
         if (!pins.some(p=>p.id===resolution.gap.id)) fields.builds_on=[...pins,resolution.gap];
       }
     } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
-    const replayInterface=!gap && milestone.evidence_kind==="calculation" && calculationInterface(target,milestonesOf(target).find(m=>m.id===milestone.id));
+    const replayInterface=!gap && pack.body.calculation_interface;
     if(replayInterface) {
       fields.calculation_replay=await replaySpec(replayInterface,fields.artifacts);
       const program=files.find(f=>f.meta.purpose==="calculation");
-      demand(!notPython(new TextDecoder().decode(program.data),true),"calculation_not_python","attachment",null);
+      validateEntryPoint(d[program.field],program.field,replayInterface);
     }
     if (!d.evidence && !gap && milestone.evidence_kind==="calculation") {
       const file=files.find(f=>f.meta.purpose==="calculation");
@@ -858,7 +858,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     : null;
   const checkedProof = isReferee(a) && d.verdict === "accept"
     ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
-  const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
+  const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal),[d.output_confirmation]) : null;
   if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
   let comparison=null, opening;
   if (isReferee(a)) {
@@ -942,6 +942,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(isReferee(a) && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
     ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) && d.source_code_comparison ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
     ...(calculation ? {calculation_sha256:calculation.digest} : {}),
+    ...(calculation?.receipt.unverified_output_reports ? {output_confirmation:d.output_confirmation} : {}),
     ...(independence ? {independence} : {}),
     ...(reported_ai ? {reported_ai} : {}),
     ...(a.paired ? {assistant_review:pairReport(a.paired,reported_ai)} : {}),
@@ -1186,7 +1187,8 @@ async function writeDecision(env,draft,d,actor,ctx){
   if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
   if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
-  const calculation=await requiredCalculation(env,draft,f);
+  const calculation=await requiredCalculation(env,draft,f,
+    evidenceReports.filter(r=>r.verdict==="accept").map(r=>r.output_confirmation));
   if(calculation){
     const stale=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
       AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.calculation_sha256') IS NOT ?`,draft.id,draft.nonce,calculation.digest);
@@ -1352,7 +1354,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      artifacts: (f.artifacts||[]).map(a=>calculation?.receipt.saved_outputs?.includes(a.sha256)?{...a,purpose:"output"}:a),
+      artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,
       limits: f.limits,
