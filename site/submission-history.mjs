@@ -33,10 +33,17 @@ export async function refereeOutcome(env, row) {
   const decision = row.publication && await first(env, `SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict FROM revisions r
     JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`, row.publication);
   await prepareRounds(env);
-  const sealed = (await all(env, `SELECT body FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL`, row.id, row.nonce)).map(x => JSON.parse(x.body).verdict);
+  const sealed = (await all(env, `SELECT s.body FROM ${reviewSeats} s
+    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision
+    WHERE s.draft=? AND s.revision=? AND s.commitment IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)`, row.id, row.nonce)).map(x => JSON.parse(x.body).verdict);
   const split = sealed.length === 2 && sealed[0] !== sealed[1];
-  const senior = split && await first(env, "SELECT commitment FROM senior_reviews WHERE draft=? AND revision=?", row.id, row.nonce);
-  return { state: decision?.verdict ? "settled" : split ? "split" : "pending", verdict: decision?.verdict || null,
+  const senior = split && await first(env, "SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM senior_reviews WHERE draft=? AND revision=?", row.id, row.nonce);
+  // Rejections have no publication. A closure alone is not a referee decision.
+  const rejected = row.status === "closed" && sealed.length === 2 &&
+    (split ? senior?.commitment && senior.verdict === "reject" : sealed[0] === "reject");
+  const verdict = decision?.verdict || (rejected ? "reject" : null);
+  return { state: verdict ? "settled" : split ? "split" : "pending", verdict,
     senior: senior ? (senior.commitment ? "ruled" : "appointed") : null };
 }
 

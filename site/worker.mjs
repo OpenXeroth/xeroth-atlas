@@ -1,4 +1,6 @@
 import {teamRoute,teamPage} from "./paired-review.mjs";
+import {deskPage,submissionPage} from "./review-desk.mjs";
+import {activityPage,logged} from "./desk-activity.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
@@ -7,8 +9,7 @@ import { reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
 import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
-import {reportNotice} from "./saved-output.mjs";
-import {companions,fixedTerms} from "./evidence-context.mjs";
+import {companions} from "./evidence-context.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { advanceCheck, checkReceipt } from "./submission-check.mjs";
 import { savePreview, savedPreview, previewPage } from "./contribution-preview.mjs";
@@ -27,7 +28,7 @@ import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
 import { statementPack } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
 import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
-import { missionTask, missionReviewPack, publishMissionReviews, originalTerms } from "./mission-review.mjs";
+import { missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
 import { submissionHistory, submissionsPage } from "./submission-history.mjs";
 import { publishSeniorCredits, seniorReviewPack } from "./senior-service.mjs";
 import { errorReviewPack, publishErrorReviewCredits } from "./error-review-service.mjs";
@@ -38,15 +39,14 @@ import { requireHistoricalSubmission } from "./historical-submission.mjs";
 import { scientificCorrectionPack } from "./scientific-correction.mjs";
 import { errorReportPack } from "./error-report.mjs";
 import { readingReviewPack, publishReadingCredits } from "./reading-review.mjs";
-import { replicationPack, replicationForm, replicationReviewForm } from "./independent-replication.mjs";
-import { measurementPack, measurementForm, measurementReviewForm } from "./measurement.mjs";
+import { replicationPack, replicationForm } from "./independent-replication.mjs";
+import { measurementPack, measurementForm } from "./measurement.mjs";
 import { explanationPack } from "./record-explanation.mjs";
 import { printedNumberPack } from "./printed-number.mjs";
 import { readingGapPack, listReadingGaps } from "./source-reading-gap.mjs";
 import { sourceClaimPack, listSourceClaims } from "./source-claim.mjs";
 import { missionGaps } from "./gap-resolution.mjs";
 import { gapFields, gapScriptIntegrity } from "./gap-return.mjs";
-import { needsComparison } from "./blind-readback.mjs";
 import { admitPaper } from "./admit-paper.mjs";
 import { passageRoute } from "./source-passage.mjs";
 import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
@@ -69,7 +69,6 @@ import { pooledCounts } from "./rounded-counts.mjs";
 import { syncCorpus, corpus, coverage } from "./aether.mjs";
 import { proofPage, proofReturns } from "./proof-returns.mjs";
 import { formalTarget } from "./library.mjs";
-import { selectionStates, outcomeStates } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { bindings, manage } from "./native-store.mjs";
 import { admin, ownerLink, receiveFeed } from "./admin.mjs";
@@ -98,43 +97,7 @@ import { flush } from "./publication.mjs";
 import { connector } from "./connector-oauth.mjs";
 import { publicSources, missionView, missionBrief, missionList, missionsPage, missionPage, assistantMilestonePage, proposePage, howPage, milestonesOf, evidenceKinds } from "./missions.mjs";
 import { Failure, all, first, insist, fields, markdown, sha } from "./record.mjs";
-import { esc, url, link, entry, pre, dl, page, heading, listing, field, hidden, form, workedConclusions, prerequisiteChecks, showRecord } from "./views.mjs";
-import { isReferee } from "./referee-fields.mjs";
-function codeAssessmentFields(d) {
-  const file=d.proposal.printed_number.file;
-  return link("/api/v1/task-packs/calculation-review","Read the code referee instructions")+" · "+
-    link("/draft-files/"+url(d.id)+"/"+file,"Open the complete calculation program")+hidden("review_code_sha256",file)+
-    field("review_code_line","Number of the source line connecting the input to the output")+
-    field("review_code_quote","Quote that complete line",true)+
-    '<label>Source conclusion<select name="code_conclusion" required><option value="">Choose</option><option value="computed">Computed from inputs</option><option value="hard_coded">Copied or hard-coded</option><option value="inconclusive">Inconclusive</option></select></label>'+
-    '<label>How did you check the changed input?<select name="code_check_method" required><option value="">Choose</option><option value="executed">Executed the control</option><option value="source_inspection">Inspected the source</option></select></label>'+
-    field("code_changed_input","Changed input and units",true)+field("code_expected","Independently expected output",true)+
-    field("code_observed","Observed output or source-level consequence",true);
-}
-function fidelityFields(d,pack) {
-  const checked=d.proof_opening.filter(c=>c.fidelity_sha256 && c.worked_instance?.status==="verified" && c.blind_readback?.status==="read");
-  if(!checked.length || d.round?.senior_assignment)return "";
-  return '<fieldset><legend>Statement fidelity assessment</legend>'+link("/api/v1/task-packs/fidelity-review","Read the fidelity referee instructions")+
-    hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone">'+(d.proposal.formal_statement || d.proposal.target_disproof?'':'<option value="">General mission review</option>')+
-    checked.map(c=>'<option value="'+esc(c.milestone)+'">'+esc(c.theorem)+'</option>').join("")+'</select></label>'+
-    (d.contributor_readings?.length ? d.contributor_readings.map(r=>'<details><summary>Contributor translation</summary>'+dl({reading:r.report.reading,assumptions:r.report.assumptions,conclusion:r.report.conclusion,limits:r.report.limits})+
-      '<label><input type="radio" name="contributor_reading" value="'+esc(r.digest)+'"> I used this contributor’s translation in my comparison</label></details>').join("")+
-      '<label><input type="checkbox" name="reading_faithful" value="yes"> The selected translation faithfully describes the Lean statement</label>' : '')+
-    field("fidelity_assumptions","Compare assumptions and quantifiers with the paper",true,"",false)+
-    field("fidelity_conclusion","Compare conclusions and identify any change of scope",true,"",false)+'</fieldset>';
-}
-function missionAssessmentFields(p) {
-  const proposal=missionTask(p)===24;
-  const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
-    values.map(([value,text])=>'<option value="'+esc(value)+'">'+esc(text)+'</option>').join("")+'</select></label>';
-  const search=p.opportunity?.prior_work_search;
-  return (p.original_proposal?"<p>"+esc(originalTerms)+"</p>":"")+link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
-    hidden("review_input_pack",proposal?p.proposal_pack_sha256:p.milestone.pack.sha256)+
-    (proposal ? select("review_milestone","Milestone checked",p.milestones.map(m=>[m.id,m.title+" — "+m.done_when]))+
-      select("review_prior_source","Prior-work source checked",search.sources.map(s=>[s,s]))+
-      select("review_prior_query","Search query checked",search.queries.map(q=>[q,q])) :
-      hidden("review_milestone",p.milestone.id)+"<p>"+esc(p.milestone.pack.body.completion_test)+"</p>");
-}
+import { esc, url, link, entry, pre, dl, page, heading, listing, field, hidden, form, showRecord } from "./views.mjs";
 const json = (v, status = 200, extra = {}) =>
   Response.json(v, {
     status,
@@ -151,19 +114,6 @@ const txt = (v) =>
       "cache-control": "no-cache",
     },
   });
-const choices = (values, selected = "") =>
-  values
-    .map(
-      (v) =>
-        '<option value="' +
-        esc(v) +
-        '"' +
-        (v === selected ? " selected" : "") +
-        ">" +
-        esc(v.replaceAll("_", " ")) +
-        "</option>",
-    )
-    .join("");
 const login = (env, task = "", nested = false) => {
   const suffix=task?"?"+task:"";
   return (nested ? "<h2>Sign in to Atlas</h2>" : heading("Sign in to Atlas"))+
@@ -475,7 +425,8 @@ async function site(req, env, ctx) {
       const a=await account(req,env),saved=await savedPreview(env,a?.id,d.saved_preview);
       d={...saved.input,preview:saved.preview,attest:d.attest};
     }
-    const { data, cookie } = await action(req, env, name, d, ctx);
+    const reviewing=["assess","recuse","rerun-prior-work","decide","review-question","draw-scientific-audit","submit-scientific-audit"].includes(name)?await account(req,env):null;
+    const { data, cookie } = reviewing ? await logged(env,reviewing,name,d,()=>action(req, env, name, d, ctx)) : await action(req, env, name, d, ctx);
     if(name==="submit" && data.id){
       data.receipt_url="/contributions/"+url(data.id);
       if(!req.headers.get("accept")?.includes("application/json"))return new Response(null,{status:303,headers:{location:data.receipt_url,"cache-control":"no-store"}});
@@ -1260,211 +1211,14 @@ async function site(req, env, ctx) {
       200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self' '"+gapScriptIntegrity+"'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"},
     );
   }
-  if (p === "/review-desk") {
+  if (p === "/review-desk" || /^\/review-desk\/submissions\/[a-f0-9-]{36}$/.test(p) || p === "/review-desk/activity") {
     const a = await account(req, env);
     if (!a) return page("Review desk",introduction()+login(env,"next=/review-desk",true));
     if (a.role === "contributor" && !a.referee)
       return page("Review desk",introduction()+await enrolment(env,a)+"<p>"+link("/author-correspondence","Your author correspondence")+"</p>");
-    const {results:drafts,next:nextDraft} = await reviewPage(env, a, true, sp.get("draft_after") || "");
-    const questionPage =
-      a.role === "editor"
-        ? await query(
-            env,
-            "questions",
-            new URLSearchParams({ limit: "24", after: sp.get("after") || "" }),
-          )
-        : { results: [] };
-    const questions = new Map(questionPage.results.map((q) => [q.id, q]));
-    for (const d of drafts) {
-      const { target } = d.proposal;
-      if (
-        a.role === "editor" &&
-        target.id.startsWith("urn:xeroth-atlas:question:") &&
-        !questions.has(target.id)
-      ) {
-        const q = await query(
-          env,
-          "questions/" + url(target.id),
-          new URLSearchParams(),
-        );
-        questions.set(target.id, {
-          ...q.record,
-          question_review_revision: q.question_review?.revision,
-        });
-      }
-    }
-    const fidelityPack=await missionReviewPack(7);
-    return page(
-      "Review desk",
-      heading("Review desk") + (isReferee(a) ? link("/scientific-audits","Audit a randomly assigned result")+" · " : "")+link("/author-correspondence","Your author correspondence")+" · " +
-        (a.role==="editor" ? "<p>"+link("/review-desk/draws","Audit referee assignments")+"</p>" : "")+
-        (isReferee(a)&&reviewMode(env)==="human" ? '<p><a class=button href="/review-desk/assistants">Review with Claude and Codex</a></p>' : "")+
-        await enrolment(env,a) +
-        (isReferee(a) && !drafts.length ? "<p>You have no assigned submissions.</p>" : "") +
-        drafts
-          .map(
-            (d) =>
-              "<section>" +
-              link(
-                "/records/" +
-                  url(d.proposal.target.id) +
-                  "/revisions/" +
-                  d.proposal.target.revision,
-                "Inspect the exact research record",
-              ) +
-              dl(d.proposal) +
-              (fixedTerms(d.proposal)?"<h3>Scope of this review</h3><pre>"+esc(fixedTerms(d.proposal))+"</pre>":"")+
-              (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +
-              (d.proposal.reading_gap ? link("/api/v1/reading-gaps?paper="+url(d.proposal.reading_gap.paper),"Inspect earlier reading gaps for this paper") : "") +
-              (d.proposal.source_claim ? link("/api/v1/source-claims?paper="+url(d.proposal.source_claim.paper),"Inspect previously accepted claims from this paper version") : "") +
-              (d.proof_opening ? "<h3>Proposed theorem checks</h3>"+workedConclusions(d.proof_opening)+pre(d.proof_opening) : "") +
-              (d.calculation_replay ? "<h3>Isolated calculation output</h3>"+pre(d.calculation_replay) : "") +
-              (d.proof_replay ? "<h3>Mechanical proof replay</h3>"+prerequisiteChecks(d.proof_replay.prerequisite_replays)+
-                "<details><summary>Kernel receipt and checked files</summary>"+pre(d.proof_replay)+"</details>" :
-                d.proposal.proof_review_version ? "<p>Awaiting the two-kernel receipt. An accepting assessment requires the checked proof.</p>" : "") +
-              (d.round ? "<h3>Assigned referee verdicts</h3>" + dl(d.round) : "") +
-              (d.assessment
-                ? "<h3>Retained assessment of this submission</h3>" +
-                  dl(d.assessment.body)
-                : "") +
-              (d.proposal.artifacts || [])
-                .map((a) =>
-                  link(
-                    "/draft-files/" + d.id + "/" + a.sha256,
-                    "Inspect " + a.purpose,
-                  ),
-                )
-                .join(" · ") +
-              (isReferee(a) && !d.assessment
-                ? form("recuse", hidden("draft", d.id) + hidden("proposal_sha", d.nonce) +
-                    field("reason", "Private reason for stepping aside", true), "Decline this review")
-                : "") +
-              (isReferee(a) && d.proposal.prior_work?.review_method && !d.assessment ? form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query") : "")+
-              (isReferee(a) && d.paired ? "<p>"+link(teamRoute,"View paired review status")+"</p>" :
-              isReferee(a) && d.assessment
-                ? "<p>Your assessment is final for this revision.</p>"
-                : form(
-                    "assess",
-                    hidden("draft", d.id) +
-                      hidden("proposal_sha", d.nonce) +
-                      (isReferee(a) && d.proposal.prior_work ? hidden("search_sha256",d.proposal.prior_work.sha256)+d.proposal.prior_work.queries.map(q=>link("/prior-work?"+new URLSearchParams({q:q.query,checkpoint:q.checkpoint}),q.query)).join(" · ")+
-                        (d.proposal.prior_work.review_method ? field("search_replay","Receipt from your assigned rerun") : "")+
-                        field("search_assessment","Assess the coverage of the rerun searches and any omitted work",true) : "")+
-                      (isReferee(a) && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
-                      (isReferee(a) && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
-                      (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
-                      (isReferee(a) && d.proposal.author_response ? hidden("response_sha256",d.proposal.author_response.sha256)+dl(d.proposal.author_response)+
-                        field("response_comparison","Check the wording, author’s recorded role and release permission",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.metadata_correction ? hidden("metadata_sha256",d.proposal.metadata_correction.sha256)+
-                        dl({field:d.proposal.metadata_correction.field,before:d.proposal.metadata_correction.before,proposed:d.proposal.metadata_correction.value})+
-                        field("metadata_comparison","Compare the current value and the proposed correction",true,"",false)+field("metadata_source_check","Identify the primary source evidence you checked",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.scientific_correction ? hidden("correction_sha256",d.proposal.scientific_correction.sha256)+
-                        field("correction_comparison","Compare the replacement with the original passage and the confirmed error",true,"",false)+field("correction_check","Show your independent check of the replacement",true,"",false)+
-                        field("correction_scope","Account for any change to assumptions and conditions",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.scientific_challenge ? dl(d.proposal.scientific_challenge)+hidden("challenge_sha256",d.proposal.scientific_challenge.sha256)+field("challenge_review","Independently check the effect on the original conclusion",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.error_report ? hidden("error_sha256",d.proposal.error_report.sha256)+link("/api/v1/task-packs/error-review","Read the independent error referee instructions (task 19)") +
-                        '<label>Conclusion on the allegation<select name="error_outcome"><option value="">Choose</option><option>confirmed</option><option>refuted</option><option>unresolved</option><option>duplicate</option></select></label>'+
-                        field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
-                      (isReferee(a) && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>Your assessment is recorded separately from the result. Live certificate issuance is off. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
-                      (isReferee(a) && d.proposal.milestone?.pack?.body.approved_plan && d.proposal.milestone.pack.body.plan_root===d.proposal.milestone.id ? field("plan_use_comparison","Trace the completed proof through the accepted lemmas, including the inference where each is used",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.proof_plan ? hidden("plan_sha256",d.proposal.proof_plan.sha256)+pre(d.proposal.proof_plan.steps)+field("plan_comparison","Check how each lemma contributes to the fixed target",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+
-                      (isReferee(a) && d.proposal.measurement ? measurementReviewForm(d.proposal.measurement) : "")+
-                      (isReferee(a) && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
-                        field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+
-                        field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
-                      (isReferee(a) && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
-                      (isReferee(a) && d.legacy_reports ? '<label><input type=checkbox name=output_confirmation value="'+esc(d.legacy_reports.digest)+'">'+esc(reportNotice(d.legacy_reports))+"</label>" : "")+
-                      (isReferee(a) && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
-                      (isReferee(a) && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
-                        field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+
-                        field("reading_prior_search","Which earlier reports did you check for the same gap?",true) : "")+
-                      (isReferee(a) && d.proposal.source_claim ? hidden("claim_sha256",d.proposal.source_claim.sha256)+
-                        field("claim_comparison","Compare the single claim, conditions, units, definitions and regime against the source.",true)+
-                        field("claim_prior_search","List earlier records checked. Does the claim repeat or split a previous assertion?",true) : "")+
-                      (isReferee(a) && d.proposal.gap_resolution ?
-                        hidden("resolution_sha256",d.proposal.gap_resolution.sha256)+field("resolution_test",
-                        "Check both revisions. Did this completion use new material, or was the original task already possible?",true) : "")+
-                      (isReferee(a) && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
-                        field("gap_test","Record the result of your test. "+d.proposal.gap.review_test,true) : "")+
-                      (isReferee(a) && needsComparison(d.proof_opening)
-                        ? hidden("readback_sha256",d.proof_opening_sha)+(d.proposal.target_disproof && d.proof_opening[0]?.worked_conclusion?.status==="refuted_at_input" ? '<label><input type="checkbox" name="counterexample_sha256" value="'+esc(d.proof_opening[0].worked_conclusion.receipt.solution_sha256)+'"> I compared this exact counterexample, including every assumption, with the registered statement and its source.</label>' : "")+fidelityFields(d,fidelityPack)+(d.proof_opening.some(c=>c.prior_search) ?
-                          '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+(d.proof_opening.some(c=>c.fidelity_sha256)
-                          ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
-                        : "") +
-                      (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
-                      field("reason", isReferee(a) ? "What you checked, what you found and why" : "Assessment", true) +
-                      (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
-                      (isReferee(a) ?
-                        field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) + effortField + "<p>You take responsibility for the verdict submitted under your name.</p>" :
-                        '<label>Review basis<select name=basis><option value=operator>Operator check</option><option value=self>Self-check</option><option value=unknown>Unknown</option></select></label>') ,
-                    d.round?.senior_assignment ? "Resolve the disputed review" : isReferee(a) ? "Submit final assessment for this revision" : "Retain assessment",
-                  )) +
-              (a.role === "editor"
-                ? form(
-                    "decide",
-                    hidden("draft", d.id) +
-                      hidden("proposal_sha", d.nonce) +
-                      hidden("assessment", d.assessment?.id || "") +
-                      (questions.has(d.proposal.target.id)
-                        ? hidden(
-                            "previous_question_review",
-                            questions.get(d.proposal.target.id)
-                              .question_review_revision || "",
-                          ) +
-                          '<label>Question disposition on acceptance<select name=disposition><option value="">Keep current disposition</option>' +
-                          choices(outcomeStates) +
-                          "</select></label>"
-                        : "") +
-                      "<label>Decision<select name=decision><option>accepted</option><option>revision requested</option><option>closed</option></select></label>" +
-                      field("reason", "Reason", true),
-                    "Record decision",
-                  )
-                : "") +
-              "</section>",
-          )
-          .join("") +
-        (nextDraft ? link("/review-desk?draft_after="+url(nextDraft)+(sp.has("after") ? "&after="+url(sp.get("after")) : ""), "More assigned submissions") : "") +
-        (a.role === "editor"
-          ? "<h2>Review research questions</h2>" +
-            questionPage.results
-              .map(
-                (q) =>
-                  "<details><summary>" +
-                  esc(q.title) +
-                  " · " +
-                  esc(q.status.question_disposition || "candidate") +
-                  "</summary>" +
-                  entry(q.id, "Read the question and its sources") +
-                  form(
-                    "review-question",
-                    hidden("record", q.id) +
-                      hidden("revision", q.revision) +
-                      hidden("previous", q.question_review_revision || "") +
-                      "<label>Disposition<select name=disposition>" +
-                      choices(selectionStates) +
-                      "</select></label>" +
-                      field(
-                        "inspected",
-                        "Evidence and source locators inspected",
-                        true,
-                      ) +
-                      field("reason", "Relevance, scope and reason", true),
-                    "Publish question review",
-                  ) +
-                  "</details>",
-              )
-              .join("") +
-            (questionPage.next
-              ? link(
-                  "/review-desk?after=" + url(questionPage.next) + (sp.has("draft_after") ? "&draft_after="+url(sp.get("draft_after")) : ""),
-                  "More research questions",
-                )
-              : "")
-          : ""),
-    );
+    if (p === "/review-desk/activity") return activityPage(env, a, sp);
+    if (p !== "/review-desk") return submissionPage(env, a, p.split("/").at(-1));
+    return deskPage(env, a, sp);
   }
   if (p.startsWith("/contributors/")) {
     const name = decodeURIComponent(p.slice(14));
