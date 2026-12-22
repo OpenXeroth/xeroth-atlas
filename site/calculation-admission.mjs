@@ -98,9 +98,9 @@ export async function requiredCalculation(env,draft,proposal) {
   const row=await first(env,"SELECT body,digest,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
   if(!row || await sha(row.body)!==row.digest)throw new Failure(409,"Atlas has not yet received its own rerun of this calculation for this revision, so an accept cannot be sealed. Wait and call next_review again later, or reject the work if it cannot be accepted without the rerun.",{code:"calculation_rerun_pending",field:"verdict",limit:null});
   const receipt=JSON.parse(row.body);
-  const saved=proposal.milestone && !proposal.experiment && !proposal.printed_number?savedOutputs(receipt):[];
-  const programs=receipt.checks.filter(c=>!saved.includes(c.file));
   const excerpts=JSON.parse(row.excerpts||"{}");
+  const saved=proposal.milestone && !proposal.experiment && !proposal.printed_number?savedOutputs(receipt,excerpts):[];
+  const programs=receipt.checks.filter(c=>!saved.includes(c.file));
   if(programs.some(c=>c.status==="succeeded" && excerpts[c.file]?.repeatability?.status==="run failed"))
     throw new Failure(409,"The first execution failed. Check both runs before accepting.",{code:"calculation_rerun_failed",field:"verdict",limit:null});
   const unrun=programs.find(c=>c.status==="did_not_run");

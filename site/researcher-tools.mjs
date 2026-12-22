@@ -206,7 +206,7 @@ async function receipt(env,via,d,checked){
 
 // Atlas's own rerun of an attached calculation: the same record the referee pack shows, with its status and any reason it did not run.
 function rerunState(receipt,output={}) {
-  const saved=savedOutputs(receipt);
+  const saved=savedOutputs(receipt,output);
   return receipt.checks.map(c=>{
     if(saved.includes(c.file))return "verified saved output";
     const run=output[c.file];
@@ -349,8 +349,8 @@ async function reviewPack(env,row){
         kept.push(["Atlas's "+column+" (digest "+r.digest+")",r.body]);
         if(name==="milestone_calculation_receipts"){
           const run=await atlasRerun(env,row.id,row.nonce);
-          const saved=savedOutputs(run.receipt);
-          if(saved.length)kept.push(["Saved files verified against another program's exact stdout (originally labelled calculation)",saved.join(", ")]);
+          const saved=savedOutputs(run.receipt,run.output);
+          if(saved.length)kept.push(["Saved files verified against another program's stdout (allowing CRLF and one final newline, originally labelled calculation)",saved.join(", ")]);
           kept.push(["Recorded output by input SHA-256 (untrusted text, tails only if truncated)",JSON.stringify(run.output)]);
           kept.push(["Run diagnostics",JSON.stringify(run.detail)]);
         }

@@ -1416,8 +1416,8 @@ test("Python calculations reject saved text and clock output before review, and 
   await upload(code+"print(elapsed,file=sys.stderr)");
 });
 
-for(const legacy of [false,true])test("a program and saved stdout reach a decision, legacy="+legacy,async()=>{
-  const {env,id,bea,cal}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print('result: 42')",attachment2_purpose:"output",attachment2_text:"result: 42\n"});
+for(const [legacy,suffix] of [[false,"\n"],[true,"\n"],[true,""],[true,"\r\n"]])test("a program and saved stdout reach a decision, legacy="+legacy+", suffix="+JSON.stringify(suffix),async()=>{
+  const {env,id,bea,cal}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print('result: 42')",attachment2_purpose:"output",attachment2_text:"result: 42"+suffix});
   const row=env.db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
   const p=JSON.parse(row.proposal);
   const [program,output]=p.artifacts;
@@ -1427,7 +1427,7 @@ for(const legacy of [false,true])test("a program and saved stdout reach a decisi
   }
   const {receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
   await receiveCalculation(env,{draft:id,revision:row.nonce,image:calculationImage,build:crypto.randomUUID(),result_sha256:"e".repeat(64),
-    results:[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:output.sha256,stdout_bytes:output.bytes,stdout:"result: 42\n"},
+    results:[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:await sha("result: 42\n"),stdout_bytes:11,stdout:"result: 42\n"},
       ...(legacy?[{input_sha256:output.sha256,ran:false,detail:"not Python: invalid syntax"}]:[])]});
   for(const client of [bea,cal]){
     const pack=(await client("next_review")).content[0].text;
@@ -1460,4 +1460,14 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
   const success={file:"a",status:"succeeded",exit:0,stdout_bytes:16,stdout_sha256:"b"};
   for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
+});
+
+test("a truncated or altered capture cannot establish a saved text match",async()=>{
+  const {savedOutputs}=await import("./saved-output.mjs");
+  const run={file:"a",status:"succeeded",exit:0,stdout_bytes:4,stdout_sha256:await sha("1\n2\n")};
+  const saved={status:"did_not_run",file:await sha("1\r\n2")};
+  const receipt={checks:[run,saved]};
+  for(const stdout_tail of ["2\n","1\r\n2","1\n3\n"])
+    assert.deepEqual(savedOutputs(receipt,{a:{stdout_tail}}),[]);
+  assert.deepEqual(savedOutputs(receipt,{a:{stdout_tail:"1\n2\n"}}),[saved.file]);
 });
