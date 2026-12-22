@@ -697,6 +697,10 @@ test("a mission proposal keeps the line breaks of its Resources, and a verdict f
   env.db.prepare("DELETE FROM drafts").run();
   const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
   const resources="Run on a laptop:\r\n  lake build\r\n  ./replay.sh --all\r\nThen compare the output.";
+  for (const field of ["resources","attempts","known"]) {
+    await assert.rejects(action(author,env,"mission-preview",{...proposalForm,[field]:"[file](/mnt/data/analysis.zip)"},ctx),/local file/);
+  }
+  await assert.rejects(action(author,env,"mission-preview",{...proposalForm,resources:"Attached script test.py, SHA-256 "+"e".repeat(64)},ctx),/script is missing/);
   const form={...proposalForm,resources};
   const {data:previewed}=await action(author,env,"mission-preview",form,ctx);
   const {data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
@@ -856,6 +860,11 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
   env.db.prepare("INSERT INTO milestone_calculation_receipts VALUES(?,?,?,?,?)").run(id,row.nonce,JSON.stringify({checks:[{file,status:"did_not_run"}]}),"d".repeat(64),JSON.stringify({[file]:{detail:"JavaScript is not Python"}}));
   const seen=(await author("get_submission",{id})).structuredContent.revisions[0].atlas_rerun;
   assert.equal(seen.status,"received");
+  const one=(await author("get_submission",{submission_id:id})).structuredContent;
+  const listed=(await author("my_work")).structuredContent.submissions.find(s=>s.id===id);
+  assert.deepEqual(listed.progress,one.progress);
+  assert.equal(one.progress.execution,"did_not_run");
+  assert.ok(!JSON.stringify(listed).includes("JavaScript is not Python"));
   assert.equal(seen.receipt.checks[0].status,"did_not_run");
   assert.equal(seen.detail[file],"JavaScript is not Python");
   env.db.prepare("UPDATE milestone_calculation_receipts SET body=?,excerpts=? WHERE draft=?").run(

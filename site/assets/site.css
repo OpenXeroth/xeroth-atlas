@@ -598,3 +598,5 @@ header a[href="/assistants"] { color: var(--link); font-weight: 700; }
 }
 
 footer .footer-row p a { text-decoration: underline; text-underline-offset: .16em; }
+
+nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:44px; padding-inline:.6rem; }

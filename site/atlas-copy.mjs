@@ -51,9 +51,32 @@ function prose(obj, keys) {
   }
   return copy;
 }
-export function opportunityCopy(o) {
+// Historical proposals sometimes cite files left in the author's workspace.
+// Keep the description and filename, without presenting a local path as a download.
+const localFile = /(?<![\w./-])(?:sandbox:\/|file:\/\/|\/mnt\/data\/)[^\s)]*/i;
+export const localReference = value => typeof value === "string" && localFile.test(value);
+function resourceText(value) {
+  if (!localReference(value)) return value;
+  return value.replace(/\[([^\]\n]+)\]\(((?:sandbox:\/|file:\/\/|\/mnt\/data\/)[^\s)]+)\)/gi,
+    (_,label,path)=>label+" ("+path.split("/").at(-1)+" is unavailable in the published record)")
+    .replace(new RegExp(localFile.source,"gi"),"[local file unavailable in the published record]");
+}
+export function missingProgram(text,files) {
+  const reference=/^Attached script [\w.-]+, SHA-256 ([0-9a-f]{64})\b/i.exec(text);
+  return Boolean(reference && !files.some(f=>f.sha256===reference[1].toLowerCase()));
+}
+export function opportunityCopy(o,files=[]) {
   if (!o) return o;
   const copy = prose(o, ["importance","known_results","limits","attempts","resources","review_criteria","prerequisites"]);
+  if (copy.attempts) copy.attempts = copy.attempts.map(resourceText);
+  if (copy.resources) {
+    copy.resources = resourceText(copy.resources);
+    if (missingProgram(copy.resources,files)) {
+      copy.resources = copy.resources.replace(/^Attached script/i, "File unavailable in the published record. Expected script")
+        .replace("Run python3", "The original command was python3");
+      copy.known_results = (copy.known_results || []).map(x=>x.replace("The attached exact calculation prints","The proposer reports that the missing calculation prints"));
+    }
+  }
   const prior = o.prior_work_search;
   if (prior) {
     copy.prior_work_search = prose(prior, ["scope","conclusion","queries"]);
@@ -64,7 +87,7 @@ export function opportunityCopy(o) {
 
 export function recordCopy(c) {
   const copy = prose(c, ["title","method","limits","reasons","outcome","scope","next_inference","conclusion"]);
-  if (c.opportunity) copy.opportunity = opportunityCopy(c.opportunity);
+  if (c.opportunity) copy.opportunity = opportunityCopy(c.opportunity,c.artifacts);
   if (c.inspected) copy.inspected = Array.isArray(c.inspected) ? c.inspected.map(sourceLabel) : paperText(c.inspected);
   if (typeof c.body === "string") copy.body = c.body.split(/\n\n/).map(paragraph =>
     /^(?:quote|quotation|theorem|code): /.test(paragraph) ? paragraph : paperText(paragraph)).join("\n\n");
