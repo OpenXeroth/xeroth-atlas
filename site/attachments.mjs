@@ -30,7 +30,7 @@ export async function attachments(d) {
     const h = await sha(data);
     demand(!result.some((x) => x.meta.sha256 === h), "attachment_duplicate", "attachment" + n + "_text", null);
     result.push({
-      data,
+      data, field:k,
       meta: {
         purpose,
         media_type: purpose === "explanation" ? "text/markdown" : "text/plain",

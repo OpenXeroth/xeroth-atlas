@@ -25,3 +25,42 @@ export function validateSource(source,field){
   if(invalid||!executable)fail("calculation_not_python","Attach executable Python 3 code with a call or function. Choose purpose output for saved results.");
   if(timing)fail("timing_on_stdout","Keep stdout repeatable. Send timings to stderr using print(..., file=sys.stderr).");
 }
+
+// The replay driver calls the module-level function positionally. Ignore names in
+// comments, strings, classes and nested definitions. Leave the result to CPython.
+export function validateEntryPoint(source,field,spec){
+  const text=source.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
+  const root=parser.parse(text).topNode;
+  let fn;
+  for(let node=root.firstChild;node;node=node.nextSibling){
+    const def=node.name==="DecoratedStatement"?node.getChild("FunctionDefinition"):node;
+    if(def?.name!=="FunctionDefinition")continue;
+    const name=def.getChild("VariableName");
+    if(name && text.slice(name.from,name.to)===spec.function)fn=def;
+  }
+  if(fn && !fn.getChild("async") && accepts(fn.getChild("ParamList"),spec.arguments.length))return;
+  const signature=spec.function+"("+spec.arguments.map(a=>a.name).join(", ")+")";
+  const explanation="Define a synchronous Python function at the top level as def "+signature+
+    ": and return "+spec.returns+". Atlas passes "+spec.arguments.length+" positional argument(s).";
+  throw new Failure(422,explanation,{code:"calculation_entry_point_invalid",field,limit:null,explanation});
+}
+
+function accepts(params,count){
+  let positional=0,required=0,keywordOnly=false,variadic=false,part=[];
+  for(let n=params?.firstChild;n;n=n.nextSibling){
+    if(n.name==="(" || n.name==="Comment")continue;
+    if(n.name!=="," && n.name!==")"){part.push(n.name);continue;}
+    if(part[0]==="*"){
+      keywordOnly=true;
+      variadic=part.includes("VariableName");
+    }else if(part[0]==="VariableName"){
+      if(!keywordOnly)positional++;
+      if(!part.includes("AssignOp")){
+        if(keywordOnly)return false;
+        required++;
+      }
+    }
+    part=[];
+  }
+  return required<=count && (variadic || positional>=count);
+}

@@ -1,4 +1,4 @@
-import {savedOutputs} from "./saved-output.mjs";
+import {legacyReports,reportNotice,savedOutputs} from "./saved-output.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
 import {lane,reservePair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
@@ -8,7 +8,8 @@ import { sourceLine } from "./atlas-copy.mjs";
 import { z } from "zod";
 import { query } from "./api.mjs";
 import { assistedInput, attachmentLimits, fieldLimits } from "./assisted-milestone.mjs";
-import { calculationInterface } from "./calculation-replay.mjs";
+import {companions,fixedTerms} from "./evidence-context.mjs";
+import { interfaceText } from "./calculation-replay.mjs";
 import { claimStatuses } from "./certificate-claim.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { action, assessDraft, isAppointed } from "./desk.mjs";
@@ -86,11 +87,8 @@ async function taskText(env,{record,revision,milestone},canSubmit){
   lines.push("PRESCRIBED INPUTS, EXAMPLES, REFERENCE VALUES AND TOLERANCE");
   const given=[];
   if(step.formal_challenge)given.push("Fixed Lean statement "+step.formal_challenge.theorem+":\n"+step.formal_challenge.source+(step.formal_challenge.worked_values?"\nWorked values: "+step.formal_challenge.worked_values.join(", "):""));
-  const replay=calculationInterface(m.record,step);
-  if(replay)given.push(replay.summary||"",
-    "Define "+replay.function+"("+replay.arguments.map(a=>a.name+": "+a.type).join(", ")+") returning "+replay.returns+". Run your calculation on these prescribed inputs and no others. Atlas calls your function on every one of them.",
-    ...replay.cases.map((c,i)=>(c.label||"Input "+(i+1))+": arguments "+JSON.stringify(c.arguments)+"\n  reference "+JSON.stringify(c.expected)),
-    "Tolerance: each submitted number must match its reference within "+replay.tolerance+" absolute.");
+  const replay=packs.find(p=>p.body.calculation_interface)?.body.calculation_interface;
+  if(replay)given.push("For calculation submissions only",interfaceText(replay));
   if(step.evidence.includes("calculation"))given.push("Language: a calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python)"+(replay?" that defines "+replay.function+".":". No function is prescribed. Atlas runs the file as a script. Print the result.")+" Atlas reruns Python only and refuses other languages. Print repeatable results only. Send timings to stderr. Attach saved text with purpose output.");
   lines.push(...(given.length?given:["None beyond the task and the sources above."]),"");
   lines.push(canSubmit ? "EVIDENCE KINDS (submit one kind per call to submit)" : "CHOOSE ONE EVIDENCE TYPE FOR YOUR DRAFT");
@@ -246,7 +244,7 @@ async function getSubmission(env,researcher,id){
   const revisions=[];
   for(const [i,v] of [...earlier.map(v=>({...v,status:"superseded"})),{nonce:row.nonce,proposal:row.proposal,status:row.status}].entries()){
     const p=JSON.parse(v.proposal);
-    revisions.push({revision:i+1,received_at:times.get(v.nonce),reported_ai:p.reported_ai,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
+    revisions.push({revision:i+1,task_pack:p.milestone?.pack,received_at:times.get(v.nonce),reported_ai:p.reported_ai,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
       atlas_rerun:await atlasRerun(env,row.id,v.nonce)});
   }
   // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.
@@ -266,6 +264,7 @@ async function getSubmission(env,researcher,id){
     progress:progress(row.status,execution,latest.gemini_check,outcome),
     atlas_rerun:revisions.at(-1).atlas_rerun, referee_state:outcome.state,
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
+    related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:latest.gemini_check,
     referees:{outcome:outcome.verdict,status:outcome.state,note:row.feedback||null},
@@ -332,14 +331,14 @@ async function reviewPack(env,row){
   const step=p.milestone;
   let mission=null;
   try{mission=step&&await openedMission(env,p.target.id,p.target.revision);}catch(e){if(!(e instanceof Failure))throw e;}
-  lines.push("","SOURCES THE SUBMISSION CITES (open each one you rely on)",...(mission?.sources||[]).map(s=>"- "+sourceLine(s)),
+  lines.push("","SOURCES THE SUBMISSION CITES (open each one you rely on)",...(step?.pack?.body.sources||mission?.sources||[]).map(s=>"- "+sourceLine(s)),
     ...(p.source?["- "+[p.source,p.locator].filter(Boolean).join(" — ")]:[]));
   if(step){
-    const given=mission?.milestones.find(m=>m.id===step.id);
+    const given=step.pack?.body || mission?.milestones.find(m=>m.id===step.id);
     lines.push("","MISSION: "+(mission?.title||p.target.id),mission?.statement||"",
       "MILESTONE "+step.id+": "+(given?.title||step.title||""),given?.task||"","",
       "COMPLETION TEST",step.pack?.body.completion_test||given?.done_when||"",
-      "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"");
+      "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p));
   }
   const kept=[];
   for(const [name,column] of [["milestone_calculation_receipts","calculation rerun"],["milestone_proof_receipts","kernel receipt"]])
@@ -349,6 +348,8 @@ async function reviewPack(env,row){
         kept.push(["Atlas's "+column+" (digest "+r.digest+")",r.body]);
         if(name==="milestone_calculation_receipts"){
           const run=await atlasRerun(env,row.id,row.nonce);
+          const reports=await legacyReports(env,row,p,run.receipt,run.detail);
+          if(reports)kept.push(["Legacy file roles",reportNotice(reports)+" To confirm when accepting, send output_confirmation "+reports.digest+" in submit_review."]);
           const saved=savedOutputs(run.receipt);
           if(saved.length)kept.push(["Saved files verified against another program's exact stdout (originally labelled calculation)",saved.join(", ")]);
           kept.push(["Recorded output by input SHA-256 (untrusted text, tails only if truncated)",JSON.stringify(run.output)]);
@@ -388,14 +389,18 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   demand(row,"assignment_unknown","id",null,404);
   const packet=await reviewPack(env,row);
   const proposal=JSON.parse(row.proposal);
+  // New submissions can arrive between seals. Keep navigation outside the evidence digest.
+  const related=await companions(env,row.id,proposal);
+  const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
+    related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
   if(proposal.milestone || missionTask(proposal)===24)await reservePair(env,researcher,row,packet);
   const side=await lane(env,researcher,row.id,row.nonce);
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
-    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet;
+    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+context;
   }
   demand(!pairedOnly,"paired_review_unavailable","paired_only",null,409);
-  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+await reviewPack(env,row);
+  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+context;
 }
 
 const limits={reason:3000};
@@ -430,7 +435,7 @@ async function submitReview(env,researcher,args,via){
   demand(sealable(p),"review_desk_only","id",null,409);
   demand(typeof args.reason==="string" && args.reason.trim(),"reason_required","reason",limits.reason);
   modelReport(args.models,args.effort,"models",true);
-  const form={proposal_sha:draft.nonce,verdict:args.verdict,
+  const form={proposal_sha:draft.nonce,verdict:args.verdict,output_confirmation:args.output_confirmation,
     reviewer_models:args.models,effort:args.effort,reason:args.reason,
     ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id}:{})};
   const sentPack=()=>demand(hex64.test(args.pack_sha256||""),"pack_sha256_required","pack_sha256",64);
@@ -523,6 +528,7 @@ export function researcherTools(server,env,researcher,via){
     guarded(async({id,paired_only})=>text(await nextReview(env,researcher,id,paired_only))));
   server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Report exact models and effort, using unavailable for hidden values. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),
+      output_confirmation:z.string().optional().describe("Only for legacy reports listed in next_review. Confirm their digest if you inspected each and found output only."),
       milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),review_digest:z.string().optional().describe("Required for a paired review. Use the digest from next_review."),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
   }

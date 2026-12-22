@@ -51,7 +51,8 @@ export function calculationInterface(target,milestone){
 }
 
 export const interfaceText=spec=>[spec.summary,"Calculation interface: define "+spec.function+"("+spec.arguments.map(a=>a.name+": "+a.type).join(", ")+") returning "+spec.returns+
-  ". Atlas calls it on each prescribed input and compares the answer with its reference within "+spec.tolerance+"."].filter(Boolean).join(" ");
+  ". Atlas calls it on each prescribed input and compares the answer with its reference within "+spec.tolerance+" absolute.",
+  ...spec.cases.map((c,i)=>(c.label||"Input "+(i+1))+": arguments "+JSON.stringify(c.arguments)+"\n  reference "+JSON.stringify(c.expected))].filter(Boolean).join("\n");
 
 export async function replaySpec(spec,files){
   const programs=files.filter(x=>x.purpose==="calculation");
