@@ -21,7 +21,7 @@ export function missionReader(req, account, id) {
   return null;
 }
 
-export async function reviewPage(env, account, desk = false, after = "", limit = desk ? 24 : 50) {
+export async function reviewPage(env, account, desk = false, after = "", limit = desk ? 24 : 50, only = null) {
   const role = isReferee(account) ? "reviewer" : account?.role;
   const editor = role === "editor";
   const machine = role === "mission_reader";
@@ -59,7 +59,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
-      WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
            OR (length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64
                AND length(trim(json_extract(d.proposal,'$.opportunity.review_criteria')))>0
@@ -69,7 +69,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.calculator')='object' OR json_type(d.proposal,'$.proof_port')='object' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
-      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
+      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, only, only, ...status,
       +editor, account.id, +(role !== "reviewer"), +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
   const next = rows.length > limit ? rows[limit-1].id : null;
   const results = rows.slice(0,limit).map(row => {

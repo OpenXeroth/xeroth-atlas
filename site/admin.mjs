@@ -821,7 +821,7 @@ async function data(env) {
 }
 
 async function tableRows(env, name, q) {
-  insist(!["referee_qualifications","referee_assistance","referee_teams","referee_companions","ai_activity","referee_applications"].includes(name),"Use the review desk",403);
+  insist(!["referee_qualifications","referee_assistance","referee_teams","referee_companions","ai_activity","desk_activity","referee_applications"].includes(name),"Use the review desk",403);
   insist((await tables(env)).has(name), "No such table", 404);
   const offset = Math.max(0, Number(q.get("offset")) || 0), limit = 100;
   const list = await all(env, 'SELECT * FROM "' + name.replace(/"/g, "") + '" LIMIT ? OFFSET ?', limit, offset);

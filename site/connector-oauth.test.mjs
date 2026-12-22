@@ -769,10 +769,10 @@ test("next_review offers an experiment milestone, which the connector can seal",
   assert.ok(!(await bea("next_review")).isError);
 });
 
-test("next_review does not offer an assignment submit_review cannot seal",async()=>{
+test("next_review does not offer an assignment without a test to apply",async()=>{
   const {env,bea}=await proposalSession();
   const proposal=JSON.parse(env.db.prepare("SELECT proposal FROM drafts").get().proposal);
-  env.db.prepare("UPDATE drafts SET proposal=?").run(JSON.stringify({...proposal,proof_plan:{sha256:"p".repeat(64)}}));
+  env.db.prepare("UPDATE drafts SET proposal=?").run(JSON.stringify({...proposal,opportunity:{...proposal.opportunity,review_criteria:""}}));
   assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
 });
 
@@ -846,7 +846,7 @@ test("next_review lists the referee's open assignments and opens a chosen one wh
   assert.doesNotMatch(chosen,/YOUR OPEN ASSIGNMENTS/);
   assert.equal((await bea("next_review",{id:"nobody"})).structuredContent.code,"assignment_unknown");
   // The oldest cannot be sealed, yet the chosen one still opens.
-  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify({...JSON.parse(was.proposal),proof_plan:{sha256:"p".repeat(64)}}),id);
+  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify({...JSON.parse(was.proposal),milestone:{id:"m1"}}),id);
   assert.equal(pinOf((await bea("next_review")).content[0].text).id,"second");
 });
 
@@ -1460,4 +1460,131 @@ test("an exit failure or unrelated text cannot be recognised as saved stdout",as
   const success={file:"a",status:"succeeded",exit:0,stdout_bytes:16,stdout_sha256:"b"};
   for(const other of [{file:"b",exit:1,status:"failed"},{file:"c",status:"did_not_run"}])
     assert.deepEqual(savedOutputs({checks:[success,other]}),[]);
+});
+
+const deskPageFor=async(env,account,path="/review-desk")=>worker.fetch(new Request(origin+path,{headers:{cookie:await signedIn(env,0,account)}}),env,ctx);
+const errorReport={sha256:"e".repeat(64),identity:"f".repeat(64),target:{id:missionId,revision:missionRevision},field:"body",quote:"for every n",kind:"argument",statement:"The claim fails at n=2.",argument:"Substitute n=2."};
+const asErrorReport=(env,id)=>{
+  const {milestone,...p}=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify({...p,error_report:errorReport}),id);
+};
+const formPin=text=>({id:/REVIEW OF SUBMISSION (\S+),/.exec(text)[1],revision:/, revision ([a-f0-9]{64})/.exec(text)[1],fields_sha256:/fields_sha256 ([a-f0-9]{64})/.exec(text)[1]});
+
+test("an assistant can complete a review that asks for more than a verdict, with the website's own fields and checks",async()=>{
+  const {env,id,bea}=await refereeSession();
+  asErrorReport(env,id);
+  const text=(await bea("next_review",{models:"claude-opus-5-6",effort:"high"})).content[0].text;
+  assert.match(text,/The claim fails at n=2/);
+  for(const name of ["error_outcome","error_check","error_alternative","error_prior"])assert.ok(text.includes("- "+name),name+" is listed");
+  assert.match(text,/Choose one of: confirmed \| refuted \| unresolved \| duplicate/);
+  const send={...formPin(text),verdict:"reject",reason:"Substituted n=2. Both sides agree.",models:"claude-opus-5-6",effort:"high"};
+  const fields={error_outcome:"refuted",error_check:"Both sides equal 3 at n=2.",error_alternative:"The author may mean n=0, where it also holds.",error_prior:"None on this record."};
+  assert.deepEqual((await bea("submit_review",{...send,fields,fields_sha256:"0".repeat(64)})).structuredContent,{code:"fields_sha256_changed",field:"fields_sha256",limit:64});
+  assert.equal((await bea("submit_review",{...send,fields:{...fields,error_outcome:"maybe"}})).structuredContent.field,"error_outcome");
+  assert.equal((await bea("submit_review",{...send,fields:{...fields,error_sha256:"0".repeat(64)}})).structuredContent.code,"field_unknown","a fixed value cannot be replaced");
+  assert.ok((await bea("submit_review",{...send,fields:{...fields,error_check:""}})).isError,"the website's check still applies");
+  assert.ok((await bea("submit_review",{...send,verdict:"accept",fields})).isError,"the verdict must fit the conclusion");
+  const sealed=await bea("submit_review",{...send,fields});
+  assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  const body=JSON.parse(env.db.prepare("SELECT body FROM referee_assignments WHERE draft=? AND reviewer='b'").get(id).body);
+  assert.equal(body.error_test.outcome,"refuted");
+  assert.equal(body.error_test.sha256,errorReport.sha256);
+  assert.equal(body.verdict,"reject");
+});
+
+test("the activity log records model, effort, time, result and reason for every call, refused ones included",async()=>{
+  const {env,id,bea,cal,dee}=await refereeSession();
+  const pack=pinOf((await bea("next_review",{models:"claude-opus-5-6",effort:"4"})).content[0].text);
+  await bea("submit_review",verdict(pack,{pack_sha256:"0".repeat(64),models:"claude-opus-5-6",effort:"4",reason:"First attempt."}));
+  assert.ok((await bea("submit_review",verdict(pack,{models:"claude-opus-5-6",effort:"4",reason:"Checked the substitution."}))).structuredContent.sealed);
+  const rows=env.db.prepare("SELECT * FROM desk_activity WHERE actor='b' ORDER BY seq").all();
+  assert.deepEqual(rows.map(r=>[r.action,r.outcome,r.code,r.models,r.effort,r.draft]),[["next_review","done",null,"claude-opus-5-6","4",id],
+    ["submit_review","refused","pack_sha256_changed","claude-opus-5-6","4",id],["submit_review","done",null,"claude-opus-5-6","4",id]]);
+  assert.equal(rows[2].reason,"Checked the substitution.");
+  assert.ok(rows.every(r=>/^\d{4}-\d\d-\d\dT/.test(r.at) && r.connection && r.instructions?.length===64 && r.software==="a".repeat(40)));
+  assert.equal(rows[2].receipt,env.db.prepare("SELECT commitment FROM referee_assignments WHERE draft=? AND reviewer='b'").get(id).commitment);
+  const own=(await bea("review_activity")).structuredContent.results;
+  assert.equal(own.length,3);
+  assert.ok((await dee("next_review")).isError);
+  assert.equal((await cal("review_activity")).structuredContent.results.length,0,"another referee sees nothing");
+  const html=await (await deskPageFor(env,"b","/review-desk/activity")).text();
+  for(const part of ["By model","claude-opus-5-6 · 4","pack_sha256_changed","Checked the substitution."])assert.ok(html.includes(part),part);
+  assert.ok(!(await (await deskPageFor(env,"c","/review-desk/activity")).text()).includes("Checked the substitution."));
+  // A log that cannot be written never blocks a review.
+  env.db.exec("DROP TABLE desk_activity; CREATE VIEW desk_activity AS SELECT 1 AS seq");
+  assert.ok(!(await cal("next_review")).isError);
+});
+
+test("the activity log keeps paired assistants blind to each other until both have sealed",async()=>{
+  const {env,db,id,claude,codex,pack,input}=await pairedSession();
+  await claude("submit_review",input(await pack(claude),"claude-opus-4-6",{reason:"Private first comparison."}));
+  const html=async path=>(await deskPageFor(env,"b",path)).text();
+  for(const path of ["/review-desk/activity","/review-desk/activity?format=json","/review-desk","/review-desk/submissions/"+id])
+    assert.doesNotMatch(await html(path),/Private first comparison/,path);
+  assert.match(await html("/review-desk/activity"),/Hidden until both sides are sealed/);
+  assert.doesNotMatch(JSON.stringify(await codex("review_activity")),/Private first comparison|claude/i);
+  assert.match(JSON.stringify(await claude("review_activity")),/Private first comparison/);
+  await codex("submit_review",input(await pack(codex),"GPT-5.4"));
+  assert.match(await html("/review-desk/activity"),/Private first comparison/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM desk_activity WHERE verdict='accept'").get().n,2);
+});
+
+test("the review desk lists assignments in a table and opens each on its own page",async()=>{
+  const {env,id,bea}=await refereeSession();
+  const long="A long private method. ".repeat(200),row=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify({...row,method:long}),id);
+  const queue=await (await deskPageFor(env,"b")).text();
+  assert.match(queue,/Needs your verdict <span class=desk-count>1/);
+  assert.ok(queue.includes("/review-desk/submissions/"+id) && !queue.includes(long) && !queue.includes("<textarea"),"the queue carries no full record and no review form");
+  const one=await deskPageFor(env,"b","/review-desk/submissions/"+id),html=await one.text();
+  assert.equal(one.headers.get("cache-control"),"private,no-store");
+  assert.ok(html.includes("Test it must meet") && html.includes(long.trim()) && html.includes('action="/actions/assess"') && html.includes('action="/actions/recuse"'));
+  assert.doesNotMatch(html,/Alice/,"the author stays hidden");
+  assert.equal((await deskPageFor(env,"d","/review-desk/submissions/"+id)).status,200,"someone who is not a referee sees the application page");
+  assert.doesNotMatch(await (await deskPageFor(env,"d","/review-desk/submissions/"+id)).text(),/A long private method/);
+  env.db.prepare("DELETE FROM referee_assignments WHERE reviewer='b'").run();
+  env.db.prepare("INSERT INTO review_recusals(draft,revision,reviewer,reason,seat,assigned_at) SELECT id,nonce,'b','x','0','2000' FROM drafts WHERE id=?").run(id);
+  assert.equal((await deskPageFor(env,"b","/review-desk/submissions/"+id)).status,404,"an unassigned submission is not shown");
+});
+
+test("an assistant can decline an assignment with a reason, and the refusals name what is missing",async()=>{
+  const {env,id,bea}=await refereeSession();
+  const {id:draft,revision}=pinOf((await bea("next_review")).content[0].text);
+  assert.ok((await bea("decline_review",{id:draft,revision,reason:"Conflict of interest.",models:"hidden",effort:"high"})).isError);
+  assert.deepEqual((await bea("decline_review",{id:draft,revision,reason:"Conflict of interest.",models:"claude-opus-5-6",effort:"high"})).structuredContent,{status:"recused"});
+  assert.equal(env.db.prepare("SELECT reason FROM review_recusals WHERE draft=? AND reviewer='b'").get(id).reason,"Conflict of interest.");
+  assert.equal((await bea("next_review")).structuredContent.code,"no_review_waiting");
+  assert.equal((await bea("next_audit",{models:"claude-opus-5-6",effort:"high"})).structuredContent.code,"no_audit_available");
+});
+
+test("a senior referee's assistant reads both reports and settles a split",async()=>{
+  const {env,id,bea,cal,db=env.db}=await refereeSession();
+  for(const [who,change] of [[bea,{reason:"The step at n=1 holds."}],[cal,{verdict:"reject",reason:"The step at n=1 is not justified."}]])
+    assert.ok((await who("submit_review",verdict(pinOf((await who("next_review")).content[0].text),change))).structuredContent.sealed);
+  db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('d','test','d','2000-01-01T00:00:00.000Z')").run();
+  db.prepare("INSERT INTO reviewer_fields VALUES('d','Mathematics','test','fixture','2000-01-01T00:00:00.000Z')").run();
+  const {appointSenior}=await import("./senior-review.mjs"),revision=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
+  await appointSenior(env,{draft:id,revision,field:"Mathematics",standing:"Independent adjudication of split",reviewer:"d"});
+  const dee=await assistantFor(env,"d"),text=(await dee("next_review")).content[0].text;
+  assert.match(text,/senior ruling on argument/);
+  assert.ok(text.includes("The step at n=1 holds.") && text.includes("The step at n=1 is not justified."),"both sealed reasons are shown");
+  assert.doesNotMatch(text,/Bea|Cal Referee/);
+  const pin=pinOf(text),ruled=await dee("submit_review",{...verdict(pin,{reason:"Substitution confirms the step."}),fields_sha256:formPin(text).fields_sha256});
+  assert.ok(ruled.structuredContent?.sealed,JSON.stringify(ruled));
+  assert.equal(JSON.parse(db.prepare("SELECT body FROM senior_reviews WHERE draft=?").get(id).body).verdict,"accept");
+});
+
+test("the connector lists every field of the website form for each kind of review",async()=>{
+  const {assessmentForm,formFields}=await import("./review-desk.mjs");
+  const h="a".repeat(64),base={title:"T",target:{id:missionId,revision:h},artifacts:[]};
+  const kinds={error_report:{sha256:h},source_claim:{sha256:h},reading_gap:{sha256:h},gap_resolution:{sha256:h},gap:{sha256:h,review_test:"Run it"},proof_plan:{sha256:h,steps:[]},
+    prior_work:{sha256:h,review_method:"rerun",queries:[{query:"q",checkpoint:1}]},replication:{sha256:h},measurement:{sha256:h},author_response:{sha256:h},metadata_correction:{sha256:h,field:"x",before:"a",value:"b"},
+    scientific_correction:{sha256:h},scientific_challenge:{sha256:h},explanation:{sha256:h},printed_number:{file:h}};
+  for(const [kind,value] of Object.entries(kinds)){
+    const html=assessmentForm({id:"d",nonce:h,proposal:{...base,[kind]:value}},{role:"contributor",referee:true},{sha256:h}),{pins,fields}=formFields(html);
+    const names=new Set([...html.matchAll(/name="?([a-z0-9_]+)/g)].map(m=>m[1]));
+    assert.deepEqual(new Set([...Object.keys(pins),...fields.map(f=>f.name)]),names,kind);
+    assert.ok(fields.every(f=>f.label && f.label!==f.name),kind+": every answer has its question");
+    assert.ok(names.size>7,kind+" asks for more than the common fields");
+  }
 });
