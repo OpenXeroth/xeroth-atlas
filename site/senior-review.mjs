@@ -1,3 +1,4 @@
+import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
 import {seniorCreditStatements} from "./senior-service.mjs";
@@ -68,6 +69,7 @@ export async function adjudicate(env,draft,account,fields,verdict) {
       AND EXISTS(SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=senior_reviews.reviewer WHERE d.id=senior_reviews.draft
         AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role IN ('contributor','reviewer') AND a.disabled=0 AND d.owner<>a.id)
       AND NOT (${suspendedSeat("senior_reviews")})`,body,salt,commitment,...key),
+    ...(fields.reported_ai ? stamp(env,"senior_reviews",draft.id,commitment) : []),
     sql(env,`INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
       SELECT commitment,draft,reviewer,revision,body FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND commitment=?
       ON CONFLICT(id) DO NOTHING`,...key,commitment),

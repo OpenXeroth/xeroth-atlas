@@ -1,7 +1,7 @@
 import {all,first,insist,sha,sql,words} from "./record.mjs";
 import {esc,form,heading,hidden,link,page} from "./views.mjs";
 
-const schema=`CREATE TABLE IF NOT EXISTS contributor_agent_keys(
+export const agentSchema=`CREATE TABLE IF NOT EXISTS contributor_agent_keys(
   id TEXT PRIMARY KEY,owner TEXT NOT NULL REFERENCES desk_accounts(id),label TEXT NOT NULL,
   target TEXT NOT NULL,key_hash TEXT NOT NULL UNIQUE,issued_at TEXT NOT NULL,revoked_at TEXT)`;
 const writes=new Set(["/actions/preview","/actions/submit","/actions/mission-preview","/actions/mission-submit"]);
@@ -15,8 +15,9 @@ export function checkAgentRoute(req) {
 export async function agentAccount(req,env) {
   const token=req.headers.get("authorization").slice(7);
   insist(/^atlas_agent_[a-f0-9]{64}$/.test(token),"Invalid agent key",403);
-  await sql(env,schema).run();
-  const account=await first(env,`SELECT a.id,a.credit,'contributor' AS role,k.id AS agentKey,k.target AS agentTarget
+  await sql(env,agentSchema).run();
+  const account=await first(env,`SELECT a.id,a.credit,'contributor' AS role,k.id AS agentKey,k.target AS agentTarget,
+    (k.label NOT LIKE 'Connector (%' AND k.issued_at<'2026-12-22') AS legacyProducer
     FROM contributor_agent_keys k JOIN desk_accounts a ON a.id=k.owner WHERE k.key_hash=? AND k.revoked_at IS NULL
     AND a.disabled=0 AND a.id<>?`,await sha(token),env.MISSION_READER_ACCOUNT||"");
   insist(account,"Invalid or revoked agent key",403);
@@ -29,7 +30,7 @@ function personal(account) {
 }
 export async function agentAction(env,account,path,data) {
   personal(account);
-  await sql(env,schema).run();
+  await sql(env,agentSchema).run();
   if(path==="revoke-agent"){
     const changed=await sql(env,`UPDATE contributor_agent_keys SET revoked_at=COALESCE(revoked_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id=? AND owner=?`,data.agent_id,account.id).run();
     insist(changed.meta.changes,"Unknown agent key",404);
@@ -53,7 +54,7 @@ export async function agentAction(env,account,path,data) {
 export const connectionReference = id => "AT-" + id.slice(0,8).toUpperCase();
 
 export async function agentPage(env,account) {
-  personal(account);await sql(env,schema).run();
+  personal(account);await sql(env,agentSchema).run();
   const keys=await all(env,"SELECT id,label,target,issued_at,revoked_at FROM contributor_agent_keys WHERE owner=? ORDER BY issued_at DESC",account.id);
   const current = keys.filter(k => !k.revoked_at);
   const previous = keys.filter(k => k.revoked_at);

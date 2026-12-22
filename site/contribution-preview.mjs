@@ -22,6 +22,7 @@ export async function savePreview(env, owner, input, result) {
     "Limits": f.limits,
     "Next inference": f.next_inference,
     "Assistance and prior exposure": f.assistance,
+    "Reported effort": f.reported_ai?.map(x=>x.effort).join(", ") || null,
     "Models used": f.author_models?.join(", ") || (f.author_models ? "None declared" : null),
   };
   const files = Object.keys(input).filter(k => /^attachment[1-6]_text$/.test(k) && input[k]).map(k => ({

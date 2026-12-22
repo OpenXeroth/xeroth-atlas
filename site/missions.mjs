@@ -1,3 +1,4 @@
+import {effortField} from "./ai-disclosure.mjs";
 import {missionPrograms} from "./mission-programs.mjs";
 import { paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
@@ -1180,7 +1181,7 @@ export async function proposePage(a, anchor) {
             "assistance",
             "Assistance you used",
             "models, tools, and anyone else involved",
-          ) + optionalText("author_models","Models used to produce the work","one model identifier per line, or none"),
+          ) + optionalText("author_models","Models used to produce the work","one model identifier per line, or none")+effortField,
         "Preview the proposal",
       ),
   );

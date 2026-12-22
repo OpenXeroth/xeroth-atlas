@@ -40,6 +40,7 @@ import {needsComparison} from "./blind-readback.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { gapPack, milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
+import {modelReport,stamp} from "./ai-disclosure.mjs";
 import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
 import { openingForAcceptance } from "./proof-opening.mjs";
@@ -449,6 +450,10 @@ export async function action(req, env, path, d, ctx) {
           files: [],
         }
       : await prepared(env, d, a);
+    // Older service keys have queued previews without effort. Keep those fingerprints stable.
+    // All interactive connectors and newly issued agent keys require a complete report.
+    const report=a.legacyProducer && !d.effort ? null : modelReport(d.author_models,d.effort,"author_models",!!a.agentKey);
+    if(report) fields.reported_ai=report;
     const models=declaredModels(d.author_models);
     if (models!==null) fields.author_models=models;
     const prior = d.revise
@@ -492,6 +497,7 @@ export async function action(req, env, path, d, ctx) {
     const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
     const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
+    if(report || a.agentKey)registration.push(...stamp(env,"drafts",prior?.id||id,preview));
     if (prior) {
       const updated = await env.DB.batch([
         sql(
@@ -834,6 +840,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     409,
   );
   const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
+  const reported_ai=independence ? modelReport(d.reviewer_models,d.effort,"reviewer_models") : null;
   const basis = draft.owner === a.id ? "self" : independence ? independence.basis : d.basis || "operator";
   insist(
     [
@@ -935,6 +942,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) && d.source_code_comparison ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
     ...(calculation ? {calculation_sha256:calculation.digest} : {}),
     ...(independence ? {independence} : {}),
+    ...(reported_ai ? {reported_ai} : {}),
     ...(readingTest ? {reading_gap_test:readingTest} : {}),
     ...(claimTest ? {claim_test:claimTest} : {}),
     ...(resolutionTest ? {resolution_test:resolutionTest} : {}),

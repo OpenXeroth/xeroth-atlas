@@ -1,3 +1,4 @@
+import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
 import {accrueCodeReview} from "./calculation-review.mjs";
@@ -87,7 +88,7 @@ export async function drawRounds(env, draft = null) {
           WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND s.reviewer=a.id)
       ORDER BY a.id)) AS members
     FROM vacancies d), ready AS MATERIALIZED (
-      SELECT * FROM pools WHERE json_array_length(members)>=2-filled ORDER BY id LIMIT 32)
+      SELECT * FROM pools WHERE json_array_length(members)>0 ORDER BY filled DESC,id LIMIT 32)
     INSERT INTO referee_draw_input(draft,revision,owner,field,mode,members,picks,previous_seat)
     SELECT d.id,d.nonce,d.owner,d.field,?,d.members,
       (SELECT json_group_array(value) FROM json_each((
@@ -128,6 +129,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
       WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live} AND NOT (${suspendedSeat("referee_assignments")})`, body, salt, commitment, ...key),
     sql(env, `UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')
       AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=drafts.id AND revision=drafts.nonce AND commitment=?)`, draft.id,draft.nonce,commitment),
+    ...(fields.reported_ai ? stamp(env,"referee_assignments",draft.id,commitment) : []),
     // No assessment enters the editorial or finance views until both reports are committed.
     sql(env, `INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)
       SELECT commitment,draft,reviewer,revision,body FROM referee_assignments WHERE draft=? AND revision=?

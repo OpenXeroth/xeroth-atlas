@@ -1,3 +1,4 @@
+import {modelReport} from "./ai-disclosure.mjs";
 import pack from "../schemas/blind-contributor-pack-v1.json" with {type:"json"};
 import {all,canonical,first,insist,now,sha,sql,words} from "./record.mjs";
 import {independentReview} from "./review-independence.mjs";
@@ -58,7 +59,8 @@ export async function submitBlindReading(env,a,form){
  insist(form.licence==="yes","Confirm publication of the reading under CC BY 4.0",409);
  insist(form.unseen==="yes" && form.declaration_sha===b.declaration_sha,"Confirm you have not seen the source and use the assigned declaration",409);
  const independence=independentReview(JSON.parse(b.proposal),form);
- const report={declaration_sha256:b.declaration_sha,reading:words(form.reading,"plain-English reading",2400),
+ const reported_ai=modelReport(form.reviewer_models,form.effort,"reviewer_models");
+ const report={...(reported_ai?{reported_ai}:{}),declaration_sha256:b.declaration_sha,reading:words(form.reading,"plain-English reading",2400),
   assumptions:words(form.assumptions,"domains and assumptions",2400),conclusion:words(form.conclusion,"conclusion",2400),
   limits:words(form.limits,"limits",2400),basis:independence.basis,models:independence.reviewer_models};
  const body=canonical(report),digest=await sha(body);

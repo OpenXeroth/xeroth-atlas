@@ -1,3 +1,5 @@
+import {assistantAssessment} from "./assessment-assistant.mjs";
+import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { sourceLine } from "./atlas-copy.mjs";
 import { z } from "zod";
@@ -23,6 +25,7 @@ const mission=/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/;
 // The researcher's assistant follows these from the connector's start prompt.
 export const startInstructions=[
   "The researcher has said start. Work on Atlas research as their assistant, in this order.",
+  reporting+" Supply author_models and effort on every submit and revise.",
   "1. Call next_milestone. It picks an open milestone and returns the whole task. Call get_task with the same record, revision and milestone if you need to read it again.",
   "2. Read the whole task before you begin: the mission, what is already known, the sources, the prescribed inputs and examples, the reference values and tolerance, what counts as done, and every field limit.",
   "3. Do the work. Open each source you rely on. Keep a list of the sources you actually opened and the models you actually used. Do not report a source you did not open.",
@@ -36,6 +39,7 @@ export const startInstructions=[
 // Sent to the assistant when it connects, so it knows what to do when the researcher says start or review.
 export const serverInstructions=via=>"This is Xeroth Atlas for scientific papers, claims and research missions. "+
   "For a connection check, call atlas_connection here and report its service, endpoint, connection reference, public name and permissions. Use only this server for Atlas requests. "+
+  "For a referee assessment call get_assessment, then draft_assessment. Only the researcher submits the answers. "+
   "When the researcher says start, call the start tool and follow the instructions it returns."+
   (via.review?" When the researcher says review, call the review tool and follow the instructions it returns.":"")+
   (via.submit?"":" Prepare drafts in chat. The researcher handles research submissions.");
@@ -226,10 +230,11 @@ async function getSubmission(env,researcher,id){
   const mine=(await myCertificates(env,researcher)).find(c=>c.draft===row.id);
   const claim=mine && (await claimStatuses(env,researcher)).get(mine.contribution);
   const earlier=await all(env,"SELECT nonce,proposal FROM draft_versions WHERE draft=? ORDER BY rowid",row.id);
+  const times=await tableExists(env,"ai_activity") ? new Map((await all(env,"SELECT fingerprint,received_at FROM ai_activity WHERE kind='drafts' AND record=?",row.id)).map(r=>[r.fingerprint,r.received_at])) : new Map();
   const revisions=[];
   for(const [i,v] of [...earlier.map(v=>({...v,status:"superseded"})),{nonce:row.nonce,proposal:row.proposal,status:row.status}].entries()){
     const p=JSON.parse(v.proposal);
-    revisions.push({revision:i+1,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
+    revisions.push({revision:i+1,received_at:times.get(v.nonce),reported_ai:p.reported_ai,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
       atlas_rerun:await atlasRerun(env,row.id,v.nonce)});
   }
   // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.
@@ -239,7 +244,7 @@ async function getSubmission(env,researcher,id){
     attachments.push({n:i+1,purpose:a.purpose,sha256:a.sha256,
       text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)return {failed:e.message};throw e;})});
   const submitted={title:proposal.title,finding:proposal.body,method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
-    sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
+    effort:proposal.reported_ai?.map(x=>x.effort).join("\n"),sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
   const outcome=await refereeOutcome(env,row);
   const latest=revisions.at(-1);
@@ -257,13 +262,14 @@ async function getSubmission(env,researcher,id){
 
 export const reviewInstructions=[
   "The researcher has asked you to referee. Do this in order.",
+  reporting+" Supply models and effort on every submit_review.",
   "1. Call next_review. It lists your open assignments and returns the oldest with its whole review pack; if one cannot be sealed, call next_review again with the id of another. If it says you are not an appointed referee, tell the researcher to qualify at https://atlas.xeroth.ai/review-desk/qualification and stop. If it says no review is waiting, tell the researcher and stop.",
   "2. Read the whole pack: the submission, its sources, the milestone's task and completion test, the evidence and the verdict options.",
   "3. Open the sources you rely on. Do not rely on a source you did not open.",
   "For mission proposals, try the easiest submission allowed by each test. Reject a test that permits no scientific progress. Check whether every dependency is logically necessary.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
   "5. Decide: accept only if the work meets the completion test and every claim holds; otherwise reject.",
-  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reason (what you checked, what you found and why), and the models you actually used, one per line (none if you used no model). For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reason (what you checked, what you found and why), and the models you actually used, one per line. For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again.",
   "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -345,20 +351,23 @@ async function submitReview(env,researcher,args,via){
   for(const [field,max] of Object.entries(limits))if(args[field]!=null)demand(typeof args[field]==="string" && args[field].length<=max,field+"_too_long",field,max);
   await prepareRounds(env);
   const key=[args.id,args.revision,a.id];
+  const receipt=async assessment=>({assessment,sealed:true,...(await tableExists(env,"ai_activity") ?
+    await first(env,"SELECT received_at FROM ai_activity WHERE kind='referee_assignments' AND record=? AND fingerprint=?",args.id,assessment) : {})});
   const mine=await first(env,"SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=?",...key);
   demand(mine,"not_assigned","id",null,403);
   // The same verdict again is the same receipt; a different one cannot replace it.
   if(mine.commitment){
     demand(mine.verdict===args.verdict,"verdict_already_sealed","verdict",null,409);
-    return {assessment:mine.commitment,sealed:true};
+    return receipt(mine.commitment);
   }
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
   demand(draft,"revision_changed","revision",null,409);
   const p=JSON.parse(draft.proposal),step=p.milestone,proposing=missionTask(p)===24;
   demand(sealable(p),"review_desk_only","id",null,409);
   demand(typeof args.reason==="string" && args.reason.trim(),"reason_required","reason",limits.reason);
+  modelReport(args.models,args.effort,"models",true);
   const form={proposal_sha:draft.nonce,verdict:args.verdict,
-    reviewer_models:args.models,reason:args.reason,
+    reviewer_models:args.models,effort:args.effort,reason:args.reason,
     ...(step?{review_input_pack:step.pack?.sha256,review_milestone:step.id}:{})};
   const sentPack=()=>demand(hex64.test(args.pack_sha256||""),"pack_sha256_required","pack_sha256",64);
   if(step?.pack){sentPack();demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);}
@@ -389,11 +398,19 @@ async function submitReview(env,researcher,args,via){
     }
     throw e;
   });
-  return {assessment:data.assessment,sealed:true};
+  return receipt(data.assessment);
 }
 
 export function researcherTools(server,env,researcher,via){
   const readOnly={readOnlyHint:true,idempotentHint:true,destructiveHint:false};
+  const model=z.string().min(1).max(720).describe("Exact model and version, one per line. Use unavailable only when hidden.");
+  const effort=z.string().min(1).max(720).describe("Actual reasoning effort for each model in order, one per line. Use unavailable when hidden.");
+  server.registerTool("get_assessment",{description:"Read the ten private referee assessment items shared specifically with this connection. If refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:readOnly},
+    guarded(async()=>text(await assistantAssessment(env,researcher,via.origin))));
+  server.registerTool("draft_assessment",{description:"Send ten answers directly to the researcher for confirmation. No grading or appointment. "+reporting,
+    inputSchema:{invitation:z.string(),models:model,effort,answers:z.array(z.object({item:z.number().int().min(1).max(10),verdict:z.enum(["accept","reject"]),reason:z.string().min(1).max(600)})).length(10)},
+    annotations:{destructiveHint:false}},
+    guarded(async args=>text(await assistantAssessment(env,researcher,via.origin,args))));
   const files=Object.fromEntries(Array.from({length:attachmentLimits.count},(_,i)=>
     [["attachment"+(i+1)+"_purpose",z.string().optional()],["attachment"+(i+1)+"_text",z.string().optional()]]).flat());
   const pin={record:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional()};
@@ -405,12 +422,12 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("submit",{description:"Submit finished milestone work. Use attachment1_purpose and attachment1_text through pair 6. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines any function explicitly prescribed, otherwise a script; other languages such as JavaScript are refused. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
-      ...files,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:z.string().optional()}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
+      ...files,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submit(env,researcher,args,via))));
   server.registerTool("revise",{description:"Send a corrected version of one of your own submissions, by submission_id (legacy id also works), with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Atlas keeps it beside the original, runs the Gemini check on it and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
-      ...files,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:z.string().optional()}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
+      ...files,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
   server.registerTool("get_submission",{description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{submission_id:z.string().optional(),id:z.string().optional()},annotations:readOnly},
     guarded(async args=>text(await getSubmission(env,researcher,submissionId(args)))));
@@ -432,9 +449,9 @@ export function researcherTools(server,env,researcher,via){
   if(via.review){
   server.registerTool("next_review",{description:"For an appointed referee: your open assignments (id, title, kind), then the oldest one with its whole review pack as plain text. Send an id to open a different assignment instead, for example when one cannot be sealed. If you are not an appointed referee, qualify at https://atlas.xeroth.ai/review-desk/qualification.",inputSchema:{id:z.string().optional()},annotations:readOnly},
     guarded(async({id})=>text(await nextReview(env,researcher,id))));
-  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Name every model you used, one per line, or none. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("submit_review",{description:"Seal your verdict and reasons for the submission next_review gave you. Report exact models and effort, using unavailable for hidden values. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().optional(),
-      milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:z.string().optional()}),annotations:{destructiveHint:false,idempotentHint:true}},
+      milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submitReview(env,researcher,args,via))));
   }
   // Some assistants, such as the Codex command line, cannot invoke prompts, so each prompt is also a tool with the same text.
