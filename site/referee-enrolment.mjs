@@ -15,9 +15,9 @@ export function introduction() {
   return '<h1>Become an Atlas referee</h1><p class=lead>Check a researcher’s evidence against the original sources. You can still contribute your own work.</p>'+
     '<ol><li>Sign in and give a public professional profile. An independent editor or designated administrator checks your identity for free. The founding administrator has a single documented exception to the identity step. Everyone takes the same field assessment.</li>'+
     '<li>Pass a private assessment in your field. You need at least 9 correct verdicts out of 10. Your AI assistant can do all ten. Keep the items private and take responsibility for the answers.</li>'+
-    '<li>Return here for assignments. You can start as soon as you qualify. Atlas draws eligible referees as they become available. Neither can be the author. Decline conflicts before reviewing. Reports stay sealed until both are in. A split goes to an independent senior reviewer.</li></ol>'+
+    '<li>Return here for assignments. You can start as soon as you qualify. Atlas draws eligible referees as they become available. Neither can be the author. Decline conflicts before reviewing. When only one referee is available, Claude and Codex can review the same evidence separately under that referee’s name. Reports stay sealed until both are in. A split goes to an independent senior reviewer.</li></ol>'+
     '<p>Fields available for assessment include '+broadFields.map(esc).join(", ")+'. No payment, wallet or certificate is required. Certificate issuance is off.</p>'+
-    '<p>There is no guaranteed waiting time. An editor handles delays and disputes. The first review stays sealed until a second independent referee responds.</p>'+
+    '<p>There is no guaranteed waiting time. An editor handles delays and disputes. The first review stays sealed until the second verdict arrives.</p>'+
     '<p>'+link("/privacy","How Atlas handles your information")+'</p>';
 }
 async function prepare(env) {
@@ -36,7 +36,7 @@ export async function enrolment(env,a) {
   return (eligible(a) ? '<section><h2>Your referee status</h2><p>'+
     (waived ? (fields.length ? "Founding identity waiver recorded." : waiverNote) : verified ? "Identity verified." : row && !row.decision ? "Identity check pending." : "Identity check needed.")+
     (fields.length ? " Appointed in "+fields.map(f=>esc(f.field)).join(", ")+"." : "")+'</p><p>'+
-    (fields.length ? "You can review now, even before a second referee qualifies. Your verdict stays sealed until another independent referee responds. For assisted reviews, "+link("/assistants","connect with review permission")+" and ask your assistant to review. You remain responsible for its work.</p><p>" : "")+
+    (fields.length ? "You can review now, even before a second referee qualifies. Use paired reviews when you are the only available referee. For assisted reviews, "+link("/assistants","connect with review permission")+" and ask your assistant to review. You remain responsible for its work.</p><p>" : "")+
     (verified || waived ? link("/review-desk/qualification","Choose a field or resume assessment") :
       link(route,row && !row.decision ? "View your verification code" : "Apply for free identity verification"))+'</p></section>' : "")+
     (canVerify(env,a) ? "<p>"+link(route,"Review identity requests")+"</p>" : "");

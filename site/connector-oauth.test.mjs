@@ -46,8 +46,8 @@ async function setup(){
   return env;
 }
 const call=(env,token,body,extra={})=>connector(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",...(token?{authorization:"Bearer "+token}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,...body})}),env,ctx);
-async function register_client(env){
-  const r=await connector(new Request(origin+"/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name:"Test assistant",redirect_uris:[redirect,"https://claude.ai/api/mcp/auth_callback"],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"none"})}),env,ctx);
+async function register_client(env,client_name="Test assistant"){
+  const r=await connector(new Request(origin+"/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name,redirect_uris:[redirect,"https://claude.ai/api/mcp/auth_callback"],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"none"})}),env,ctx);
   return r.json();
 }
 const verifier="v".repeat(64),challenge=createHash("sha256").update(verifier).digest("base64url");
@@ -394,7 +394,7 @@ test("the account page lists the researcher's own submissions with check, refere
   assert.match(settled,/href="\/my-certificates">Claim your certificate/);
   assert.match(minted,/certificate<\/dt><dd class=line>Minted/);
   assert.ok(minted.includes('href="https://base-sepolia.blockscout.com/tx/0x'+"ab".repeat(32)+'"'),"the transaction link");
-  assert.match(split,/Split between the two referees. A senior reviewer is appointed/);
+  assert.match(split,/The two verdicts differ. A senior reviewer is appointed/);
   assert.ok(!html.includes("Somebody else"),"another researcher's submissions do not appear");
   assert.ok((await (await get("/contribute")).text()).includes('href="/account"'),"the account navigation links the page");
   const mine=(await (await call(env,(await (async()=>{const c=await register_client(env);const code=new URL((await approve(env,c,{submit:true})).response.headers.get("location")).searchParams.get("code");return (await (await exchange(env,c,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json()).access_token;})()),{method:"tools/call",params:{name:"my_work",arguments:{}}})).json()).result.structuredContent.submissions;
@@ -497,7 +497,7 @@ test("an action posted without a submission is refused as unknown instead of fai
 
 // Two appointed referees each take the same submission through the connector and seal their verdicts.
 async function assistantFor(env,account,permissions={submit:true,review:true}){
-  const client=await register_client(env);
+  const client=await register_client(env,permissions.client_name);
   const code=new URL((await approve(env,client,{...permissions,account})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
@@ -1267,4 +1267,103 @@ test("delegated submissions require matching effort and preserve server receipt 
   assert.deepEqual(first.reported_ai,[{model:"Demo 2",effort:"medium"},{model:"Demo 3",effort:"unavailable"}]);
   await tool("submit",input);
   assert.equal((await read()).received_at,first.received_at);
+});
+
+async function pairedSession(){
+  const {env,id,bea,author}=await refereeSession();
+  const {db}=env;
+  delete env.STRIPE_IDENTITY_MODE;
+  env.REFEREE_HUMAN_PREVIEW="yes";
+  const {prepareCertificates}=await import("./contribution-certificates.mjs");
+  const {waiverMethod}=await import("./referee-eligibility.mjs");
+  await prepareCertificates(env);
+  db.prepare("INSERT INTO referee_applications(id,applicant,profile,requested,method,decided) VALUES('test','b','profile','2000',?,'2001')").run(waiverMethod);
+  db.exec("INSERT INTO reviewer_fields VALUES('b','Mathematics','human','fixture','2002')");
+  const claude=await assistantFor(env,"b",{review:true,client_name:"Claude Code"});
+  const codex=await assistantFor(env,"b",{review:true,client_name:"Codex CLI"});
+  const key=name=>db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='b' AND label LIKE ?").get("%"+name+"%").id;
+  const {teamPage}=await import("./paired-review.mjs");
+  const configure=data=>teamPage(new Request(origin+"/review-desk/assistants",data?
+    {method:"POST",headers:{origin},body:new URLSearchParams(data)}:{}),env,{id:"b",role:"contributor",credit:"Bea Referee",referee:true});
+  const grant={Claude:key("Claude"),Codex:key("Codex"),accept:"yes"};
+  await assert.rejects(configure({...grant,Codex:grant.Claude}),{status:422});
+  await assert.rejects(configure({...grant,accept:"no"}),{status:422});
+  assert.equal((await configure(grant)).status,303);
+  assert.match(await (await configure()).text(),/Paired reviews are on/);
+  const pack=async tool=>(await tool("next_review")).content[0].text;
+  const input=(text,models,change={})=>verdict(pinOf(text),{models,review_digest:/review_digest ([0-9a-f]{64})/.exec(text)[1],...change});
+  return {env,db,id,claude,codex,bea,author,pack,input,configure,grant};
+}
+
+test("a lone appointed referee can publish through two separately sealed assistant reviews of one revision",async()=>{
+  const {env,db,id,claude,codex,bea,author,pack,input}=await pairedSession();
+  const a=await pack(claude);
+  assert.match(a,/Paired assistant Bea Referee Claude/);
+  assert.ok((await author("next_review")).isError);
+  const left=input(a,"claude-opus-4-6",{reason:"Private first comparison. Substitution verifies the base case."});
+  assert.ok((await bea("submit_review",left)).isError);
+  for(const bad of [{models:"GPT-5.4"},{models:"unavailable"},{review_digest:"0".repeat(64)},{models:"Claude 4\nGPT-5",effort:"low\nhigh"}])
+    assert.ok((await claude("submit_review",{...left,...bad})).isError);
+  const one=await claude("submit_review",left);
+  assert.ok(one.structuredContent?.sealed,JSON.stringify(one));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM assessments WHERE draft=?").get(id).n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0);
+  assert.ok((await claude("next_review")).isError);
+  const b=await pack(codex);
+  assert.match(b,/Paired assistant Bea Referee Codex/);
+  assert.doesNotMatch(b,/Private first comparison/);
+  assert.equal(a.slice(a.indexOf("REVIEW OF SUBMISSION")),b.slice(b.indexOf("REVIEW OF SUBMISSION")));
+  assert.ok((await codex("submit_review",left)).isError);
+  const right=input(b,"GPT-5.4");
+  const two=await codex("submit_review",right);
+  assert.ok(two.structuredContent?.sealed,JSON.stringify(two));
+  assert.notEqual(two.structuredContent.assessment,one.structuredContent.assessment);
+  assert.deepEqual((await codex("submit_review",right)).structuredContent,two.structuredContent);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+  const pair=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round.assistant_pair;
+  assert.deepEqual(pair.map(r=>r.label),["Bea Referee Claude","Bea Referee Codex"]);
+  assert.equal(pair[0].packet_sha256,pair[1].packet_sha256);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM contribution_certificates").get().n,0);
+});
+
+test("Codex can seal first. Pausing hides the pair, a split needs a different adjudicator",async()=>{
+  const {db,env,id,claude,codex,pack,input,configure,grant}=await pairedSession();
+  const right=input(await pack(codex),"GPT-5.4",{verdict:"reject"});
+  assert.ok((await codex("submit_review",right)).structuredContent.sealed);
+  await configure({disable:"yes"});
+  assert.ok((await claude("next_review")).isError);
+  await configure(grant);
+  const left=input(await pack(claude),"Claude Opus 4.6");
+  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
+  assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions").get().n,0);
+  assert.throws(()=>db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(id),/verdicts conflict/);
+  const {appointSenior}=await import("./senior-review.mjs");
+  const appointment={draft:id,revision:right.revision,field:"Mathematics",standing:"Independent adjudication of split"};
+  await assert.rejects(appointSenior(env,{...appointment,reviewer:"b"}),{status:409});
+  db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('c','human','third','2000')");
+  assert.equal((await appointSenior(env,{...appointment,reviewer:"c"})).reviewer,"c");
+  const {adjudicate}=await import("./senior-review.mjs");
+  const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(id);
+  await adjudicate(env,draft,{id:"c"},{credit:"Third referee",reason:"The original example is correct.",basis:"independent_person"},"accept");
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+});
+
+test("paired-only clients leave a two-person draw intact",async()=>{
+  const {db,claude}=await pairedSession();
+  db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('c','human','third','2000')");
+  assert.ok((await claude("next_review",{paired_only:true})).isError);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_assignments").get().n,2);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions").get().n,0);
+});
+
+test("a changed packet cannot be quietly delivered to the second assistant",async()=>{
+  const {db,id,claude,codex}=await pairedSession();
+  assert.match((await claude("next_review",{paired_only:true})).content[0].text,/Paired assistant/);
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title','changed') WHERE id=?").run(id);
+  assert.equal((await codex("next_review")).structuredContent.code,"review_evidence_changed");
 });

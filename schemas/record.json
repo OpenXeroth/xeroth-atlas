@@ -816,6 +816,19 @@
         "referee_round": {
           "type": "object",
           "properties": {
+            "assistant_pair": {
+              "type":"array","minItems":2,"maxItems":2,
+              "items":{"type":"object","additionalProperties":false,
+                "required":["assistant","label","model","effort","sealed_at","packet_sha256"],
+                "properties":{
+                  "assistant":{"enum":["Claude","Codex"]},
+                  "label":{"type":"string","minLength":1,"maxLength":240},
+                  "model":{"type":"string","minLength":1,"maxLength":90},
+                  "effort":{"type":"string","minLength":1,"maxLength":90},
+                  "sealed_at":{"type":"string","format":"date-time"},
+                  "packet_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+                }}
+            },
             "review_methods": {
               "type":"array","minItems":2,"maxItems":3,
               "items":{"type":"object","additionalProperties":false,"required":["basis","author_models","reviewer_models"],

@@ -1,3 +1,4 @@
+import {companions,reviewSeats} from "./paired-review.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -26,6 +27,7 @@ export async function appointSenior(env, appointment) {
   insist(mode, "Verified referee identity required", 409);
   await prepareControls(env);
   await sql(env,seniorTable).run();
+  await sql(env,companions).run();
   await sql(env,pairHolds).run();
   await sql(env,partiesTable).run();
   await prepareCertificates(env);
@@ -48,7 +50,7 @@ export async function appointSenior(env, appointment) {
     AND NOT EXISTS (SELECT 1 FROM review_holds WHERE reviewer=a.id AND cleared_score IS NULL)
     AND NOT EXISTS (SELECT 1 FROM review_controls WHERE owner=d.owner AND revision=d.nonce)
     AND NOT EXISTS (SELECT 1 FROM assessments WHERE draft=d.id AND proposal_sha=d.nonce AND reviewer=a.id)
-    AND EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce
+    AND EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=d.id AND revision=d.nonce
       GROUP BY draft,revision HAVING COUNT(commitment)=2 AND COUNT(DISTINCT json_extract(body,'$.verdict'))=2)
     ON CONFLICT(draft,revision) DO NOTHING`,field,standing,reviewer,mode,field,draft,revision,env.MISSION_READER_ACCOUNT || "",field).run();
   const row = await first(env,"SELECT reviewer,field,standing FROM senior_reviews WHERE draft=? AND revision=?",draft,revision);

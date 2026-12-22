@@ -25,7 +25,7 @@ export function privacy() {
 export function participation() {
   return page("Participation and licensing",`<h1>Participation and licensing</h1>
 <p>Keep your account private. Check the credit name, evidence and limits before submitting. Disclose AI assistance and conflicts. Share only material you have authority to publish. Contributions use CC BY 4.0 for prose and Apache-2.0 for code and proofs where the submission asks you to confirm those licences. Other sources retain their own licences.</p>
-<p>Appointment requires independent verification and the private assessment. You may delegate the assessment and reviews to your assistant. You remain responsible for all work under your name. Share private items only with a provider you trust to protect them. Keep them unpublished and decline conflicts. Scientific decisions and contributor attribution are separate from optional certificates. Participation carries no promise of payment.</p>
+<p>Appointment requires independent verification and the private assessment. You may delegate the assessment and reviews to your assistant. When you enable paired reviews, two assistants can decide an assigned milestone under your responsibility. Atlas identifies both in the published review. You remain responsible for all work under your name. Share private items only with a provider you trust to protect them. Keep them unpublished and decline conflicts. Scientific decisions and contributor attribution are separate from optional certificates. Participation carries no promise of payment.</p>
 <p>Use a record’s error report to challenge its contents. <a href="/privacy">Read about data use and automated checks</a>.</p>`);
 }
 export async function discovery(env,path) {

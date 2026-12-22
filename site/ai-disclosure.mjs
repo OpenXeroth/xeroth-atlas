@@ -27,7 +27,7 @@ export const activitySchema=`CREATE TABLE IF NOT EXISTS ai_activity(
   PRIMARY KEY(kind,record,fingerprint))`;
 export function stamp(env,table,id,fingerprint){
   const submission=table==="drafts";
-  insist(["drafts","referee_assignments","senior_reviews"].includes(table),"Unknown activity");
+  insist(["drafts","referee_assignments","referee_companions","senior_reviews"].includes(table),"Unknown activity");
   return [sql(env,activitySchema),sql(env,`INSERT OR IGNORE INTO ai_activity(kind,record,fingerprint)
     SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM ${table} WHERE ${submission?"id=? AND nonce=?":"draft=? AND commitment=?"})`,
     table,id,fingerprint,id,fingerprint)];

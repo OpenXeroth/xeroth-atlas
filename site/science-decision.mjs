@@ -1,3 +1,4 @@
+import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
 // These packs already have a publication rule for the exact scientific evidence. A milestone submission
@@ -10,31 +11,32 @@ const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
   attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, problem TEXT,
   PRIMARY KEY(draft,revision))`;
 const installed=(env,name,type)=>first(env,"SELECT 1 FROM sqlite_master WHERE name=? AND type=?",name,type);
+const seats="(SELECT draft,revision,body,commitment FROM referee_assignments UNION ALL SELECT draft,revision,body,commitment FROM referee_companions)";
 function enqueue(table,senior){
   const outcome=senior?"json_extract(NEW.body,'$.verdict')":"min(json_extract(peer.body,'$.verdict'))";
-  return `CREATE TRIGGER IF NOT EXISTS science_decision_v5_${table} AFTER UPDATE OF commitment ON ${table}
+  return `CREATE TRIGGER IF NOT EXISTS science_decision_v6_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
-    SELECT d.id,d.nonce,${outcome} FROM drafts d JOIN referee_assignments peer ON peer.draft=d.id AND peer.revision=d.nonce
+    SELECT d.id,d.nonce,${outcome} FROM drafts d JOIN ${seats} peer ON peer.draft=d.id AND peer.revision=d.nonce
     WHERE d.id=NEW.draft AND d.nonce=NEW.revision AND d.status IN ('received','screening','review')
       AND ${eligibleDraft("d")}
       AND NOT EXISTS (SELECT 1 FROM review_controls p WHERE p.owner=d.owner AND p.revision=d.nonce)
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  if(await installed(env,"science_decision_v5_senior_reviews","trigger"))return;
+  if(await installed(env,"science_decision_v6_senior_reviews","trigger"))return;
   const backfill=`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,CASE WHEN COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 THEN MIN(json_extract(p.body,'$.verdict'))
       ELSE json_extract(s.body,'$.verdict') END
-    FROM drafts d JOIN referee_assignments p ON p.draft=d.id AND p.revision=d.nonce
+    FROM drafts d JOIN ${seats} p ON p.draft=d.id AND p.revision=d.nonce
     LEFT JOIN senior_reviews s ON s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
     WHERE d.status IN ('received','screening','review') AND ${eligibleDraft("d")}
       AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
     GROUP BY d.id,d.nonce HAVING COUNT(p.commitment)=2 AND
       (COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 OR json_extract(s.body,'$.verdict') IN ('accept','reject'))`;
-  await env.DB.batch([sql(env,pending),
-    ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
-    sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill)]);
+  await env.DB.batch([sql(env,companions),sql(env,pending),
+    ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_","science_decision_v5_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
+    sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill)]);
 
 }
 export async function settleScienceDecisions(env,decide,only=null){

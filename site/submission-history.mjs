@@ -1,3 +1,4 @@
+import {reviewSeats} from "./paired-review.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { all, first, insist } from "./record.mjs";
 import { claimStatuses } from "./certificate-claim.mjs";
@@ -32,7 +33,7 @@ export async function refereeOutcome(env, row) {
   const decision = row.publication && await first(env, `SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict FROM revisions r
     JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`, row.publication);
   await prepareRounds(env);
-  const sealed = (await all(env, "SELECT body FROM referee_assignments WHERE draft=? AND revision=? AND commitment IS NOT NULL", row.id, row.nonce)).map(x => JSON.parse(x.body).verdict);
+  const sealed = (await all(env, `SELECT body FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL`, row.id, row.nonce)).map(x => JSON.parse(x.body).verdict);
   const split = sealed.length === 2 && sealed[0] !== sealed[1];
   const senior = split && await first(env, "SELECT commitment FROM senior_reviews WHERE draft=? AND revision=?", row.id, row.nonce);
   return { state: decision?.verdict ? "settled" : split ? "split" : "pending", verdict: decision?.verdict || null,
@@ -60,7 +61,7 @@ export async function submissionStatuses(env, account, after, limit) {
 }
 
 const outcomeText = o => o.state === "settled" ? "Settled: " + o.verdict
-  : o.state === "split" ? "Split between the two referees. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "A senior reviewer will be appointed.")
+  : o.state === "split" ? "The two verdicts differ. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "A senior reviewer will be appointed.")
   : "Pending: the referees have not both finished";
 const certificateText = c => c.state === "none" ? "None owed"
   : c.state === "owed" ? "Owed. " : c.state === "claimed" ? "Claimed. The claim is under way. " : "Minted";
