@@ -1414,6 +1414,10 @@ test("Python calculations reject saved text and clock output before review, and 
   const code="import sys,time\nstarted=time.perf_counter()\nprint(42)\nelapsed=time.perf_counter()-started\n";
   await assert.rejects(upload(code+"print(elapsed)"),{code:"timing_on_stdout"});
   await upload(code+"print(elapsed,file=sys.stderr)");
+  for(const program of ["print(max(0., 1.))","x = 2.\nprint(x)","def values():\n    yield",
+    code+"print('elapsed', 3)","def time(d, v): return d/v\nprint(time(6, 2))"])
+    await upload(program);
+  await assert.rejects(upload("import time\nprint(time.time())"),{code:"timing_on_stdout"});
 });
 
 for(const legacy of [false,true])test("a program and saved stdout reach a decision, legacy="+legacy,async()=>{
