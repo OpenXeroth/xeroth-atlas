@@ -1134,3 +1134,36 @@ test("MCP identity, discovery and saved collection calls agree",async()=>{
   assert.deepEqual(await tool("search_aether"),current);
   assert.deepEqual(await tool("read_aether_collection",{slug:"test"}),await tool("read_collection",{slug:"test"}));
 });
+
+test("the whole mission tool and API present Atlas labels while task pins keep original citations",async()=>{
+  const {env,tool}=await researcherSession();
+  env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.sources[0].correspondence','Aether source','$.content.sources[0].locator','aether2/records/123/claims/c010.txt') WHERE id=?").run(missionId);
+  const result=await tool("get_mission",{id:missionId});
+  const detail=JSON.parse(result.content[0].text);
+  assert.equal(detail.sources[0].correspondence,"Atlas source");
+  assert.doesNotMatch(JSON.stringify(result),/Aether source|aether2\/records/);
+  const rest=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  assert.deepEqual(detail.sources,rest.sources);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const receipt=await tool("submit",{...work(pin),pack_sha256:digest});
+  assert.ok(receipt.structuredContent.submission_id,JSON.stringify(receipt));
+  const stored=JSON.parse(env.db.prepare("SELECT proposal FROM drafts").get().proposal);
+  assert.equal(stored.milestone.pack.body.sources[0].correspondence,"Aether source");
+});
+
+test("concurrent suggestions spread out without exposing contributors or locking replication",async()=>{
+  const {env,tool}=await researcherSession();
+  env.db.exec("INSERT INTO desk_accounts VALUES('b','Bob Researcher','contributor','k2',0)");
+  const second=await assistantFor(env,"b");
+  const names=await Promise.all([tool("next_milestone"),second("next_milestone")]);
+  const steps=names.map(r=>/MILESTONE (m\d+):/.exec(r.content[0].text)?.[1]);
+  assert.deepEqual(steps.sort(),["m1","m3"]);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const task=(await tool("get_task",pin)).content[0].text;
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec(task)[1];
+  assert.ok((await tool("submit",{...work(pin),pack_sha256:digest})).structuredContent.submission_id);
+  assert.match((await second("get_task",pin)).content[0].text,/Pending submissions for this step and revision: 1/);
+  assert.match((await second("next_milestone")).content[0].text,/MILESTONE m3:/);
+  assert.match((await second("get_task",pin)).content[0].text,/MILESTONE m1:/);
+});

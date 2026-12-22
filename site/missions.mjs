@@ -529,11 +529,17 @@ export async function missionView(env, view) {
     ORDER BY v.seq,v.id`, q.id, q.id);
   const current = contributions.filter(x => x.mission_revision === q.revision);
   // Public totals never identify applicants, drafts or individual reviews.
-  const pending = await all(env, `SELECT status, json_extract(proposal,'$.milestone.id') AS step, count(*) AS n FROM drafts
+  const hasRounds=await first(env,"SELECT 1 FROM sqlite_master WHERE name='referee_assignments'");
+  const stage=hasRounds ? `CASE
+    WHEN d.status='revision requested' THEN d.status
+    WHEN (SELECT count(a.commitment) FROM referee_assignments a WHERE a.draft=d.id AND a.revision=d.nonce)=2 THEN 'decision'
+    WHEN EXISTS(SELECT 1 FROM referee_assignments a WHERE a.draft=d.id AND a.revision=d.nonce) THEN 'assigned'
+    ELSE d.status END` : "d.status";
+  const pending = await all(env, `SELECT ${stage} AS phase, json_extract(proposal,'$.milestone.id') AS step, count(*) AS n FROM drafts d
     WHERE json_extract(proposal,'$.target.id')=? AND json_extract(proposal,'$.target.revision')=?
-      AND status IN ('received','screening','review','revision requested') GROUP BY status,step`, q.id,q.revision);
+      AND status IN ('received','screening','review','revision requested') GROUP BY phase,step`, q.id,q.revision);
   const stages = {};
-  for (const x of pending) stages[x.status]=(stages[x.status]||0)+x.n;
+  for (const x of pending) stages[x.phase]=(stages[x.phase]||0)+x.n;
   const opportunity=opportunityCopy(q.content.opportunity);
   const programs=await missionPrograms(q);
   if (programs.length && opportunity.resources?.includes('["known"][-4:]'))
@@ -594,8 +600,9 @@ export async function missionView(env, view) {
     origin: q.content.mission?.origin || "record",
     opportunity,
     programs: programs.map(({text,...file})=>file),
-    sources: (await publicSources(env, q)).map(s => s.locator ?
-      {...s, locator: sourceLabel(s.locator)} : s),
+    sources: (await publicSources(env, q)).map(s => ({
+      ...s, locator: sourceLabel(s.locator), correspondence: paperText(s.correspondence),
+    })),
     source_record: "/records/" + url(q.id) + "/revisions/" + q.revision,
     relations: q.content.relations,
     milestones,
@@ -972,7 +979,7 @@ export function missionPage(m, a) {
         : "No one has joined the public crew. Researchers can work privately.") +
       (m.pending_submissions
         ? " · This version · " + Object.entries(m.pending_by_status).map(([stage,n]) =>
-          n + " " + ({"revision requested":"awaiting author changes",received:"received",screening:"in screening",review:"in review"})[stage]).join(" · ")
+          n + " " + ({"revision requested":"awaiting author changes",received:"received",screening:"in screening",review:"in review",assigned:"assigned to referees",decision:"awaiting a decision"})[stage]).join(" · ")
         : "") +
       "</p>" +
       (a
