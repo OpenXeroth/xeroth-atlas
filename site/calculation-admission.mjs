@@ -1,3 +1,4 @@
+import {savedOutputs} from "./saved-output.mjs";
 import {compareReplay} from "./calculation-replay.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {experimentObservation} from "./preregistered-experiment.mjs";
@@ -40,6 +41,9 @@ export async function receiveCalculation(env, data) {
   insist(calculationImages.includes(data.image) && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.build) && hex(data.result_sha256),"Unknown calculation environment or run");
   insist(Array.isArray(data.results) && data.results.length===files.length &&
     canonical(data.results.map(r=>r?.input_sha256).sort())===canonical(files),"Calculation files differ from submitted revision",409);
+  const firstRun=data.initial_results;
+  if(firstRun!=null)insist(Array.isArray(firstRun) && firstRun.length===files.length &&
+    canonical(firstRun.map(r=>r?.input_sha256).sort())===canonical(files),"First run files differ",409);
   const excerpts={};
   const checks=data.results.map(row=>{
     const file=row.input_sha256;
@@ -51,6 +55,17 @@ export async function receiveCalculation(env, data) {
     insist((Number.isSafeInteger(row.exit) || row.exit==="timeout") && hex(row.stdout_sha256) &&
       Number.isSafeInteger(row.stdout_bytes) && row.stdout_bytes>=0 && typeof row.stdout==="string" && row.stdout.length<=12000,"Incomplete output fingerprint");
     excerpts[file]={stdout_tail:row.stdout,stderr_tail:String(row.stderr||"").slice(-2000)};
+    const initial=firstRun?.find(r=>r.input_sha256===file);
+    if(initial){
+      const ok=initial.ran && initial.exit===0 && hex(initial.stdout_sha256);
+      excerpts[file].repeatability={
+        status:!ok||row.exit!==0?"run failed":initial.stdout_sha256===row.stdout_sha256?"identical":"different",
+        initial_stdout_sha256:ok?initial.stdout_sha256:null,
+        rerun_stdout_sha256:row.stdout_sha256,
+      };
+    }
+    const saved=(f.artifacts||[]).filter(a=>a.purpose==="output");
+    if(saved.length)excerpts[file].saved_output=saved.some(a=>a.sha256===row.stdout_sha256)?"exact match":"no exact match";
     return {file,status:row.exit===0?"succeeded":"failed",exit:row.exit,stdout_sha256:row.stdout_sha256,stdout_bytes:row.stdout_bytes};
   }).sort((a,b)=>a.file.localeCompare(b.file));
   const scope=f.printed_number ? {comparison:await comparePrintedOutput(f.printed_number,data.results[0])} : {milestone:f.milestone.id};
@@ -83,15 +98,20 @@ export async function requiredCalculation(env,draft,proposal) {
   const row=await first(env,"SELECT body,digest,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
   if(!row || await sha(row.body)!==row.digest)throw new Failure(409,"Atlas has not yet received its own rerun of this calculation for this revision, so an accept cannot be sealed. Wait and call next_review again later, or reject the work if it cannot be accepted without the rerun.",{code:"calculation_rerun_pending",field:"verdict",limit:null});
   const receipt=JSON.parse(row.body);
-  const unrun=receipt.checks.find(c=>c.status==="did_not_run");
+  const saved=proposal.milestone && !proposal.experiment && !proposal.printed_number?savedOutputs(receipt):[];
+  const programs=receipt.checks.filter(c=>!saved.includes(c.file));
+  const excerpts=JSON.parse(row.excerpts||"{}");
+  if(programs.some(c=>c.status==="succeeded" && excerpts[c.file]?.repeatability?.status==="run failed"))
+    throw new Failure(409,"The first execution failed. Check both runs before accepting.",{code:"calculation_rerun_failed",field:"verdict",limit:null});
+  const unrun=programs.find(c=>c.status==="did_not_run");
   if(unrun){
     const detail=JSON.parse(row.excerpts||"{}")[unrun.file]?.detail;
     throw new Failure(409,"Atlas could not rerun this calculation"+(detail?" ("+detail+")":"")+", so an accept cannot be sealed. Atlas reruns Python 3 only. Reject the work, or wait for the author to revise it.",{code:"calculation_not_rerun",field:"verdict",limit:null});
   }
   if(!(canonical(receipt.checks.map(c=>c.file))===canonical(files) &&
     receipt.revision===draft.nonce && receipt.milestone===proposal.milestone?.id && canonical(receipt.target)===canonical(proposal.target) &&
-    receipt.checks.every(c=>c.status==="succeeded" && c.exit===0))){
-    const bad=receipt.checks.find(c=>c.status!=="succeeded" || c.exit!==0);
+    programs.length>0 && programs.every(c=>c.status==="succeeded" && c.exit===0))){
+    const bad=programs.find(c=>c.status!=="succeeded" || c.exit!==0);
     const tail=bad && JSON.parse(row.excerpts||"{}")[bad.file]?.stderr_tail?.trim().split("\n").pop();
     throw new Failure(409,"Atlas reran this calculation and it failed"+(bad?" (exit "+bad.exit+(tail?": "+tail.slice(0,200):"")+")":"")+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:"calculation_rerun_failed",field:"verdict",limit:null});
   }
@@ -101,5 +121,10 @@ export async function requiredCalculation(env,draft,proposal) {
   if(proposal.calculation_replay && !(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256))
     throw mismatch("it did not reproduce the assigned inputs ("+(receipt.calculation_replay?.outcome||"no replay outcome")+")");
   if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value","printed_number_mismatch");
+  if(saved.length){
+    // Keep the original replay receipt intact. The public description cites
+    // that receipt and separates the matching outputs from executed programs.
+    return {digest:row.digest,receipt:{...receipt,checks:programs,saved_outputs:saved,original_receipt_sha256:row.digest}};
+  }
   return {digest:row.digest,receipt};
 }

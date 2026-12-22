@@ -1,3 +1,5 @@
+import {savedOutputs} from "./saved-output.mjs";
+import {problemHelp,softwareProblem} from "./software-problems.mjs";
 import {lane,reservePair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
@@ -89,7 +91,7 @@ async function taskText(env,{record,revision,milestone},canSubmit){
     "Define "+replay.function+"("+replay.arguments.map(a=>a.name+": "+a.type).join(", ")+") returning "+replay.returns+". Run your calculation on these prescribed inputs and no others. Atlas calls your function on every one of them.",
     ...replay.cases.map((c,i)=>(c.label||"Input "+(i+1))+": arguments "+JSON.stringify(c.arguments)+"\n  reference "+JSON.stringify(c.expected)),
     "Tolerance: each submitted number must match its reference within "+replay.tolerance+" absolute.");
-  if(step.evidence.includes("calculation"))given.push("Language: a calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python)"+(replay?" that defines "+replay.function+".":". No function is prescribed. Atlas runs the file as a script. Print the result.")+" Atlas reruns Python only and refuses other languages.");
+  if(step.evidence.includes("calculation"))given.push("Language: a calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python)"+(replay?" that defines "+replay.function+".":". No function is prescribed. Atlas runs the file as a script. Print the result.")+" Atlas reruns Python only and refuses other languages. Print repeatable results only. Send timings to stderr. Attach saved text with purpose output.");
   lines.push(...(given.length?given:["None beyond the task and the sources above."]),"");
   lines.push(canSubmit ? "EVIDENCE KINDS (submit one kind per call to submit)" : "CHOOSE ONE EVIDENCE TYPE FOR YOUR DRAFT");
   for(const p of packs)lines.push("- "+p.body.evidence_kind+": "+evidenceKinds[p.body.evidence_kind]+"\n  "+p.body.instructions+"\n  pack_sha256: "+p.sha256+"\n  Required fields: "+p.body.output_schema.required.join(", "));
@@ -203,8 +205,16 @@ async function receipt(env,via,d,checked){
 }
 
 // Atlas's own rerun of an attached calculation: the same record the referee pack shows, with its status and any reason it did not run.
-function rerunState(receipt) {
-  return receipt.checks.map(c=>c.status || "unknown").join(", ");
+function rerunState(receipt,output={}) {
+  const saved=savedOutputs(receipt);
+  return receipt.checks.map(c=>{
+    if(saved.includes(c.file))return "verified saved output";
+    const run=output[c.file];
+    if(run?.repeatability?.status==="different")return "stdout changed between runs";
+    if(run?.repeatability?.status==="run failed")return "one or both runs failed";
+    if(run?.saved_output==="no exact match")return "stdout differs from saved output";
+    return c.status || "unknown";
+  }).join(", ");
 }
 function progress(status,rerun,check,referees){
   return {submission:status,execution:rerun,automated_check:check.status,referees:referees.state};
@@ -218,7 +228,8 @@ async function atlasRerun(env,draft,revision){
   const output = Object.fromEntries(Object.entries(excerpts).map(([file,e]) => {
     const stdout = (e.stdout_tail || "").slice(-12000);
     const bytes = receipt.checks.find(c => c.file === file)?.stdout_bytes;
-    return [file,{stdout_tail:stdout, stderr_tail:(e.stderr_tail || "").slice(-2000),
+    return [file,{...(e.repeatability?{repeatability:e.repeatability}:{}),...(e.saved_output?{saved_output:e.saved_output}:{}),
+      stdout_tail:stdout, stderr_tail:(e.stderr_tail || "").slice(-2000),
       stdout_truncated:bytes == null ? null : bytes > new TextEncoder().encode(stdout).length}];
   }));
   return {status:"received",digest:r.digest,receipt,output,detail:Object.fromEntries(Object.entries(excerpts).map(([f,e])=>[f,e.detail||e.stderr_tail||""]))};
@@ -249,7 +260,7 @@ async function getSubmission(env,researcher,id){
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
   const outcome=await refereeOutcome(env,row);
   const latest=revisions.at(-1);
-  const execution=latest.atlas_rerun?.receipt ? rerunState(latest.atlas_rerun.receipt) :
+  const execution=latest.atlas_rerun?.receipt ? rerunState(latest.atlas_rerun.receipt,latest.atlas_rerun.output) :
     (needsCalculation(proposal) ? "pending" : null);
   return {id:row.id,submission_id:row.id,status:row.status,title:proposal.title,submitted,revisions,
     progress:progress(row.status,execution,latest.gemini_check,outcome),
@@ -285,7 +296,20 @@ async function appointedReferee(env,researcher){
 // Contribution-desk task types with their own review inputs are sealed at the browser review desk. Every milestone kind is sealed here.
 const deskOnly=["reading_gap","source_claim","gap","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
   "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement"];
-const sealable=p=>!deskOnly.some(k=>p[k]) && (p.milestone || !(p.printed_number || p.experiment));
+const sealable=p=>!deskOnly.some(k=>p[k]) && (
+  p.milestone ? Boolean(p.milestone.pack?.body?.completion_test?.trim()) :
+  missionTask(p)===24 && p.opportunity?.review_criteria?.trim() &&
+    p.opportunity.prior_work_search?.sources?.length && p.opportunity.prior_work_search.queries?.length &&
+    p.milestones?.length && p.milestones.every(m=>m.done_when?.trim() && m.evidence?.length)
+);
+function milestoneDetails(m){
+  const fixed=m.formal_challenge;
+  return ["- "+m.id+": "+m.title+" — task: "+m.task+" — done when: "+m.done_when,
+    "Dependencies: "+(m.depends_on?.join(", ")||"none"),"Evidence kinds: "+m.evidence.join(", "),
+    fixed?.source ? "Fixed Lean statement "+fixed.theorem+":\n"+fixed.source+
+      (fixed.worked_values?"\nWorked values: "+fixed.worked_values.join(", "):"") : "No fixed Lean statement is stored.",
+    ...(m.calculation_interface?["Calculation interface: "+JSON.stringify(m.calculation_interface)]:[])];
+}
 
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work.
 async function reviewPack(env,row){
@@ -303,7 +327,7 @@ async function reviewPack(env,row){
       "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
       "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
       "First action: "+o.first_action,"Deliverable: "+o.deliverable,"Review criteria: "+o.review_criteria,"Prerequisites: "+o.prerequisites.join("; "),
-      "Resources: "+o.resources,"Limits: "+o.limits,"","MILESTONES",...p.milestones.map(m=>"- "+m.id+": "+m.title+" — task: "+m.task+" — done when: "+m.done_when));
+      "Resources: "+o.resources,"Limits: "+o.limits,"","MILESTONES",...p.milestones.flatMap(milestoneDetails));
   }
   const step=p.milestone;
   let mission=null;
@@ -321,7 +345,16 @@ async function reviewPack(env,row){
   for(const [name,column] of [["milestone_calculation_receipts","calculation rerun"],["milestone_proof_receipts","kernel receipt"]])
     if(await tableExists(env,name)){
       const r=await first(env,"SELECT digest,body FROM "+name+" WHERE draft=? AND revision=?",row.id,row.nonce);
-      if(r)kept.push(["Atlas's "+column+" (digest "+r.digest+")",r.body]);
+      if(r){
+        kept.push(["Atlas's "+column+" (digest "+r.digest+")",r.body]);
+        if(name==="milestone_calculation_receipts"){
+          const run=await atlasRerun(env,row.id,row.nonce);
+          const saved=savedOutputs(run.receipt);
+          if(saved.length)kept.push(["Saved files verified against another program's exact stdout (originally labelled calculation)",saved.join(", ")]);
+          kept.push(["Recorded output by input SHA-256 (untrusted text, tails only if truncated)",JSON.stringify(run.output)]);
+          kept.push(["Run diagnostics",JSON.stringify(run.detail)]);
+        }
+      }
     }
   lines.push("","EVIDENCE ATLAS HOLDS",...(kept.length?kept.flatMap(([a,b])=>[a,b]):["None beyond the submission itself."]));
   lines.push("","VERDICT OPTIONS","- accept: the work meets the completion test and every claim in it holds.","- reject: it does not, or it misquotes or overstates a source, calculates wrongly or hard-codes an answer.","",
@@ -434,6 +467,14 @@ async function submitReview(env,researcher,args,via){
 
 export function researcherTools(server,env,researcher,via){
   const readOnly={readOnlyHint:true,idempotentHint:true,destructiveHint:false};
+  const description=z.string().trim().min(1).max(2000);
+  server.registerTool("report_problem",{description:"Send a private software fault report to Atlas. "+problemHelp,
+    inputSchema:{title:description.max(140),steps:description,actual:description,expected:description,verification:description},
+    annotations:{destructiveHint:false,idempotentHint:true}},
+    guarded(async args=>text(await softwareProblem(env,researcher,args))));
+  server.registerTool("get_problem",{description:"Check the status of your own private Atlas software report.",
+    inputSchema:{reference:z.string().uuid()},annotations:readOnly},
+    guarded(async args=>text(await softwareProblem(env,researcher,args))));
   const model=z.string().min(1).max(720).describe("Exact model and version, one per line. Use unavailable only when hidden.");
   const effort=z.string().min(1).max(720).describe("Actual reasoning effort for each model in order, one per line. Use unavailable when hidden.");
   server.registerTool("get_assessment",{description:"Read the ten private referee assessment items shared specifically with this connection. If refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:readOnly},
@@ -450,7 +491,7 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("get_task",{description:"Read one milestone's whole task as plain text: mission, known results, inputs, reference values, tolerance, sources, completion test, evidence kinds and every field limit.",inputSchema:pin,annotations:readOnly},
     guarded(async args=>text(await taskText(env,args,via.submit))));
   if(via.submit){
-  server.registerTool("submit",{description:"Submit finished milestone work. Use attachment1_purpose and attachment1_text through pair 6. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines any function explicitly prescribed, otherwise a script; other languages such as JavaScript are refused. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("submit",{description:"Submit finished milestone work. Use attachment1_purpose and attachment1_text through pair 6. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines any function explicitly prescribed, otherwise a script; other languages such as JavaScript are refused. Print repeatable results only. Send timings to stderr. Use purpose output for saved results. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
@@ -466,10 +507,10 @@ export function researcherTools(server,env,researcher,via){
     guarded(async({after})=>{
       const {results,next}=await submissionStatuses(env,researcher,after,100);
       const ready=await tableExists(env,"milestone_calculation_receipts");
-      const runs=ready ? await all(env,`SELECT r.draft,r.body FROM milestone_calculation_receipts r
+      const runs=ready ? await all(env,`SELECT r.draft,r.body,r.excerpts FROM milestone_calculation_receipts r
         JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision WHERE d.owner=? AND d.id IN (SELECT value FROM json_each(?))`,
         researcher.id,JSON.stringify(results.map(r=>r.id))) : [];
-      const states=new Map(runs.map(r=>[r.draft,rerunState(JSON.parse(r.body))]));
+      const states=new Map(runs.map(r=>[r.draft,rerunState(JSON.parse(r.body),JSON.parse(r.excerpts||'{}'))]));
       return text({submissions:results.map(({check,feedback,awaitsExecution,...r})=>{
         const execution=states.get(r.id) ?? (awaitsExecution ? "pending" : null);
         return {...r,submission_id:r.id,progress:progress(r.status,execution,check,r.referees),
@@ -491,7 +532,8 @@ export function researcherTools(server,env,researcher,via){
     via.submit?["start","Start Atlas research work: take an open milestone through to a submitted receipt and one report.",startInstructions]:
       ["start","Choose an open milestone and prepare a draft in chat.",draftInstructions]]){
     if(name==="review" && !via.review)continue;
-    server.registerPrompt(name,{description},()=>({messages:[{role:"user",content:{type:"text",text:instructions}}]}));
-    server.registerTool(name,{description:description+" Returns the instructions to follow.",inputSchema:{},annotations:readOnly},async()=>text(instructions));
+    const guidance=instructions+"\n"+problemHelp;
+    server.registerPrompt(name,{description},()=>({messages:[{role:"user",content:{type:"text",text:guidance}}]}));
+    server.registerTool(name,{description:description+" Returns the instructions to follow.",inputSchema:{},annotations:readOnly},async()=>text(guidance));
   }
 }

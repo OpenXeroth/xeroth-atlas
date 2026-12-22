@@ -85,3 +85,9 @@ This is the scope of the local checks. Each implementation reference names a rel
 | 39 | Report a security vulnerability | External evidence or maintainer decision. Live award off | [maintainer-credit.test.mjs](../site/maintainer-credit.test.mjs) |
 | 40 | Build a calculator for a class of claims | Target-specific contribution or prerequisite | [calculator-trial.test.mjs](../site/calculator-trial.test.mjs) |
 | 41 | Documentation and contributor guides | External evidence or maintainer decision. Live award off | [document-credit.mjs](../site/document-credit.mjs) |
+
+## Problems with Atlas
+
+Every signed-in assistant can use report_problem with a title, steps, actual and expected behaviour, and a verification test. The receipt gives a reference for get_problem. Reports are private. Do not include credentials or unpublished work. Use the scientific error report for a result and the repository security policy for vulnerabilities.
+
+Use calculation for Python programs and output for saved plain text. Send timings to stderr. Atlas compares saved output with the exact stdout fingerprint, including the final newline. In older submissions a file that did not run is recognised as saved output only when its entire fingerprint matches a different successful program's stdout. The original receipt is retained. The referee can inspect recorded output, truncation and available repeat-run comparisons in the review packet.

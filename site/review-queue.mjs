@@ -60,12 +60,17 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
       WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
+           OR (length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64
+               AND length(trim(json_extract(d.proposal,'$.opportunity.review_criteria')))>0
+               AND json_array_length(d.proposal,'$.milestones')>0
+               AND json_array_length(d.proposal,'$.opportunity.prior_work_search.sources')>0))
       AND (? OR EXISTS (SELECT 1 FROM referee_assignments WHERE draft=d.id AND revision=d.nonce AND reviewer=?) OR EXISTS (SELECT 1 FROM senior_reviews WHERE draft=d.id AND revision=d.nonce AND reviewer=?))
       AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.calculator')='object' OR json_type(d.proposal,'$.proof_port')='object' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
       +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
-      +editor, account.id, +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
+      +editor, account.id, +(role !== "reviewer"), +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
   const next = rows.length > limit ? rows[limit-1].id : null;
   const results = rows.slice(0,limit).map(row => {
     const proposal = JSON.parse(row.proposal);

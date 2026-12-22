@@ -55,7 +55,7 @@ export function allowedText(purpose, text) {
     );
   } else if (purpose === "calculation")
     demand(!/^\s*\{/.test(text), "attachment_holds_dataset", "attachment", null);
-  else if (purpose === "explanation")
+  else if (purpose === "explanation" || purpose === "output")
     demand(!/^\s*\{/.test(text) && !looksTabular(text), "attachment_holds_dataset", "attachment", null);
   else
     demand(/^(?:import |(?:noncomputable )?(?:def|theorem|lemma) )/m.test(text), "attachment_not_lean_source", "attachment", null);

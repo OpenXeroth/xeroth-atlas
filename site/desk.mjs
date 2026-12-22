@@ -1352,7 +1352,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      artifacts: f.artifacts || [],
+      artifacts: (f.artifacts||[]).map(a=>calculation?.receipt.saved_outputs?.includes(a.sha256)?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,
       limits: f.limits,

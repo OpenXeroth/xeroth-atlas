@@ -1168,11 +1168,11 @@ async function site(req, env, ctx) {
             Array.from(
               { length: 6 },
               (_, i) =>
-                "<details><summary>Add a proof, calculation or explanation " +
+                "<details><summary>Add a proof, calculation, saved output or explanation " +
                 (i + 1) +
                 '</summary><label>Purpose<select name="attachment' +
                 (i + 1) +
-                '_purpose"><option value="explanation">Explanation (CC BY 4.0)</option><option value="proof">Lean proof (Apache-2.0)</option><option value="calculation">Calculation code or output (Apache-2.0)</option></select></label><label>UTF-8 text, up to 2 MiB<input type=file name="attachment' +
+                '_purpose"><option value="explanation">Explanation (CC BY 4.0)</option><option value="proof">Lean proof (Apache-2.0)</option><option value="output">Saved output (plain text, Apache-2.0)</option><option value="calculation">Calculation code or output (Apache-2.0)</option></select></label><label>UTF-8 text, up to 2 MiB<input type=file name="attachment' +
                 (i + 1) +
                 '_text"></label></details>',
             ).join("") +
