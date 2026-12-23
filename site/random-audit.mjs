@@ -62,7 +62,9 @@ async function auditOpinions(env,row){
 }
 // Referee certificates identify an opinion by its commitment, while result certificates identify a draft revision.
 // A fellow panel member must be excluded in both cases, including when a previous audit is the subject.
+const notRecused=`NOT EXISTS(SELECT 1 FROM review_recusals x WHERE x.draft=d.id AND x.reviewer=i.account)`;
 const independentAuditor=`NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL)
+  AND ${notRecused}
   AND NOT EXISTS(SELECT 1 FROM senior_reviews r WHERE r.draft=c.draft AND r.reviewer=i.account AND r.commitment IS NOT NULL)
   AND NOT EXISTS(WITH RECURSIVE ancestry(contribution) AS (
     SELECT c.contribution UNION SELECT previous.subject FROM ancestry l
@@ -103,6 +105,7 @@ const eligibleResults=`JOIN publications p ON p.id=d.publication AND p.archived=
     AND json_array_length(v.body,'$.content.referee_round.commitments')=2
     AND NOT EXISTS(SELECT 1 FROM review_controls ctl WHERE ctl.owner=d.owner AND ctl.revision=d.nonce)
     AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
+    AND ${notRecused}
     AND ${noPairHold("d.owner","a.id")} AND (NOT ${participated} OR a.id=${founder})`;
 const candidates="FROM drafts d "+eligibleResults;
 const stillEligible=`EXISTS(SELECT 1 ${candidates} AND p.id=archived_audits.subject AND p.seq<=archived_audits.checkpoint)`;
