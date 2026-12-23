@@ -1,7 +1,7 @@
 import {reviewMode} from "./contribution-certificates.mjs";
 import {founder,offerRulings,activeFounder,foundingRuling} from "./founding-review.mjs";
 import {reviewView} from "./mission-review.mjs";
-import {legacyReports} from "./saved-output.mjs";
+import {legacyReports,outputNotice} from "./saved-output.mjs";
 import {companions} from "./evidence-context.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {contributedReadings} from "./blind-contributor.mjs";
@@ -146,6 +146,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       row.related_evidence=await companions(env,row.id,row.proposal);
       const run=row.calculation_replay;
       if(run)row.legacy_reports=await legacyReports(env,row,row.proposal,run.receipt,run.excerpts);
+      if(row.legacy_reports)row.legacy_reports.note=await outputNotice(row.legacy_reports,run.receipt,run.excerpts);
     }
     for(const row of results)if(row.proposal.formal_statement)row.contributor_readings=await contributedReadings(env,row.id,row.nonce);
   }

@@ -1792,15 +1792,16 @@ test("only same-author, same-milestone companion references reach the author and
   assert.ok((await claude("submit_review",input(a,"claude-opus-4-6"))).structuredContent.sealed);
 });
 
-test("a legacy output needs a completed historical check, a working program and both referees' confirmation",async()=>{
-  const {env,id,bea,cal}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print(42)",attachment2_purpose:"output",attachment2_text:"Independent output: 42.00"});
+for(const report of ["Independent output: 42.00","result 42","result 42\r\n"])test("legacy report needs a completed check and both confirmations: "+JSON.stringify(report),async()=>{
+  const matches=report.startsWith("result 42");
+  const {env,id,bea,cal}=await refereeSession({attachment1_purpose:"calculation",attachment1_text:"print('result 42')",attachment2_purpose:"output",attachment2_text:report});
   const db=env.db,row=db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
   const p=JSON.parse(row.proposal),[program,output]=p.artifacts;
   output.purpose="calculation";
   db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(p),id);
   const {receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
   await receiveCalculation(env,{draft:id,revision:row.nonce,image:calculationImage,build:crypto.randomUUID(),result_sha256:"e".repeat(64),
-    results:[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:"f".repeat(64),stdout_bytes:3,stdout:"42\n"},
+    results:[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:await sha("result 42\n"),stdout_bytes:10,stdout:"result 42\n"},
       {input_sha256:output.sha256,ran:false,detail:"not Python: invalid syntax (report.py, line 1)"}]});
   db.exec("CREATE TABLE IF NOT EXISTS submission_checks_v2(draft,nonce,status,due)");
   db.prepare("INSERT INTO submission_checks_v2(draft,nonce,status,due) VALUES(?,?,'completed',unixepoch('2026-12-16'))").run(id,row.nonce);
@@ -1811,9 +1812,12 @@ test("a legacy output needs a completed historical check, a working program and 
   const desk=await (await deskPageFor(env,"b","/review-desk/submissions/"+id)).text();
   assert.match(desk,/Inspect and confirm legacy output/);
   assert.doesNotMatch(desk,/Atlas refuses an accept/);
+  assert.equal(desk.includes("Same text as stdout"),matches);
   for(const tool of [bea,cal]){
     const packet=(await tool("next_review",{id})).content[0].text;
     assert.match(packet,/Legacy file roles/);
+    assert.equal(packet.includes("Same text as stdout"),matches);
+    assert.doesNotMatch(packet,/Saved files verified/);
     const confirmation=/output_confirmation ([a-f0-9]{64})/.exec(packet)[1];
     const pin=pinOf(packet);
     for(const value of [undefined,"0".repeat(64)])
@@ -1828,6 +1832,18 @@ test("a legacy output needs a completed historical check, a working program and 
   assert.equal(replay.saved_outputs,undefined);
   assert.deepEqual(replay.checks.map(x=>x.file),[program.sha256]);
   assert.equal(record.content.artifacts.find(x=>x.sha256===output.sha256).purpose,"output");
+});
+
+test("a line-ending notice requires complete stdout and no conflicting rerun",async()=>{
+  const {outputNotice}=await import("./saved-output.mjs");
+  const stdout_tail="1\n2\n", file=await sha("1\r\n2");
+  const check={file:"a",status:"succeeded",exit:0,stdout_bytes:4,stdout_sha256:await sha(stdout_tail)};
+  const notice=(capture,change={},hash=file)=>outputNotice({files:[hash]},{checks:[{...check,...change}]},{a:capture});
+  assert.match(await notice({stdout_tail}),/Same text as stdout/);
+  for(const tail of ["2\n","1\n3\n","1\r\n2"])assert.equal(await notice({stdout_tail:tail}),"");
+  for(const change of [{exit:1},{status:"failed"},{stdout_bytes:12}])assert.equal(await notice({stdout_tail},change),"");
+  assert.equal(await notice({stdout_tail,repeatability:{status:"different"}}),"");
+  assert.equal(await notice({stdout_tail},{},await sha("1\n2\n\n")),"");
 });
 
 test("only a settled rejection ends pending review for the author",async()=>{

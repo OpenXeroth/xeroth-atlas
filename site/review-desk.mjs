@@ -87,7 +87,7 @@ export function assessmentForm(d,a,fidelityPack){
     (isReferee(a) && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
     (isReferee(a) && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
     (isReferee(a) && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
-    (isReferee(a) && d.legacy_reports ? '<label><input type=checkbox name=output_confirmation value="'+esc(d.legacy_reports.digest)+'">'+esc(reportNotice(d.legacy_reports))+"</label>" : "")+
+    (isReferee(a) && d.legacy_reports ? '<label><input type=checkbox name=output_confirmation value="'+esc(d.legacy_reports.digest)+'">'+esc(reportNotice(d.legacy_reports)+(d.legacy_reports.note?" "+d.legacy_reports.note:""))+"</label>" : "")+
     (isReferee(a) && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
     (isReferee(a) && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
     field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+
