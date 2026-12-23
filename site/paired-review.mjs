@@ -98,18 +98,30 @@ export async function teamPage(req,env,a){
     link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
 }
 
+// Use the same eligibility at discovery, reservation and the final unpaired write.
+// A second human seat or a control must never be taken over by an assistant pair.
+export const pairCandidate=`a.commitment IS NULL AND a.seat=0 AND d.owner<>a.reviewer
+  AND d.status IN ('received','screening','review')
+  AND NOT EXISTS(SELECT 1 FROM referee_assignments b WHERE b.draft=a.draft AND b.revision=a.revision AND b.seat=1)
+  AND NOT EXISTS(SELECT 1 FROM review_controls v WHERE v.owner=d.owner AND v.revision=d.nonce)
+  AND (SELECT count(*) FROM contributor_agent_keys k WHERE k.owner=t.reviewer AND k.id IN(t.claude,t.codex) AND k.revoked_at IS NULL)=2`;
+const candidateFrom=`FROM referee_assignments a JOIN referee_teams t ON t.reviewer=a.reviewer
+  JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision`;
+export const unreservedSeat=`NOT EXISTS(SELECT 1 ${candidateFrom}
+  WHERE a.draft=referee_assignments.draft AND a.revision=referee_assignments.revision
+  AND a.reviewer=referee_assignments.reviewer AND ${pairCandidate})`;
+
+export async function pendingPair(env,actor,draft){
+  if(reviewMode(env)!=="human")return null;
+  return first(env,`SELECT ? IN(t.claude,t.codex) AS selected ${candidateFrom}
+    WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND ${pairCandidate}`,actor.agentKey,draft.id,draft.nonce,actor.id);
+}
+
 export async function reservePair(env,actor,row,packet){
   if(reviewMode(env)!=="human")return;
-  // Only an unsealed lone draw can start a pair. Never appropriate a second person's seat.
   await sql(env,`INSERT OR IGNORE INTO referee_companions(draft,revision,reviewer,assigned_at,claude,codex,credit,packet,consent)
     SELECT a.draft,a.revision,a.reviewer,a.assigned_at,t.claude,t.codex,t.credit,?,t.consent
-    FROM referee_assignments a JOIN referee_teams t ON t.reviewer=a.reviewer
-    JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision
-    WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND a.commitment IS NULL AND a.seat=0
-      AND d.owner<>a.reviewer AND d.status IN ('received','screening','review') AND ? IN(t.claude,t.codex)
-      AND NOT EXISTS(SELECT 1 FROM referee_assignments b WHERE b.draft=a.draft AND b.revision=a.revision AND b.seat=1)
-      AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
-      AND (SELECT count(*) FROM contributor_agent_keys k WHERE k.owner=t.reviewer AND k.id IN(t.claude,t.codex) AND k.revoked_at IS NULL)=2`,
+    ${candidateFrom} WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND ? IN(t.claude,t.codex) AND ${pairCandidate}`,
     await sha(packet),row.id,row.nonce,actor.id,actor.agentKey).run();
 }
 

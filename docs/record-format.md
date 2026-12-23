@@ -38,7 +38,7 @@ A new Lean proof milestone or port requires each accepting referee to open its t
 
 ## Paired assistant reviews
 
-A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person.
+A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person. The record API exposes their decision as `review_attribution` with status `paired_assistants`, a decision reference and both assistants. The result must match the exact target revision in the same publication. A senior ruling is marked separately. Historical status fields and record bytes stay intact.
 
 ## Reviewing milestone evidence
 

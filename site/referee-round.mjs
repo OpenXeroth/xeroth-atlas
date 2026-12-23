@@ -1,4 +1,4 @@
-import {assignmentsTable,reviewSeats,teamSchema,pairedGuard} from "./paired-review.mjs";
+import {assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -120,7 +120,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
     WHERE c.draft=${table}.draft AND c.revision=${table}.revision AND c.reviewer=${table}.reviewer
       AND c.${provider}=k.id AND k.id=? AND c.packet=?
       AND NOT EXISTS(SELECT 1 FROM drafts dr JOIN referee_pair_holds h
-        ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : pairedGuard;
+        ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : account.guardPair ? `${pairedGuard} AND ${unreservedSeat}` : pairedGuard;
   const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=${table}.reviewer
     WHERE d.id=${table}.draft AND d.nonce=${table}.revision AND d.owner<>a.id
     AND d.status IN ('received','screening','review') AND a.role IN ('contributor','reviewer') AND a.disabled=0)`;

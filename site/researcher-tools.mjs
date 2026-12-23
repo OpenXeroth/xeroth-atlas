@@ -8,7 +8,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {lane,reservePair} from "./paired-review.mjs";
+import {lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
@@ -19,7 +19,7 @@ import { assistedInput, attachmentLimits, fieldLimits } from "./assisted-milesto
 import {companions,fixedTerms} from "./evidence-context.mjs";
 import { interfaceText } from "./calculation-replay.mjs";
 import { claimStatuses } from "./certificate-claim.mjs";
-import { myCertificates } from "./contribution-certificates.mjs";
+import { myCertificates, reviewMode } from "./contribution-certificates.mjs";
 import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
@@ -42,7 +42,7 @@ export const startInstructions=[
   "1. Otherwise call next_milestone. It picks an open milestone and returns the whole task. Call get_task with the same record, revision and milestone if you need to read it again.",
   "2. Read the whole task before you begin: the mission, what is already known, the sources, the prescribed inputs and examples, the reference values and tolerance, what counts as done, and every field limit.",
   "3. Do the work. Open each source you rely on. Keep a list of the sources you actually opened and the models you actually used. Do not report a source you did not open.",
-  "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance. A calculation program must be Python 3 (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python) and must define the function the task declares. Atlas reruns Python only, and refuses any other language.",
+  "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance. A calculation program must be Python 3 (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python) and must define any function the task prescribes. Otherwise Atlas runs it as a script. Atlas reruns Python only, and refuses any other language.",
   "5. If the task is blocked, use a listed gap_reason with its evidence. Never invent a result. Call submit once per evidence kind. Put the evidence kind's pack_sha256 from the task in the call. List the sources you actually used in sources_opened. Describe your real assistance and prior exposure in assistance, within its limit. If submit refuses, it returns a code, the field and the limit. Fix that field and call submit again.",
   "6. Call get_submission with the receipt's submission_id. It returns what you submitted as well as the Gemini check, so in a new session you can revise from it. Read the Gemini check. The check report is one block of text: read it whole, from the first line to the last, and go through every objection in it.",
   "7. For each objection, either fix the work and call revise with the submission_id and the corrected fields, or state in your report why the objection does not apply. Send the submission_id and the complete corrected fields, as in submit, with any attached files again. Do not send the mission target, revision, milestone, evidence kind or pack_sha256: Atlas takes them from the submission. Atlas keeps the revision beside the original, checks it again, and returns a new receipt. Call get_submission again and read the new check the same way.",
@@ -51,7 +51,7 @@ export const startInstructions=[
 
 // Sent to the assistant when it connects, so it knows what to do when the researcher says start or review.
 export const serverInstructions=via=>"This is Xeroth Atlas for scientific papers, claims and research missions. "+
-  "For a connection check, call atlas_connection here and report its service, endpoint, connection reference, public name and permissions. Use only this server for Atlas requests. "+
+  "For a connection check, call atlas_connection here and report its service, endpoint, connection reference, public name and permissions. Compare its tools to yours and reconnect if needed. Use only this server for Atlas requests. "+
   "For a referee assessment call get_assessment, then draft_assessment. Only the researcher submits the answers. "+
   "When the researcher says start, call the start tool and follow the instructions it returns."+
   (via.review?" When the researcher says review, call the review tool and follow the instructions it returns.":"")+
@@ -59,10 +59,15 @@ export const serverInstructions=via=>"This is Xeroth Atlas for scientific papers
 const draftInstructions="Call next_milestone to choose an open task. Read its instructions and sources. Return a draft here with the sources you opened, your reasoning, assumptions and unresolved questions. Leave submission to the researcher. Never request credentials.";
 
 const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSON.stringify(value)}],...(typeof value==="string"?{}:{structuredContent:value})});
+const reviewHelp={
+  use_selected_review_connection:"Use the selected Claude or Codex connection. Check or change the pair at https://atlas.xeroth.ai/review-desk/assistants.",
+  review_digest_required:"Send review_digest from next_review. If the field is missing from your tools, reconnect to Atlas and check atlas_connection.",
+};
 function refusal(e){
   if(!(e instanceof Failure) || e.status>=500)throw e;
   // A refusal always has a fixed code, the field and the limit. Failures without their own use the status.
-  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(e.explanation?{message:e.explanation}:{})} :
+  const message=e.explanation || reviewHelp[e.code];
+  const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(message?{message}:{})} :
     {code:({401:"sign_in_required",403:"not_permitted",404:"not_found",409:"conflict",413:"too_large"})[e.status]||"refused",field:null,limit:null};
   return {isError:true,content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
 }
@@ -92,6 +97,7 @@ async function taskText(env,{record,revision,milestone},canSubmit){
     "MILESTONE "+step.id+": "+step.title,step.task,"",
     "DONE WHEN",step.done_when,"",
   ];
+  if(!packs.length)return lines.concat("Submission locked until a fixed Lean statement is published.").join("\n");
   if(step.depends_on?.length)lines.push("EARLIER MILESTONES NEEDED: "+step.depends_on.join(", "),"");
   lines.push("PRESCRIBED INPUTS, EXAMPLES, REFERENCE VALUES AND TOLERANCE");
   const given=[];
@@ -410,26 +416,38 @@ async function fieldsText(env,referee,row,senior){
 async function nextReview(env,researcher,id,pairedOnly=false){
   const referee=await appointedReferee(env,researcher);
   await drawRounds(env);
-  const rows=await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
-    LEFT JOIN referee_companions c ON c.draft=r.draft AND c.revision=r.revision
-    LEFT JOIN referee_teams t ON t.reviewer=r.reviewer
-    WHERE r.reviewer=? AND d.status IN ('received','screening','review') AND
-     ((c.draft IS NULL AND r.commitment IS NULL) OR
-      (c.claude=? AND t.claude=c.claude AND r.commitment IS NULL) OR
-      (c.codex=? AND t.codex=c.codex AND c.commitment IS NULL))
-    AND (?=0 OR c.draft IS NOT NULL OR (r.seat=0 AND ? IN (t.claude,t.codex)
-      AND NOT EXISTS(SELECT 1 FROM referee_assignments x WHERE x.draft=r.draft AND x.revision=r.revision AND x.seat=1)
-      AND NOT EXISTS(SELECT 1 FROM review_controls v WHERE v.owner=d.owner AND v.revision=d.nonce)))
-    ORDER BY c.draft IS NULL,r.assigned_at,r.rowid`,researcher.id,researcher.agentKey,researcher.agentKey,Number(pairedOnly),researcher.agentKey);
+  const rows=await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,c.draft AS reserved,
+      CASE WHEN c.draft IS NOT NULL THEN
+        CASE WHEN c.claude=? AND t.claude=c.claude AND a.commitment IS NULL THEN 'selected'
+             WHEN c.codex=? AND t.codex=c.codex AND c.commitment IS NULL THEN 'selected'
+             WHEN ? IN(c.claude,c.codex) THEN 'sealed' ELSE 'outside' END
+        WHEN ? AND ${pairCandidate} THEN CASE WHEN ? IN(t.claude,t.codex) THEN 'selected' ELSE 'outside' END
+      END AS pairing
+    FROM referee_assignments a JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision
+    LEFT JOIN referee_companions c ON c.draft=a.draft AND c.revision=a.revision AND c.reviewer=a.reviewer
+    LEFT JOIN referee_teams t ON t.reviewer=a.reviewer
+    WHERE a.reviewer=? AND d.status IN ('received','screening','review')
+      AND (a.commitment IS NULL OR c.draft IS NOT NULL AND c.commitment IS NULL)
+    ORDER BY c.draft IS NULL,a.assigned_at,a.rowid`,researcher.agentKey,researcher.agentKey,researcher.agentKey,
+      Number(reviewMode(env)==="human"),researcher.agentKey,researcher.id);
   // A split that this person was appointed to settle comes first.
   if(!pairedOnly && await tableExists(env,"senior_reviews"))rows.unshift(...(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,1 AS senior FROM senior_reviews s
     JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' ORDER BY s.rowid`,researcher.id)));
   // An assignment without a task or a test to apply is not offered.
   const open=[];
+  let outside=false;
   for(const r of rows){
+    if(r.pairing==="sealed")continue;
     const p=await reviewView(r);
-    if(sealable(p) && (!pairedOnly || pairable(p)))open.push({...r,view:p});
+    if(!sealable(p))continue;
+    const paired=r.reserved || (!r.senior && pairable(p) && r.pairing);
+    if(paired && r.pairing==="outside"){
+      if(!id || id===r.id)outside=true;
+      continue;
+    }
+    if(!pairedOnly || paired)open.push({...r,view:p,paired});
   }
+  demand(!outside || (!id && open.length),"use_selected_review_connection","review",null,403);
   const listing=open.map(r=>{const p=r.view;return {id:r.id,title:p.title,kind:(r.senior?"senior ruling on ":"")+(missionTask(p)===24?"mission proposal":extraKinds.find(k=>p[k])?.replaceAll("_"," ")||p.milestone?.evidence_kind||"submission")};});
   if(id==null || id==="")demand(open.length,"no_review_waiting","assignment",null,404);
   const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
@@ -450,13 +468,13 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const related=await companions(env,row.id,proposal);
   const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
     related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
-  if(!row.senior && pairable(proposal))await reservePair(env,researcher,row,packet);
+  if(row.paired && !row.reserved)await reservePair(env,researcher,row,packet);
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
     return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+sourceLink+warnings+context;
   }
-  demand(!pairedOnly,"paired_review_unavailable","paired_only",null,409);
+  demand(!pairedOnly && !row.paired,"paired_review_unavailable","paired_only",null,409);
   return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+warnings+context+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
 }
 
@@ -487,6 +505,12 @@ async function submitReview(env,researcher,args,via){
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
   demand(draft,"revision_changed","revision",null,409);
   const p=await reviewView(draft),step=p.milestone,proposing=missionTask(p)===24;
+  if(!a.paired && !ruling && pairable(p) && reviewMode(env)==="human"){
+    a.guardPair=true;
+    const team=await pendingPair(env,researcher,draft);
+    demand(!team || team.selected,"use_selected_review_connection","review",null,403);
+    demand(!team,"review_digest_required","review_digest",64);
+  }
   if(a.paired){
     demand(args.review_digest===a.paired.packet,"review_digest_required","review_digest",64);
     demand(await sha(await reviewPack(env,draft,p))===a.paired.packet,"review_evidence_changed","revision",null,409);
@@ -550,10 +574,15 @@ async function submitReview(env,researcher,args,via){
 
 async function declineReview(env,researcher,args){
   const a=await appointedReferee(env,researcher);
-  const draft=await first(env,"SELECT id,nonce FROM drafts WHERE id=? AND nonce=?",String(args.id||""),String(args.revision||""));
+  const draft=await first(env,"SELECT id,nonce,proposal FROM drafts WHERE id=? AND nonce=?",String(args.id||""),String(args.revision||""));
   demand(draft,"assignment_unknown","id",null,404);
   modelReport(args.models,args.effort,"models",true);
   demand(args.reason?.trim(),"reason_required","reason",1500);
+  await prepareRounds(env);
+  if(!await lane(env,researcher,draft.id,draft.nonce) && pairable(await reviewView(draft))){
+    const team=await pendingPair(env,researcher,draft);
+    demand(!team || team.selected,"use_selected_review_connection","review",null,403);
+  }
   return (await recuse(env,draft,a,args.reason)).data;
 }
 async function rerunSearch(env,researcher,args){

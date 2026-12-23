@@ -222,8 +222,12 @@ const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewe
   self_reviewed: "Reviewed by its author only", mechanically_checked: "Checked by machine" };
 const PROOF_CHECK = { not_requested: "No Lean proof was asked for", replayed: "Lean proof rechecked by Atlas", failed: "Lean proof failed when Atlas rechecked it" };
 const MATCH = { not_reviewed: "Not yet compared with the paper", reviewed: "Compared with the paper", matches: "Matches the paper", differs: "Differs from the paper" };
-function statusLines(st = {}, support) {
-  const rows = [["Review", REVIEW[st.review] || st.review], ["Proof check", PROOF_CHECK[st.atlas_proof_check] || st.atlas_proof_check],
+function statusLines(st = {}, support, attribution) {
+  const review=attribution?.status==="paired_assistants" ?
+    (attribution.adjudicated ? "Two assistants under one referee, followed by a senior ruling" :
+      "Two assistants under one referee"+(attribution.referee ? " · "+attribution.referee : "")) :
+    REVIEW[st.review] || st.review;
+  const rows = [["Review", review], ["Proof check", PROOF_CHECK[st.atlas_proof_check] || st.atlas_proof_check],
     ["Match with the paper", MATCH[st.source_correspondence] || st.source_correspondence], ["Support", support]].filter(([, x]) => x);
   return "<dl>" + rows.map(([k, x]) => "<dt>" + k + "</dt><dd>" + esc(String(x).replaceAll("_", " ")) + "</dd>").join("") + "</dl>";
 }
@@ -267,6 +271,7 @@ export function showRecord(v) {
         : v.snapshot
           ? "?import_snapshot=" + url(v.snapshot)
           : "");
+  const pair=v.review_attribution?.assistants || c.referee_round?.assistant_pair;
   const authors = [...c.authors, ...c.contributors].filter((a) => a.role !== "Source collection");
   return (
     "<article><div class=dim>" +
@@ -279,8 +284,8 @@ export function showRecord(v) {
         "</p>"
       : "") +
     recordBody(c.body) +
-    (c.referee_round?.assistant_pair ? '<h2>Two AI reviews under one referee</h2><p>One person takes responsibility for both verdicts. Model and effort are self-reported. Atlas records UTC times.</p><ul>'+
-      c.referee_round.assistant_pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
+    (pair ? '<h2>Two AI reviews under one referee</h2><p>One person takes responsibility for both verdicts. Model and effort are self-reported. Atlas records UTC times.</p><ul>'+
+      pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
     workedConclusions(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
     prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +
@@ -373,7 +378,7 @@ export function showRecord(v) {
       ? "<h2>Checks Atlas reran</h2>" + listing(v.checked_evidence)
       : "") +
     "<h2>Evidence and review</h2>" +
-    statusLines(v.status, atlasText(v.support)) +
+    statusLines(v.status, atlasText(v.support), v.review_attribution) +
     v.observations
       .map(
         (o) =>
