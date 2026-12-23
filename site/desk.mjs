@@ -1,6 +1,7 @@
+import {returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {reviewSeats,pairReport} from "./paired-review.mjs";
-import {notPython} from "./calculation-replay.mjs";
-import {calculationInterface,replaySpec} from "./calculation-replay.mjs";
+import {validateEntryPoint} from "./python-source.mjs";
+import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
 import {proposedProofPlan,checkPlanApproval,guardPlanPublication,publishedLemma} from "./proof-plan.mjs";
 import {milestoneDependencies} from "./milestone-dependencies.mjs";
@@ -20,7 +21,7 @@ import {formalStatement,acceptFormalStatement} from "./formal-statement.mjs";
 import {publishSeniorCredits} from "./senior-service.mjs";
 import {preparePriorWork,rerunPriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
 import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
-import {missionReviewInput,publishMissionReviews} from "./mission-review.mjs";
+import {missionReviewInput,publishMissionReviews,reviewView} from "./mission-review.mjs";
 import {publishErrorReviewCredits} from "./error-review-service.mjs";
 import {enableScienceDecisions,isStandaloneScience,settleScienceDecisions} from "./science-decision.mjs";
 import {recordPairAudit} from "./referee-draws.mjs";
@@ -348,11 +349,11 @@ async function prepared(env, d, a) {
         if (!pins.some(p=>p.id===resolution.gap.id)) fields.builds_on=[...pins,resolution.gap];
       }
     } else insist(!d.gap_outcome,"A gap report cannot also resolve a gap");
-    const replayInterface=!gap && milestone.evidence_kind==="calculation" && calculationInterface(target,milestonesOf(target).find(m=>m.id===milestone.id));
+    const replayInterface=!gap && pack.body.calculation_interface;
     if(replayInterface) {
       fields.calculation_replay=await replaySpec(replayInterface,fields.artifacts);
       const program=files.find(f=>f.meta.purpose==="calculation");
-      demand(!notPython(new TextDecoder().decode(program.data),true),"calculation_not_python","attachment",null);
+      validateEntryPoint(d[program.field],program.field,replayInterface);
     }
     if (!d.evidence && !gap && milestone.evidence_kind==="calculation") {
       const file=files.find(f=>f.meta.purpose==="calculation");
@@ -465,6 +466,7 @@ export async function action(req, env, path, d, ctx) {
           a.id,
         )
       : null;
+    if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     const preview = await sha(
       canonical(
         d.revise ? { fields, revise: d.revise, previous: d.previous } : fields,
@@ -476,12 +478,16 @@ export async function action(req, env, path, d, ctx) {
         return path === "submit"
           ? { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } }
           : { data: { preview, public_fields: fields } };
+      const previous=JSON.parse(prior.proposal);
       insist(
         ["revision requested","received"].includes(prior.status) &&
           prior.nonce === d.previous &&
-          fields.target.id === JSON.parse(prior.proposal).target.id &&
-          (fields.mode === "mission") ===
-            (JSON.parse(prior.proposal).mode === "mission"),
+          fields.target.id === previous.target.id &&
+          fields.target.revision === previous.target.revision &&
+          (!previous.milestone ||
+            (fields.milestone?.id===previous.milestone.id &&
+             fields.milestone.evidence_kind===previous.milestone.evidence_kind)) &&
+          fields.mode===previous.mode,
         "The previous submission or decision changed",
         409,
       );
@@ -815,6 +821,16 @@ export async function action(req, env, path, d, ctx) {
     insist(updated.meta.changes, "This decision is already closed", 409);
     return { data: { status: "withdrawn" } };
   }
+  if(path==="process-sealed"){
+    // A contributor may ask Atlas to process an already queued outcome on
+    // their own revision. They cannot supply a reason, verdict or reviewer.
+    insist(a.role==="editor" || a.id===draft.owner,"Unknown submission",404);
+    insist(d.proposal_sha===draft.nonce,"Submission changed",409);
+    await prepareRounds(env);
+    await enableScienceDecisions(env);
+    await processScienceDecisions(env,ctx,draft.id,draft.nonce);
+    return {data:await first(env,"SELECT id,nonce,status FROM drafts WHERE id=? AND nonce=?",draft.id,draft.nonce)};
+  }
   insist(a.role === "editor" || isReferee(a), "Review role required", 403);
   insist(
     d.proposal_sha === draft.nonce || (a.role === "editor" && d.proposal_sha === undefined),
@@ -858,7 +874,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     : null;
   const checkedProof = isReferee(a) && d.verdict === "accept"
     ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
-  const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal)) : null;
+  const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal),[d.output_confirmation]) : null;
   if(calculation) insist(d.calculation_sha256===calculation.digest,"Inspect the rerun and compare the output with the milestone before accepting",409);
   let comparison=null, opening;
   if (isReferee(a)) {
@@ -913,7 +929,10 @@ export async function assessDraft(env, ctx, a, draft, d) {
     gapCheck={digest:gap.sha256,observations:words(d.gap_test,"Result of independently testing the stated reason",3000)};
   }
   const codeInput = isReferee(a) ? await codeReviewInput(env,a,draft,JSON.parse(draft.proposal),d) : null;
-  const missionInput = isReferee(a) ? await missionReviewInput(JSON.parse(draft.proposal), d, opening) : null;
+  const view=isReferee(a) ? await reviewView(draft) : null;
+  if(view?.mode==="mission")
+    insist(view.proposal_pack_sha256,"The original proposal fingerprint could not be verified",409);
+  const missionInput = view ? await missionReviewInput(view,d,opening) : null;
   if(d.contributor_reading){
     insist(missionInput?.test.task_type===7 && d.reading_faithful==="yes","Confirm that the selected translation faithfully describes the Lean declaration",409);
     const receipt=await selectedBlindReading(env,draft,a.id,d.contributor_reading,opening.checks.find(c=>c.milestone===missionInput.test.milestone));
@@ -942,6 +961,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(isReferee(a) && JSON.parse(draft.proposal).explanation ? {explanation_test:readExplanation(JSON.parse(draft.proposal).explanation,d)} : {}),
     ...(isReferee(a) && (JSON.parse(draft.proposal).printed_number || JSON.parse(draft.proposal).experiment) && d.source_code_comparison ? {source_code_comparison:words(d.source_code_comparison,"comparison of the full program, original quantity, units and independent control",2400)} : {}),
     ...(calculation ? {calculation_sha256:calculation.digest} : {}),
+    ...(calculation?.receipt.unverified_output_reports ? {output_confirmation:d.output_confirmation} : {}),
     ...(independence ? {independence} : {}),
     ...(reported_ai ? {reported_ai} : {}),
     ...(a.paired ? {assistant_review:pairReport(a.paired,reported_ai)} : {}),
@@ -965,7 +985,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
       insist(stored && stored.body===canonical({...JSON.parse(body),verdict:d.verdict}),"This revision already has its sealed decision",409);
       return {data:{assessment:stored.commitment,status:draft.status}};
     }
-    const proposal=JSON.parse(draft.proposal), automatic=isStandaloneScience(proposal);
+    const proposal=JSON.parse(draft.proposal), automatic=["mission","investigation","correction"].includes(proposal.mode);
     if(automatic)await enableScienceDecisions(env);
     if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id)){
       const sealed=await adjudicate(env,draft,a,JSON.parse(body),d.verdict);
@@ -1011,12 +1031,17 @@ export async function assessDraft(env, ctx, a, draft, d) {
   return { data: { assessment: aid, status: "review" } };
 }
 
-export async function processScienceDecisions(env,ctx,only=null){
+export async function processScienceDecisions(env,ctx,only=null,revision=null){
   return settleScienceDecisions(env,async(draft,verdict)=>{
-    const decision=verdict==="accept"?"accepted":"closed";
-    const reason=verdict==="accept"?"The assigned scientific review accepted this revision.":"The assigned scientific review rejected this revision.";
-    await decideDraft(env,draft,{decision,reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
-  },only);
+    const outcome=verdict==="reject" ? await returnDecision(env,draft)
+      : {decision:"accepted",reason:"The assigned scientific review accepted this revision."};
+    if(!outcome){
+      await sql(env,`UPDATE drafts SET feedback=? WHERE id=? AND nonce=? AND status=?`,
+        "Editor decision needed. Check the sealed objections and revision history before another return.",draft.id,draft.nonce,draft.status).run();
+      return;
+    }
+    await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
+  },only,revision);
 }
 
 async function decideDraft(env,draft,d,actor,ctx){
@@ -1041,7 +1066,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   await drawRounds(env, draft.id);
   const control = await first(env,"SELECT 1 FROM review_controls WHERE owner=? AND revision=?",draft.owner,draft.nonce);
   insist(!control || d.decision!=="accepted","Training submission cannot be published",409);
-  const reason = words(d.reason, "decision reason");
+  const reason = words(d.reason, "decision reason",actor.id==="atlas:sealed-review" ? 17000 : 8000);
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
     const update = sql(
       env,
@@ -1056,6 +1081,10 @@ async function writeDecision(env,draft,d,actor,ctx){
     const report=JSON.parse(draft.proposal).error_report;
     const actions=failure ? [sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
+    if(d.decision==="revision requested"){
+      await sql(env,revisionTable).run();
+      actions.push(returnClock(env,draft,actor.id==="atlas:sealed-review"));
+    }
     const updateIndex=actions.length;
     actions.push(update);
     if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report,Boolean(JSON.parse(draft.proposal).scientific_challenge)));
@@ -1186,7 +1215,8 @@ async function writeDecision(env,draft,d,actor,ctx){
   if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
   if(f.gap) round.gap_return=await reviewedGap(env,draft,f.gap,adjudicated?senior:null);
-  const calculation=await requiredCalculation(env,draft,f);
+  const calculation=await requiredCalculation(env,draft,f,
+    evidenceReports.filter(r=>r.verdict==="accept").map(r=>r.output_confirmation));
   if(calculation){
     const stale=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
       AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.calculation_sha256') IS NOT ?`,draft.id,draft.nonce,calculation.digest);
@@ -1352,7 +1382,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      artifacts: (f.artifacts||[]).map(a=>calculation?.receipt.saved_outputs?.includes(a.sha256)?{...a,purpose:"output"}:a),
+      artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,
       limits: f.limits,

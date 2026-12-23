@@ -11,12 +11,11 @@ export async function technicalReturn(env,draft,decision){
   const proposal=draft.proposal ? JSON.parse(draft.proposal) : {};
   for (const [table,kind] of [["milestone_proof_receipts","proof"],["milestone_calculation_receipts","calculation"],["mission_proof_openings","opening"]]){
     if (!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",table)) continue;
-    const row=await first(env,"SELECT body,digest"+(kind==="calculation"?",excerpts":"")+" FROM "+table+" WHERE draft=? AND revision=?",draft.id,draft.nonce);
+    const row=await first(env,"SELECT body,digest FROM "+table+" WHERE draft=? AND revision=?",draft.id,draft.nonce);
     if (!row || await sha(row.body)!==row.digest) continue;
     const body=JSON.parse(row.body);
-    const saved=kind==="calculation" && body.checks ? savedOutputs(body,JSON.parse(row.excerpts||"{}")) : [];
     const reason=kind==="calculation" && body.calculation_replay && body.calculation_replay.outcome!=="matches" ? "The assigned input replay failed: "+body.calculation_replay.outcome :
-      kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded" && !saved.includes(c.file)) || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
+      kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded" && !savedOutputs(body).includes(c.file)) || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.some(c=>c.status==="unsupported_statement" && c.reason==="challenge_not_elaborated" && c.build) ? "Lean could not compile the submitted fixed declaration" :
       kind==="opening" && proposal.target_disproof && body.some(c=>c.worked_conclusion?.status==="holds") ? "At the supplied input the original conclusion holds, so it does not disprove the target" :

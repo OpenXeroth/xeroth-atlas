@@ -1,3 +1,4 @@
+import { gapReasons } from "./gap-return.mjs";
 import { demand } from "./record.mjs";
 import { page } from "./views.mjs";
 
@@ -14,7 +15,14 @@ export function assistedInput(d){
   demand(d.milestone,"milestone_required","milestone",null);
   demand(d.evidence_kind,"evidence_kind_required","evidence_kind",null);
   demand(/^[a-f0-9]{64}$/.test(d.pack_sha256),"pack_sha256_invalid","pack_sha256",64);
-  for(const k of ["task_type","revise","gap_reason","gap_outcome"])demand(!d[k],"delegation_original_only",k,null);
+  for(const k of ["task_type","revise","gap_outcome"])demand(!d[k],"delegation_original_only",k,null);
+  if(d.gap_reason){
+    demand(Object.hasOwn(gapReasons,d.gap_reason),"gap_reason_invalid","gap_reason",null);
+    for(const key of Object.keys(gapReasons[d.gap_reason].fields)){
+      const field="gap_"+key;
+      demand(d[field]?.trim(),"gap_evidence_required",field,null);
+    }
+  }
   demand(!d.mode || d.mode==="investigation","delegation_original_only","mode",null);
   return d;
 }

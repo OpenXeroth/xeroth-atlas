@@ -1,3 +1,6 @@
+import {reviewView} from "./mission-review.mjs";
+import {legacyReports,outputNotice} from "./saved-output.mjs";
+import {companions} from "./evidence-context.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
@@ -21,7 +24,7 @@ export function missionReader(req, account, id) {
   return null;
 }
 
-export async function reviewPage(env, account, desk = false, after = "", limit = desk ? 24 : 50) {
+export async function reviewPage(env, account, desk = false, after = "", limit = desk ? 24 : 50, only = null) {
   const role = isReferee(account) ? "reviewer" : account?.role;
   const editor = role === "editor";
   const machine = role === "mission_reader";
@@ -59,9 +62,11 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
-      WHERE d.rowid>? AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
       AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
-           OR (length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64
+           OR ((length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64 OR
+               (json_extract(d.proposal,'$.mode')='mission' AND json_type(d.proposal,'$.proposal_pack_sha256') IS NULL
+                AND json_type(d.proposal,'$.mission_referee_pack') IS NULL))
                AND length(trim(json_extract(d.proposal,'$.opportunity.review_criteria')))>0
                AND json_array_length(d.proposal,'$.milestones')>0
                AND json_array_length(d.proposal,'$.opportunity.prior_work_search.sources')>0))
@@ -69,11 +74,13 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       AND (?=0 OR (json_type(d.proposal,'$.gap') IS NULL AND (json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.calculator')='object' OR json_type(d.proposal,'$.proof_port')='object' OR json_type(d.proposal,'$.milestone')='object' OR (json_type(d.proposal,'$.printed_number')='object' AND json_type(d.proposal,'$.code_review_version') IS NULL))
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)))
       ORDER BY d.rowid LIMIT ?`,
-      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, ...status,
+      +editor, +editor, +editor, +editor, account.id, +editor, account.id, account.id, account.id, +editor, account.id, cursor?.position || 0, only, only, ...status,
       +editor, account.id, +(role !== "reviewer"), +(role !== "reviewer"), account.id, account.id, +machine, limit + 1);
   const next = rows.length > limit ? rows[limit-1].id : null;
-  const results = rows.slice(0,limit).map(row => {
-    const proposal = JSON.parse(row.proposal);
+  const results = [];
+  for(const row of rows.slice(0,limit)){
+    const proposal = role==="reviewer" ? await reviewView(row) : JSON.parse(row.proposal);
+    if(role==="reviewer" && proposal.mode==="mission" && !proposal.proposal_pack_sha256)continue;
     if(row.calculator_trial)row.calculator_trial=JSON.parse(row.calculator_trial);else delete row.calculator_trial;
     if(row.proof_opening){const opening=JSON.parse(row.proof_opening);row.proof_opening_sha=opening.digest;row.proof_opening=opening.body;}
     else delete row.proof_opening;
@@ -108,12 +115,18 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     delete row.adjudication;
     delete row.revealed;
     delete row.assigned;
-    return {
+    results.push({
       ...row, proposal, round, assessment: !machine && row.assessment ? JSON.parse(row.assessment) : null,
       files: proposal.artifacts?.map(x => "/draft-files/" + row.id + "/" + x.sha256),
-    };
-  });
+    });
+  }
   if(!machine){
+    for(const row of results)if(row.proposal.milestone){
+      row.related_evidence=await companions(env,row.id,row.proposal);
+      const run=row.calculation_replay;
+      if(run)row.legacy_reports=await legacyReports(env,row,row.proposal,run.receipt,run.excerpts);
+      if(row.legacy_reports)row.legacy_reports.note=await outputNotice(row.legacy_reports,run.receipt,run.excerpts);
+    }
     for(const row of results)if(row.proposal.formal_statement)row.contributor_readings=await contributedReadings(env,row.id,row.nonce);
   }
   return {results,next};

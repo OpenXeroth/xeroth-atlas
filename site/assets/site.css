@@ -601,3 +601,32 @@ header a[href="/assistants"] { color: var(--link); font-weight: 700; }
 footer .footer-row p a { text-decoration: underline; text-underline-offset: .16em; }
 
 nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:44px; padding-inline:.6rem; }
+
+.desk h1 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); margin-bottom: .5rem; max-width: 60ch; }
+.desk h2 { font: 600 1.15rem/1.3 "DM Sans", system-ui, sans-serif; letter-spacing: 0; margin: 1.8rem 0 .5rem; }
+.desk h3 { font-size: .95rem; font-weight: 600; letter-spacing: 0; margin: .9rem 0 .2rem; }
+.desk { font-size: .94rem; line-height: 1.5; }
+.desk .line { max-width: 90ch; }
+.desk-nav { margin: 0 0 .8rem; font-size: .88rem; max-width: none; }
+.desk-summary { margin: .2rem 0; }
+.desk-count { color: var(--muted); font-weight: 400; }
+.desk-scroll { overflow-x: auto; }
+.desk-table { width: 100%; min-width: 760px; font-size: .86rem; line-height: 1.4; }
+.desk-table th, .desk-table td { padding: .4rem .7rem .4rem 0; vertical-align: top; text-align: left; overflow-wrap: normal; }
+.desk-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.desk-table td:first-child:not(.nowrap) { min-width: 15rem; }
+.desk-table details { margin: 0; }
+.desk-table .dim, .desk-facts .dim { font-size: .8rem; }
+.verdict { font-weight: 600; }
+.verdict.yes { color: var(--proved); }
+.verdict.no, .desk-bad { color: var(--error); }
+.desk-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .5rem 1.5rem; padding: .7rem 0; border-block: 1px solid var(--rule); margin: .8rem 0; }
+.desk-facts dt { margin: 0; font-size: .8rem; font-weight: 600; color: var(--muted); }
+.desk-test { background: var(--pale); padding: .1rem 1rem .9rem; border-radius: 4px; }
+.desk-test h2 { margin-top: .8rem; }
+.desk-filter { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; margin-bottom: .6rem; }
+.desk-filter label { margin: 0; }
+.desk-filter select, .desk-filter button { display: block; margin: .2rem 0 0; padding: .45rem .8rem; }
+.desk .nowrap { white-space: nowrap; }
+.desk-table td { padding-block: .35rem; }
+.desk-more { margin-top: 1.6rem; }

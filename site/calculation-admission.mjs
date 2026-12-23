@@ -1,4 +1,4 @@
-import {savedOutputs} from "./saved-output.mjs";
+import {legacyReports,savedOutputs} from "./saved-output.mjs";
 import {compareReplay} from "./calculation-replay.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {experimentObservation} from "./preregistered-experiment.mjs";
@@ -88,7 +88,7 @@ export async function calculationReplayResult(env,draft){
   return JSON.parse(row.body).calculation_replay;
 }
 
-export async function requiredCalculation(env,draft,proposal) {
+export async function requiredCalculation(env,draft,proposal,confirmations=[]) {
   // Drafts stored before replays became declarations were never replayed under the current rules.
   if(proposal.circle_replay)throw new Failure(409,"This submission was stored before the current input replay. Revise the submission so it is checked under the current replay.",{code:"replay_superseded",field:"calculation_replay",limit:null});
   if(!needsCalculation(proposal)) return null;
@@ -98,9 +98,13 @@ export async function requiredCalculation(env,draft,proposal) {
   const row=await first(env,"SELECT body,digest,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
   if(!row || await sha(row.body)!==row.digest)throw new Failure(409,"Atlas has not yet received its own rerun of this calculation for this revision, so an accept cannot be sealed. Wait and call next_review again later, or reject the work if it cannot be accepted without the rerun.",{code:"calculation_rerun_pending",field:"verdict",limit:null});
   const receipt=JSON.parse(row.body);
+  const saved=proposal.milestone && !proposal.experiment && !proposal.printed_number?savedOutputs(receipt):[];
   const excerpts=JSON.parse(row.excerpts||"{}");
-  const saved=proposal.milestone && !proposal.experiment && !proposal.printed_number?savedOutputs(receipt,excerpts):[];
-  const programs=receipt.checks.filter(c=>!saved.includes(c.file));
+  const reports=await legacyReports(env,draft,proposal,receipt,excerpts);
+  if(reports)insist(confirmations.length && confirmations.every(h=>h===reports.digest),
+    "Confirm the listed legacy output reports after inspecting them, or leave the review open.",409,
+    {code:"output_confirmation_required",field:"output_confirmation",limit:64});
+  const programs=receipt.checks.filter(c=>!saved.includes(c.file) && !reports?.files.includes(c.file));
   if(programs.some(c=>c.status==="succeeded" && excerpts[c.file]?.repeatability?.status==="run failed"))
     throw new Failure(409,"The first execution failed. Check both runs before accepting.",{code:"calculation_rerun_failed",field:"verdict",limit:null});
   const unrun=programs.find(c=>c.status==="did_not_run");
@@ -121,10 +125,11 @@ export async function requiredCalculation(env,draft,proposal) {
   if(proposal.calculation_replay && !(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256))
     throw mismatch("it did not reproduce the assigned inputs ("+(receipt.calculation_replay?.outcome||"no replay outcome")+")");
   if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value","printed_number_mismatch");
-  if(saved.length){
+  if(saved.length || reports){
     // Keep the original replay receipt intact. The public description cites
     // that receipt and separates the matching outputs from executed programs.
-    return {digest:row.digest,receipt:{...receipt,checks:programs,saved_outputs:saved,original_receipt_sha256:row.digest}};
+    return {digest:row.digest,receipt:{...receipt,checks:programs,...(saved.length?{saved_outputs:saved}:{}),
+      ...(reports?{unverified_output_reports:reports.files}:{}),original_receipt_sha256:row.digest}};
   }
   return {digest:row.digest,receipt};
 }
