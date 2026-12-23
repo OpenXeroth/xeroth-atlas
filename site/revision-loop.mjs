@@ -13,8 +13,8 @@ export const graceSeconds=7*86400;
 // it on file. An independent appointment or any sealed ruling still takes priority.
 export const pairedDispute=d=>`(
   (json_extract(${d}.proposal,'$.mode')='mission' OR
-   (json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone')='object'))
-  AND json_type(${d}.proposal,'$.error_report') IS NULL
+   (json_extract(${d}.proposal,'$.mode')='investigation' AND
+     (json_type(${d}.proposal,'$.milestone')='object' OR json_type(${d}.proposal,'$.error_report')='object')))
   AND json_type(${d}.proposal,'$.scientific_challenge') IS NULL
   AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=${d}.owner AND c.revision=${d}.nonce)
   AND EXISTS (SELECT 1 FROM referee_assignments a JOIN referee_companions b

@@ -2138,7 +2138,7 @@ test("upgrade returns a stalled split once and keeps the unused offer and both s
   db.exec("DROP TRIGGER legacy_cap");
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"review");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
-  db.exec("DROP TRIGGER paired_dispute_v2_referee_companions");
+  db.exec("DROP TRIGGER paired_dispute_v3_referee_companions");
   assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions WHERE draft=?").get(id).n,0);
   for(const status of ["accepted","closed"])
     assert.throws(()=>db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,id),/verdicts conflict/);
@@ -2340,6 +2340,51 @@ test("founding pair seals two substantive error checks on the original quoted st
   const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body);
   assert.equal(decision.content.referee_round.error_reviews.length,2);
   assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+});
+
+test("a split error report goes back to its author with both reasons and is checked afresh once corrected",async()=>{
+  const {env,db,configure,claude,codex,bea}=await pairedSession();
+  const {errorReportPack}=await import("./error-report.mjs");
+  const cookie=await signedIn(env,0,"b"),req=new Request(origin,{headers:{cookie}});
+  const {milestone,evidence_kind,...base}=work({record:missionId,revision:missionRevision,milestone:"m1"});
+  const form={...base,task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"body",error_research_field:"Mathematics",
+    error_quote:"sample claim",error_kind:"reasoned_argument",error_statement:"The base case implies the general case.",
+    error_argument:"The induction step is absent."};
+  const {data:preview}=await action(req,env,"preview",form,ctx);
+  const {data:{id}}=await action(req,env,"submit",{...form,preview:preview.preview,attest:"yes"},ctx);
+  await configure({phase:"on"});
+  const checks={error_check:"The induction has no step.",error_alternative:"The claim may be a conjecture.",error_prior:"No previous report."};
+  const seal=async(t,models,verdict,reason)=>{
+    const packet=(await t("next_review",{id,models,effort:"high"})).content[0].text;
+    const args={...formPin(packet),review_digest:/review_digest (\w+)/.exec(packet)[1],models,effort:"high",verdict,reason};
+    const wrong=await t("submit_review",{...args,fields:{...checks,error_outcome:verdict==="accept"?"refuted":"confirmed"}});
+    assert.deepEqual([wrong.structuredContent.code,wrong.structuredContent.field],["error_outcome_mismatch","error_outcome"]);
+    const sent=await t("submit_review",{...args,fields:{...checks,error_outcome:verdict==="accept"?"confirmed":"unresolved"}});
+    assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
+  };
+  const settle=async()=>(await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+  const row=()=>db.prepare("SELECT nonce,status,feedback FROM drafts WHERE id=?").get(id);
+  await seal(claude,"claude-opus-4-6","accept","The step is missing.");
+  await settle();
+  assert.doesNotMatch(JSON.stringify([row(),(await bea("get_submission",{submission_id:id})).structuredContent]),/The step is missing/,"one sealed side shows nothing");
+  await seal(codex,"GPT-5.4","reject","Item 5 needs a moment condition.");
+  await settle();
+  const first=row();
+  assert.equal(first.status,"revision requested",first.feedback);
+  for(const seen of [first.feedback,JSON.stringify((await bea("get_submission",{submission_id:id})).structuredContent)])
+    assert.ok(/Item 5 needs a moment condition/.test(seen) && /The step is missing/.test(seen));
+  assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='refuted_error_reports'").get().n &&
+    db.prepare("SELECT count(*) n FROM refuted_error_reports").get().n,0,"a split is not a refutation");
+  const correction={...form,revise:id,previous:first.nonce,finding:"Corrected finding with the moment condition."};
+  await assert.rejects(action(req,env,"preview",correction,ctx),/revision_response_required/);
+  const answered={...correction,revision_response:"Added the missing condition to item 5."};
+  const {data:next}=await action(req,env,"preview",answered,ctx);
+  await action(req,env,"submit",{...answered,preview:next.preview,attest:"yes"},ctx);
+  assert.equal(row().status,"received");
+  await seal(claude,"claude-opus-4-6","accept","The step is missing and item 5 now holds.");
+  await seal(codex,"GPT-5.4","accept","The added condition makes the moment finite.");
+  await settle();
+  assert.equal(row().status,"accepted",row().feedback);
 });
 
 test("an error report on an imported paper claim names its subject, shows its argument and reaches a referee",async()=>{

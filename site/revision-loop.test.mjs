@@ -98,7 +98,8 @@ test("an upgrade recovers only an outstanding paired dispute, once, without disc
       .run(id,id,JSON.stringify({verdict:"reject",reason:"Counterexample",credit:"private"}),id+"2");
   };
   for(const id of ["open","control","appointed","stale","withdrawn"])add(id);
-  add("challenge",{mode:"investigation",milestone:{},error_report:{}});
+  add("challenge",{mode:"investigation",milestone:{},error_report:{},scientific_challenge:{}});
+  add("report",{mode:"investigation",error_report:{}});
   db.exec(`INSERT INTO review_controls VALUES('owner','control');
     INSERT INTO senior_reviews VALUES('appointed','appointed','b',NULL,NULL);
     UPDATE drafts SET nonce='new' WHERE id='stale';
@@ -111,6 +112,6 @@ test("an upgrade recovers only an outstanding paired dispute, once, without disc
     assert.match(ret.reason,/Counterexample[\s\S]*Supports the result/);
     assert.doesNotMatch(ret.reason,/private|salt|packet/);
   });
-  assert.deepEqual(outcomes,[["open","split","revision requested"]]);
+  assert.deepEqual(outcomes,[["open","split","revision requested"],["report","split","revision requested"]]);
   db.close();
 });
