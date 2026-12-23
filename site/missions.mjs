@@ -526,8 +526,9 @@ export async function publicSources(env, q) {
 export async function sourceNotices(env,mission,requireAvailable=false){
   // Proposals and published questions store the same instructions at different depths.
   // Only inspect scientific fields, never private credit or review metadata.
+  const milestones=mission.milestones ?? mission.mission?.milestones ?? [];
   const text=JSON.stringify([mission.title,mission.body,mission.opportunity,
-    mission.milestones ?? mission.mission?.milestones,mission.source,mission.locator,mission.sources,
+    milestones,mission.source,mission.locator,mission.sources,
     mission.method,mission.limits,mission.milestone?.pack?.body.sources,mission.claim_check?.statement]);
   const pattern=/https:\/\/atlas\.xeroth\.ai\/records\/(urn(?::|%3A)xeroth-atlas(?::|%3A)source(?::|%3A)[a-f0-9-]{36})\/revisions\/([a-f0-9]{64})\b/gi;
   const pins=new Map();
@@ -545,7 +546,7 @@ export async function sourceNotices(env,mission,requireAvailable=false){
   };
   if(!mission.new_source)add(mission.target);
   for(const p of [...(mission.related||[]),...(mission.builds_on||[]),
-      ...(mission.milestones||[]).flatMap(m=>m.links||[])])add(p,true);
+      ...milestones.flatMap(m=>m.links||[])])add(p,true);
   for(const p of mission.relations||[])add(p);
   const notices=[];
   const papers=new Set([...text.matchAll(/(?:arxiv:|arxiv\.org\/(?:abs|pdf|src)\/)(\d{4}\.\d{4,5}(?:v\d+)?)\b/gi)].map(m=>m[1]));
