@@ -1,4 +1,4 @@
-import {foundership,foundingRuling} from "./founding-review.mjs";
+import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {reviewSeats,pairReport} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -503,10 +503,11 @@ export async function action(req, env, path, d, ctx) {
     const id = crypto.randomUUID();
     await stage(env, a.id, files);
     const refusalTable=fields.scientific_challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
-    const errorGuard=fields.error_report ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
-    const searchGuard=fields.prior_work ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
+    const founding=(fields.error_report || fields.prior_work) && await founderActive(env,a.id);
+    const errorGuard=fields.error_report && !founding ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
+    const searchGuard=fields.prior_work && !founding ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
     const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
-    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(fields.error_report ? [a.id] : []),...(fields.prior_work ? [a.id] : [])];
+    const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(errorGuard ? [a.id] : []),...(searchGuard ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if(report || a.agentKey)registration.push(...stamp(env,"drafts",prior?.id||id,preview));
     if (prior) {

@@ -102,7 +102,7 @@ test("approval with a passkey needs a recent sign-in and defaults to drafts",asy
   assert.ok(shown.html.includes(licenceConsent) && shown.html.includes("127.0.0.1") && shown.html.includes("Alice Researcher"));
   assert.doesNotMatch(shown.html,/<input[^>]+(?:checked|required|name="submit")/);
   assert.match(shown.html,/name="submit_licensed"[^<]*CC BY 4.0/);
-  assert.match(shown.html,/submit mission milestone evidence/);
+  assert.match(shown.html,/submit research contributions of every kind/);
   assert.match(shown.html,/submit assigned reviews/);
   assert.match(shown.html,/without asking you again/);
   assert.match(shown.page.headers.get("content-security-policy"),/script-src 'self'/);
@@ -2485,4 +2485,43 @@ test("during the founding phase the owner's review assistant takes each field fr
   const html=await (await qualification(new Request(origin+"/review-desk/qualification?field=Statistics"),env,{id:"b",role:"contributor"})).text();
   assert.match(html,/Passed with 9\/10/);
   assert.match(html,/Your assistant answered and submitted this assessment/);
+});
+
+test("an assistant proposes a mission and reports an error through the website's own forms",async()=>{
+  const {env,token,tool:direct}=await researcherSession();
+  assert.ok((await direct("contribute",{kind:"error_report"})).isError,"a connection without the website cannot offer its forms");
+  const rpc=async(method,params={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+token},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}),env,ctx)).json()).result;
+  const tool=(name,args)=>rpc("tools/call",{name,arguments:args});
+  assert.ok((await rpc("tools/list")).tools.some(t=>t.name==="contribute"));
+  const who={author_models:"claude-opus-5-6",effort:"high"},pin={record:missionId,revision:missionRevision};
+
+  const form=(await tool("contribute",{kind:"error_report",...pin})).structuredContent;
+  assert.ok(form.fields,JSON.stringify(form));
+  const names=form.fields.map(f=>f.name);
+  for(const n of ["title","finding","error_quote","error_statement","error_argument","error_kind"])assert.ok(names.includes(n),n);
+  for(const n of ["error_pack","contact","author_models","claim_units","search_scope","milestone"])assert.ok(!names.includes(n),n+" is not asked for");
+  assert.deepEqual(form.fields.find(f=>f.name==="error_kind").options,["reasoned_argument","numerical_recheck"]);
+  const {milestone,evidence_kind,target,revision,author_models,effort,...base}=work({...pin,milestone:"m1"});
+  const report={...base,error_field:"body",error_quote:"sample claim",error_kind:"reasoned_argument",
+    error_statement:"The base case implies the general case.",error_argument:"The induction step is absent."};
+  const refused=(await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,error_quote:"words that are not there"}}));
+  assert.ok(refused.isError);
+  assert.match(refused.structuredContent.message,/quotation must identify one passage/,"the reason reaches the assistant");
+  assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,reviewer:"x"}})).structuredContent.code,"field_unknown");
+  assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,target:"new"}})).structuredContent.code,"field_unknown","the pinned record cannot be replaced");
+  const sent=await tool("contribute",{kind:"error_report",...pin,...who,fields:report});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.deepEqual((await tool("contribute",{kind:"error_report",...pin,...who,fields:report})).structuredContent,sent.structuredContent,"the same report returns the same receipt");
+  const stored=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(sent.structuredContent.submission_id).proposal);
+  assert.equal(stored.error_report.quote,"sample claim");
+  assert.deepEqual(stored.reported_ai.map(x=>x.model),["claude-opus-5-6"]);
+
+  const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
+  assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
+  const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
+  const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
+  assert.ok(!proposed.isError,JSON.stringify(proposed));
+  assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(proposed.structuredContent.submission_id).proposal).mode,"mission");
+  assert.equal((await tool("contribute",{kind:"correction",...pin})).structuredContent.code,"kind_unavailable_for_record");
 });

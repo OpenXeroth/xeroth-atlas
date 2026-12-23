@@ -16,6 +16,7 @@ import {problemHelp,softwareProblem} from "./software-problems.mjs";
 import {pauseSide,lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
+import {contributionTool} from "./contribution-tool.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { sourceLine } from "./atlas-copy.mjs";
@@ -81,7 +82,7 @@ function refusal(e){
   // A refusal always has a fixed code, the field and the limit. Failures without their own use the status.
   const message=e.explanation || reviewHelp[e.code];
   const value=e.code ? {code:e.code,field:e.field,limit:e.limit,...(message?{message}:{})} :
-    {code:({401:"sign_in_required",403:"not_permitted",404:"not_found",409:"conflict",413:"too_large"})[e.status]||"refused",field:null,limit:null};
+    {code:({401:"sign_in_required",403:"not_permitted",404:"not_found",409:"conflict",413:"too_large"})[e.status]||"refused",field:null,limit:null,message:e.message};
   return {isError:true,content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
 }
 const guarded=run=>async(...args)=>{try{return await run(...args);}catch(e){return refusal(e);}};
@@ -248,7 +249,7 @@ async function receipt(env,via,d,checked,path="submit"){
   // The receipt holds only what a repeat of the same submission cannot change. Status is read with get_submission.
   const {id,status,...rest}=data;
   return {submission_id:id,receipt_fingerprint:checked.data.preview,receipt_url:new URL("/contributions/"+encodeURIComponent(id),via.origin).href,...rest,
-    next:path==="mission-submit"?"Call get_submission to follow fresh review.":"Call get_submission with submission_id to read the Gemini check and the referees' outcome."};
+    next:path==="mission-submit"?"Call get_submission to follow the review.":"Call get_submission with submission_id to read the Gemini check and the referees' outcome."};
 }
 
 // Atlas's own rerun of an attached calculation: the same record the referee pack shows, with its status and any reason it did not run.
@@ -716,6 +717,7 @@ export function researcherTools(server,env,researcher,via){
       title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
+  if(via.contribute)contributionTool(server,env,via,{guarded,text,model,effort,receipt:(d,checked,path)=>receipt(env,via,d,checked,path)});
   server.registerTool("get_submission",{description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{submission_id:z.string().optional(),id:z.string().optional()},annotations:readOnly},
     guarded(async args=>text(await getSubmission(env,researcher,submissionId(args)))));
   server.registerTool("my_work",{description:"List every submission you have made, with its status.",inputSchema:{after:z.string().optional()},annotations:readOnly},
