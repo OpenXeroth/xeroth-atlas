@@ -359,6 +359,30 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
         expected=409,
     )
     act("withdraw", {"draft": own_draft["id"]}, key=editor)
+    # Exercise the same HTTP form, two assessments and public read as a volunteer.
+    path = "/api/v1/claim-checks?" + urlencode(dict(record=mission_id, revision=m["revision"]))
+    claim = request(path)["claims"][0]
+    assert "Exact recovery" in claim["statement"] and not claim["checks"]
+    assert b"Check claim 1" in request(claim["submit_url"], key=proposer, raw=True)
+    check = dict(target=mission_id, revision=m["revision"], mode="investigation",
+                 title="Checking constant gain", task_type="claim_check", claim_number="1",
+                 claim_outcome="qualifies", finding="Exact recovery requires nonzero maximum and positive gain.",
+                 method="Cancel the positive common factor in numerator and denominator.",
+                 limits="Only constant gain.", next="Compare unequal gains.",
+                 evidence="https://arxiv.org/abs/1904.10695v1", locator="Equation (2)",
+                 assistance="Local integration exercise.")
+    check_preview = act("preview", check, key=proposer)
+    submission = act("submit", dict(check, preview=check_preview["preview"], attest="yes"), key=proposer)
+    for referee in assigned_pair(request, referees, submission["id"]):
+        act("assess", dict(draft=submission["id"], proposal_sha=check_preview["preview"],
+            verdict="accept", checked_claim="1", inspected="Constant gain statement",
+            reason="The denominator is positive precisely under the supplied assumptions."), key=referee)
+    for _ in range(60):
+        results = request(path)["claims"][0]["checks"]
+        if results:
+            break
+        time.sleep(0.25)
+    assert results and results[0]["outcome"] == "qualifies", results
     act("leave-mission", {"record": mission_id}, key=proposer)
     assert request("/api/v1/missions/" + quote(mission_id, safe=""))["crew"] == []
     assert request("/questions", raw=True)  # redirects to /missions

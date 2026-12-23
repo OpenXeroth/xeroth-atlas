@@ -1,3 +1,5 @@
+import {sourceNotices} from "./missions.mjs";
+import {checkClaim} from "./claim-check.mjs";
 import {foundership,foundingRuling} from "./founding-review.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {reviewSeats,pairReport} from "./paired-review.mjs";
@@ -232,7 +234,7 @@ export async function readMissionProposalPack(env, {record,revision,source,locat
 }
 
 async function submissionTarget(env, f) {
-  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.replication || f.calculator || f.proof_port || f.author_response || f.metadata_correction || f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
+  if (!f.new_source) return resolveTarget(env, f.target.id, f.target.revision, Boolean(f.claim_check || f.replication || f.calculator || f.proof_port || f.author_response || f.metadata_correction || f.target_disproof || f.formal_statement || f.prior_work || f.measurement || f.explanation || f.error_report || f.scientific_correction));
   const r = await citedSource(f.source, f.locator);
   insist(
     r.id === f.target.id && r.revision === f.target.revision,
@@ -259,7 +261,7 @@ async function prepared(env, d, a) {
   const newSource = d.target === "new";
   const target = newSource
     ? await citedSource(evidence, locator)
-    : (await resolveTarget(env, d.target, d.revision, ["5","11","13","16","18","20","21","23","30","32","33","35","40"].includes(d.task_type))).record;
+    : (await resolveTarget(env, d.target, d.revision, ["5","11","13","16","18","20","21","23","30","32","33","35","40","claim_check"].includes(d.task_type))).record;
   const files = await attachments(d);
   const passage=await passageEvidence(d.source_passage,evidence);
   if(passage){insist(files.length<6,"An attached passage uses one of six evidence files");files.push(passage);}
@@ -288,7 +290,11 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","32","33","35","40"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","32","33","35","40","claim_check"].includes(d.task_type),"Unknown paper task",422);
+  if(d.task_type==="claim_check"){
+    fields.claim_check=checkClaim(target,d);
+    fields.field ||= words(d.claim_field,"research field",120);
+  }
   if(d.task_type==="32")fields.replication=await prepareReplication(env,d,fields,target,a);
   if(d.task_type==="40")fields.calculator=await prepareCalculator(d,fields);
   if(d.task_type==="13")fields.proof_port=await preparePort(env,d,fields,target);
@@ -491,12 +497,14 @@ export async function action(req, env, path, d, ctx) {
           (!previous.milestone ||
             (fields.milestone?.id===previous.milestone.id &&
              fields.milestone.evidence_kind===previous.milestone.evidence_kind)) &&
+          previous.claim_check?.number===fields.claim_check?.number &&
           fields.mode===previous.mode,
         "The previous submission or decision changed",
         409,
       );
     }
-    if (path === "preview") return { data: { preview, public_fields: fields } };
+    const notices=await sourceNotices(env,fields,true);
+    if (path === "preview") return { data: { preview, public_fields: fields,source_notices:notices } };
     demand(d.preview === preview, "preview_changed", "preview", null);
     demand(d.attest==="yes", "attest_required", "attest", null);
     if (fields.gap_resolution?.outcome==="refuted") await retainParties(env,fields.gap_resolution.gap);
@@ -917,6 +925,8 @@ export async function assessDraft(env, ctx, a, draft, d) {
     readingTest={sha256:reading.sha256,observations:words(d.reading_test,"evidence from the figure or definition search",3000),
       prior_search:words(d.reading_prior_search,"earlier reading gaps checked",2000)};
   }
+  const check=JSON.parse(draft.proposal).claim_check;
+  if(check && isReferee(a))insist(d.checked_claim===String(check.number),"Check the exact claim before sealing",409);
   const claim=JSON.parse(draft.proposal).source_claim;
   let claimTest;
   if (claim && isReferee(a)) {
@@ -1411,6 +1421,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.scientific_challenge ? {scientific_challenge:f.scientific_challenge} : {}),
       ...(f.error_report ? {error_report:f.error_report} : {}),
       ...(f.prior_work ? {prior_work:f.prior_work} : {}),
+      ...(f.claim_check ? {claim_check:f.claim_check} : {}),
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),

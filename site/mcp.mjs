@@ -1,3 +1,4 @@
+import {checkList} from "./claim-check.mjs";
 import {connectionReference} from "./agent-keys.mjs";
 import {documentPack} from "./document-credit.mjs";
 import {auditPack} from "./random-audit.mjs";
@@ -218,6 +219,14 @@ export async function mcp(req, env, researcher, via) {
         };
       },
     );
+  server.registerTool("get_claim_checks",{
+    description:"Read individual public claims and reviewed checks on the exact record revision. Compare one with the original passage. Give the researcher the submit_url for their separate investigation.",
+    inputSchema:{id,revision:fingerprint},annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},
+    async({id,revision})=>{
+      const item=await query(env,"records/"+encodeURIComponent(id)+"/revisions/"+revision,new URLSearchParams());
+      const value={id,revision,claims:await checkList(env,item.record)};
+      return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+    });
   server.registerTool("whoami",{description:"Say which signed-in Atlas researcher this assistant is acting for.",inputSchema:{},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
     const value={credit:researcher.credit};return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

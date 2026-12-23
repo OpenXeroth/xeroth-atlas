@@ -19,6 +19,19 @@ from atlas.records import (
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_claim_check_uses_the_quoted_revision_and_position(self):
+        from atlas.claim_check import verify_claim_check
+        target = {"id": "mission", "revision": "old"}
+        original = {**target, "kind":"question", "content":{"opportunity":{"known_results":["One","Two"]}}}
+        check = {"target":target, "number":2, "statement":"Two", "outcome":"supports"}
+        item = {"kind":"investigation", "content":{"claim_check":check,
+                "relations":[{**target, "type":"explores"}]}}
+        verify_claim_check(self.db, item, [original])
+        for key, value in (("number", 1), ("statement", "Other"), ("target",{**target,"revision":"new"})):
+            item["content"]["claim_check"] = {**check, key:value}
+            with self.assertRaises(ValueError):
+                verify_claim_check(self.db, item, [original])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
