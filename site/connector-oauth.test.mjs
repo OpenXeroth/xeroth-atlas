@@ -21,7 +21,12 @@ function database(){
   const db=new DatabaseSync(":memory:");
   for(const name of ["public","desk"])db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
   db.exec("INSERT INTO desk_accounts VALUES('a','Alice Researcher','contributor','k',0)");
-  return {db,DB:{prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),all:()=>({results:db.prepare(query).all(...args)}),run:()=>({meta:db.prepare(query).run(...args)}),inBatch:()=>/^\s*(select|with)\b/i.test(query)&&!/\binsert\b/i.test(query)?{results:db.prepare(query).all(...args)}:{meta:db.prepare(query).run(...args)}};}};},batch(stmts){return stmts.map(s=>{return s.inBatch?s.inBatch():s.run();});}}};
+  // Durable Object SQLite refuses LIKE and GLOB patterns over 50 bytes. Node's SQLite does not.
+  const platformLimit=(query,args)=>{
+    if(/\b(LIKE|GLOB)\s+\?/i.test(query) && args.some(v=>typeof v==="string" && /[%*]/.test(v) && Buffer.byteLength(v)>50))
+      throw new Error("LIKE or GLOB pattern too complex: SQLITE_ERROR");
+  };
+  return {db,DB:{prepare(query){return {bind(...args){platformLimit(query,args);return {first:()=>db.prepare(query).get(...args),all:()=>({results:db.prepare(query).all(...args)}),run:()=>({meta:db.prepare(query).run(...args)}),inBatch:()=>/^\s*(select|with)\b/i.test(query)&&!/\binsert\b/i.test(query)?{results:db.prepare(query).all(...args)}:{meta:db.prepare(query).run(...args)}};}};},batch(stmts){return stmts.map(s=>{return s.inBatch?s.inBatch():s.run();});}}};
 }
 function keyValue(){
   const rows=new Map();
