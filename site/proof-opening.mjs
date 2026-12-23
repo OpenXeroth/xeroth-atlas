@@ -1,3 +1,4 @@
+import {companions} from "./paired-review.mjs";
 import {anonymousDeclaration} from "./anonymous-declaration.mjs";
 import catalogueSources from "./.generated/lean-challenges.json" with {type:"json"};
 import {assignmentsTable} from "./referee-round.mjs";
@@ -26,6 +27,7 @@ const needsConclusion = `EXISTS (SELECT 1 FROM json_each(o.body) c
         AND json_type(m.value,'$.formal_challenge.worked_values')='array')))`;
 const noAssessment = `NOT EXISTS (SELECT 1 FROM referee_assignments a WHERE a.draft=d.id
   AND a.revision=d.nonce AND a.commitment IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce AND c.commitment IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM assessments a WHERE a.draft=d.id AND a.proposal_sha=d.nonce)`;
 
 async function targets(proposal) {
@@ -42,7 +44,7 @@ async function targets(proposal) {
 export async function proofOpeningQueue(env, after=0) {
   insist(Number.isSafeInteger(after) && after>=0,"Invalid preflight cursor",400);
   await sql(env,table).run();
-  await sql(env,assignmentsTable).run();
+  await sql(env,assignmentsTable).run(); await sql(env,companions).run();
   const rows=await all(env,`SELECT d.rowid AS cursor,d.id,d.nonce,d.proposal FROM drafts d
     LEFT JOIN mission_proof_openings o ON o.draft=d.id AND o.revision=d.nonce
     WHERE d.rowid>? AND d.status IN ('received','review','screening')
@@ -142,7 +144,7 @@ export async function receiveOpening(env,data) {
   await sql(env,`INSERT INTO mission_proof_openings SELECT id,nonce,?,? FROM drafts
     WHERE id=? AND nonce=? AND status IN ('received','review','screening') ON CONFLICT DO NOTHING`,body,digest,data.draft,data.revision).run();
   if (previous && previous.body!==body) {
-    await sql(env,assignmentsTable).run();
+    await sql(env,assignmentsTable).run(); await sql(env,companions).run();
     await sql(env,`UPDATE mission_proof_openings AS o SET body=?,digest=?
       WHERE draft=? AND revision=? AND body=?
       AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=o.draft AND d.nonce=o.revision

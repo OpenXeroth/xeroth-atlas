@@ -1,3 +1,5 @@
+import {reviewMode} from "./contribution-certificates.mjs";
+import {founder,offerRulings,activeFounder,foundingRuling} from "./founding-review.mjs";
 import {reviewView} from "./mission-review.mjs";
 import {legacyReports,outputNotice} from "./saved-output.mjs";
 import {companions} from "./evidence-context.mjs";
@@ -36,6 +38,16 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   const status = desk ? [...open, "revision requested"] : open;
   if (role === "reviewer") await drawRounds(env);
   else await prepareRounds(env);
+  if(role==="reviewer" && desk)await offerRulings(env,account);
+  const phase=role==="reviewer" && desk && !account.agentKey && reviewMode(env)==="human" && !!await first(env,`SELECT 1 WHERE ?=${founder}`,account.id);
+  // The connector needs the same form pins as the desk. Restrict this path to
+  // one open, selected seat. A paired connection never becomes the adjudicator.
+  const ownForm=role==="reviewer" && desk && only && account.agentKey && reviewMode(env)==="human" &&
+    await first(env,`SELECT 1 FROM drafts d JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce AND r.reviewer=d.owner
+      JOIN referee_teams t ON t.reviewer=d.owner LEFT JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
+      WHERE d.id=? AND d.owner=? AND ${activeFounder("d.owner")} AND
+      ((?=t.claude AND r.commitment IS NULL) OR (?=t.codex AND c.commitment IS NULL))
+      AND NOT EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)`,only,account.id,account.agentKey,account.agentKey);
   const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
   const proofReceipt=proofs ? "(SELECT json_object('digest',digest,'body',json(body)) FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");
@@ -53,6 +65,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         FROM ${reviewSeats} WHERE draft=d.id AND revision=d.nonce
         HAVING COUNT(commitment)=2) AS revealed,
       (SELECT reviewer=? FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS senior,
+      (SELECT standing='${foundingRuling}' FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS founding_ruling,
       (SELECT json_extract(body,'$.verdict') FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS adjudication,
       (SELECT count(*) FROM referee_assignments WHERE draft=d.id AND revision=d.nonce) AS assigned,
       EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce AND c.reviewer=?) AS paired,
@@ -62,7 +75,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
-      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>? OR (${ownForm?activeFounder("d.owner"):phase?activeFounder("d.owner")+" AND EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce AND s.reviewer=d.owner)":"0"}))
       AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
            OR ((length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64 OR
                (json_extract(d.proposal,'$.mode')='mission' AND json_type(d.proposal,'$.proposal_pack_sha256') IS NULL
@@ -102,7 +115,8 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     const revealed = row.revealed ? JSON.parse(row.revealed) : [];
     const round = !machine && row.assigned ? {
       outcome: row.adjudication || (revealed.length === 0 ? "awaiting verdicts" :
-        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict : "senior review required"),
+        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict :
+        row.status==="revision requested" ? "Split. Revision requested" : "senior review required"),
       reports: revealed.map(r => editor ? r : {verdict:r.verdict,commitment:r.commitment,...(row.senior ? {body:r.body} : {})}),
     } : null;
     if (row.paired && round && !revealed.length) {
@@ -110,6 +124,13 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       round.outcome="Waiting for both assistant reviews";
     }
     if(!row.paired)delete row.paired;
+    if(row.founding_ruling && row.senior){
+      if(!phase || row.adjudication)continue;
+      row.assessment=null;
+      delete row.paired;
+      round.founding_ruling=true;
+    }
+    delete row.founding_ruling;
     if (!machine && row.senior) round.senior_assignment = true;
     delete row.senior;
     delete row.adjudication;

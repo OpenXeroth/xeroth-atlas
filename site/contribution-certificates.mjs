@@ -1,3 +1,4 @@
+import {activeFounder,foundingRuling} from "./founding-review.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import { all, first, insist, sha, sql, words } from "./record.mjs";
 import {applicationSchema,reviewEligibility,waiverMethod} from "./referee-eligibility.mjs";
@@ -62,25 +63,37 @@ export async function contributionAward(env,draft,record,round) {
   const identity=mode==="human" ? `(SELECT account,mode,verified_at FROM referee_identity WHERE verified_at IS NOT NULL
     UNION ALL SELECT e.account,e.mode,p.decided FROM ${reviewEligibility(mode)} e JOIN referee_applications p
     ON p.applicant=e.account AND p.method='${waiverMethod}' WHERE e.waived=1)` : "referee_identity";
+  const founding=round.founding_review;
+  if(founding && (!paired || mode!=="human"))return none;
   const eligible = `FROM drafts d WHERE d.id=? AND d.nonce=?
     AND (SELECT COUNT(*) FROM ${paired?reviewSeats:"referee_assignments"} r
       JOIN reviewer_fields f ON f.reviewer=r.reviewer AND f.field=? AND f.mode=?
       JOIN desk_accounts a ON a.id=r.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
       JOIN ${identity} i ON i.account=r.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
-      WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND a.id<>d.owner ${independentOfGap}
+      WHERE r.draft=d.id AND r.revision=d.nonce AND r.commitment IS NOT NULL AND ${founding?.author_pair?"a.id=d.owner":"a.id<>d.owner"} ${independentOfGap}
+        ${founding?"AND ("+activeFounder("a.id")+")":""}
         AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
         AND (json_extract(r.body,'$.basis')='independent_person' OR (
-          json_extract(r.body,'$.basis')='second_model' AND json_extract(r.body,'$.independence.basis')='second_model'
+          json_extract(r.body,'$.basis')='${founding?.author_pair?"self":"second_model"}' AND json_extract(r.body,'$.independence.basis')='second_model'
           AND ${paired?"json_extract(r.body,'$.assistant_review.assistant')=CASE r.seat WHEN 0 THEN 'Claude' ELSE 'Codex' END":"json_type(r.body,'$.independence.author_models')='array'"}
           AND json_array_length(r.body,'$.independence.reviewer_models')>0)))=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?
         JOIN desk_accounts a ON a.id=s.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
-        JOIN referee_identity i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
+        JOIN ${founding?.owner_ruling?identity:"referee_identity"} i ON i.account=s.reviewer AND i.mode=f.mode AND i.verified_at IS NOT NULL
+        ${founding?.owner_ruling?`AND s.standing='${foundingRuling}' AND (${activeFounder("a.id")})`:""}
         WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL ${independentOfGap}
           AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`;
   const args=[draft.id,draft.nonce,broadField(field),mode,broadField(field),mode];
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
+  if(founding){
+    await sql(env,`CREATE TABLE IF NOT EXISTS founding_publications(
+      draft TEXT PRIMARY KEY REFERENCES drafts(id), publication TEXT NOT NULL REFERENCES publications(id),
+      researcher TEXT NOT NULL REFERENCES desk_accounts(id))`).run();
+    return {qualified:true,contribution:null,write:publication=>[
+      sql(env,`INSERT INTO founding_publications VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?))`,
+        draft.id,publication,...args,publication)]};
+  }
   // A change of standing between the preflight and the transaction makes the
   // required account NULL and rolls back both the publication and entitlement.
   if (round.gap_return?.certificate==="none_for_proving") {

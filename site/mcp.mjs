@@ -37,26 +37,38 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
+import {auditPermission} from "./paired-review.mjs";
 import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
+// Collect names at registration so discovery follows this connection's actual grants.
+class AtlasServer extends McpServer {
+  toolNames = [];
+  registerTool(name, ...args) {
+    const tool = super.registerTool(name, ...args);
+    this.toolNames.push(name);
+    return tool;
+  }
+}
 export async function mcp(req, env, researcher, via) {
   if (req.method !== "POST")
     return new Response(null, { status: 405, headers: { allow: "POST" } });
   const origin = new URL(req.url).origin;
   const endpoint = origin + "/mcp";
   const title = "Xeroth Atlas";
-  const server = new McpServer({
+  if(via.review && await auditPermission(env,researcher))via={...via,audit:true};
+  const server = new AtlasServer({
     name: "xeroth-atlas", title, version: "1.1.0", websiteUrl: origin,
     description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
     icons: [{src: origin + "/xeroth-green.png", mimeType: "image/png"}],
   }, { instructions: serverInstructions(via) });
   server.registerTool("atlas_connection", {
     title: "Check the Xeroth Atlas connection",
-    description: "Identify this scientific research service, its MCP address, your public Atlas name and the permissions you approved. Makes no changes.",
+    description: "Identify this scientific research service, its MCP address, your public Atlas name, permissions, release commit and current tools. Reconnect if your tool list differs. Makes no changes.",
     inputSchema: {}, annotations: {readOnlyHint:true, idempotentHint:true, destructiveHint:false, openWorldHint:false},
   }, async () => {
     const value = {service:title, endpoint, public_name:researcher.credit,
       connection_reference:connectionReference(researcher.agentKey),
-      permissions:{submission:via.submit === true, review:via.review === true}};
+      software_commit:env.SOFTWARE_COMMIT || null, tools:server.toolNames,
+      permissions:{submission:via.submit === true, review:via.review === true,...(via.audit?{public_audits:true}:{})}};
     return {content:[{type:"text", text:JSON.stringify(value)}], structuredContent:value};
   });
   const id = z.string().min(1).max(128),
@@ -269,8 +281,8 @@ export async function mcp(req, env, researcher, via) {
   server.registerTool("get_merged_document_pack",{description:"Read the requirements for contributor credit on merged Atlas documentation.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await documentPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
-  server.registerTool("get_random_audit_pack",{description:"Read how an independent referee audits a randomly selected accepted contribution.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await auditPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  server.registerTool("get_random_audit_pack",{description:"Read how a referee audits a randomly selected accepted contribution.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await auditPack(env);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_accepted_challenge_pack",{description:"Read the requirements for challenging a previously accepted result.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await challengePack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

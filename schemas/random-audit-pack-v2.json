@@ -1,0 +1,10 @@
+{
+  "version":"atlas.random-audit/2",
+  "task_type":34,
+  "title":"Audit an archived scientific result",
+  "requirements":[
+    "Atlas randomly assigns an accepted result in your field. Read the exact revision and its decision. Repeat draws return the same assignment until you report.",
+    "Describe the evidence inspected, method, finding, limits and assistance used. If you contributed to the result or its decision, only the active founding exception permits a publicly labelled self-audit.",
+    "Reports are public under CC BY 4.0. An audit neither changes the earlier verdict nor earns a certificate."
+  ]
+}

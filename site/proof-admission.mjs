@@ -9,6 +9,9 @@ export async function challengeOf(mission,proposal){
   const milestone=mission.content.mission?.milestones?.find(m=>m.id===proposal.milestone?.id);
   if(!milestone)return null;
   if(milestone.formal_challenge)return comparatorFor(milestone.formal_challenge);
+  return legacyChallenge(milestone);
+}
+export function legacyChallenge(milestone){
   const pins=distinct([...String(milestone.task+"\n"+milestone.done_when).matchAll(/https:\/\/atlas\.xeroth\.ai\/checks\/lean\/challenges\/([a-f0-9]{64})(?![\w/])/g)].map(m=>m[1]));
   return pins.length===1?challenges.get(pins[0])||null:null;
 }

@@ -1,3 +1,4 @@
+import {reviewSeats} from "./paired-review.mjs";
 import {canonical,external,insist,sha,words} from "./record.mjs";
 import {esc} from "./views.mjs";
 
@@ -32,7 +33,7 @@ export function gapFields(previous){
 }
 export async function reviewedGap(env,draft,gap,senior){
   const rows=await env.DB.prepare(`SELECT commitment,json_extract(body,'$.gap_check.digest') AS digest
-    FROM referee_assignments WHERE draft=? AND revision=?`).bind(draft.id,draft.nonce).all();
+    FROM ${reviewSeats} WHERE draft=? AND revision=?`).bind(draft.id,draft.nonce).all();
   insist(rows.results.length===2 && rows.results.every(r=>r.commitment && r.digest===gap.sha256) &&
     (!senior || JSON.parse(senior.body).gap_check?.digest===gap.sha256),"Two sealed tests of this exact gap evidence are required",409);
   return {sha256:gap.sha256,reason:gap.reason,certificate:gap.certificate};

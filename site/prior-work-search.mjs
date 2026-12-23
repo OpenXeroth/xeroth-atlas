@@ -1,3 +1,4 @@
+import {foundership} from "./founding-review.mjs";
 import pack from "../schemas/prior-work-pack-v1.json" with {type:"json"};
 import {canonical,first,hex,insist,keyOrder,sha,sql,words} from "./record.mjs";
 import {query} from "./api.mjs";
@@ -75,7 +76,7 @@ async function sampledQuery(env,s,reviewer,revision) {
 }
 export async function rerunPriorWork(env,draft,account) {
   const study=JSON.parse(draft.proposal).prior_work;
-  insist(study && isReferee(account) && draft.owner!==account.id,"Unknown assigned search",404);
+  insist(study && isReferee(account) && (draft.owner!==account.id || (account.paired && await foundership(env,draft,account.id))),"Unknown assigned search",404);
   const args=[draft.id,draft.nonce,account.id];
   const seats="SELECT 1 FROM referee_assignments WHERE draft=? AND revision=? AND reviewer=? UNION ALL SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?";
   insist(await first(env,seats,...args,...args),"Unknown assigned search",404);

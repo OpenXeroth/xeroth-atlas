@@ -1,13 +1,20 @@
+import {mayAudit,auditPermission} from "./paired-review.mjs";
+import {phaseField,founder} from "./founding-review.mjs";
 import pack from "../schemas/random-audit-pack-v1.json" with {type:"json"};
-import {all,canonical,first,hex,insist,make,now,pin,sha,sql,words} from "./record.mjs";
+import {demand,all,canonical,first,hex,insist,make,now,pin,sha,sql,words} from "./record.mjs";
 import {publicAcceptance} from "./acceptance-manifest.mjs";
 import {publish} from "./publication.mjs";
-import {identityMode,prepareCertificates} from "./contribution-certificates.mjs";
+import archivePack from "../schemas/random-audit-pack-v2.json" with {type:"json"};
+import {reviewEligibility} from "./referee-eligibility.mjs";
+import {reviewMode,identityMode,prepareCertificates} from "./contribution-certificates.mjs";
 import {prepareRounds} from "./referee-round.mjs";
 import {noPairHold} from "./referee-draws.mjs";
 import {broadSQL,isReferee} from "./referee-fields.mjs";
 
-export const auditPack=async()=>({body:pack,sha256:await sha(canonical(pack))});
+export const auditPack=async env=>{
+  const body=env && reviewMode(env)==="human" ? archivePack : pack;
+  return {body,sha256:await sha(canonical(body))};
+};
 const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"unreviewed",novelty:"not_assessed"};
 const relation=target=>({...target,type:"cites",role:"randomly selected accepted contribution"});
 async function prepare(env){
@@ -73,8 +80,103 @@ const eligibleAssignment=`EXISTS(
   AND ${noPairHold("c.account","i.account")} AND ${noPairHold("d.owner","i.account")}
   AND ${independentAuditor}
   AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=i.account AND h.cleared_score IS NULL))`;
+// Human-mode results are identified by their archived publication, not an entitlement.
+async function prepareArchived(env){
+  await prepareRounds(env);
+  await env.DB.batch([sql(env,`CREATE TABLE IF NOT EXISTS archived_audits(
+    id TEXT PRIMARY KEY,auditor TEXT NOT NULL REFERENCES desk_accounts(id),subject TEXT NOT NULL REFERENCES publications(id),
+    checkpoint INTEGER NOT NULL,eligible INTEGER NOT NULL,position INTEGER NOT NULL,opened TEXT NOT NULL,
+    retired TEXT,publication TEXT UNIQUE REFERENCES publications(id),UNIQUE(auditor,subject))`),
+    sql(env,"CREATE UNIQUE INDEX IF NOT EXISTS current_archived_audit ON archived_audits(auditor) WHERE publication IS NULL AND retired IS NULL")]);
+}
+const participated=`(d.owner=a.id OR EXISTS(SELECT 1 FROM referee_assignments s WHERE s.draft=d.id AND s.reviewer=a.id)
+  OR EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.reviewer=a.id))`;
+const eligibleResults=`JOIN publications p ON p.id=d.publication AND p.archived=1
+  JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
+  JOIN revisions r ON r.seq=p.seq AND r.id=json_extract(v.body,'$.content.target.id')
+    AND r.revision=json_extract(v.body,'$.content.target.revision') AND r.kind='investigation'
+  JOIN desk_accounts a ON a.id=? AND a.disabled=0 AND a.role IN ('reviewer','contributor')
+  JOIN ${reviewEligibility("human")} i ON i.account=a.id AND i.mode='human'
+  JOIN reviewer_fields f ON f.reviewer=a.id AND f.mode=i.mode AND f.field=${phaseField}
+  WHERE d.status='accepted' AND json_extract(v.body,'$.content.referee_round.revision')=d.nonce
+    AND json_extract(v.body,'$.content.referee_round.verdict')='accept'
+    AND json_array_length(v.body,'$.content.referee_round.commitments')=2
+    AND NOT EXISTS(SELECT 1 FROM review_controls ctl WHERE ctl.owner=d.owner AND ctl.revision=d.nonce)
+    AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
+    AND ${noPairHold("d.owner","a.id")} AND (NOT ${participated} OR a.id=${founder})`;
+const candidates="FROM drafts d "+eligibleResults;
+const stillEligible=`EXISTS(SELECT 1 ${candidates} AND p.id=archived_audits.subject AND p.seq<=archived_audits.checkpoint)`;
+async function archivedAssignment(env,a){
+  const row=await first(env,`SELECT b.*,p.payload,p.seq,r.body AS result,v.body AS decision,f.field,${participated} AS involved
+    FROM archived_audits b JOIN drafts d ON d.publication=b.subject ${eligibleResults}
+    AND b.auditor=a.id AND b.publication IS NULL AND b.retired IS NULL AND p.seq<=b.checkpoint`,a.id);
+  if(!row)return {assignment:null};
+  const file=await env.ARCHIVE.get("releases/"+row.subject+"/manifest.json");
+  insist(file,"The assigned release is missing from the archive",503);
+  const raw=await file.text(),m=JSON.parse(raw);
+  insist(canonical(m)===raw && m.release_id===row.subject && m.through_publication===row.seq &&
+    canonical(m.event)===row.payload && await sha(row.payload)===row.subject,"Assigned release changed",503);
+  const result=JSON.parse(row.result),decision=JSON.parse(row.decision);
+  for(const r of [result,decision]){
+    const hash=await sha(canonical(r));
+    insist(m.event.changes.some(c=>c.id===r.id && c.record===r.revision && c.envelope_sha256===hash),"Assigned record changed",503);
+  }
+  return {assignment:{id:row.id,subject:row.subject,target:pin(result),decision:pin(decision),field:row.field,
+    manifest_sha256:await sha(raw),checkpoint:row.checkpoint,pool:"all_acceptances",eligible:row.eligible,
+    position:row.position,opened:row.opened,self_audit:Boolean(row.involved)},opinions:[]};
+}
+async function drawArchived(env,a){
+  await sql(env,"UPDATE archived_audits SET retired=? WHERE auditor=? AND publication IS NULL AND retired IS NULL AND NOT "+stillEligible,now(),a.id,a.id).run();
+  const {seq}=await first(env,"SELECT coalesce(max(seq),0) seq FROM publications WHERE archived=1");
+  const pool=candidates+` AND p.seq<=? AND NOT EXISTS(SELECT 1 FROM archived_audits b WHERE b.subject=p.id AND b.auditor=a.id
+    AND (b.publication IS NOT NULL OR b.retired IS NULL))`;
+  const {n}=await first(env,"SELECT count(*) n "+pool,a.id,seq);
+  if(n){
+    const position=randomIndex(n);
+    await sql(env,`INSERT OR IGNORE INTO archived_audits(id,auditor,subject,checkpoint,eligible,position,opened)
+      SELECT ?,a.id,p.id,?,?,?,? ${pool} AND (SELECT count(*) ${pool})=? ORDER BY p.id LIMIT 1 OFFSET ?
+      ON CONFLICT(auditor,subject) DO UPDATE SET retired=NULL,checkpoint=excluded.checkpoint,position=excluded.position,
+      eligible=excluded.eligible,opened=excluded.opened WHERE retired IS NOT NULL AND publication IS NULL`,
+      crypto.randomUUID(),seq,n,position,now(),a.id,seq,a.id,seq,n,position).run();
+  }
+  return archivedAssignment(env,a);
+}
+async function submitArchived(env,a,d){
+  if(a.agentKey)insist(await auditPermission(env,a),"Audit permission revoked",403);
+  const prior=await first(env,`SELECT v.body FROM archived_audits b JOIN publications p ON b.publication=p.id
+    JOIN revisions v ON v.seq=p.seq AND json_extract(v.body,'$.content.random_audit.assignment')=b.id
+    WHERE b.auditor=? AND b.id=?`,a.id,d.assignment);
+  if(prior){
+    const record=JSON.parse(prior.body),audit=record.content.random_audit,fields=auditFields(d);
+    demand(d.licence==="yes" && audit.subject===d.subject && audit.manifest_sha256===d.manifest_sha256 &&
+      audit.target.revision===d.revision && audit.self_audit===(d.independent!=="yes") &&
+      Object.keys(fields).every(k=>audit[k]===fields[k]),"audit_already_published","assignment",null,409);
+    return {record:record.id,revision:record.revision};
+  }
+  const {assignment:r}=await archivedAssignment(env,a);
+  insist(r && r.id===d.assignment && r.subject===d.subject && r.manifest_sha256===d.manifest_sha256 && r.target.revision===d.revision,
+    "Inspect your assigned revision and acceptance",409);
+  demand(r.self_audit===(d.independent!=="yes"),"audit_independence_mismatch","independent",null,422);
+  insist(d.licence==="yes","Confirm publication under CC BY 4.0",422);
+  const {id,field,...data}=r;
+  const audit={task_type:34,assignment:id,...data,pack_sha256:(await auditPack(env)).sha256,...auditFields(d)};
+  const digest=await sha(canonical(audit));
+  const {credit}=await first(env,"SELECT credit FROM desk_accounts WHERE id=?",a.id);
+  const record=await auditRecord({field,credit,id,digest,submitted:now()},audit,archivePack);
+  const release=await publish(env,[{r:record,base:null,status}],[],digest,p=>[
+    sql(env,`UPDATE archived_audits SET publication=?,subject=CASE WHEN publication IS NULL AND retired IS NULL
+      AND ${stillEligible} ${a.agentKey?"AND "+mayAudit:""} THEN subject END WHERE id=? AND auditor=?`,
+      p,a.id,...(a.agentKey?[a.id,a.agentKey]:[]),id,a.id)]);
+  return first(env,"SELECT v.id AS record,v.revision FROM revisions v JOIN publications p USING(seq) WHERE p.id=? AND v.id=?",release,record.id);
+}
+
 export async function currentAudit(env,a){
-  reviewer(a);await prepare(env);
+  reviewer(a);
+  if(reviewMode(env)==="human"){
+    await prepareArchived(env);
+    return archivedAssignment(env,a);
+  }
+  await prepare(env);
   const row=await first(env,subject+" WHERE b.auditor=? AND b.submitted IS NULL AND b.retired IS NULL",a.id);
   if(!row)return {assignment:null};
   if(!await first(env,"SELECT 1 FROM random_audits WHERE id=? AND "+eligibleAssignment,row.id,identityMode(env)))return {assignment:null};
@@ -93,6 +195,7 @@ function randomIndex(count){
 export async function drawAudit(env,a,d){
   reviewer(a);insist(!d.subject && !d.target && !d.pool && !d.position,"Atlas selects the audited item",422);
   const current=await currentAudit(env,a);if(current.assignment)return current;
+  if(reviewMode(env)==="human")return drawArchived(env,a);
   await prepareRounds(env);
   const mode=identityMode(env);
   await sql(env,"UPDATE random_audits SET retired=? WHERE auditor=? AND submitted IS NULL AND retired IS NULL AND NOT "+eligibleAssignment,now(),a.id,mode).run();
@@ -118,18 +221,34 @@ export async function drawAudit(env,a,d){
   return currentAudit(env,a);
 }
 
+function auditFields(d){
+  insist(["supported","challenge_warranted","insufficient_evidence"].includes(d.outcome),"Choose the result of the audit",422);
+  return {evidence:words(d.audit_evidence,"exact source or artefact inspected",2400),method:words(d.audit_method,"check performed",2400),
+    outcome:d.outcome,finding:words(d.audit_finding,"observed result",3000),limits:words(d.audit_limits,"limits of this audit",2000),disclosure:words(d.disclosure,"assistance and independence",1200)};
+}
+async function auditRecord(row,audit,protocol){
+  const content={title:(audit.self_audit?"Self-audit":"Audit")+" of an accepted "+row.field+" contribution",body:audit.finding,method:audit.method,limits:audit.limits,outcome:audit.outcome,
+    next_inference:audit.outcome==="challenge_warranted"?"Examine the objection through the scientific challenge route.":"Consult the evidence and limits of the audit.",
+    authors:[{name:row.credit,role:"scientific auditor"}],contributors:[],created_at:row.submitted,artifacts:[],sources:[],relations:[relation(audit.target)],supersedes:[],
+    licensing:"CC-BY-4.0",field:row.field,provenance:{origin:"native_atlas",snapshot:row.digest,locator:"Random audit of an archived contribution",tool_version:protocol.version,assistance:audit.disclosure},
+    random_audit:audit};
+  return make("investigation","urn:xeroth-atlas:investigation:"+row.id,content);
+}
 export async function submitAudit(env,a,d){
-  reviewer(a);await prepare(env);
+  reviewer(a);
+  if(reviewMode(env)==="human"){
+    await prepareArchived(env);
+    return submitArchived(env,a,d);
+  }
+  await prepare(env);
   const row=await first(env,subject+" WHERE b.id=? AND b.auditor=?",d.assignment,a.id);
   insist(row && row.subject===d.subject,"Use your own assigned acceptance",409);
   const source=await publicAcceptance(env,row.subject);
   insist(source.digest===d.manifest_sha256 && row.revision===d.revision,"Inspect the exact record and acceptance",409);
   insist(d.licence==="yes" && d.independent==="yes","Confirm release of the report and independence from the original work",422);
-  insist(["supported","challenge_warranted","insufficient_evidence"].includes(d.outcome),"Choose the result of the audit",422);
   const report={task_type:34,assignment:row.id,subject:row.subject,target:{id:row.record,revision:row.revision},manifest_sha256:source.digest,
     checkpoint:row.checkpoint,pool:row.pool,eligible:row.eligible,position:row.position,opened:row.opened,pack_sha256:(await auditPack()).sha256,
-    evidence:words(d.audit_evidence,"exact source or artefact inspected",2400),method:words(d.audit_method,"independent check",2400),
-    outcome:d.outcome,finding:words(d.audit_finding,"observed result",3000),limits:words(d.audit_limits,"limits of this audit",2000),disclosure:words(d.disclosure,"assistance and independence",1200)};
+    ...auditFields(d)};
   const body=canonical(report),digest=await sha(body);
   if(!row.submitted){
     await sql(env,`UPDATE random_audits SET report=?,digest=?,submitted=? WHERE id=? AND auditor=? AND submitted IS NULL AND retired IS NULL
@@ -148,12 +267,7 @@ export async function publishAudits(env,id=null){
   for(const row of rows){
     const audit=JSON.parse(row.report),claim=await sha(canonical([pack.version,row.digest]));
     insist(row.digest===await sha(canonical(audit)),"Submitted report changed",503);
-    const content={title:"Audit of an accepted "+row.field+" contribution",body:audit.finding,method:audit.method,limits:audit.limits,outcome:audit.outcome,
-      next_inference:audit.outcome==="challenge_warranted"?"Examine the objection through the scientific challenge route.":"Consult the evidence and limits of the audit.",
-      authors:[{name:row.credit,role:"scientific auditor"}],contributors:[],created_at:row.submitted,artifacts:[],sources:[],relations:[relation(audit.target)],supersedes:[],
-      licensing:"CC-BY-4.0",field:row.field,provenance:{origin:"native_atlas",snapshot:row.digest,locator:"Random audit of an archived contribution",tool_version:pack.version,assistance:audit.disclosure},
-      random_audit:audit};
-    const r=await make("investigation","urn:xeroth-atlas:investigation:"+row.id,content);
+    const r=await auditRecord(row,audit,pack);
     await publish(env,[{r,base:null,status}],[],claim,p=>[
       sql(env,"UPDATE random_audits SET publication=? WHERE id=? AND publication IS NULL",p,row.id),
       sql(env,`INSERT INTO contribution_certificates(contribution,account,draft,draft_revision,record,revision,publication,field,mode)

@@ -1,4 +1,6 @@
-import {assignmentsTable,reviewSeats,teamSchema,pairedGuard} from "./paired-review.mjs";
+import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
+import {pauseIndex,assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
+import {pairedDispute} from "./revision-loop.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -22,9 +24,10 @@ import { seniorTable } from "./senior-review.mjs";
 
 export {assignmentsTable};
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v5
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v6
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
+  AND NOT (NEW.status='revision requested' AND COALESCE(${pairedDispute("OLD")},0))
   AND NOT (NEW.status IN ('closed','revision requested') AND EXISTS (SELECT 1 FROM technical_returns t WHERE t.draft=OLD.id AND t.revision=OLD.nonce))
   AND (EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=OLD.id AND revision=OLD.nonce)
     OR EXISTS (SELECT 1 FROM review_recusals WHERE draft=OLD.id AND revision=OLD.nonce))
@@ -44,8 +47,10 @@ export async function prepareRounds(env) {
   await prepareExchanges(env);
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
-  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await sql(env,pauseIndex).run();
   await prepareCertificates(env);
+  await preparePhase(env);
   await preparePairHolds(env);
   await prepareDraws(env);
   await installStandingRelease(env);
@@ -56,12 +61,17 @@ export async function drawRounds(env, draft = null) {
   await prepareRounds(env);
   const mode = reviewMode(env);
   if (!mode) return;
+  // An idle self-assignment must not freeze the ordinary draw once the exception ends.
+  // The existing companion trigger protects even a single sealed Codex report.
+  if(mode==="human")await sql(env,`DELETE FROM referee_assignments AS r WHERE r.commitment IS NULL
+    AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=r.draft AND d.nonce=r.revision AND d.owner=r.reviewer
+      AND (NOT coalesce((${activeFounder("d.owner")}),0) OR NOT EXISTS(SELECT 1 FROM referee_teams t WHERE t.reviewer=d.owner)))`).run();
   await sql(env, `WITH vacancies AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.proposal,${broadSQL(`COALESCE(NULLIF(json_extract(d.proposal,'$.field'),''),
       (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
        AND v.revision=json_extract(d.proposal,'$.target.revision')))`)} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
     FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
-    WHERE (? IS NULL OR d.id=?) AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce) AND d.status IN ('received','screening','review')
+    WHERE (? IS NULL OR d.id=?) AND NOT EXISTS(SELECT 1 FROM referee_assignments own WHERE own.draft=d.id AND own.revision=d.nonce AND own.reviewer=d.owner) AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce) AND d.status IN ('received','screening','review')
     GROUP BY d.id,d.nonce HAVING COUNT(r.seat)<2
   ), pools AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.field,d.filled,d.occupied,(SELECT json_group_array(id) FROM (
@@ -91,6 +101,7 @@ export async function drawRounds(env, draft = null) {
       )) WHERE key<2-d.filled),
       d.occupied FROM ready d`,
     draft, draft, mode, env.MISSION_READER_ACCOUNT || "", mode).run();
+  await foundDraw(env,draft);
 }
 
 export async function assigned(env, id, nonce, account) {
@@ -119,10 +130,12 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
     JOIN contributor_agent_keys k ON k.id=t.${provider} AND k.owner=c.reviewer AND k.revoked_at IS NULL
     WHERE c.draft=${table}.draft AND c.revision=${table}.revision AND c.reviewer=${table}.reviewer
       AND c.${provider}=k.id AND k.id=? AND c.packet=?
+      AND NOT EXISTS(SELECT 1 FROM referee_pair_pauses b WHERE b.draft=c.draft AND b.revision=c.revision
+        AND b.reviewer=c.reviewer AND b.provider='${provider==="claude"?"Claude":"Codex"}' AND b.resumed IS NULL)
       AND NOT EXISTS(SELECT 1 FROM drafts dr JOIN referee_pair_holds h
-        ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : pairedGuard;
+        ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : account.guardPair ? `${pairedGuard} AND ${unreservedSeat}` : pairedGuard;
   const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=${table}.reviewer
-    WHERE d.id=${table}.draft AND d.nonce=${table}.revision AND d.owner<>a.id
+    WHERE d.id=${table}.draft AND d.nonce=${table}.revision AND (d.owner<>a.id OR (${side && reviewMode(env)==="human"?activeFounder("a.id"):"0"}))
     AND d.status IN ('received','screening','review') AND a.role IN ('contributor','reviewer') AND a.disabled=0)`;
   if(source)await prepareReadingCredits(env);
   if(codeReview)await prepareServiceCredits(env,codeStore);

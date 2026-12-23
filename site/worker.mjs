@@ -292,7 +292,7 @@ async function site(req, env, ctx) {
   if(p==="/api/v1/prior-work/search" && ["GET","HEAD"].includes(req.method))
     return json(await priorWorkSearch(env,sp));
   if(p==="/api/v1/task-packs/merged-document" && ["GET","HEAD"].includes(req.method))return json(await documentPack());
-  if(p==="/api/v1/task-packs/random-audit" && ["GET","HEAD"].includes(req.method))return json(await auditPack());
+  if(p==="/api/v1/task-packs/random-audit" && ["GET","HEAD"].includes(req.method))return json(await auditPack(env));
   if(["/scientific-audits","/api/v1/desk/random-audit"].includes(p)){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     const a=await account(req,env);
@@ -301,13 +301,14 @@ async function site(req, env, ctx) {
     if(p.startsWith("/api/"))return json(data,200,headers);
     return page("Scientific audits",heading("Scientific audits")+link("/api/v1/task-packs/random-audit","Read the audit requirements")+
       (r ? "<p>"+link("/records/"+url(r.target.id)+"/revisions/"+r.target.revision,"Open the assigned revision")+" · "+
-        link("/api/v1/certificates/"+r.subject+"/manifest.json","Inspect its original acceptance")+"</p>"+
+        link(r.decision?"/records/"+url(r.decision.id)+"/revisions/"+r.decision.revision:"/api/v1/certificates/"+r.subject+"/manifest.json","Inspect its original acceptance")+"</p>"+
+        (r.self_audit?"<p>Self-audit. You participated in this result or its decision. Your report will be labelled publicly.</p>":"")+
         (data.opinions.length ? "<h2>Sealed scientific assessments</h2>"+data.opinions.map(r=>dl(r)).join("") : "")+
         form("submit-scientific-audit",hidden("assignment",r.id)+hidden("subject",r.subject)+hidden("revision",r.target.revision)+hidden("manifest_sha256",r.manifest_sha256)+
-          field("audit_evidence","Exact evidence you inspected",true)+field("audit_method","Independent check you performed",true)+
+          field("audit_evidence","Exact evidence you inspected",true)+field("audit_method","Check you performed",true)+
           '<label>Audit outcome<select name=outcome required><option value="">Choose the result</option><option value=supported>Supported within scope</option><option value=challenge_warranted>Challenge warranted</option><option value=insufficient_evidence>Insufficient evidence</option></select></label>'+
           field("audit_finding","What did the check show?",true)+field("audit_limits","What remains uncertain?",true)+field("disclosure","Assistance and independence",true)+
-          '<label><input type=checkbox name=independent value=yes required> I did not participate in the original contribution or decision.</label><label><input type=checkbox name=licence value=yes required> Release this report under CC BY 4.0.</label>',"Submit audit") :
+          (r.self_audit?'':'<label><input type=checkbox name=independent value=yes required> I did not participate in the original contribution or decision.</label>')+'<label><input type=checkbox name=licence value=yes required> Release this report under CC BY 4.0.</label>',"Submit audit") :
         (sp.has("empty")?"<p>There are no eligible accepted items in your appointed fields.</p>":"")+form("draw-scientific-audit","","Draw an accepted item")),200,headers);
   }
   if(p==="/api/v1/task-packs/blind-reading")return json(await blindContributorPack());
