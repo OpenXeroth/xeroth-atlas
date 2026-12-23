@@ -106,9 +106,11 @@ test("an upgrade recovers only an outstanding paired dispute, once, without disc
     UPDATE drafts SET status='withdrawn' WHERE id='withdrawn';`);
   await enableScienceDecisions(env);
   const outcomes=[];
+  assert.deepEqual(db.prepare("SELECT draft FROM pending_science_decisions").all().map(r=>r.draft),["open"],"an earlier release must never find an error report in this queue");
   for(let i=0;i<2;i++)await settleScienceDecisions(env,async(d,v)=>{
     const ret=await returnDecision(env,d);
     outcomes.push([d.id,v,ret.decision]);
+    db.prepare("UPDATE drafts SET status=? WHERE id=?").run(ret.decision,d.id);
     assert.match(ret.reason,/Counterexample[\s\S]*Supports the result/);
     assert.doesNotMatch(ret.reason,/private|salt|packet/);
   });

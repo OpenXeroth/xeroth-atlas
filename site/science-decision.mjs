@@ -1,4 +1,4 @@
-import {disputedRevision,pairedDispute,revisionTable} from "./revision-loop.mjs";
+import {disputedRevision,queuedDispute,reportDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
@@ -25,12 +25,12 @@ function enqueue(table,senior){
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  if(await installed(env,"paired_dispute_v3_referee_companions","trigger"))return;
-  const upgrading=await installed(env,"paired_dispute_v1_referee_companions","trigger") || await installed(env,"paired_dispute_v2_referee_companions","trigger");
+  if(await installed(env,"paired_dispute_v2_referee_companions","trigger"))return;
+  const upgrading=await installed(env,"paired_dispute_v1_referee_companions","trigger");
   const disputes=(filter="")=>`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,'split' FROM drafts d WHERE d.status IN ('received','screening','review')
-    ${filter} AND ${pairedDispute("d")}`;
-  const onSeal=table=>`CREATE TRIGGER IF NOT EXISTS paired_dispute_v3_${table} AFTER UPDATE OF commitment ON ${table}
+    ${filter} AND ${queuedDispute("d")}`;
+  const onSeal=table=>`CREATE TRIGGER IF NOT EXISTS paired_dispute_v2_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     ${disputes("AND d.id=NEW.draft AND d.nonce=NEW.revision")}; END`;
   const backfill=`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
@@ -49,7 +49,7 @@ export async function enableScienceDecisions(env){
     ...["referee_assignments","referee_companions","senior_reviews"].map(t=>sql(env,"DROP TRIGGER IF EXISTS science_decision_v6_"+t)),
     ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_","science_decision_v5_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
     sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill),
-    ...["paired_dispute_v1_","paired_dispute_v2_"].flatMap(prefix=>["referee_assignments","referee_companions"].map(t=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+t))),
+    ...["referee_assignments","referee_companions"].map(t=>sql(env,"DROP TRIGGER IF EXISTS paired_dispute_v1_"+t)),
     sql(env,onSeal("referee_assignments")),sql(env,onSeal("referee_companions")),sql(env,disputes()),
     sql(env,`CREATE TRIGGER IF NOT EXISTS paired_dispute_appointed AFTER INSERT ON senior_reviews BEGIN
       DELETE FROM pending_science_decisions WHERE draft=NEW.draft AND revision=NEW.revision AND verdict='split'; END`)]);
@@ -82,6 +82,16 @@ export async function settleScienceDecisions(env,decide,only=null,revision=null)
     }
     await sql(env,"DELETE FROM pending_science_decisions WHERE draft=? AND revision=? AND verdict=?",...key,row.verdict).run();
   }
+  await settleReports(env,decide,only,revision);
+}
+
+// Return split error reports straight from the sealed reports. A failure leaves the report as it was for the next pass.
+async function settleReports(env,decide,only,revision){
+  const drafts=await all(env,`SELECT d.* FROM drafts d WHERE d.status IN ('received','screening','review')
+    AND (? IS NULL OR d.id=?) AND (? IS NULL OR d.nonce=?) AND ${reportDispute("d")} ORDER BY random() LIMIT 8`,only,only,revision,revision);
+  for(const draft of drafts)
+    try{ await decide(draft,"split"); }
+    catch(error){ console.error("split error report not returned",draft.id,String(error.message).slice(0,200)); }
 }
 
 export async function recordedDecision(env,draft,revision){

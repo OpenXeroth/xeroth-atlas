@@ -1,6 +1,6 @@
 import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
 import {pauseIndex,assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
-import {pairedDispute} from "./revision-loop.mjs";
+import {pairedDispute,answerRequired} from "./revision-loop.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -47,7 +47,7 @@ export async function prepareRounds(env) {
   await prepareExchanges(env);
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
-  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v7"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v6"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,answerRequired),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v7"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v6"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await sql(env,pauseIndex).run();
   await prepareCertificates(env);
   await preparePhase(env);

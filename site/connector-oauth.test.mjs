@@ -2138,7 +2138,7 @@ test("upgrade returns a stalled split once and keeps the unused offer and both s
   db.exec("DROP TRIGGER legacy_cap");
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"review");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
-  db.exec("DROP TRIGGER paired_dispute_v3_referee_companions");
+  db.exec("DROP TRIGGER paired_dispute_v2_referee_companions");
   assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions WHERE draft=?").get(id).n,0);
   for(const status of ["accepted","closed"])
     assert.throws(()=>db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,id),/verdicts conflict/);
@@ -2377,6 +2377,9 @@ test("a split error report goes back to its author with both reasons and is chec
     db.prepare("SELECT count(*) n FROM refuted_error_reports").get().n,0,"a split is not a refutation");
   const correction={...form,revise:id,previous:first.nonce,finding:"Corrected finding with the moment condition."};
   await assert.rejects(action(req,env,"preview",correction,ctx),/revision_response_required/);
+  assert.throws(()=>db.prepare("UPDATE drafts SET nonce=?,proposal=?,status='received' WHERE id=?")
+    .run("2".repeat(64),db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal,id),/revision_response_required/,"the database keeps this rule under an earlier release");
+  assert.equal(row().status,"revision requested");
   const answered={...correction,revision_response:"Added the missing condition to item 5."};
   const {data:next}=await action(req,env,"preview",answered,ctx);
   await action(req,env,"submit",{...answered,preview:next.preview,attest:"yes"},ctx);

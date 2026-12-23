@@ -486,7 +486,7 @@ export async function action(req, env, path, d, ctx) {
           ? { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } }
           : { data: { preview, public_fields: fields } };
       if(prior.status==="revision requested" && !fields.revision_response &&
-        await first(env,"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name IN ('paired_dispute_v1_referee_companions','paired_dispute_v2_referee_companions','paired_dispute_v3_referee_companions')") &&
+        await first(env,"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name IN ('paired_dispute_v1_referee_companions','paired_dispute_v2_referee_companions')") &&
         await disputedRevision(env,prior))demand(false,"revision_response_required","revision_response",4000);
       const previous=JSON.parse(prior.proposal);
       insist(
