@@ -22,6 +22,13 @@ const grants=`CREATE TABLE IF NOT EXISTS audit_permissions(
   reviewer TEXT PRIMARY KEY REFERENCES desk_accounts(id),connection TEXT NOT NULL,credit TEXT NOT NULL,granted TEXT NOT NULL)`;
 const working=`CREATE TABLE IF NOT EXISTS working_assistants(
  account TEXT PRIMARY KEY REFERENCES desk_accounts(id),connection TEXT NOT NULL,granted TEXT NOT NULL)`;
+// The database ends the owner's choice itself, so leaving the phase or joining the pair under an earlier release,
+// which does not know this table, still ends it and nothing can revive it later.
+const endPhase=on=>`CREATE TRIGGER IF NOT EXISTS working_ends_with_phase_${on.toLowerCase()} AFTER ${on} ON founding_phase
+  WHEN NEW.enabled=0 BEGIN DELETE FROM working_assistants WHERE account=NEW.account; END`;
+const joinPair=on=>`CREATE TRIGGER IF NOT EXISTS working_ends_in_pair_${on.toLowerCase()} AFTER ${on} ON referee_teams
+  BEGIN DELETE FROM working_assistants WHERE account=NEW.reviewer AND connection IN (NEW.claude,NEW.codex); END`;
+const workingSchema=[working,...["INSERT","UPDATE"].flatMap(on=>[endPhase(on),joinPair(on)])];
 const outsidePair=`NOT EXISTS(SELECT 1 FROM referee_teams t WHERE t.reviewer=w.account AND w.connection IN(t.claude,t.codex))`;
 // An audit needs the owner's own grant to this connection, or the owner naming it as their working assistant.
 // The second is read from that choice each time, so nothing is left behind when the owner withdraws it.
@@ -32,7 +39,7 @@ export const mayAudit=()=>`EXISTS(SELECT 1 FROM contributor_agent_keys k JOIN de
 export async function auditPermission(env,a){
   if(reviewMode(env)!=="human" || !a.agentKey)return false;
   await preparePhase(env);
-  await env.DB.batch([sql(env,agentSchema),sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,working)]);
+  await env.DB.batch([sql(env,agentSchema),sql(env,assignmentsTable),sql(env,teams),sql(env,grants),...workingSchema.map(q=>sql(env,q))]);
   return !!await first(env,"SELECT 1 WHERE "+mayAudit(),a.id,a.agentKey);
 }
 export const companions=`CREATE TABLE IF NOT EXISTS referee_companions(
@@ -81,7 +88,7 @@ const withdrawWorking=(env,id,pair=[])=>
   sql(env,"DELETE FROM working_assistants WHERE account=?"+(pair.length?" AND connection IN (?,?)":""),id,...pair);
 export async function workingAssistant(env,a){
   if(!a.agentKey || !await founderActive(env,a.id))return false;
-  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,working)]);
+  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),...workingSchema.map(q=>sql(env,q))]);
   return !!await first(env,`SELECT 1 FROM working_assistants w WHERE w.account=? AND w.connection=?
     AND ${outsidePair}`,a.id,a.agentKey);
 }
@@ -102,7 +109,8 @@ const choices=(connections,provider)=>connections.filter(k=>{
 });
 export async function teamPage(req,env,a){
   insist(isReferee(a)&&!a.agentKey&&!req.headers.has("authorization")&&reviewMode(env)==="human","Sign in as an appointed referee",403);
-  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,pauses),sql(env,agentSchema),sql(env,companions),sql(env,working)]);
+  await preparePhase(env);
+  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,pauses),sql(env,agentSchema),sql(env,companions),...workingSchema.map(q=>sql(env,q))]);
   await sql(env,pauseIndex).run();
   const connections=await all(env,`SELECT id,label FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
     AND label LIKE 'Connector (% + reviews): %' ORDER BY issued_at DESC`,a.id);

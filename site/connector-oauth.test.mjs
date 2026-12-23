@@ -2656,6 +2656,8 @@ test("the owner's working assistant reads the admin section, settles a split and
   db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(beaKey);
   assert.ok(!await has(bea,"admin"),"a named connection that joins the pair loses it");
   db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(team.claude);
+  assert.ok(!await has(bea,"admin"),"and leaving the pair does not bring it back");
+  await configure({working:beaKey});
   delete env.ADMIN_ACCOUNTS;
   for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
     for(const name of ["admin","reopen_review","next_audit"]){assert.ok(!await has(other,name));assert.ok((await other(name,{id})).isError);}
@@ -2723,6 +2725,22 @@ test("the owner's working assistant reads the admin section, settles a split and
   assert.deepEqual(await rights(restored),[false,false],"ending the phase after recovery ends both");
   await configure({working:"off"});
   assert.deepEqual(await rights(await recovered()),[false,false]);
+  await configure({working:beaKey});
+
+  // An earlier release writes only its own tables. The database ends the owner's choice for it, on the original and on a recovered copy.
+  const names=on=>on.db.prepare("SELECT count(*) n FROM working_assistants").get().n;
+  for(const on of [env,await recovered()]){
+    assert.deepEqual(await rights(on),[true,true]);
+    on.db.exec("UPDATE founding_phase SET enabled=0 WHERE account='b'");
+    assert.equal(names(on),0);
+    on.db.exec("UPDATE founding_phase SET enabled=1 WHERE account='b'");
+    assert.deepEqual(await rights(on),[false,false],"returning to the phase revives nothing");
+  }
+  await configure({working:beaKey});
+  const pair={...db.prepare("SELECT * FROM referee_teams WHERE reviewer='b'").get()};
+  const place=claude=>db.prepare("INSERT OR REPLACE INTO referee_teams VALUES(?,?,?,?,?)").run("b",claude,pair.codex,pair.credit,pair.consent);
+  place(beaKey);place(pair.claude);
+  assert.deepEqual(await rights(env),[false,false],"nor does leaving the pair");
   await configure({working:beaKey});
 
   // A split that does not go back to its author waits for the owner's ruling.
