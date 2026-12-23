@@ -1,7 +1,7 @@
 import {mayAudit,auditPermission} from "./paired-review.mjs";
 import {phaseField,founder} from "./founding-review.mjs";
 import pack from "../schemas/random-audit-pack-v1.json" with {type:"json"};
-import {all,canonical,first,hex,insist,make,now,pin,sha,sql,words} from "./record.mjs";
+import {demand,all,canonical,first,hex,insist,make,now,pin,sha,sql,words} from "./record.mjs";
 import {publicAcceptance} from "./acceptance-manifest.mjs";
 import {publish} from "./publication.mjs";
 import archivePack from "../schemas/random-audit-pack-v2.json" with {type:"json"};
@@ -143,20 +143,31 @@ async function drawArchived(env,a){
 }
 async function submitArchived(env,a,d){
   if(a.agentKey)insist(await auditPermission(env,a),"Audit permission revoked",403);
+  const prior=await first(env,`SELECT v.body FROM archived_audits b JOIN publications p ON b.publication=p.id
+    JOIN revisions v ON v.seq=p.seq AND json_extract(v.body,'$.content.random_audit.assignment')=b.id
+    WHERE b.auditor=? AND b.id=?`,a.id,d.assignment);
+  if(prior){
+    const record=JSON.parse(prior.body),audit=record.content.random_audit,fields=auditFields(d);
+    demand(d.licence==="yes" && audit.subject===d.subject && audit.manifest_sha256===d.manifest_sha256 &&
+      audit.target.revision===d.revision && audit.self_audit===(d.independent!=="yes") &&
+      Object.keys(fields).every(k=>audit[k]===fields[k]),"audit_already_published","assignment",null,409);
+    return {record:record.id,revision:record.revision};
+  }
   const {assignment:r}=await archivedAssignment(env,a);
   insist(r && r.id===d.assignment && r.subject===d.subject && r.manifest_sha256===d.manifest_sha256 && r.target.revision===d.revision,
     "Inspect your assigned revision and acceptance",409);
-  insist(d.licence==="yes" && (r.self_audit || d.independent==="yes"),"Confirm publication and any claim of independence",422);
+  demand(r.self_audit===(d.independent!=="yes"),"audit_independence_mismatch","independent",null,422);
+  insist(d.licence==="yes","Confirm publication under CC BY 4.0",422);
   const {id,field,...data}=r;
   const audit={task_type:34,assignment:id,...data,pack_sha256:(await auditPack(env)).sha256,...auditFields(d)};
   const digest=await sha(canonical(audit));
   const {credit}=await first(env,"SELECT credit FROM desk_accounts WHERE id=?",a.id);
   const record=await auditRecord({field,credit,id,digest,submitted:now()},audit,archivePack);
-  await publish(env,[{r:record,base:null,status}],[],digest,p=>[
+  const release=await publish(env,[{r:record,base:null,status}],[],digest,p=>[
     sql(env,`UPDATE archived_audits SET publication=?,subject=CASE WHEN publication IS NULL AND retired IS NULL
       AND ${stillEligible} ${a.agentKey?"AND "+mayAudit:""} THEN subject END WHERE id=? AND auditor=?`,
       p,a.id,...(a.agentKey?[a.id,a.agentKey]:[]),id,a.id)]);
-  return {record:record.id,revision:record.revision};
+  return first(env,"SELECT v.id AS record,v.revision FROM revisions v JOIN publications p USING(seq) WHERE p.id=? AND v.id=?",release,record.id);
 }
 
 export async function currentAudit(env,a){

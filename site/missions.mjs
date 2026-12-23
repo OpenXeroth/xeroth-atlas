@@ -563,6 +563,8 @@ export async function missionView(env, view) {
       json_extract(v.body,'$.content.gap.reason') AS gap_reason,
       json_extract(v.body,'$.content.authors[0].name') AS credit,e.type AS relation,e.consumed AS mission_revision,
       d.id AS decision,d.revision AS decision_revision,json_extract(d.body,'$.content.basis') AS basis,
+      json_extract(d.body,'$.content.referee_round.founding_review.author_pair') AS author_pair,
+      json_extract(d.body,'$.content.referee_round.founding_review.owner_ruling') AS owner_ruling,
       c.id IS NOT NULL AS completed
     FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
     LEFT JOIN heads h ON h.id=v.id AND h.revision=v.revision
@@ -598,7 +600,7 @@ export async function missionView(env, view) {
   const decided = view.question_review
     ? await first(
         env,
-        "SELECT json_extract(body,'$.content.basis') AS basis,json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
+        "SELECT json_extract(body,'$.content.basis') AS basis,json_extract(body,'$.content.referee_round.founding_review.author_pair') AS author_pair,json_extract(body,'$.content.referee_round.founding_review.owner_ruling') AS owner_ruling,json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
         view.question_review.id,
         view.question_review.revision,
       )
@@ -641,7 +643,7 @@ export async function missionView(env, view) {
     decision: view.question_review
       ? {
           ...view.question_review,
-          basis: decided?.basis,
+          basis: decided?.basis,author_pair:decided?.author_pair,owner_ruling:decided?.owner_ruling,
           reviewer: decided?.reviewer,
         }
       : null,
@@ -688,7 +690,7 @@ export function missionBrief(m) {
       ". Status: " +
       m.disposition.replaceAll("_", " ") +
       ".",
-    ...(m.decision ? ["Question decision " + basisLabel(m.decision.basis) +
+    ...(m.decision ? ["Question decision " + basisLabel(m.decision.basis,m.decision) +
       ". https://atlas.xeroth.ai/records/" + url(m.decision.id) + "/revisions/" + m.decision.revision] : []),
     evidenceSummary(m),
     m.statement,
@@ -773,7 +775,9 @@ export async function missionList(env, results) {
   });
 }
 
-const basisLabel = (b) =>
+const basisLabel = (b,decision) =>
+  decision?.author_pair ? "Checked by the author’s own assistants. Not independently reviewed." :
+  decision?.owner_ruling ? "The referee settled their own assistants’ split. Not independently adjudicated." :
   ({
     self: "self-review, see the decision for participants",
     operator: "checked by an operator",
@@ -896,8 +900,8 @@ function reportList(title, items) {
     (e.credit ? " · " + esc(e.credit) : "") +
     (e.evidence_kind ? " · " + esc(e.evidence_kind.replaceAll("_", " ")) : "") +
     " · " + (e.decision && e.decision_revision
-      ? link("/records/" + url(e.decision) + "/revisions/" + e.decision_revision, basisLabel(e.basis))
-      : esc(basisLabel(e.basis))) + "</li>").join("") + "</ul>";
+      ? link("/records/" + url(e.decision) + "/revisions/" + e.decision_revision, basisLabel(e.basis,e))
+      : esc(basisLabel(e.basis,e))) + "</li>").join("") + "</ul>";
 }
 
 export function missionPage(m, a) {
@@ -940,7 +944,7 @@ export function missionPage(m, a) {
           ) +
           " <span class=dim>(" +
           esc(
-            [m.decision.reviewer, basisLabel(m.decision.basis)]
+            [m.decision.reviewer, basisLabel(m.decision.basis,m.decision)]
               .filter(Boolean)
               .join(", "),
           ) +

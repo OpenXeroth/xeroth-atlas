@@ -40,6 +40,14 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   else await prepareRounds(env);
   if(role==="reviewer" && desk)await offerRulings(env,account);
   const phase=role==="reviewer" && desk && !account.agentKey && reviewMode(env)==="human" && !!await first(env,`SELECT 1 WHERE ?=${founder}`,account.id);
+  // The connector needs the same form pins as the desk. Restrict this path to
+  // one open, selected seat. A paired connection never becomes the adjudicator.
+  const ownForm=role==="reviewer" && desk && only && account.agentKey && reviewMode(env)==="human" &&
+    await first(env,`SELECT 1 FROM drafts d JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce AND r.reviewer=d.owner
+      JOIN referee_teams t ON t.reviewer=d.owner LEFT JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
+      WHERE d.id=? AND d.owner=? AND ${activeFounder("d.owner")} AND
+      ((?=t.claude AND r.commitment IS NULL) OR (?=t.codex AND c.commitment IS NULL))
+      AND NOT EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)`,only,account.id,account.agentKey,account.agentKey);
   const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
   const proofReceipt=proofs ? "(SELECT json_object('digest',digest,'body',json(body)) FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");
@@ -67,7 +75,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
-      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>? OR (${phase?activeFounder("d.owner")+" AND EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce AND s.reviewer=d.owner)":"0"}))
+      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>? OR (${ownForm?activeFounder("d.owner"):phase?activeFounder("d.owner")+" AND EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce AND s.reviewer=d.owner)":"0"}))
       AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
            OR ((length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64 OR
                (json_extract(d.proposal,'$.mode')='mission' AND json_type(d.proposal,'$.proposal_pack_sha256') IS NULL

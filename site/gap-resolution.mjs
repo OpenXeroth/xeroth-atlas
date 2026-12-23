@@ -1,3 +1,4 @@
+import {reviewSeats} from "./paired-review.mjs";
 import {prepareControls} from "./review-controls.mjs";
 import {all,canonical,external,insist,sha,sql,words} from "./record.mjs";
 
@@ -24,7 +25,7 @@ export async function resolutionFields(env,target,milestone,d){
 
 export async function confirmResolution(env,draft,resolution,senior){
   const rows=await all(env,`SELECT commitment,json_extract(body,'$.resolution_test.sha256') AS digest
-    FROM referee_assignments WHERE draft=? AND revision=?`,draft.id,draft.nonce);
+    FROM ${reviewSeats} WHERE draft=? AND revision=?`,draft.id,draft.nonce);
   insist(rows.length===2 && rows.every(r=>r.commitment && r.digest===resolution.sha256) &&
     (!senior || JSON.parse(senior.body).resolution_test?.sha256===resolution.sha256),
     "The resolution needs sealed tests of the same original evidence and completion",409);

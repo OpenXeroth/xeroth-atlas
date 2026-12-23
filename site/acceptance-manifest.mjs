@@ -50,9 +50,17 @@ export async function acceptanceManifest(row) {
     new Set(round.commitments).size === 2 && (!round.senior_commitment || hex(round.senior_commitment)) &&
     decision.content.target.id === result.id && decision.content.target.revision === result.revision,
     "Accepted revision has no matching sealed decision",503);
+  const manifest = {schema:"atlas.acceptance/1",contribution:row.contribution,publication:row.publication,
+    ...await reviewEvidence(result,decision)};
+  const bytes = canonical(manifest);
+  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof" && round.proof_award_status!=="qualified_before_opening"};
+}
+
+// The scientific checks are identical whether or not the release awards a certificate.
+export async function reviewEvidence(result,decision){
+  const content=result.content,round=decision.content.referee_round;
   const artifacts = content.artifacts.filter(a=>a.purpose === "proof").map(a=>({sha256:a.sha256,bytes:a.bytes}));
-  const manifest = {
-    schema:"atlas.acceptance/1", contribution:row.contribution, publication:row.publication,
+  return {
     result:pin(result), decision:pin(decision), accepted_at:decision.content.created_at,
     claim_sha256:await sha(content.body), sources:content.sources,
     prior_work_sources:content.opportunity?.prior_work_search?.sources || [],
@@ -87,8 +95,6 @@ export async function acceptanceManifest(row) {
     ...(round.kernel_replay ? {kernel_replay:round.kernel_replay} : {}),
     ...(round.proof_reviews ? {proof_reviews:round.proof_reviews} : {}),
   };
-  const bytes = canonical(manifest);
-  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof" && round.proof_award_status!=="qualified_before_opening"};
 }
 
 const installed = env => first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'");

@@ -16,9 +16,9 @@ The collection is selective. Source files can be available only by locator. When
 
 On 22 December 2026 the owner authorised one exception to the independent identity step for the founding administrator’s existing application. Atlas records the waiver separately from a human verdict. It does not confer administrator rights, examination credit or an appointment. Every subsequent application requires independent verification. The administrator handles other applicants through **Review identity requests** on the review desk using the designated administrator account.
 
-During the temporary founding phase, the founding referee can use the selected pair for their own eligible milestones and proposals. The signed-in referee can settle a disagreement between those assistants after both reports are sealed. Atlas discloses the relationship on the record. Accepted milestones unlock subsequent work. The referee can disable the exception in [Paired reviews](https://atlas.xeroth.ai/review-desk/assistants).
+During the temporary founding phase, the founding referee can use the selected pair for their own eligible milestones, obstacle reports, standalone submissions and proposals, including fixed Lean statements. Atlas waits for required calculation or Lean receipts before reserving the evidence for the pair. The signed-in referee can settle a disagreement between those assistants after both reports are sealed. Atlas discloses the relationship on the record. Accepted milestones unlock subsequent work. The referee can disable the exception in [Paired reviews](https://atlas.xeroth.ai/review-desk/assistants).
 
-[Scientific audits](https://atlas.xeroth.ai/scientific-audits) assigns an archived result in your field. Inspect its exact revision and decision. An audit adds a report alongside the result and leaves the decision intact. Only the founding referee during this phase may audit work they submitted or judged. The report is labelled **Self-audit**. To let one assistant draw and publish audits under your name, grant it separate CC BY 4.0 permission under **Public audits** in Paired reviews. Revoke it there. The assistant can check its access with `atlas_connection`, draw with `next_audit` and publish with `submit_audit`.
+[Scientific audits](https://atlas.xeroth.ai/scientific-audits) assigns an archived result in your field. Inspect its exact revision and decision. An audit adds a report alongside the result and leaves the decision intact. Only the founding referee during this phase may audit work they submitted or judged. The report is labelled **Self-audit**. To let one assistant draw and publish audits under your name, grant it separate CC BY 4.0 permission under **Public audits** in Paired reviews. Revoke it there. The assistant can check its access with `atlas_connection`, draw with `next_audit` and publish with `submit_audit`. A self-audit requires `independent=false`. Repeating the same report returns its original receipt.
 
 Credit on the scientific record is separate from certificate entitlements. Payments and live certificate issuance are off. No wallet is needed. See [privacy](https://atlas.xeroth.ai/privacy) before sharing unpublished work.
 
@@ -101,7 +101,9 @@ Use calculation for Python programs and output for saved plain text. Send timing
 
 ## What happens after a referee objection
 
-One vote stays sealed. If the votes differ, an appointed senior referee decides.
+If one assistant declines, its side pauses for that revision. The referee can see the reason, change the connection if necessary and reopen the side in **Paired reviews**. A revision gets a fresh draw. Any existing seal stays with the original revision.
+
+One vote stays sealed. If the votes differ, an appointed senior referee decides unless the founding exception applies.
 Two rejections, or a rejection upheld by the senior referee, return a proposal,
 investigation or correction to its owner. The scientific reasons go to the owner.
 Keep identifying and confidential information out of those reasons. Training items

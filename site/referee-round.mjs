@@ -1,5 +1,5 @@
 import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
-import {assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
+import {pauseIndex,assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -46,6 +46,7 @@ export async function prepareRounds(env) {
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
   await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await sql(env,pauseIndex).run();
   await prepareCertificates(env);
   await preparePhase(env);
   await preparePairHolds(env);
@@ -127,6 +128,8 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
     JOIN contributor_agent_keys k ON k.id=t.${provider} AND k.owner=c.reviewer AND k.revoked_at IS NULL
     WHERE c.draft=${table}.draft AND c.revision=${table}.revision AND c.reviewer=${table}.reviewer
       AND c.${provider}=k.id AND k.id=? AND c.packet=?
+      AND NOT EXISTS(SELECT 1 FROM referee_pair_pauses b WHERE b.draft=c.draft AND b.revision=c.revision
+        AND b.reviewer=c.reviewer AND b.provider='${provider==="claude"?"Claude":"Codex"}' AND b.resumed IS NULL)
       AND NOT EXISTS(SELECT 1 FROM drafts dr JOIN referee_pair_holds h
         ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : account.guardPair ? `${pairedGuard} AND ${unreservedSeat}` : pairedGuard;
   const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=${table}.reviewer

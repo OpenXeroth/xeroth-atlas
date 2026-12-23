@@ -16,6 +16,8 @@ The single-assessment desk and editor question decisions publish `editorially_re
 
 A founding decision stores `referee_round.founding_review`. The flag `author_pair` identifies the submitter’s own assistants. The flag `owner_ruling` records that the responsible referee settled their split. Both may apply. The archived decision and model disclosures remain available after the phase ends.
 
+For new paired acceptances, the publication event carries `uncertified_review`. It pins the result, decision, commitments and applicable task evidence. Restore checks these against the same scientific requirements as a certificate-bearing result. No contribution ID or certificate is issued. The source and decision remain separate records.
+
 An uncertified audit uses `atlas.random-audit/2`. Its subject is the archived publication. The report pins the result, decision and release manifest digest. The `self_audit` flag records prior participation. Later audits cite the same revision as separate investigations. Version 1 audits still require their original certificate manifests.
 
 ## Reading a mission decision

@@ -1,5 +1,6 @@
+import {formalTargets} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
-import {activeFounder} from "./founding-review.mjs";
+import {activeFounder,extraKinds} from "./founding-review.mjs";
 import {milestoneReservations} from "./revision-loop.mjs";
 import {legacyReports,reportNotice,savedOutputs} from "./saved-output.mjs";
 import { gapReasons } from "./gap-return.mjs";
@@ -10,7 +11,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
+import {pauseSide,lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
@@ -62,6 +63,10 @@ const draftInstructions="Call next_milestone to choose an open task. Read its in
 
 const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSON.stringify(value)}],...(typeof value==="string"?{}:{structuredContent:value})});
 const reviewHelp={
+  review_checks_pending:"Atlas is waiting for the fixed statement check, proof receipt or calculation rerun. Ask for the revision again after the check finishes.",
+  review_paused:"This assistant declined. The referee can reopen this side at https://atlas.xeroth.ai/review-desk/assistants.",
+  audit_already_published:"This assignment already has a different published audit. Resend the original report to retrieve its receipt.",
+  audit_independence_mismatch:"Use independent=false for a self-audit. Only confirm independent=true if you did not participate in the result or its decision.",
   use_selected_review_connection:"Use the selected Claude or Codex connection. Check or change the pair at https://atlas.xeroth.ai/review-desk/assistants.",
   review_digest_required:"Send review_digest from next_review. If the field is missing from your tools, reconnect to Atlas and check atlas_connection.",
 };
@@ -309,8 +314,6 @@ async function appointedReferee(env,researcher){
 
 // These task types ask the referee for more than a verdict and a reason. Their pack ends with the
 // fields of the website form, and submit_review takes the answers in fields.
-const extraKinds=["reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
-  "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port"];
 const needsFields=p=>extraKinds.some(k=>p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge)) ||
   Boolean(p.milestone?.pack?.body.approved_plan && p.milestone.pack.body.plan_root===p.milestone.id);
 const sealable=p=>extraKinds.some(k=>p[k]) || (
@@ -389,11 +392,11 @@ async function reviewPack(env,row,p,notices=[]){
   lines.push("","EVIDENCE ATLAS HOLDS",...(kept.length?kept.flatMap(([a,b])=>[a,b]):["None beyond the submission itself."]));
   lines.push("","VERDICT OPTIONS",p.gap ? "- accept: your test confirms the stated obstacle." : "- accept: the work meets the completion test and every claim in it holds.","- reject: it does not, or it misquotes or overstates a source, calculates wrongly or hard-codes an answer.","",
     "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(proposing?p.proposal_pack_sha256:step?.pack?.sha256||"none"));
-  if(proposing)lines.push("Also send milestone (one of: "+p.milestones.map(m=>m.id).join(", ")+") for the milestone whose test you applied,",
+  if(proposing && !needsFields(p))lines.push("Also send milestone (one of: "+p.milestones.map(m=>m.id).join(", ")+") for the milestone whose test you applied,",
     "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
 }
-const pairable=p=>!needsFields(p) && !p.gap && Boolean(p.milestone || missionTask(p)===24);
+const pairable=p=>Boolean(p.milestone || missionTask(p)===24 || extraKinds.some(k=>p[k]));
 // The same fields as the website form for this exact submission. Fixed values pin the evidence
 // the assistant has just read, and their digest must come back with the answers.
 async function reviewForm(env,referee,row){
@@ -413,6 +416,11 @@ async function fieldsText(env,referee,row,senior){
   lines.push("","ANSWERS TO SEND in fields, as an object of text values",...(fields.length?fields.map(f=>"- "+f.name+(f.required?" (required)":"")+": "+f.label+(f.options?" Choose one of: "+f.options.join(" | "):"")):["None."]),
     "Leave out a confirmation you cannot truthfully give. Also send fields_sha256 "+digest+".");
   return lines.join("\n");
+}
+
+async function reviewPacket(env,referee,row,p,paired,notices=[]){
+  const packet=await reviewPack(env,row,p,notices);
+  return paired && needsFields(p) ? packet+"\n"+await fieldsText(env,referee,row,false) : packet;
 }
 
 async function nextReview(env,researcher,id,pairedOnly=false){
@@ -439,8 +447,15 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   // An assignment without a task or a test to apply is not offered.
   const open=[];
   let outside=false;
+  const pauses=await all(env,`SELECT b.draft,b.revision FROM referee_pair_pauses b JOIN referee_teams t ON t.reviewer=b.reviewer
+    WHERE b.reviewer=? AND b.resumed IS NULL AND ?=CASE b.provider WHEN 'Claude' THEN t.claude ELSE t.codex END`,researcher.id,researcher.agentKey);
+  let paused=false,waiting=false;
   for(const r of rows){
     if(r.pairing==="sealed")continue;
+    if(pauses.some(b=>b.draft===r.id && b.revision===r.nonce)){
+      if(!id || id===r.id)paused=true;
+      continue;
+    }
     const p=await reviewView(r);
     if(!sealable(p) || r.owner===researcher.id && !pairable(p))continue;
     const paired=r.reserved || (!r.senior && pairable(p) && r.pairing);
@@ -448,8 +463,24 @@ async function nextReview(env,researcher,id,pairedOnly=false){
       if(!id || id===r.id)outside=true;
       continue;
     }
+    if(paired && !r.reserved){
+      // Reserving before a check arrives would freeze an incomplete packet.
+      const checks=[];
+      if(needsCalculation(p))checks.push("milestone_calculation_receipts");
+      if(!p.gap && p.artifacts?.some(x=>x.purpose==="proof"))checks.push("milestone_proof_receipts");
+      if(formalTargets(p).some(m=>m.formal_challenge))checks.push("mission_proof_openings");
+      let ready=true;
+      for(const table of checks)if(!await tableExists(env,table) ||
+        !await first(env,`SELECT 1 FROM ${table} WHERE draft=? AND revision=?`,r.id,r.nonce))ready=false;
+      if(!ready){
+        if(!id || id===r.id)waiting=true;
+        continue;
+      }
+    }
     if(!pairedOnly || paired)open.push({...r,view:p,paired});
   }
+  demand(!waiting || (!id && open.length),"review_checks_pending","id",null,409);
+  demand(!paused || (!id && open.length),"review_paused","id",null,409);
   demand(!outside || (!id && open.length),"use_selected_review_connection","review",null,403);
   const listing=open.map(r=>{const p=r.view;return {id:r.id,title:p.title,kind:(r.senior?"senior ruling on ":"")+(missionTask(p)===24?"mission proposal":extraKinds.find(k=>p[k])?.replaceAll("_"," ")||p.milestone?.evidence_kind||"submission")};});
   if(id==null || id==="")demand(open.length,"no_review_waiting","assignment",null,404);
@@ -458,7 +489,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   // A live catalogue warning can change between seals. Keep the exact cited
   // revision in the evidence and label current status separately.
   const notices=[];
-  const packet=await reviewPack(env,row,row.view,notices);
+  const packet=await reviewPacket(env,referee,row,row.view,row.paired,notices);
   const warnings=notices.length?"\n\nCURRENT SOURCE STATUS (advisory, outside the pinned submission)\n"+notices.join("\n"):"";
   const proposal=row.view;
   // New submissions can arrive between seals. Keep navigation outside the evidence digest.
@@ -516,7 +547,8 @@ async function submitReview(env,researcher,args,via){
   }
   if(a.paired){
     demand(args.review_digest===a.paired.packet,"review_digest_required","review_digest",64);
-    demand(await sha(await reviewPack(env,draft,p))===a.paired.packet,"review_evidence_changed","revision",null,409);
+    const packet=await reviewPacket(env,a,draft,p,true);
+    demand(await sha(packet)===a.paired.packet,"review_evidence_changed","revision",null,409);
   }
   demand(sealable(p),"review_desk_only","id",null,409);
   demand(typeof args.reason==="string" && args.reason.trim(),"reason_required","reason",limits.reason);
@@ -545,6 +577,10 @@ async function submitReview(env,researcher,args,via){
     Object.assign(form,pins,answers);
   }
   if(step?.pack){sentPack();demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);}
+  if(proposing && needsFields(p)){
+    sentPack();
+    demand(args.pack_sha256===p.proposal_pack_sha256,"pack_sha256_changed","pack_sha256",null,409);
+  }
   if(proposing && !(ruling || needsFields(p))){
     // The browser form sends these three from the page; the connector sends the same values from the pack.
     sentPack();
@@ -582,16 +618,20 @@ async function declineReview(env,researcher,args){
   modelReport(args.models,args.effort,"models",true);
   demand(args.reason?.trim(),"reason_required","reason",1500);
   await prepareRounds(env);
-  if(!await lane(env,researcher,draft.id,draft.nonce) && pairable(await reviewView(draft))){
+  const side=await lane(env,researcher,draft.id,draft.nonce);
+  if(side)return pauseSide(env,draft,a,side,args.reason.trim());
+  if(pairable(await reviewView(draft))){
     const team=await pendingPair(env,researcher,draft);
     demand(!team || team.selected,"use_selected_review_connection","review",null,403);
   }
+  demand(!await first(env,"SELECT 1 FROM drafts WHERE id=? AND owner=?",draft.id,a.id),"open_review_first","id",null,409);
   return (await recuse(env,draft,a,args.reason)).data;
 }
 async function rerunSearch(env,researcher,args){
   const a=await appointedReferee(env,researcher);
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",String(args.id||""),String(args.revision||""));
   demand(draft,"assignment_unknown","id",null,404);
+  if(await tableExists(env,"referee_companions"))a.paired=await lane(env,researcher,draft.id,draft.nonce);
   return rerunPriorWork(env,draft,a);
 }
 export function researcherTools(server,env,researcher,via){
@@ -663,7 +703,7 @@ export function researcherTools(server,env,researcher,via){
       milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),gap_test:z.string().max(3000).optional(),fields:z.record(z.string(),z.string()).optional(),fields_sha256:z.string().optional(),
       review_digest:z.string().optional().describe("Required for a paired review. Use the digest from next_review."),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     desk("submit_review",args=>submitReview(env,researcher,args,via)));
-  server.registerTool("decline_review",{description:"Step aside from an unsealed assignment because of a conflict of interest or because the work is outside the referee's competence. Another referee takes the seat. This cannot be undone. Never decline because a review is hard.",
+  server.registerTool("decline_review",{description:"Step aside from an unsealed assignment because of a conflict of interest or because the work is outside the referee's competence. A paired decline pauses only your side until the referee reopens it. A personal recusal releases the seat to another referee. Never decline because a review is hard.",
     inputSchema:{id:z.string(),revision:z.string(),reason:z.string().min(1).max(1500),models:model,effort},annotations:{destructiveHint:true}},
     desk("decline_review",args=>declineReview(env,researcher,args)));
   server.registerTool("rerun_prior_work",{description:"Rerun the search query assigned to you for a prior-work review and get the receipt submit_review needs.",
@@ -681,7 +721,7 @@ export function researcherTools(server,env,researcher,via){
       desk("submit_audit",async args=>{
         modelReport(args.models,args.effort,"models",true);
         return submitAudit(env,await auditor(),{...args,licence:"yes",independent:args.independent?"yes":"no",
-        disclosure:"Model "+args.models+", effort "+args.effort+", "+new Date().toISOString()});
+        disclosure:"Model "+args.models+", effort "+args.effort});
       }));
   }
   server.registerTool("review_activity",{description:"Read what this connection has done on the review desk, including refused calls and their reasons. Other connections are not shown.",inputSchema:{before:z.number().optional()},annotations:readOnly},

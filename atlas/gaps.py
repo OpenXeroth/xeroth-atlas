@@ -8,7 +8,7 @@ RULES = parse(
 )
 
 
-def verify_gap(db, investigation, decision, award_count):
+def verify_gap(db, investigation, decision, award_count, *, certified=True):
     content = investigation["content"]
     gap = content["gap"]
     fixed = {k: v for k, v in gap.items() if k not in ("sha256", "pack_sha256")}
@@ -75,7 +75,7 @@ def verify_gap(db, investigation, decision, award_count):
     }
     if (
         gap["certificate"] != certificate
-        or award_count != int(not no_award)
+        or award_count != int(certified and not no_award)
         or round_.get("gap_return") != expected
         or round_["verdict"] != "accept"
         or len(set(round_["commitments"])) != 2

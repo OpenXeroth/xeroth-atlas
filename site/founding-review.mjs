@@ -52,6 +52,9 @@ export async function foundership(env,draft,account){
    JOIN founding_phase fp ON fp.account=? WHERE d.id=? AND d.nonce=? AND ${activeFounder("fp.account")}`,account,draft.id,draft.nonce);
 }
 
+export const extraKinds=["reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
+  "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port"];
+
 // Called after the ordinary draw. Never displace a real assignee or mix seats.
 export async function foundDraw(env,draft){
   if(reviewMode(env)!=="human")return;
@@ -59,15 +62,12 @@ export async function foundDraw(env,draft){
     SELECT d.id,d.nonce,d.owner,${phaseField},'human',json_array(d.owner),json_array(d.owner),NULL
     FROM drafts d JOIN referee_teams t ON t.reviewer=d.owner
     WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
-    AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission')
-    AND json_type(d.proposal,'$.gap') IS NULL
-    AND NOT EXISTS(SELECT 1 FROM json_each(d.proposal,'$.milestones') m WHERE json_type(m.value,'$.formal_challenge')='object')
-    AND coalesce(json_extract(d.proposal,'$.milestone.pack.body.plan_root')=json_extract(d.proposal,'$.milestone.id')
-      AND json_type(d.proposal,'$.milestone.pack.body.approved_plan')='object',0)=0
+    AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission'
+      OR ${extraKinds.map(k=>"json_type(d.proposal,'$."+k+"')='object'").join(" OR ")})
     AND ${activeFounder("d.owner")}
     AND (SELECT count(*) FROM contributor_agent_keys k WHERE k.owner=d.owner AND k.id IN(t.claude,t.codex) AND k.revoked_at IS NULL)=2
     AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce)
-    AND NOT EXISTS(SELECT 1 FROM review_recusals r WHERE r.draft=d.id AND r.reviewer=d.owner)
+    AND NOT EXISTS(SELECT 1 FROM review_recusals r WHERE r.draft=d.id AND r.revision=d.nonce AND r.reviewer=d.owner)
     AND NOT EXISTS(SELECT 1 FROM assessments a WHERE a.draft=d.id AND a.proposal_sha=d.nonce)
     ORDER BY d.rowid LIMIT 32`,draft,draft).run();
 }
