@@ -2153,6 +2153,9 @@ test("founding self-audit and subsequent independent audit preserve the archived
   const {currentAudit,drawAudit,submitAudit}=await import("./random-audit.mjs");
   const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
   await phase("on");
+  await (await import("./referee-round.mjs")).prepareRounds(env);
+  db.prepare(`INSERT INTO review_recusals(draft,revision,reviewer,reason,seat,assigned_at)
+    SELECT id,nonce,'d','Conflict','0','2001' FROM drafts WHERE id=?`).run(id);
   await seal(claude);
   await seal(codex);
   assert.equal((await finish()).status,"accepted");
@@ -2210,6 +2213,8 @@ test("founding self-audit and subsequent independent audit preserve the archived
   assert.doesNotMatch(showRecord(record),/Independent scientific audit/);
   await phase("off");
   db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('c','human','third','2000')");
+  db.exec("INSERT INTO reviewer_fields VALUES('d','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('d','human','fourth','2000')");
+  assert.equal((await drawAudit(env,{id:"d",referee:true},{})).assignment,null);
   const {assignment:s}=await drawAudit(env,other,{});
   assert.equal(s.self_audit,false);
   assert.deepEqual(s.target,r.target);
