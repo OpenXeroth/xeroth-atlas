@@ -1,4 +1,4 @@
-import {pairedDispute,revisionTable} from "./revision-loop.mjs";
+import {disputedRevision,pairedDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
@@ -25,11 +25,12 @@ function enqueue(table,senior){
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  if(await installed(env,"paired_dispute_v1_referee_companions","trigger"))return;
+  if(await installed(env,"paired_dispute_v2_referee_companions","trigger"))return;
+  const upgrading=await installed(env,"paired_dispute_v1_referee_companions","trigger");
   const disputes=(filter="")=>`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,'split' FROM drafts d WHERE d.status IN ('received','screening','review')
     ${filter} AND ${pairedDispute("d")}`;
-  const onSeal=table=>`CREATE TRIGGER IF NOT EXISTS paired_dispute_v1_${table} AFTER UPDATE OF commitment ON ${table}
+  const onSeal=table=>`CREATE TRIGGER IF NOT EXISTS paired_dispute_v2_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     ${disputes("AND d.id=NEW.draft AND d.nonce=NEW.revision")}; END`;
   const backfill=`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
@@ -40,7 +41,7 @@ export async function enableScienceDecisions(env){
     WHERE d.status IN ('received','screening','review') AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
     GROUP BY d.id,d.nonce HAVING COUNT(p.commitment)=2 AND
       (COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 OR json_extract(s.body,'$.verdict') IN ('accept','reject'))
-      AND (${eligibleDraft("d")} OR (json_extract(d.proposal,'$.mode') IN ('mission','investigation','correction')
+      AND (${upgrading?"0":eligibleDraft("d")} OR (json_extract(d.proposal,'$.mode') IN ('mission','investigation','correction')
         AND SUM(json_extract(p.body,'$.verdict')='reject') +
           CASE WHEN json_extract(s.body,'$.verdict')='reject' THEN 1 ELSE 0 END >= 2))`;
   await env.DB.batch([sql(env,companions),sql(env,pending),sql(env,revisionTable)]);
@@ -48,6 +49,7 @@ export async function enableScienceDecisions(env){
     ...["referee_assignments","referee_companions","senior_reviews"].map(t=>sql(env,"DROP TRIGGER IF EXISTS science_decision_v6_"+t)),
     ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_","science_decision_v5_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
     sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill),
+    ...["referee_assignments","referee_companions"].map(t=>sql(env,"DROP TRIGGER IF EXISTS paired_dispute_v1_"+t)),
     sql(env,onSeal("referee_assignments")),sql(env,onSeal("referee_companions")),sql(env,disputes()),
     sql(env,`CREATE TRIGGER IF NOT EXISTS paired_dispute_appointed AFTER INSERT ON senior_reviews BEGIN
       DELETE FROM pending_science_decisions WHERE draft=NEW.draft AND revision=NEW.revision AND verdict='split'; END`)]);
@@ -65,7 +67,7 @@ export async function settleScienceDecisions(env,decide,only=null,revision=null)
     const draft=await first(env,"SELECT * FROM drafts WHERE id=?",row.draft);
     if(draft?.nonce===row.revision && ["received","screening","review"].includes(draft.status)){
       try{
-        if(row.verdict==="split" && await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=?",...key))continue;
+        if(row.verdict==="split" && !await disputedRevision(env,draft))continue;
         await decide(draft,row.verdict);
       }catch(error){
         // A signed verdict remains durable when an archive is offline or a scientific gate refuses publication.
