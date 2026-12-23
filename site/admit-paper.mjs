@@ -141,6 +141,11 @@ export async function fetchPassage(env,input,fetcher=fetch) {
 }
 const windowBytes=16_000,maxHits=8;
 const squash=t=>t.replace(/\s+/g," ").toLowerCase();
+// Keep the BOM in byte counts and never substitute text for invalid source bytes.
+function sourceText(data){
+  try{return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(data);}
+  catch{throw new Failure(422,"Cannot read this TeX source as UTF-8 without changing bytes.");}
+}
 // Referees need the words around a quotation, and many of their assistants cannot open the web.
 export async function readPaper(input,fetcher=fetch) {
   const {paper,file="",find=""}=input,offset=input.offset??0;
@@ -152,7 +157,7 @@ export async function readPaper(input,fetcher=fetch) {
     const {start,replay}=await peek(unpacked);
     insist(!start.startsWith("%PDF"),"arXiv supplies PDF only for this version. Atlas cannot read it.");
     if(!start.includes("\u0000")) {
-      const data=await bounded(replay,2_000_000),body=new TextDecoder().decode(data);
+      const data=await bounded(replay,2_000_000),body=sourceText(data);
       // A maintenance or error page also arrives as one text file. Older papers may lack \documentclass.
       insist(!body.includes("\u0000") && !/^\s*(?:<!--[^]*?-->\s*)?<(?:!doctype|\?xml|[a-z])/i.test(body) && /\\[A-Za-z]{2,}/.test(body),
         "arXiv returned something other than the paper's TeX source. Try again later.",502);
@@ -179,7 +184,7 @@ export async function readPaper(input,fetcher=fetch) {
     const wanted=squash(find.trim()),matches=[];
     let more=false;
     for(const [name,data] of file?[[file,members.get(file)]]:members) {
-      const text=new TextDecoder().decode(data);
+      const text=sourceText(data);
       // Line breaks in TeX are arbitrary, so match across them and map back to the original position.
       let flat="";const at=[];
       for(let i=0;i<text.length;i++) {
@@ -204,9 +209,10 @@ export async function readPaper(input,fetcher=fetch) {
   insist(Number.isSafeInteger(offset) && offset>=0 && offset<Math.max(1,data.length),"offset must be inside the file");
   const inside=i=>i<data.length && (data[i]&0xc0)===0x80;
   let from=offset,to=Math.min(data.length,offset+windowBytes);
-  while(inside(from))from--;
-  while(inside(to))to--;
-  return {...result,file:name,offset:from,text:new TextDecoder().decode(data.subarray(from,to)),next_offset:to<data.length?to:null};
+  while(from>0 && inside(from))from--;
+  while(to>from && inside(to))to--;
+  insist(to>offset || !data.length,"Invalid UTF-8 source boundary",422);
+  return {...result,file:name,offset:from,text:sourceText(data.subarray(from,to)),next_offset:to<data.length?to:null};
 }
 export async function admitPaper(req,env,actor) {
   insist(req.method==="POST","Use POST",405);
