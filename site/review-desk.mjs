@@ -63,7 +63,7 @@ export function assessmentForm(d,a,fidelityPack){
     field("search_assessment","Assess the coverage of the rerun searches and any omitted work",true) : "")+
     (isReferee(a) && d.proposal.printed_number ? codeAssessmentFields(d) : "") +
     (isReferee(a) && missionTask(d.proposal) ? missionAssessmentFields(d.proposal) : "") +
-    (d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
+    (d.round?.founding_ruling ? "<p>You are resolving a split between your own assistants. Your decision will be labelled as a founding ruling, not independent adjudication.</p>" : d.round?.senior_assignment ? link("/api/v1/task-packs/senior-review","Read the senior adjudication task") : "")+
     (isReferee(a) && d.proposal.author_response ? hidden("response_sha256",d.proposal.author_response.sha256)+dl(d.proposal.author_response)+
     field("response_comparison","Check the wording, author’s recorded role and release permission",true,"",false) : "")+
     (isReferee(a) && d.proposal.metadata_correction ? hidden("metadata_sha256",d.proposal.metadata_correction.sha256)+
@@ -87,7 +87,7 @@ export function assessmentForm(d,a,fidelityPack){
     (isReferee(a) && d.proposal.experiment ? field("source_code_comparison","Compare the registered prediction, protocol, code and both observations. Explain any contrary outcome and limitations.",true,"",false) : "")+
     (isReferee(a) && d.proposal.printed_number ? field("source_code_comparison","Read every line of the submitted program. Compare the inputs and units to the paper and give your independent recalculation or changed-input check.",true,"",false) : "")+
     (isReferee(a) && d.proposal.proof_review_version && d.proof_replay_sha256 ? hidden("proof_replay_sha256",d.proof_replay_sha256) : "")+
-    (isReferee(a) && d.legacy_reports ? '<label><input type=checkbox name=output_confirmation value="'+esc(d.legacy_reports.digest)+'">'+esc(reportNotice(d.legacy_reports))+"</label>" : "")+
+    (isReferee(a) && d.legacy_reports ? '<label><input type=checkbox name=output_confirmation value="'+esc(d.legacy_reports.digest)+'">'+esc(reportNotice(d.legacy_reports)+(d.legacy_reports.note?" "+d.legacy_reports.note:""))+"</label>" : "")+
     (isReferee(a) && d.calculation_replay ? hidden("calculation_sha256",d.calculation_replay.digest)+"<p>Review the calculation source and compare its isolated output with the claimed quantity, units and printed precision. Record your comparison under evidence inspected.</p>" : "")+
     (isReferee(a) && d.proposal.reading_gap ? hidden("reading_gap_sha256",d.proposal.reading_gap.sha256)+
     field("reading_test","Test the stated limit against the figure, notation or cited material. Record what you found.",true)+
@@ -170,6 +170,7 @@ export function stateOf(d,a){
   if(a.role==="editor" && d.feedback?.startsWith("Editor decision needed."))return {group:"assessed",text:"Editor decision needed"};
   if(!isReferee(a))return {group:d.assessment?"assessed":"open",text:d.round?.outcome||d.status.replaceAll("_"," ")};
   if(d.paired)return {group:"paired",text:d.round?.outcome||"Paired review"};
+  if(d.round?.founding_ruling)return {group:"open",text:"Resolve your assistants’ split"};
   if(!d.assessment)return {group:"open",text:d.round?.senior_assignment?"Your ruling on a split":"Needs your verdict"};
   return {group:"sealed",text:({"awaiting verdicts":"Waiting for the other referee","senior review required":"Split. A senior referee decides"})[d.round?.outcome]||
     (d.round?.outcome?"Both referees sealed: "+d.round.outcome:"Sealed")};

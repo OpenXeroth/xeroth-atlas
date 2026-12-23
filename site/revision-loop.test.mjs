@@ -86,3 +86,30 @@ test("after a week only public work is suggested, consent and timing are scoped 
   assert.equal(await suggestedSource(env,other),undefined);
   db.close();
 });
+
+test("an upgrade recovers only an outstanding paired dispute, once, without disclosing training or superseding appointments",async()=>{
+  const {db,env}=fixture();
+  const add=(id,p={mode:"mission"})=>{
+    db.prepare("INSERT INTO drafts VALUES(?,'owner',?,?,'review','')").run(id,id,JSON.stringify(p));
+    db.prepare("INSERT INTO referee_assignments VALUES(?,?,0,'a','today',?,'salt',?)")
+      .run(id,id,JSON.stringify({verdict:"accept",reason:"Supports the result",credit:"private"}),id);
+    db.prepare("INSERT INTO referee_companions VALUES(?,?,'a','today','x','y','private','packet','yes',?,'salt',?)")
+      .run(id,id,JSON.stringify({verdict:"reject",reason:"Counterexample",credit:"private"}),id+"2");
+  };
+  for(const id of ["open","control","appointed","stale","withdrawn"])add(id);
+  add("challenge",{mode:"investigation",milestone:{},error_report:{}});
+  db.exec(`INSERT INTO review_controls VALUES('owner','control');
+    INSERT INTO senior_reviews VALUES('appointed','appointed','b',NULL,NULL);
+    UPDATE drafts SET nonce='new' WHERE id='stale';
+    UPDATE drafts SET status='withdrawn' WHERE id='withdrawn';`);
+  await enableScienceDecisions(env);
+  const outcomes=[];
+  for(let i=0;i<2;i++)await settleScienceDecisions(env,async(d,v)=>{
+    const ret=await returnDecision(env,d);
+    outcomes.push([d.id,v,ret.decision]);
+    assert.match(ret.reason,/Counterexample[\s\S]*Supports the result/);
+    assert.doesNotMatch(ret.reason,/private|salt|packet/);
+  });
+  assert.deepEqual(outcomes,[["open","split","revision requested"]]);
+  db.close();
+});

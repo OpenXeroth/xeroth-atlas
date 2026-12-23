@@ -1,3 +1,4 @@
+import {reviewSeats} from "./paired-review.mjs";
 import {listPaperReadings} from "./paper-readings.mjs";
 import pack from "../schemas/reading-gap-pack-v1.json" with {type:"json"};
 import {canonical,first,insist,sha,sql,words} from "./record.mjs";
@@ -25,7 +26,7 @@ export async function readingGap(env,form,fields){
   return {...body,sha256:await sha(canonical(body))};
 }
 export async function acceptReadingGap(env,draft,gap,senior){
-  const count=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments WHERE draft=? AND revision=?
+  const count=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
     AND commitment IS NOT NULL AND json_extract(body,'$.reading_gap_test.sha256')=?`,draft.id,draft.nonce,gap.sha256);
   insist(count.n===2 && (!senior || JSON.parse(senior.body).reading_gap_test?.sha256===gap.sha256),"Two sealed tests of this exact reading gap are required",409);
   const key=await identity(gap);

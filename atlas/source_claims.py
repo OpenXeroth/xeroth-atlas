@@ -14,7 +14,7 @@ PACKS = {name: parse((SCHEMAS / filename).read_bytes()) for name, filename in (
 WHITE = re.compile("[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
 
 
-def verify_reading(db, kind, record, decision, witness, awards):
+def verify_reading(db, kind, record, decision, witness, awards, *, certified=True):
     content = record["content"]
     reading = content[kind]
     fixed = {k: v for k, v in reading.items() if k != "sha256"}
@@ -29,7 +29,7 @@ def verify_reading(db, kind, record, decision, witness, awards):
             raise ValueError("Invalid reading gap evidence or reason")
         scope = [reading[k] for k in ("kind", "item", "locator")]
     round_ = decision["content"]["referee_round"]
-    if (awards != 1 or reading["sha256"] != digest(canonical(fixed))
+    if (awards != int(certified) or reading["sha256"] != digest(canonical(fixed))
             or reading["pack_sha256"] != digest(canonical(pack))
             or reading["receipt_sha256"] != digest(canonical(witness))
             or round_.get("source_passage_sha256") != reading["receipt_sha256"]

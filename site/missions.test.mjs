@@ -44,6 +44,7 @@ test("milestone submissions must name a milestone and an evidence kind it accept
         title: "T",
         task: "t",
         evidence: ["lean_proof"],
+        formal_challenge:{theorem:"Atlas.example"},
         done_when: "d",
       },
     ],
@@ -144,4 +145,26 @@ test("the proposal page renders every required field visibly with a label", asyn
     if (name === "resources") assert.ok(c.attrs !== undefined && /<textarea[^>]*name="resources"/.test(html), "resources is a multi-line field");
     assert.ok((c.id && labelled.has(c.id)) || wrapped(name), name + " has a label");
   }
+});
+
+test("only replayable Lean targets are offered, without editing a published mission",async()=>{
+  const {milestonePack}=await import("./milestone-pack.mjs");
+  const {default:receipt}=await import("../examples/benford-replay/receipt.json",{with:{type:"json"}});
+  const raw={id:"m1",title:"Check",task:"Prove the result",done_when:"Checked",evidence:["argument","lean_proof"]};
+  const q={...question({milestones:[raw]}),id:"q",revision:"b".repeat(64)};
+  q.content.sources=[];
+  assert.ok(milestonesOf(question()).every(m=>!m.evidence.includes("lean_proof")));
+  assert.deepEqual(milestonesOf(q)[0].evidence,["argument"]);
+  assert.deepEqual(raw.evidence,["argument","lean_proof"]);
+  const proof={milestone:"m1",evidence_kind:"lean_proof"};
+  assert.throws(()=>submittedMilestone(q,proof),{code:"evidence_kind_not_accepted"});
+  await assert.rejects(milestonePack(q,"m1","lean_proof"),{code:"evidence_kind_not_accepted"});
+  const before=await milestonePack(q,"m1","argument");
+  raw.evidence=["argument"];
+  assert.deepEqual(await milestonePack(q,"m1","argument"),before);
+  raw.evidence.push("lean_proof");
+  raw.task+=" https://atlas.xeroth.ai/checks/lean/challenges/"+receipt.challenge_sha256;
+  assert.deepEqual(submittedMilestone(q,proof),{id:"m1",evidence_kind:"lean_proof"});
+  raw.task+=" https://atlas.xeroth.ai/checks/lean/challenges/"+"a".repeat(64);
+  assert.throws(()=>submittedMilestone(q,proof),{code:"evidence_kind_not_accepted"});
 });

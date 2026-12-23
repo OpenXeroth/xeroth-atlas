@@ -15,7 +15,7 @@ export function introduction() {
   return '<h1>Become an Atlas referee</h1><p class=lead>Check a researcher’s evidence against the original sources. You can still contribute your own work.</p>'+
     '<ol><li>Sign in and give a public professional profile. An independent editor or designated administrator checks your identity for free. The founding administrator has a single documented exception to the identity step. Everyone takes the same field assessment.</li>'+
     '<li>Pass a private assessment in your field. You need at least 9 correct verdicts out of 10. Your AI assistant can do all ten. Keep the items private and take responsibility for the answers.</li>'+
-    '<li>Return here for assignments. You can start as soon as you qualify. Atlas draws eligible referees as they become available. Neither can be the author. Decline conflicts before reviewing. When only one referee is available, Claude and Codex can review the same evidence separately under that referee’s name. Reports stay sealed until both are in. A split goes to an independent senior reviewer.</li></ol>'+
+    '<li>Return here for assignments. You can start as soon as you qualify. Atlas draws eligible referees as they become available. Neither can be the author. Decline conflicts before reviewing. When only one referee is available, Claude and Codex can review the same evidence separately under that referee’s name. Reports stay sealed until both are in. If the assistants disagree, the author can be asked to correct or rebut the objection.</li></ol>'+
     '<p>Fields available for assessment include '+broadFields.map(esc).join(", ")+'. No payment, wallet or certificate is required. Certificate issuance is off.</p>'+
     '<p>There is no guaranteed waiting time. An editor handles delays and disputes. The first review stays sealed until the second verdict arrives.</p>'+
     '<p>'+link("/privacy","How Atlas handles your information")+'</p>';
@@ -102,7 +102,7 @@ export async function humanIdentity(req,env,a) {
       FROM reviewer_fields f JOIN desk_accounts a ON a.id=f.reviewer AND a.disabled=0
       JOIN ${reviewEligibility("human")} i ON i.account=f.reviewer AND i.mode=f.mode
       WHERE f.mode='human' GROUP BY f.field`);
-    html+="<h2>Field appointments</h2><p>Conflicts, holds and prior work can reduce the eligible pool for each draw. Two seats are required, with a separate senior reviewer for disagreements.</p><ul>"+
+    html+="<h2>Field appointments</h2><p>Conflicts, holds and prior work can reduce the eligible pool for each draw. A split between two separately appointed referees requires a senior reviewer.</p><ul>"+
       broadFields.map(f=>"<li>"+esc(f)+" · "+(active.find(x=>x.field===f)?.n||0)+" appointed</li>").join("")+"</ul>";
     const pending=await all(env,`SELECT a.profile,a.requested,d.credit FROM referee_applications a JOIN desk_accounts d ON d.id=a.applicant
       WHERE a.decision IS NULL AND a.decided IS NULL AND a.applicant<>? AND d.disabled=0 ORDER BY a.rowid LIMIT 50`,a.id);

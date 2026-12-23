@@ -5,7 +5,7 @@ import {all,first,sha,sql} from "./record.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {reviewEligibility,waiverMethod} from "./referee-eligibility.mjs";
 
-const pin="b9f83d0ee41fb4ae83912dde428d2ae40f54860479da6856bf668fb9ba0fedb2";
+export const pin="b9f83d0ee41fb4ae83912dde428d2ae40f54860479da6856bf668fb9ba0fedb2";
 const prefix="referee-qualification/founding-20261222.";
 const cutoff="2026-12-22T12:13:00.000Z";
 const reason="The owner authorised this single existing founding application on 22 December 2026. No independent identity check. Private exam and conflict rules unchanged. Decision "+pin;

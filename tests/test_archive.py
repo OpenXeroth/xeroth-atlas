@@ -28,6 +28,41 @@ class ArchiveTests(unittest.TestCase):
         self.store = archive.Local(self.root / "r2")
         self.source = ROOT / "examples/optics"
 
+    def test_archived_audit_needs_the_original_acceptance_and_an_unchanged_report(self):
+        from atlas.random_audit import ARCHIVED_PACK, verify_archived_audit
+        result = {"id": "result", "revision": "a"*64}
+        decision = {"id": "decision", "revision": "b"*64}
+        panel = {"verdict": "accept", "commitments": ["c"*64, "d"*64]}
+        subject = "f"*64
+        self.db.execute("INSERT INTO publications(id,payload) VALUES(?, '{}')", (subject,))
+        for kind, target, content in [
+            ("investigation", result, {}),
+            ("review_decision", decision, {"target": result, "referee_round": panel}),
+        ]:
+            self.db.execute("INSERT INTO revisions VALUES(?,?,?,'title',?,'{}',1)",
+                            (target["id"], target["revision"], kind, json.dumps({"content": content})))
+        raw = canonical({"release_id": subject})
+        self.store.put("releases/"+subject+"/manifest.json", raw)
+        audit = dict(task_type=34, assignment="draw", subject=subject, decision=decision, target=result,
+                     manifest_sha256=digest(raw), checkpoint=1, eligible=1, position=0, pool="all_acceptances",
+                     pack_sha256=digest(canonical(ARCHIVED_PACK)), self_audit=True, disclosure="by hand",
+                     method="substitution", finding="matches", limits="one case", outcome="supported")
+        record = {"id": "urn:xeroth-atlas:investigation:draw", "content": {
+            "title": "Self-audit of an accepted Mathematics contribution", "field": "Mathematics",
+            "random_audit": audit, "authors": [{"role": "scientific auditor"}],
+            "provenance": {"snapshot": digest(canonical(audit)), "assistance": "by hand",
+                           "tool_version": ARCHIVED_PACK["version"]},
+            "relations": [{**result, "type": "cites", "role": "randomly selected accepted contribution"}],
+            "method": "substitution", "body": "matches", "limits": "one case", "outcome": "supported"}}
+        for key, value in [("subject", "e"*64), ("manifest_sha256", "e"*64), ("position", 1),
+                           ("decision", result), ("self_audit", False), ("finding", "changed")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                edited = {**record["content"], "random_audit": {**audit, key: value}}
+                verify_archived_audit(self.db, {**record, "content": edited}, self.store)
+        verify_archived_audit(self.db, record, self.store)
+        with self.assertRaisesRegex(ValueError, "already has a report"):
+            verify_archived_audit(self.db, record, self.store)
+
     def publish(self, p=None):
         return archive.publish(self.db, self.store, p or self.source, "fixture")
 

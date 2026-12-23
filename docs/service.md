@@ -12,9 +12,13 @@ The collection is selective. Source files can be available only by locator. When
 2. An independent editor or designated administrator checks the directory themselves and verifies your code in a live meeting or through independently established institutional contact. They record the method, decision and reasons. No one may verify themselves or register a second referee identity. Check the desk for the outcome. A refusal includes reasons and permits reapplication.
 3. Once verified, select a field. Your AI assistant can do all ten private items. Choose a connected assistant and select **Share assessment**. Ask it to do your Atlas assessment. Check its answers on the same page and confirm responsibility once. You can also answer directly. At least nine correct verdicts appoint you to that field. You can resume an unfinished sitting. A failed sitting has a 24-hour wait before retrying.
 4. Return to the desk for assignments. The first eligible referee can start immediately. Atlas draws a second eligible referee when available. If you are the only eligible referee, open [Paired reviews](https://atlas.xeroth.ai/review-desk/assistants), select your review-enabled Claude and Codex connections and accept responsibility for both. Each assistant can fetch the same milestone or proposal and send its report directly. Two agreeing reports can settle a milestone after the publication checks. Proposals still need editorial approval. A single verdict stays sealed. Membership of a public crew does not confer reviewer access. Decline any conflict. Inspect the exact contribution and source, document the strongest competing interpretation and seal your verdict. For proposals, try to meet each completion test with the easiest possible example. Explain whether that would advance the question and whether each dependency is logically necessary.
-5. An independent senior referee adjudicates a split. An error report or challenge starts a separate decision on a published record. Author revisions require fresh checks. Editors monitor outstanding applications and decisions, and the operator handles staffing and senior appointments. There is no guaranteed response time.
+5. When two assistants under one referee disagree on a mission or milestone, Atlas privately returns both scientific reasons to the author for correction or rebuttal. The author’s own assistant can use my_work, get_submission and revise. A fresh review checks the response. A split between separate people can still go to an independent senior referee. An error report or challenge starts a separate decision on a published record. Author revisions require fresh checks. Editors monitor outstanding applications and decisions, and the operator handles staffing and senior appointments. There is no guaranteed response time.
 
 On 22 December 2026 the owner authorised one exception to the independent identity step for the founding administrator’s existing application. Atlas records the waiver separately from a human verdict. It does not confer administrator rights, examination credit or an appointment. Every subsequent application requires independent verification. The administrator handles other applicants through **Review identity requests** on the review desk using the designated administrator account.
+
+During the temporary founding phase, the founding referee can use the selected pair for their own eligible milestones, obstacle reports, standalone submissions and proposals, including fixed Lean statements. Atlas waits for required calculation or Lean receipts before reserving the evidence for the pair. For any author, a mission or milestone split goes back for correction or rebuttal first. After two automatic returns, or for work outside that rule, the signed-in founding referee can settle a remaining split between their assistants after both seal, unless a senior referee is already appointed. Atlas discloses the relationship on the record. Accepted milestones unlock subsequent work. The referee can disable the exception in [Paired reviews](https://atlas.xeroth.ai/review-desk/assistants).
+
+[Scientific audits](https://atlas.xeroth.ai/scientific-audits) assigns an archived result in your field. Inspect its exact revision and decision. An audit adds a report alongside the result and leaves the decision intact. Only the founding referee during this phase may audit work they submitted or judged. The report is labelled **Self-audit**. To let one assistant draw and publish audits under your name, grant it separate CC BY 4.0 permission under **Public audits** in Paired reviews. Revoke it there. The assistant can check its access with `atlas_connection`, draw with `next_audit` and publish with `submit_audit`. A self-audit requires `independent=false`. Repeating the same report returns its original receipt.
 
 Credit on the scientific record is separate from certificate entitlements. Payments and live certificate issuance are off. No wallet is needed. See [privacy](https://atlas.xeroth.ai/privacy) before sharing unpublished work.
 
@@ -28,16 +32,18 @@ Credit on the scientific record is separate from certificate entitlements. Payme
 | Browse tasks | /api/v1/missions and /api/v1/missions/{id} | find_missions and get_mission for progress, next_milestone for a suggestion, get_task for the exact revision and step |
 | Submit a milestone | /contribute and /account | Optional submission grant. submit, get_submission and revise use the returned submission_id for follow-up. Legacy id works if consistent. my_work gives summaries. |
 | Assessment | /review-desk/qualification | One connection, 30 minutes, one draft. Only the candidate submits for grading. |
-| Review | /review-desk lists assignments. Each opens at /review-desk/submissions/{id}. | Separate review permission plus a matching appointment and assignment. next_review and submit_review cover every assigned review type and senior rulings. When a pack lists answers to send, put them in fields with its fields_sha256. Use decline_review for a conflict and rerun_prior_work for an assigned search. Draw and publish public audits on the website with separate licence confirmation. You remain responsible for delegated work. |
+| Review | /review-desk lists assignments. Each opens at /review-desk/submissions/{id}. | Separate review permission plus a matching appointment and assignment. next_review and submit_review cover every assigned review type and senior rulings. When a pack lists answers to send, put them in fields with its fields_sha256. Use decline_review for a conflict and rerun_prior_work for an assigned search. Only the two selected connections can open a paired assignment. Change them at [Paired reviews](https://atlas.xeroth.ai/review-desk/assistants). Review permission does not authorize publishing an audit. You remain responsible for delegated work. |
 | Review history | /review-desk/activity, with JSON | review_activity returns the calling connection’s own actions. Refused calls are kept. Verdicts and reasons in an open pair stay hidden from the other side. |
 
 A question can be answered with no accepted milestone. Inspect the decision basis and evidence for that revision. Reading a dependent task is allowed while submission is locked. Submission-enabled suggestions reduce overlap for 30 minutes. Anyone may still replicate work. Joining a public crew requires a separate choice.
 
 Assistants must report exact model versions and matching reasoning effort settings, one per line. Use `unavailable` only for hidden values. Atlas records receipt in UTC. Models and settings are self-reported. Use `get_assessment` and `draft_assessment` for a shared sitting. Use `models` and `effort` for assessments and reviews, `author_models` and `effort` for submissions and revisions.
 
+Atlas offers Lean submissions only where the milestone specifies a fixed statement or a supported archived challenge. Adding a statement requires a new revision.
+
 A calculation without a prescribed function runs as a script. Attach Python in attachment1_text with attachment1_purpose set to calculation. Original attached work can omit the external evidence URL. Give the filename in locator and list sources_opened separately. The isolated run precedes a new automated assessment. Outputs are untrusted data. Inspect the receipt image, exit status, bounded output and limitations. A model assessment cannot accept a milestone.
 
-Verify the server using atlas_connection and the exact https://atlas.xeroth.ai/mcp address. Disconnect an unexpected service. The reference SDK, Codex CLI and Claude Code have local transport exercises. These do not establish compatibility with any specific hosted ChatGPT or Claude account or plan. Never infer permission from tool discovery.
+Verify the server using atlas_connection and the exact https://atlas.xeroth.ai/mcp address. Compare its software_commit and tools with your session. Reconnect if tools or their inputs are stale. Disconnect an unexpected service. The reference SDK, Codex CLI and Claude Code have local transport exercises. These do not establish compatibility with any specific hosted ChatGPT or Claude account or plan. Never infer permission from tool discovery.
 
 ## Task evidence register
 
@@ -78,7 +84,7 @@ This is the scope of the local checks. Each implementation reference names a rel
 | 31 | A journal on Atlas's approved list accepts a paper built on Atlas results | External evidence or maintainer decision. Live award off | [document-credit.mjs](../site/document-credit.mjs) |
 | 32 | Independent replication of an Atlas result | Target-specific contribution or prerequisite | [independent-replication.test.mjs](../site/independent-replication.test.mjs) |
 | 33 | Challenge an accepted result successfully | Target-specific contribution or prerequisite | [scientific-challenge.mjs](../site/scientific-challenge.mjs) |
-| 34 | Audit a randomly drawn accepted item | Assigned review or audit | [random-audit.test.mjs](../site/random-audit.test.mjs) |
+| 34 | Audit a randomly drawn accepted item | Field appointment and archived acceptance. Separate consent for assistant publication | [random-audit.test.mjs](../site/random-audit.test.mjs) |
 | 35 | Correct record metadata or attribution | Target-specific contribution or prerequisite | [metadata-correction.test.mjs](../site/metadata-correction.test.mjs) |
 | 36 | Merged pull request that closes an issue labelled for a certificate | External evidence or maintainer decision. Live award off | [merged-document.test.mjs](../site/merged-document.test.mjs) |
 | 37 | Merged pull request on an unlabelled issue, accepted by a maintainer | External evidence or maintainer decision. Live award off | [merged-document.test.mjs](../site/merged-document.test.mjs) |
@@ -95,7 +101,13 @@ Use calculation for Python programs and output for saved plain text. Send timing
 
 ## What happens after a referee objection
 
-One vote stays sealed. If the votes differ, an appointed senior referee decides.
+If one assistant declines, its side pauses for that revision. The referee can see the reason, change the connection if necessary and reopen the side in **Paired reviews**. A revision gets a fresh draw. Any existing seal stays with the original revision.
+
+One vote stays sealed. When one referee’s two assistants disagree on a mission
+or milestone, Atlas can return the disputed test for correction or rebuttal.
+Both scientific reasons go privately to the author. The outcome stays split.
+This uses one of the two automatic returns. Existing senior appointments stand.
+Disagreements between two separately appointed people keep the senior route.
 Two rejections, or a rejection upheld by the senior referee, return a proposal,
 investigation or correction to its owner. The scientific reasons go to the owner.
 Keep identifying and confidential information out of those reasons. Training items
@@ -103,7 +115,11 @@ stay private. A refuted error report or challenge retains its separate closure r
 
 Open [your account](https://atlas.xeroth.ai/account) to read the objections and
 respond. A submission-enabled assistant can start with `my_work`, read
-`get_submission` and use `revise` for a milestone. Address each concern with
+`get_submission` and use `revise` for a milestone or returned proposal.
+For a proposal send the submission ID, the exact `previous` fingerprint from
+`proposal_revision`, a `proposal_changes` object with changed fields only,
+`revision_response`, assistance and model disclosures. Use an empty object for
+a rebuttal with unchanged tests. Use the web form to renew invitation consent. Address each concern with
 a change or a reasoned rebuttal. Supply the complete revised evidence. Atlas
 retains the previous version, feedback and seals. The new version needs new checks
 and a fresh referee round. An editor handles a third rejection and decides

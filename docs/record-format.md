@@ -14,6 +14,12 @@ Dataset references may name an external archive, version, checksum, access condi
 
 The single-assessment desk and editor question decisions publish `editorially_reviewed`. A self-assessment publishes `self_reviewed`. Historical releases retain the review status originally declared, including `scientifically_reviewed`. The archived decision identifies the basis available at the time.
 
+A founding decision stores `referee_round.founding_review`. The flag `author_pair` identifies the submitter’s own assistants. The flag `owner_ruling` records that the responsible referee settled their split. Both may apply. The archived decision and model disclosures remain available after the phase ends.
+
+For new paired acceptances, the publication event carries `uncertified_review`. It pins the result, decision, commitments and applicable task evidence. Restore checks these against the same scientific requirements as a certificate-bearing result. No contribution ID or certificate is issued. The source and decision remain separate records.
+
+An uncertified audit uses `atlas.random-audit/2`. Its subject is the archived publication. The report pins the result, decision and release manifest digest. The `self_audit` flag records prior participation. Later audits cite the same revision as separate investigations. Version 1 audits still require their original certificate manifests.
+
 ## Reading a mission decision
 
 An answered question has a recorded disposition. Its decision explains the basis for the answer. The author, a second model or an operator may have assessed the work. Check the decision before drawing conclusions about independent review.
@@ -38,7 +44,7 @@ A new Lean proof milestone or port requires each accepting referee to open its t
 
 ## Paired assistant reviews
 
-A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person.
+A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person. The record API exposes their decision as `review_attribution` with status `paired_assistants`, a decision reference and both assistants. The result must match the exact target revision in the same publication. A senior ruling is marked separately. Historical status fields and record bytes stay intact.
 
 ## Reviewing milestone evidence
 

@@ -1,4 +1,4 @@
-import {canonical,first,sha} from "./record.mjs";
+import {bytes,canonical,first,sha} from "./record.mjs";
 
 // A pre-output attachment can be recognised without guessing its language or
 // trusting its filename. Its entire content must match a different program's
@@ -31,3 +31,27 @@ export const reportNotice=reports=>"The original upload form grouped calculation
   +"Confirm only if ALL are plain output reports, with no source code or failed programs. "
   +"These files were not executed or verified as exact stdout. Check the scientific claims independently. "
   +"If uncertain, leave the assignment open. Files: "+reports.files.join(", ");
+
+// A formatting hint for already eligible legacy reports. Never add text
+// matches to saved_outputs or change what either referee must confirm.
+export async function outputNotice(reports,receipt,excerpts){
+  const matches=new Set();
+  for(const run of receipt.checks){
+    if(run.status!=="succeeded" || run.exit!==0)continue;
+    const capture=excerpts?.[run.file],text=capture?.stdout_tail;
+    if(!text?.trim() || (capture.repeatability && capture.repeatability.status!=="identical"))continue;
+    if(bytes(text).length!==run.stdout_bytes || await sha(text)!==run.stdout_sha256)continue;
+    const body=text.replaceAll("\r\n","\n").replace(/\n$/,"");
+    if(body.includes("\r"))continue;
+    for(const ending of ["\n","\r\n"]){
+      const lines=body.replaceAll("\n",ending);
+      for(const copy of body.endsWith("\n")?[lines+ending]:[lines,lines+ending]){
+        if(copy===text)continue;
+        const hash=await sha(copy);
+        if(reports.files.includes(hash))matches.add(hash);
+      }
+    }
+  }
+  return matches.size?"Saved output file. Same text as stdout after adjusting line endings or a final newline: "+
+    [...matches].join(", ")+". The bytes differ. Inspect and confirm these reports too.":"";
+}

@@ -1,3 +1,4 @@
+import { legacyChallenge } from "./proof-admission.mjs";
 import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {missionPrograms} from "./mission-programs.mjs";
@@ -54,21 +55,25 @@ const lines = (value, label, required = true, max = 20) => {
 // opportunity already names a first action and a deliverable, which serve as
 // the two milestones.
 export function milestonesOf(q) {
-  if (q.content.mission) return q.content.mission.milestones;
+  // The original revision and evidence pack hashes remain intact. List only
+  // submissions that the replay service can actually check for this milestone.
+  if (q.content.mission) return q.content.mission.milestones.map(m =>
+    m.formal_challenge || !m.evidence?.includes("lean_proof") || legacyChallenge(m) ? m :
+      {...m,evidence:m.evidence.filter(k=>k!=="lean_proof")});
   const o = q.content.opportunity;
   return [
     {
       id: "m1",
       title: "First action",
       task: o.first_action,
-      evidence: ["argument", "calculation", "counterexample", "lean_proof"],
+      evidence: ["argument", "calculation", "counterexample"],
       done_when: o.distinguishing_result,
     },
     {
       id: "m2",
       title: "Deliverable",
       task: o.deliverable,
-      evidence: ["argument", "calculation", "counterexample", "lean_proof"],
+      evidence: ["argument", "calculation", "counterexample"],
       done_when: o.review_criteria,
     },
   ];
@@ -116,6 +121,7 @@ export async function readMilestones(d) {
       insist(k,"Each linked record is a line: equivalent_to or reduces_to, then an Atlas record id");
       return {type:k[1],id:k[2]};
     });
+    insist(!evidence.includes("lean_proof") || fixed,"Provide a fixed Lean statement or remove lean_proof from the evidence kinds for milestone "+n);
     insist(!links.length || fixed,"Linked definitions require a fixed Lean statement");
     insist(links.length<=4,"Name at most four linked records");
     out.push({
@@ -565,6 +571,8 @@ export async function missionView(env, view) {
       json_extract(v.body,'$.content.gap.reason') AS gap_reason,
       json_extract(v.body,'$.content.authors[0].name') AS credit,e.type AS relation,e.consumed AS mission_revision,
       d.id AS decision,d.revision AS decision_revision,json_extract(d.body,'$.content.basis') AS basis,
+      json_extract(d.body,'$.content.referee_round.founding_review.author_pair') AS author_pair,
+      json_extract(d.body,'$.content.referee_round.founding_review.owner_ruling') AS owner_ruling,
       c.id IS NOT NULL AS completed
     FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
     LEFT JOIN heads h ON h.id=v.id AND h.revision=v.revision
@@ -600,7 +608,7 @@ export async function missionView(env, view) {
   const decided = view.question_review
     ? await first(
         env,
-        "SELECT json_extract(body,'$.content.basis') AS basis,json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
+        "SELECT json_extract(body,'$.content.basis') AS basis,json_extract(body,'$.content.referee_round.founding_review.author_pair') AS author_pair,json_extract(body,'$.content.referee_round.founding_review.owner_ruling') AS owner_ruling,json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
         view.question_review.id,
         view.question_review.revision,
       )
@@ -627,7 +635,7 @@ export async function missionView(env, view) {
             : "published without referee acceptance"
           : unmet.length
             ? "waiting for " + unmet.join(", ")
-            : "open",
+            : m.evidence.length ? "open" : "awaiting a fixed Lean statement",
       accepted_evidence: items.filter(x => x.completed),
       other_evidence: evidence,
       gaps,
@@ -643,7 +651,7 @@ export async function missionView(env, view) {
     decision: view.question_review
       ? {
           ...view.question_review,
-          basis: decided?.basis,
+          basis: decided?.basis,author_pair:decided?.author_pair,owner_ruling:decided?.owner_ruling,
           reviewer: decided?.reviewer,
         }
       : null,
@@ -690,7 +698,7 @@ export function missionBrief(m) {
       ". Status: " +
       m.disposition.replaceAll("_", " ") +
       ".",
-    ...(m.decision ? ["Question decision " + basisLabel(m.decision.basis) +
+    ...(m.decision ? ["Question decision " + basisLabel(m.decision.basis,m.decision) +
       ". https://atlas.xeroth.ai/records/" + url(m.decision.id) + "/revisions/" + m.decision.revision] : []),
     evidenceSummary(m),
     m.statement,
@@ -721,8 +729,8 @@ export function missionBrief(m) {
         "\n\nDone when: " +
         x.done_when +
         (x.calculation_interface?"\n\nFor calculation submissions only\n"+interfaceText(x.calculation_interface):"") +
-        "\n\nYou can prepare " +
-        x.evidence.map(kind => kind.replaceAll("_"," ")).join(" or ") + "." +
+        (x.evidence.length ? "\n\nYou can prepare " +
+        x.evidence.map(kind => kind.replaceAll("_"," ")).join(" or ") + "." : "\n\nAwaiting a fixed Lean statement.") +
         (x.depends_on?.length
           ? "\n\nStart after: " + x.depends_on.join(", ")
           : ""),
@@ -775,9 +783,11 @@ export async function missionList(env, results) {
   });
 }
 
-const basisLabel = (b) =>
+const basisLabel = (b,decision) =>
+  decision?.author_pair ? "Checked by the author’s own assistants. Not independently reviewed." :
+  decision?.owner_ruling ? "The referee settled their own assistants’ split. Not independently adjudicated." :
   ({
-    self: "self-reviewed by the submitter",
+    self: "self-review, see the decision for participants",
     operator: "checked by an operator",
     second_model: "checked by a second model",
     independent_person: "checked by an independent person",
@@ -862,6 +872,7 @@ export function missionsPage(list, sp, next, signedIn) {
 export function assistantMilestonePage(m, id, contracts=[]) {
   const step = m.milestones.find(item => item.id === id);
   insist(step, "Choose a milestone on the mission page", 404);
+  insist(step.evidence.length,"This milestone awaits a fixed Lean statement.",409);
   const submission = "/contribute?" + new URLSearchParams({record:m.id, revision:m.revision, milestone:id});
   const pack = new URL("https://atlas.xeroth.ai/api/v1/task-pack");
   const packs = step.evidence.map(kind => {
@@ -897,8 +908,8 @@ function reportList(title, items) {
     (e.credit ? " · " + esc(e.credit) : "") +
     (e.evidence_kind ? " · " + esc(e.evidence_kind.replaceAll("_", " ")) : "") +
     " · " + (e.decision && e.decision_revision
-      ? link("/records/" + url(e.decision) + "/revisions/" + e.decision_revision, basisLabel(e.basis))
-      : esc(basisLabel(e.basis))) + "</li>").join("") + "</ul>";
+      ? link("/records/" + url(e.decision) + "/revisions/" + e.decision_revision, basisLabel(e.basis,e))
+      : esc(basisLabel(e.basis,e))) + "</li>").join("") + "</ul>";
 }
 
 export function missionPage(m, a) {
@@ -941,7 +952,7 @@ export function missionPage(m, a) {
           ) +
           " <span class=dim>(" +
           esc(
-            [m.decision.reviewer, basisLabel(m.decision.basis)]
+            [m.decision.reviewer, basisLabel(m.decision.basis,m.decision)]
               .filter(Boolean)
               .join(", "),
           ) +
@@ -974,7 +985,7 @@ export function missionPage(m, a) {
               : "") +
             "</p>" +
             "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Assistant instructions: "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
-            '<p>'+link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:x.evidence[0],gap:"1"}),"Evidence required to report an obstacle")+"</p>"+
+            (x.evidence.length ? '<p>'+link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:x.evidence[0],gap:"1"}),"Evidence required to report an obstacle")+"</p>" : "")+
             (x.source_fidelity ? "<blockquote>"+esc(x.source_fidelity.quote)+"</blockquote><p>"+link("https://arxiv.org/abs/"+x.source_fidelity.paper,x.source_fidelity.paper)+" · "+esc(x.source_fidelity.file)+" · byte "+esc(String(x.source_fidelity.offset))+"</p>" : "") +
             (x.formal_challenge
               ? "<details><summary>Exact Lean theorem for this milestone</summary><pre>" +
@@ -987,10 +998,10 @@ export function missionPage(m, a) {
             reportList("Archived evidence accepted by referees", x.accepted_evidence) +
             reportList("Other published work", x.other_evidence) +
             (x.state==="open" ? "<p>"+link("/missions/"+url(m.id)+"/assistant?"+new URLSearchParams({milestone:x.id}),"Use an AI assistant")+"</p>" : "") +
-            link(
+            (x.evidence.length ? link(
               "/contribute?" + new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id}),
               "Submit evidence for this milestone",
-            ) +
+            ) : "") +
             "</li>",
         )
         .join("") +
