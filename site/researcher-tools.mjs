@@ -57,7 +57,7 @@ export const startInstructions=[
 // Sent to the assistant when it connects, so it knows what to do when the researcher says start or review.
 export const serverInstructions=via=>"This is Xeroth Atlas for scientific papers, claims and research missions. "+
   "For a connection check, call atlas_connection here and report its service, endpoint, connection reference, public name and permissions. Compare its tools to yours and reconnect if needed. Use only this server for Atlas requests. "+
-  "For a referee assessment call get_assessment, then draft_assessment. Only the researcher submits the answers. "+
+  "For a referee assessment call get_assessment, then draft_assessment and follow the instructions get_assessment returned. "+
   "When the researcher says start, call the start tool and follow the instructions it returns."+
   (via.review?" When the researcher says review, call the review tool and follow the instructions it returns.":"")+
   (via.submit?"":" Prepare drafts in chat. The researcher handles research submissions.");
@@ -65,6 +65,9 @@ const draftInstructions="Call next_milestone to choose an open task. Read its in
 
 const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSON.stringify(value)}],...(typeof value==="string"?{}:{structuredContent:value})});
 const reviewHelp={
+  assessments_complete:"Every available field is already passed.",
+  assessment_retry_later:"The remaining fields can be retried after the time in limit. Allow 24 hours after a failed assessment.",
+  assessment_in_progress:"Another connection has this assessment open. Its access ends within 30 minutes.",
   review_checks_pending:"Atlas is waiting for the fixed statement check, proof receipt or calculation rerun. Ask for the revision again after the check finishes.",
   review_paused:"This assistant declined. The referee can reopen this side at https://atlas.xeroth.ai/review-desk/assistants.",
   audit_already_published:"This assignment already has a different published audit. Resend the original report to retrieve its receipt.",
@@ -680,12 +683,12 @@ export function researcherTools(server,env,researcher,via){
     guarded(async args=>text(await softwareProblem(env,researcher,args))));
   const model=z.string().min(1).max(720).describe("Exact model and version, one per line. Use unavailable only when hidden.");
   const effort=z.string().min(1).max(720).describe("Actual reasoning effort for each model in order, one per line. Use unavailable when hidden.");
-  server.registerTool("get_assessment",{description:"Read the ten private referee assessment items shared specifically with this connection. If refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:readOnly},
-    guarded(async()=>text(await assistantAssessment(env,researcher,via.origin))));
-  server.registerTool("draft_assessment",{description:"Send ten answers directly to the researcher for confirmation. No grading or appointment. "+reporting,
+  server.registerTool("get_assessment",{description:"Read the ten private referee assessment items for this connection. During the founding phase the owner's review connection opens the next field not yet passed. Otherwise, if refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:{destructiveHint:false}},
+    guarded(async()=>text(await assistantAssessment(env,researcher,via.origin,null,via.review===true))));
+  server.registerTool("draft_assessment",{description:"Send ten answers. They go to the researcher for confirmation, or straight to grading when get_assessment says so. "+reporting,
     inputSchema:{invitation:z.string(),models:model,effort,answers:z.array(z.object({item:z.number().int().min(1).max(10),verdict:z.enum(["accept","reject"]),reason:z.string().min(1).max(600)})).length(10)},
     annotations:{destructiveHint:false}},
-    guarded(async args=>text(await assistantAssessment(env,researcher,via.origin,args))));
+    guarded(async args=>text(await assistantAssessment(env,researcher,via.origin,args,via.review===true))));
   const gapFields={gap_reason:z.string().optional(),...Object.fromEntries(Object.values(gapReasons)
     .flatMap(r=>Object.keys(r.fields).map(k=>["gap_"+k,z.string().optional()])))};
   const files=Object.fromEntries(Array.from({length:attachmentLimits.count},(_,i)=>
