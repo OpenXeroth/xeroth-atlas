@@ -435,7 +435,7 @@ def restore(store, path, release=None):
                             raise ValueError("Invalid founding review or entitlement")
                     elif any(method["basis"]=="self" for method in panel.get("review_methods", [])):
                         raise ValueError("Undisclosed self-review")
-                services = ("replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document","maintainer_review","completed_proof_plan")
+                services = ("claim_check","replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document","maintainer_review","completed_proof_plan")
                 for reproduction in (r for r in records if any(k in r["content"] for k in services)):
                     audit = reproduction["content"].get("random_audit", {})
                     if "decision" in audit:
@@ -446,6 +446,10 @@ def restore(store, path, release=None):
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) + int(pin==reviewed) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
+                for item in records:
+                    if "claim_check" in item["content"]:
+                        from .claim_check import verify_claim_check
+                        verify_claim_check(db, item, records)
                 for result in (r for r in records if any(k in r["content"] for k in ("source_claim","reading_gap"))):
                     content = result["content"]
                     kinds = [k for k in ("source_claim","reading_gap") if k in content]

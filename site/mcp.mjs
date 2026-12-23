@@ -1,3 +1,4 @@
+import {checkList} from "./claim-check.mjs";
 import {connectionReference} from "./agent-keys.mjs";
 import {documentPack} from "./document-credit.mjs";
 import {auditPack} from "./random-audit.mjs";
@@ -233,6 +234,14 @@ export async function mcp(req, env, researcher, via) {
         };
       },
     );
+  server.registerTool("get_claim_checks",{
+    description:"Read individual public claims and reviewed checks on the exact record revision. Compare one with the original passage. Submit a check with contribute, kind claim_check, or give the researcher its submit_url.",
+    inputSchema:{id,revision:fingerprint},annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},
+    async({id,revision})=>{
+      const item=await query(env,"records/"+encodeURIComponent(id)+"/revisions/"+revision,new URLSearchParams());
+      const value={id,revision,claims:await checkList(env,item.record)};
+      return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+    });
   researcherTools(server,env,researcher,via);
   // One tool for every rule set. Twenty-six separate tools each returned one short fixed document.
   const rules={reading_gap:readingGapPack,scientific_correction:scientificCorrectionPack,senior_review:seniorReviewPack,blind_reading:blindContributorPack,

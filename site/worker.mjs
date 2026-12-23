@@ -1,3 +1,4 @@
+import {statements,checkList,outcomes} from "./claim-check.mjs";
 import {suggestedSource} from "./revision-loop.mjs";
 import {reviseMission} from "./mission-revision.mjs";
 import {teamRoute,teamPage} from "./paired-review.mjs";
@@ -273,6 +274,14 @@ async function site(req, env, ctx, viaConnector = false) {
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(p.endsWith("/reading-gap") ? await readingGapPack() : await listReadingGaps(env,new URL(req.url).searchParams));
   }
+  if(p==="/api/v1/claim-checks"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    const key=sp.get("record"),rev=sp.get("revision");
+    insist(key && /^[0-9a-f]{64}$/.test(rev),"Name the record and exact revision",400);
+    const r=(await query(env,"records/"+url(key)+"/revisions/"+rev,sp)).record;
+    insist(r,"Unknown public record",404);
+    return Response.json({record:r.id,revision:r.revision,claims:await checkList(env,r)});
+  }
   if(p==="/api/v1/source-claims"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(await listSourceClaims(env,new URL(req.url).searchParams));
@@ -477,6 +486,7 @@ async function site(req, env, ctx, viaConnector = false) {
             ? "Contribution preview"
             : "Mission proposal preview",
         ) +
+          (data.source_notices?.length?"<h2>Sources to check before submission</h2>"+data.source_notices.map(x=>"<p>"+esc(x)+"</p>").join(""):"")+
           dl(data.public_fields) +
           form(
             name === "preview" ? "submit" : "mission-submit",
@@ -940,6 +950,9 @@ async function site(req, env, ctx, viaConnector = false) {
     const replayInterface=(old.milestone?.evidence_kind || sp.get("evidence_kind") || "calculation")==="calculation" && calculationInterface(r,replayStep);
     const replayText=replayInterface && interfaceText(replayInterface);
     const milestoneOnly=selectedStep && !edit && !sp.has("task_type");
+    const checkNumber=old.claim_check?.number || (sp.get("task_type")==="claim_check" ? Number(sp.get("claim_number")) : null);
+    const checking=checkNumber && r && statements(r)[checkNumber-1];
+    if(old.claim_check || sp.get("task_type")==="claim_check")insist(checking,"Choose a claim on the published revision",422);
     const earlierGaps=r?.kind==="question" ? await missionGaps(env,r) : [];
     const following = await all(
       env,
@@ -977,6 +990,12 @@ async function site(req, env, ctx, viaConnector = false) {
               hidden("revise", edit.id) +
               hidden("previous", edit.nonce)+field("revision_response","How you corrected or rebutted each objection",true,"",false)
             : "") +
+            (checking ? "<h2>Check claim "+checkNumber+"</h2><blockquote>"+esc(checking)+"</blockquote>"+
+              "<p>Use the evidence URL and locator to identify the exact source version and passage. Explain your check, assumptions and any correction. This is a separate investigation. It does not complete a milestone or change the original record.</p>"+
+              '<label><input type="radio" name="task_type" value="claim_check" checked> Submit this claim check</label>'+
+              hidden("claim_number",String(checkNumber))+(r.content.field?"":field("claim_field","Research field",false,old.field||"",false))+
+              '<label>What does the evidence show?<select name="claim_outcome"><option value="">Choose</option>'+
+              outcomes.map(x=>'<option value="'+x+'"'+(old.claim_check?.outcome===x?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select></label>' : "")+
             hidden("target", r?.id || "new") +
             (r
               ? hidden("revision", r.revision)
@@ -1111,7 +1130,7 @@ async function site(req, env, ctx, viaConnector = false) {
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+
               [["printed_quantity","Quantity","quantity"],["printed_value","Decimal as printed in the quotation","printed"],["printed_unit","Units","unit"],["printed_conditions","Conditions to reproduce","conditions"],["printed_inputs","Input values, or the version and location of external inputs","inputs"]].map(([name,label,key])=>field(name,label,false,old.printed_number?.[key]||"",false)).join("")+'</details>' : "")+
-            '<label><input type="radio" name="task_type" value=""'+(!challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.replication && sp.get("task_type")!=="32" && !old.calculator && sp.get("task_type")!=="40" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>')+
+            '<label><input type="radio" name="task_type" value=""'+(!checking && !challenge && !metadata && !old.author_response && sp.get("task_type")!=="21" && !old.replication && sp.get("task_type")!=="32" && !old.calculator && sp.get("task_type")!=="40" && !old.proof_port && sp.get("task_type")!=="13" && !old.target_disproof && sp.get("task_type")!=="11" && !old.formal_statement && !old.prior_work && !old.measurement && !old.source_claim && !old.reading_gap && !old.printed_number && !old.explanation && !old.error_report && !old.scientific_correction && !(r?.content.error_report && sp.get("task_type")==="20") && !(r && ["16","18","30"].includes(sp.get("task_type"))) && !(["1","2"].includes(sp.get("task_type")) || (["5","14"].includes(sp.get("task_type")) && r?.content?.source_claim))?' checked':'')+'> Other contribution</label>')+
             '<details><summary>Attach a verified source passage</summary><p>'+link("/checks/source-passage","Build a passage receipt from the original TeX file")+'</p>'+field("source_passage","Passage receipt",true,attachedPassage?JSON.stringify(attachedPassage):"",false)+'</details>'+
             '<details><summary>Attach a reproducible numerical check</summary><p>Enter the numbers exactly as printed and give their source location above. Atlas checks the arithmetic before the draft goes to review. '+link("/checks/reported-test","Try the printed test calculator")+'</p>'+
             '<label>Method<select name="numeric_method">'+[["","No numerical check"],["reported-significance/v1","Reported test statistic and probability"],["fisher-exact/v1","Fisher exact test"],["rounded-pooled-counts/v1","Rounded pooled proportions"]].map(([k,label])=>'<option value="'+k+'"'+(old.numerical_input?.method===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+

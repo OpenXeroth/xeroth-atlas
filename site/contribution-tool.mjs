@@ -9,7 +9,8 @@ import {demand,Failure} from "./record.mjs";
 // of the fields: this tool reads that form, so the two cannot drift apart.
 const kinds={
   mission_proposal:{title:"Propose a mission",page:"/missions/propose",path:"mission-"},
-  source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_/},
+  source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_(conditions|definitions|units|regime|pack_sha256)$/},
+  claim_check:{title:"Check one public claim",task:"claim_check",own:/^claim_(number|outcome|field)$/},
   reading_gap:{title:"Record a reading gap",task:"2",own:/^reading_/},
   lean_statement:{title:"State an accepted claim in Lean",task:"5",own:/^(lean_|worked_values$|statement_)/},
   counterexample:{title:"Disprove a fixed statement",task:"11",own:/^(counterexample_|disproof_)/},
@@ -30,7 +31,7 @@ const shared=/^(field|title|finding|method|evidence|locator|limits|next|builds_o
 const outside=/^(author_models|effort|contact|mode|preview|attest)$/;
 
 // The form as the signed-in researcher would see it, read with this assistant's own key.
-async function formFor(via,kind,{record,revision,submission_id}){
+async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   const k=kinds[kind];
   demand(!submission_id || !k.page,"use_revise","submission_id",null);
   const u=new URL(k.page||"/contribute",via.origin);
@@ -39,6 +40,7 @@ async function formFor(via,kind,{record,revision,submission_id}){
     if(record)u.searchParams.set("record",record);
     else if(!k.page)u.searchParams.set("record","new");
     if(revision)u.searchParams.set("revision",revision);
+    if(claim_number)u.searchParams.set("claim_number",claim_number);
   }
   if(k.task)u.searchParams.set("task_type",k.task);
   const response=await via.page(new Request(u,{headers:via.request.headers}));
@@ -56,10 +58,10 @@ async function formFor(via,kind,{record,revision,submission_id}){
 export function contributionTool(server,env,via,{guarded,text,model,effort,receipt}){
   server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report or challenge an error, state a claim in Lean and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
     inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
-      submission_id:z.string().uuid().optional(),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
+      submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},
-    guarded(async({kind,record,revision,submission_id,fields:sent,author_models,effort})=>{
-      const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id});
+    guarded(async({kind,record,revision,submission_id,claim_number,fields:sent,author_models,effort})=>{
+      const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id,claim_number});
       if(!sent)return text({kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
         fields:fields.filter(f=>!/^milestone([2-9]|10)_/.test(f.name)).map(f=>({name:f.name,label:f.label,required:f.required,...(f.options?{options:f.options}:{}),...(fieldLimits[f.name]?{limit:fieldLimits[f.name]}:{})})),
         ...(k.page?{milestones:"Give two to ten. Repeat the milestone1 fields as milestone2, milestone3 and so on."}:{attachments:"Optional: attachment1_purpose ("+attachmentLimits.purposes.join(", ")+") and attachment1_text, up to "+attachmentLimits.count}),

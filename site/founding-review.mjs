@@ -59,7 +59,7 @@ export async function foundership(env,draft,account){
    JOIN founding_phase fp ON fp.account=? WHERE d.id=? AND d.nonce=? AND ${activeFounder("fp.account")}`,account,draft.id,draft.nonce);
 }
 
-export const extraKinds=["reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
+export const extraKinds=["claim_check","reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
   "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port"];
 
 // Called after the ordinary draw. Never displace a real assignee or mix seats.

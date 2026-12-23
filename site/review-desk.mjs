@@ -1,3 +1,4 @@
+import {sourceNotices} from "./missions.mjs";
 import {reviewPage} from "./review-queue.mjs";
 import {teamRoute} from "./paired-review.mjs";
 import {effortField} from "./ai-disclosure.mjs";
@@ -76,6 +77,8 @@ export function assessmentForm(d,a,fidelityPack){
     (isReferee(a) && d.proposal.proof_plan ? hidden("plan_sha256",d.proposal.proof_plan.sha256)+pre(d.proposal.proof_plan.steps)+field("plan_comparison","Check how each lemma contributes to the fixed target",true,"",false) : "")+
     (isReferee(a) && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+
     (isReferee(a) && d.proposal.measurement ? measurementReviewForm(d.proposal.measurement) : "")+
+    (isReferee(a) && d.proposal.claim_check ? hidden("checked_claim",d.proposal.claim_check.number)+
+      "<p>Compare the statement with the cited version, assumptions and evidence. Explain whether the reported conclusion follows.</p>"+dl(d.proposal.claim_check) : "")+
     (isReferee(a) && d.proposal.explanation ? hidden("explanation_sha256",d.proposal.explanation.sha256)+
     field("explanation_comparisons","Compare each paragraph with its source. Give one comparison per line.",true,"",false)+
     field("explanation_scope","Check scientific scope, missing conditions and readability",true,"",false) : "")+
@@ -101,7 +104,7 @@ export function assessmentForm(d,a,fidelityPack){
     ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
     : "") +
     (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
-    field("reason", isReferee(a) ? "What you checked, what you found and why. Rejection reasons may go to the author. Omit personal and confidential details." : "Assessment", true) +
+    field("reason", isReferee(a) ? "What you checked, what you found and why. Up to 8,000 characters on this form. Rejection reasons may go to the author. Omit personal and confidential details." : "Assessment", true).replace("<textarea",'<textarea maxlength="8000"') +
     (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
     (isReferee(a) ?
     field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) + effortField + "<p>You take responsibility for the verdict submitted under your name.</p>" :
@@ -273,6 +276,7 @@ export async function submissionPage(env,a,id){
     KINDS.filter(([k])=>p[k]&&typeof p[k]==="object").map(([k,label])=>"<h3>"+esc(label)+"</h3>"+dl(p[k])).join("")+
     (fixedTerms(d.proposal)?"<h3>Scope of this review</h3><pre>"+esc(fixedTerms(d.proposal))+"</pre>":"")+
 (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +
+    (await sourceNotices(env,p)).map(note=>"<p>"+esc(note)+"</p>").join("")+
     (checks(d)?"<h2>Atlas's own checks</h2>"+checks(d):"")+
     (d.round?.reports?.some(r=>r.body)?"<h2>The two sealed reports</h2>"+d.round.reports.map(r=>"<h3>"+verdictMark(r.verdict)+"</h3>"+dl(r.body||{})).join(""):"")+
     "<h2>"+(body?referee?"Your sealed review":"Recorded assessment":"Your review")+"</h2>"+

@@ -1,3 +1,4 @@
+import {statements,checkURL,isClaim} from "./claim-check.mjs";
 import { atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
@@ -330,6 +331,9 @@ export function showRecord(v) {
     (c.prior_work ? "<h2>Prior-work search</h2><p>"+esc(c.prior_work.scope)+"</p>"+c.prior_work.queries.map(q=>"<p>"+esc(q.query)+" · "+q.results.length+" results shown"+(q.truncated?" (truncated)":"")+"</p>").join("")+"<h3>Works considered</h3>"+(c.prior_work.considered.length?c.prior_work.considered.map(p=>"<p>"+link("/records/"+url(p.id)+"/revisions/"+p.revision, p.revision)+"</p>").join(""):"<p>None listed.</p>") : "")+
     (c.error_report?.prior_omission ? "<h2>Omitted prior work</h2>"+link("/records/"+url(c.error_report.prior_omission.prior.id)+"/revisions/"+c.error_report.prior_omission.prior.revision,"Read the omitted work")+"<p>"+esc(c.error_report.prior_omission.relevance)+"</p>" : "")+
     (c.error_report ? "<h2>Confirmed error report</h2>"+link("/records/"+url(c.error_report.target.id)+"/revisions/"+c.error_report.target.revision,"Read the original revision")+"<blockquote>"+esc(c.error_report.quote)+"</blockquote><p>"+esc(c.error_report.statement)+"</p><p>"+esc(c.error_report.argument)+"</p>" : "")+
+    (c.claim_check ? "<h2>Claim checked</h2><blockquote>"+esc(c.claim_check.statement)+"</blockquote><p>Evidence "+esc(c.claim_check.outcome)+" "+
+      link("/records/"+url(c.claim_check.target.id)+"/revisions/"+c.claim_check.target.revision,"claim "+c.claim_check.number+" in the original revision")+"</p>" : "")+
+    (statements(r).length===1 && isClaim(statements(r)[0])?"<p>"+link(checkURL(r,1),"Check this claim against its source")+" · "+link("/api/v1/claim-checks?record="+url(r.id)+"&revision="+r.revision,"Reviewed checks (JSON)")+"</p>":"")+
     (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
       link("/records/"+url(c.explanation.target.id)+"/revisions/"+c.explanation.target.revision,"Read the source revision")+
       "<ol>"+c.explanation.anchors.map(a=>"<li><p>"+esc(a.paragraph)+"</p><blockquote>"+esc(a.quote)+"</blockquote><p>"+esc(a.field)+", byte "+a.offset+"</p></li>").join("")+"</ol>" : "")+
