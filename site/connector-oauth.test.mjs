@@ -2337,6 +2337,34 @@ test("founding pair seals two substantive error checks on the original quoted st
   assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
 });
 
+test("an error report on an imported paper claim names its subject, shows its argument and reaches a referee",async()=>{
+  const {env,db,configure,claude}=await pairedSession();
+  const {errorReportPack}=await import("./error-report.mjs");
+  const cookie=await signedIn(env,0,"b"),req=new Request(origin,{headers:{cookie}});
+  const row=db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(missionId,missionRevision);
+  const body=JSON.parse(row.body);body.content.field="Papers";
+  db.prepare("UPDATE revisions SET body=? WHERE id=? AND revision=?").run(JSON.stringify(body),missionId,missionRevision);
+  const page=await (await worker.fetch(new Request(origin+"/contribute?task_type=18&record="+encodeURIComponent(missionId)+"&revision="+missionRevision,{headers:{cookie}}),env,ctx)).text();
+  assert.match(page,/name="error_research_field"/);
+  const {milestone,evidence_kind,...base}=work({record:missionId,revision:missionRevision,milestone:"m1"});
+  const form={...base,task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"body",
+    error_quote:"sample claim",error_kind:"reasoned_argument",error_statement:"The base case implies the general case.",
+    error_argument:"The induction step is absent."};
+  await assert.rejects(action(req,env,"preview",form,ctx),/research_field_required/);
+  const named={...form,error_research_field:"Mathematics"};
+  const {data:preview}=await action(req,env,"preview",named,ctx);
+  assert.equal(preview.public_fields.field,"Mathematics");
+  const {savePreview,savedPreview,previewPage}=await import("./contribution-preview.mjs");
+  const kept=new Map(),store={STAGING:{put:async(k,v)=>kept.set(k,v),get:async k=>({json:async()=>JSON.parse(kept.get(k))})}};
+  const saved=await savedPreview(store,"b",await savePreview(store,"b",named,preview));
+  const shown=await previewPage("x",saved).text();
+  for(const text of ["sample claim","The base case implies the general case.","The induction step is absent."])assert.ok(shown.includes(text),text);
+  const {data:{id}}=await action(req,env,"submit",{...named,preview:preview.preview,attest:"yes"},ctx);
+  await configure({phase:"on"});
+  const packet=(await claude("next_review",{id,models:"claude-opus-4-6",effort:"high"})).content[0].text;
+  assert.match(packet,/error_check/);
+});
+
 test("founding pair reviews a fixed Lean proposal only with its prepublication check",async()=>{
   const {env,db,configure,claude,codex}=await pairedSession();
   const req=new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}});

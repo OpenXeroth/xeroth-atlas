@@ -97,7 +97,7 @@ import {
 } from "./missions.mjs";
 import {browserSession} from "./passkeys.mjs";
 import {agentAccount,agentAction,agentGrant,isAgentRequest} from "./agent-keys.mjs";
-import {isReferee} from "./referee-fields.mjs";
+import {isReferee,subject} from "./referee-fields.mjs";
 export async function account(req, env) {
   if(isAgentRequest(req)) return agentAccount(req,env);
   const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -283,7 +283,7 @@ async function prepared(env, d, a) {
     locator,
     ...(newSource
       ? { new_source: true, field: words(d.field, "research field", 120, "field") }
-      : {field: target.content.field}),
+      : {field: ["16","18","30","33","claim_check"].includes(d.task_type) ? subject(target.content.field) : target.content.field}),
     assistance,
     ...(d.milestone && d.sources_opened ? {sources_opened:words(d.sources_opened,"sources opened",fieldLimits.sources_opened)} : {}),
     target: pin(target),
