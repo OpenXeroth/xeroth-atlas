@@ -106,7 +106,7 @@ export function assessmentForm(d,a,fidelityPack){
     ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
     : "") +
     (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
-    field("reason", isReferee(a) ? "What you checked, what you found and why" : "Assessment", true) +
+    field("reason", isReferee(a) ? "What you checked, what you found and why. Rejection reasons may go to the author. Omit personal and confidential details." : "Assessment", true) +
     (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
     (isReferee(a) ?
     field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) + effortField + "<p>You take responsibility for the verdict submitted under your name.</p>" :
@@ -167,6 +167,7 @@ export function checkSummary(d){
   return {ok:null,text:"None needed"};
 }
 export function stateOf(d,a){
+  if(a.role==="editor" && d.feedback?.startsWith("Editor decision needed."))return {group:"assessed",text:"Editor decision needed"};
   if(!isReferee(a))return {group:d.assessment?"assessed":"open",text:d.round?.outcome||d.status.replaceAll("_"," ")};
   if(d.paired)return {group:"paired",text:d.round?.outcome||"Paired review"};
   if(!d.assessment)return {group:"open",text:d.round?.senior_assignment?"Your ruling on a split":"Needs your verdict"};
@@ -267,6 +268,8 @@ export async function submissionPage(env,a,id){
       ["Files",files.map((x,i)=>link("/draft-files/"+d.id+"/"+x.sha256,(i+1)+". "+x.purpose)+" <span class=dim>"+Math.ceil(x.bytes/1024)+" KB</span>").join(" · ")||null],
       ["Research record",link(record,"Open the exact revision")]].filter(([,v])=>v).map(([k,v])=>"<div><dt>"+k+"</dt><dd>"+v+"</dd></div>").join("")+"</dl>"+
     (test?'<section class=desk-test><h2>Test it must meet</h2><div class=line>'+richText(test)+"</div></section>":"")+
+    (a.role==="editor" && d.feedback?prose("Decision feedback",d.feedback):"")+
+    (p.revision_response?prose("Response to review",p.revision_response):"")+
     "<h2>What it says</h2>"+prose("Finding",p.body||p.finding||p.question||p.statement)+proposalDetail(p)+prose("Method",p.method)+prose("Limits",p.limits)+prose("Next step",p.next_inference)+
       prose("Source",[p.source,p.locator].filter(Boolean).join("\n"))+prose("Assistance declared",p.assistance)+
     (p.reading_gap?"<p>"+link("/api/v1/reading-gaps?paper="+url(p.reading_gap.paper),"Inspect earlier reading gaps for this paper")+"</p>":"")+
@@ -283,7 +286,10 @@ export async function submissionPage(env,a,id){
       (seat&&p.prior_work?.review_method?form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query"):"")+
       form("assess",assessmentForm(d,a,await missionReviewPack(7)),d.round?.senior_assignment?"Resolve the disputed review":referee?"Submit final assessment for this revision":"Retain assessment")+
       (seat?"<details><summary>Decline this review</summary>"+form("recuse",hidden("draft",d.id)+hidden("proposal_sha",d.nonce)+field("reason","Private reason for stepping aside",true),"Decline this review")+"</details>":""))+
-    (a.role==="editor"?"<h2>Editorial decision</h2>"+form("decide",hidden("draft",d.id)+hidden("proposal_sha",d.nonce)+hidden("assessment",d.assessment?.id||"")+
+    (a.role==="editor"?"<h2>Editorial decision</h2>"+
+      (d.status==="review" && d.round?.outcome==="reject" ?
+        form("process-sealed",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Process pending referee decision"):"")+
+      form("decide",hidden("draft",d.id)+hidden("proposal_sha",d.nonce)+hidden("assessment",d.assessment?.id||"")+
       (questionRevision!==undefined?hidden("previous_question_review",questionRevision)+'<label>Question disposition on acceptance<select name=disposition><option value="">Keep current disposition</option>'+choices(outcomeStates)+"</select></label>":"")+
       "<label>Decision<select name=decision><option>accepted</option><option>revision requested</option><option>closed</option></select></label>"+field("reason","Reason",true),"Record decision"):"")+
     history+"<details class=desk-more><summary>Full stored record</summary>"+pre(p)+"</details></div>",200,privately);

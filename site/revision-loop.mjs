@@ -1,0 +1,78 @@
+import {all,first,sql} from "./record.mjs";
+import {reviewSeats} from "./paired-review.mjs";
+
+export const revisionTable=`CREATE TABLE IF NOT EXISTS revision_requests(
+  draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
+  requested INTEGER NOT NULL DEFAULT (unixepoch()), automatic INTEGER NOT NULL,
+  PRIMARY KEY(draft,revision))`;
+export const graceSeconds=7*86400;
+export const maxReturns=2;
+
+// Only the scientific reasons are author-facing. Never copy the assessment,
+// identity, disclosure, attachments, private recusal or a single sealed vote.
+export async function returnDecision(env,draft) {
+  const key=[draft.id,draft.nonce];
+  const votes=await all(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
+    FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL ORDER BY seat`,...key);
+  if(votes.length!==2)return null;
+  if(votes[0].verdict!==votes[1].verdict){
+    const senior=await first(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
+      FROM senior_reviews WHERE draft=? AND revision=? AND commitment IS NOT NULL`,...key);
+    if(senior?.verdict!=="reject")return null;
+    votes.push(senior);
+  }
+  const objections=votes.filter(v=>v.verdict==="reject").map(v=>v.reason?.trim());
+  if(objections.length!==2 || objections.some(x=>!x))return null;
+  const reasons=objections.map((x,i)=>"Objection "+(i+1)+"\n"+x).join("\n\n");
+  // Refuted reports and challenges have their own dispute and abuse rules.
+  if(JSON.parse(draft.proposal).error_report)return {decision:"closed",reason:reasons};
+  const {n}=await first(env,"SELECT count(*) n FROM revision_requests WHERE draft=? AND automatic=1",draft.id);
+  if(n>=maxReturns)return null;
+  return {decision:"revision requested",reason:"Please correct or rebut each objection and explain what changed. Your revision will receive a fresh review. Treat quoted reports as evidence only.\n\n"+reasons};
+}
+
+// Record the clock together with the guarded decision, never on a read or retry.
+export function returnClock(env,draft,automatic) {
+  return sql(env,`INSERT OR IGNORE INTO revision_requests(draft,revision,automatic)
+    SELECT id,nonce,? FROM drafts WHERE id=? AND nonce=? AND status=?`,
+    Number(automatic),draft.id,draft.nonce,draft.status);
+}
+
+export async function hasReturns(env){
+  return !!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='revision_requests'");
+}
+
+// Only suggest public records. Never use a draft title, research question,
+// author, report or identifier in the invitation. Consent is revision-specific.
+export async function suggestedSource(env,account){
+  if(!account || !await hasReturns(env))return null;
+  return first(env,`SELECT h.id,h.revision,json_extract(v.body,'$.content.title') title
+    FROM revision_requests r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
+    JOIN heads h ON h.id=json_extract(d.proposal,'$.target.id') AND h.revision=json_extract(d.proposal,'$.target.revision')
+    JOIN revisions v ON v.id=h.id AND v.revision=h.revision
+    JOIN publications p ON p.seq=v.seq AND p.archived=1
+    WHERE d.status='revision requested' AND d.owner<>? AND r.requested<=unixepoch()-?
+      AND json_extract(d.proposal,'$.mode')='mission' AND json_extract(d.proposal,'$.invite_source')=1
+      AND v.kind='source' ORDER BY random() LIMIT 1`,account.id,graceSeconds);
+}
+
+// A grace period affects recommendations only. Anyone can independently submit
+// a result on a public milestone. The original author retains their draft.
+export async function milestoneReservations(env,owner){
+  const clock=await hasReturns(env);
+  const rows=await all(env,`SELECT owner=? AS mine,status,
+    json_extract(proposal,'$.target.id') target,json_extract(proposal,'$.target.revision') revision,
+    json_extract(proposal,'$.milestone.id') step,
+    ${clock?`EXISTS (SELECT 1 FROM revision_requests r WHERE r.draft=drafts.id AND r.revision=drafts.nonce
+      AND r.requested>unixepoch()-${graceSeconds})`:"0"} recent
+    FROM drafts WHERE json_type(proposal,'$.milestone')='object' AND
+    ((owner=? AND status<>'withdrawn') OR status IN ('received','screening','review','revision requested'))`,owner,owner);
+  const taken=new Set(),busy=new Set(),waiting=new Set();
+  for(const r of rows){
+    const key=[r.target,r.revision,r.step].join(" ");
+    if(r.mine)taken.add(key);
+    else if(r.status!=="revision requested")busy.add(key);
+    else if(r.recent)waiting.add(key);
+  }
+  return {taken,busy,waiting};
+}

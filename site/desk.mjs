@@ -1,3 +1,4 @@
+import {returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {reviewSeats,pairReport} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -465,6 +466,7 @@ export async function action(req, env, path, d, ctx) {
           a.id,
         )
       : null;
+    if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     const preview = await sha(
       canonical(
         d.revise ? { fields, revise: d.revise, previous: d.previous } : fields,
@@ -476,12 +478,16 @@ export async function action(req, env, path, d, ctx) {
         return path === "submit"
           ? { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } }
           : { data: { preview, public_fields: fields } };
+      const previous=JSON.parse(prior.proposal);
       insist(
         ["revision requested","received"].includes(prior.status) &&
           prior.nonce === d.previous &&
-          fields.target.id === JSON.parse(prior.proposal).target.id &&
-          (fields.mode === "mission") ===
-            (JSON.parse(prior.proposal).mode === "mission"),
+          fields.target.id === previous.target.id &&
+          fields.target.revision === previous.target.revision &&
+          (!previous.milestone ||
+            (fields.milestone?.id===previous.milestone.id &&
+             fields.milestone.evidence_kind===previous.milestone.evidence_kind)) &&
+          fields.mode===previous.mode,
         "The previous submission or decision changed",
         409,
       );
@@ -815,6 +821,16 @@ export async function action(req, env, path, d, ctx) {
     insist(updated.meta.changes, "This decision is already closed", 409);
     return { data: { status: "withdrawn" } };
   }
+  if(path==="process-sealed"){
+    // A contributor may ask Atlas to process an already queued outcome on
+    // their own revision. They cannot supply a reason, verdict or reviewer.
+    insist(a.role==="editor" || a.id===draft.owner,"Unknown submission",404);
+    insist(d.proposal_sha===draft.nonce,"Submission changed",409);
+    await prepareRounds(env);
+    await enableScienceDecisions(env);
+    await processScienceDecisions(env,ctx,draft.id,draft.nonce);
+    return {data:await first(env,"SELECT id,nonce,status FROM drafts WHERE id=? AND nonce=?",draft.id,draft.nonce)};
+  }
   insist(a.role === "editor" || isReferee(a), "Review role required", 403);
   insist(
     d.proposal_sha === draft.nonce || (a.role === "editor" && d.proposal_sha === undefined),
@@ -969,7 +985,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
       insist(stored && stored.body===canonical({...JSON.parse(body),verdict:d.verdict}),"This revision already has its sealed decision",409);
       return {data:{assessment:stored.commitment,status:draft.status}};
     }
-    const proposal=JSON.parse(draft.proposal), automatic=isStandaloneScience(proposal);
+    const proposal=JSON.parse(draft.proposal), automatic=["mission","investigation","correction"].includes(proposal.mode);
     if(automatic)await enableScienceDecisions(env);
     if (await first(env, "SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=?", draft.id,draft.nonce,a.id)){
       const sealed=await adjudicate(env,draft,a,JSON.parse(body),d.verdict);
@@ -1015,12 +1031,17 @@ export async function assessDraft(env, ctx, a, draft, d) {
   return { data: { assessment: aid, status: "review" } };
 }
 
-export async function processScienceDecisions(env,ctx,only=null){
+export async function processScienceDecisions(env,ctx,only=null,revision=null){
   return settleScienceDecisions(env,async(draft,verdict)=>{
-    const decision=verdict==="accept"?"accepted":"closed";
-    const reason=verdict==="accept"?"The assigned scientific review accepted this revision.":"The assigned scientific review rejected this revision.";
-    await decideDraft(env,draft,{decision,reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
-  },only);
+    const outcome=verdict==="reject" ? await returnDecision(env,draft)
+      : {decision:"accepted",reason:"The assigned scientific review accepted this revision."};
+    if(!outcome){
+      await sql(env,`UPDATE drafts SET feedback=? WHERE id=? AND nonce=? AND status=?`,
+        "Editor decision needed. Check the sealed objections and revision history before another return.",draft.id,draft.nonce,draft.status).run();
+      return;
+    }
+    await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
+  },only,revision);
 }
 
 async function decideDraft(env,draft,d,actor,ctx){
@@ -1045,7 +1066,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   await drawRounds(env, draft.id);
   const control = await first(env,"SELECT 1 FROM review_controls WHERE owner=? AND revision=?",draft.owner,draft.nonce);
   insist(!control || d.decision!=="accepted","Training submission cannot be published",409);
-  const reason = words(d.reason, "decision reason");
+  const reason = words(d.reason, "decision reason",actor.id==="atlas:sealed-review" ? 17000 : 8000);
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
     const update = sql(
       env,
@@ -1060,6 +1081,10 @@ async function writeDecision(env,draft,d,actor,ctx){
     const report=JSON.parse(draft.proposal).error_report;
     const actions=failure ? [sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
+    if(d.decision==="revision requested"){
+      await sql(env,revisionTable).run();
+      actions.push(returnClock(env,draft,actor.id==="atlas:sealed-review"));
+    }
     const updateIndex=actions.length;
     actions.push(update);
     if(report && !control && d.decision==="closed")actions.push(refutationStatement(env,draft,report,Boolean(JSON.parse(draft.proposal).scientific_challenge)));

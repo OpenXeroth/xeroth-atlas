@@ -1,3 +1,5 @@
+import {suggestedSource} from "./revision-loop.mjs";
+import {reviseMission} from "./mission-revision.mjs";
 import {teamRoute,teamPage} from "./paired-review.mjs";
 import {deskPage,submissionPage} from "./review-desk.mjs";
 import {activityPage,logged} from "./desk-activity.mjs";
@@ -425,7 +427,7 @@ async function site(req, env, ctx) {
       const a=await account(req,env),saved=await savedPreview(env,a?.id,d.saved_preview);
       d={...saved.input,preview:saved.preview,attest:d.attest};
     }
-    const reviewing=["assess","recuse","rerun-prior-work","decide","review-question","draw-scientific-audit","submit-scientific-audit"].includes(name)?await account(req,env):null;
+    const reviewing=["assess","recuse","rerun-prior-work","process-sealed","decide","review-question","draw-scientific-audit","submit-scientific-audit"].includes(name)?await account(req,env):null;
     const { data, cookie } = reviewing ? await logged(env,reviewing,name,d,()=>action(req, env, name, d, ctx)) : await action(req, env, name, d, ctx);
     if(name==="submit" && data.id){
       data.receipt_url="/contributions/"+url(data.id);
@@ -550,7 +552,7 @@ async function site(req, env, ctx) {
       ? (await query(env, "records/" + url(sp.get("record")), sp)).record
       : null;
     if(sp.has("revision"))insist(anchor?.revision===sp.get("revision"),"The mission source revision changed",409);
-    return proposePage(a, anchor);
+    return proposePage(a, anchor,anchor?null:await suggestedSource(env,a));
   }
   if (p === "/missions/how") return howPage();
   const program=/^\/api\/v1\/missions\/([^/]+)\/programs\/([a-f0-9]{64})$/.exec(p);
@@ -904,6 +906,7 @@ async function site(req, env, ctx) {
       : null;
     insist(!sp.has("revise") || edit, "No editable submission", 404);
     const old = edit ? JSON.parse(edit.proposal) : {};
+    if(old.mode==="mission")return reviseMission(edit,old);
     const id =
       (old.new_source ? "new" : old.target?.id) ||
       sp.get("record");
@@ -970,13 +973,13 @@ async function site(req, env, ctx) {
               esc(edit.feedback) +
               ". Reattach any files for this revision.</p>" +
               hidden("revise", edit.id) +
-              hidden("previous", edit.nonce)
+              hidden("previous", edit.nonce)+field("revision_response","How you corrected or rebutted each objection",true,"",false)
             : "") +
             hidden("target", r?.id || "new") +
             (r
               ? hidden("revision", r.revision)
               : field("field", "Research field", false, old.field || "")) +
-            "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction>Correction</option></select></label>" +
+            "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"
               ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +
                 milestonesOf(r)

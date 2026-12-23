@@ -1,3 +1,4 @@
+import {revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
@@ -14,36 +15,42 @@ const installed=(env,name,type)=>first(env,"SELECT 1 FROM sqlite_master WHERE na
 const seats="(SELECT draft,revision,body,commitment FROM referee_assignments UNION ALL SELECT draft,revision,body,commitment FROM referee_companions)";
 function enqueue(table,senior){
   const outcome=senior?"json_extract(NEW.body,'$.verdict')":"min(json_extract(peer.body,'$.verdict'))";
-  return `CREATE TRIGGER IF NOT EXISTS science_decision_v6_${table} AFTER UPDATE OF commitment ON ${table}
+  return `CREATE TRIGGER IF NOT EXISTS science_decision_v7_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,${outcome} FROM drafts d JOIN ${seats} peer ON peer.draft=d.id AND peer.revision=d.nonce
     WHERE d.id=NEW.draft AND d.nonce=NEW.revision AND d.status IN ('received','screening','review')
-      AND ${eligibleDraft("d")}
+      AND (${eligibleDraft("d")} OR (json_extract(d.proposal,'$.mode') IN ('mission','investigation','correction') AND json_extract(NEW.body,'$.verdict')='reject'))
       AND NOT EXISTS (SELECT 1 FROM review_controls p WHERE p.owner=d.owner AND p.revision=d.nonce)
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  if(await installed(env,"science_decision_v6_senior_reviews","trigger"))return;
+  if(await installed(env,"science_decision_v7_senior_reviews","trigger"))return;
   const backfill=`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,CASE WHEN COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 THEN MIN(json_extract(p.body,'$.verdict'))
       ELSE json_extract(s.body,'$.verdict') END
     FROM drafts d JOIN ${seats} p ON p.draft=d.id AND p.revision=d.nonce
     LEFT JOIN senior_reviews s ON s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
-    WHERE d.status IN ('received','screening','review') AND ${eligibleDraft("d")}
-      AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
+    WHERE d.status IN ('received','screening','review') AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
     GROUP BY d.id,d.nonce HAVING COUNT(p.commitment)=2 AND
-      (COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 OR json_extract(s.body,'$.verdict') IN ('accept','reject'))`;
-  await env.DB.batch([sql(env,companions),sql(env,pending),
+      (COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 OR json_extract(s.body,'$.verdict') IN ('accept','reject'))
+      AND (${eligibleDraft("d")} OR (json_extract(d.proposal,'$.mode') IN ('mission','investigation','correction')
+        AND SUM(json_extract(p.body,'$.verdict')='reject') +
+          CASE WHEN json_extract(s.body,'$.verdict')='reject' THEN 1 ELSE 0 END >= 2))`;
+  await env.DB.batch([sql(env,companions),sql(env,pending),sql(env,revisionTable)]);
+  await env.DB.batch([
+    ...["referee_assignments","referee_companions","senior_reviews"].map(t=>sql(env,"DROP TRIGGER IF EXISTS science_decision_v6_"+t)),
     ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_","science_decision_v5_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
     sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill)]);
 
 }
-export async function settleScienceDecisions(env,decide,only=null){
+export async function settleScienceDecisions(env,decide,only=null,revision=null){
   if(!await installed(env,"pending_science_decisions","table"))return;
-  const filter=only?" AND p.draft=?":"";
+  // An existing installation may have completed a round before this release.
+  await enableScienceDecisions(env);
+  const filter=(only?" AND p.draft=?":"")+(revision?" AND p.revision=?":"");
   const rows=await all(env,"SELECT p.draft,p.revision,p.verdict,p.attempts FROM pending_science_decisions p WHERE p.next_attempt<=unixepoch()"+filter+
-    " ORDER BY p.next_attempt,p.rowid LIMIT 8",...(only?[only]:[]));
+    " ORDER BY p.next_attempt,p.rowid LIMIT 8",...(only?[only]:[]),...(revision?[revision]:[]));
   for(const row of rows){
     const key=[row.draft,row.revision];
     const draft=await first(env,"SELECT * FROM drafts WHERE id=?",row.draft);

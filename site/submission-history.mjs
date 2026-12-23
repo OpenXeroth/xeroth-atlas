@@ -40,7 +40,7 @@ export async function refereeOutcome(env, row) {
   const split = sealed.length === 2 && sealed[0] !== sealed[1];
   const senior = split && await first(env, "SELECT commitment,json_extract(body,'$.verdict') AS verdict FROM senior_reviews WHERE draft=? AND revision=?", row.id, row.nonce);
   // Rejections have no publication. A closure alone is not a referee decision.
-  const rejected = row.status === "closed" && sealed.length === 2 &&
+  const rejected = ["closed","revision requested"].includes(row.status) && sealed.length === 2 &&
     (split ? senior?.commitment && senior.verdict === "reject" : sealed[0] === "reject");
   const verdict = decision?.verdict || (rejected ? "reject" : null);
   return { state: verdict ? "settled" : split ? "split" : "pending", verdict,
@@ -87,7 +87,9 @@ export async function submissionsPage(account, env, after, signIn) {
     (results.length ? results.map(s => {
       const c = s.certificate;
       return "<section><h2>" + link("/contributions/" + url(s.id), s.title || s.id) + "</h2>" +
-        (s.mission ? "<p>" + link("/missions/" + url(s.mission), "Mission") + " · " +
+        (s.feedback?"<pre>"+esc(s.feedback)+"</pre>":"")+
+        (s.status==="revision requested"?"<p>"+link("/contribute?revise="+url(s.id),"Respond and revise")+"</p>":"")+
+        (s.milestone && s.mission ? "<p>" + link("/missions/" + url(s.mission), "Mission") + " · " +
           link("/contribute?record=" + url(s.mission) + "&milestone=" + url(s.milestone || ""), "Milestone " + (s.milestone || "")) + "</p>" : "") +
         dl({ revision: s.revision, status: s.status,
           "automatic check": s.check.verdict ? s.check.verdict_label : s.check.status,

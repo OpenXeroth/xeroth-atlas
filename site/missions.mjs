@@ -1,3 +1,4 @@
+import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {missionPrograms} from "./mission-programs.mjs";
 import { paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
@@ -244,6 +245,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
   return {
     mode: "mission",
+    ...(!newSource && d.invite_source==="yes" ? {invite_source:true} : {}),
     ...(plan ? {proof_plan:plan} : {}),
     proposal_pack_sha256:pack.sha256,
     mission_referee_pack:1,
@@ -1082,11 +1084,12 @@ const optionalText = (k, label, hint) =>
   k +
   '"></textarea>';
 
-export async function proposePage(a, anchor) {
+export async function proposePage(a, anchor, suggestion=null) {
   const pack=await missionProposalPack(anchor ? pin(anchor) : null);
   return page(
     "Propose a mission",
     heading("Propose a mission") +
+      (suggestion?"<p>Looking for an open problem? "+link("/missions/propose?record="+url(suggestion.id)+"&revision="+url(suggestion.revision), "Investigate "+(suggestion.title||"a published source"))+". Use your own assistant and submit an independent question under your name.</p>":"")+
       "<p>A mission is a research question that someone at home with a laptop, or an assistant, could make checkable progress on. Before it is published the Atlas mission checker reads it against the Atlas record, searches for prior work and checks that every milestone has a test a reviewer can apply. Most proposals come back with requests; that is normal.</p>" +
       (a
         ? ""
@@ -1223,7 +1226,7 @@ export async function proposePage(a, anchor) {
             "assistance",
             "Assistance you used",
             "models, tools, and anyone else involved",
-          ) + optionalText("author_models","Models used to produce the work","one model identifier per line, or none")+effortField,
+          ) + optionalText("author_models","Models used to produce the work","one model identifier per line, or none")+effortField+(anchor?.kind==="source"?inviteSource:""),
         "Preview the proposal",
       ),
   );
