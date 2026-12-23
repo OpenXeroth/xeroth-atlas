@@ -225,7 +225,6 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     const files=await missionPrograms({content:{opportunity:{known_results:known}}});
     insist(!missingProgram(d.resources,files),"The named script is missing. Provide a public link or include its complete fingerprinted source.");
   }
-  await sourceNotices(env,known,true);
   const newSource = d.target === "new";
   const anchor = newSource
     ? await citedSource(
@@ -249,7 +248,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   }
   const plan=await proposedProofPlan(env,anchor,milestones,d);
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
-  return {
+  const proposal = {
     mode: "mission",
     ...(!newSource && d.invite_source==="yes" ? {invite_source:true} : {}),
     ...(plan ? {proof_plan:plan} : {}),
@@ -310,6 +309,8 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     milestones,
     assistance: words(d.assistance, "assistance", 1500),
   };
+  await sourceNotices(env,proposal,true);
+  return proposal;
 }
 
 // Records published when an editor accepts a mission proposal: the mission
@@ -326,7 +327,7 @@ export async function acceptedMission(
   resolveTarget,
   round = null,
 ) {
-  await sourceNotices(env,f.opportunity.known_results,true);
+  await sourceNotices(env,f,true);
   const reviewed = JSON.parse(assessment.body);
   const sources = f.new_source
     ? [
@@ -520,10 +521,14 @@ export async function publicSources(env, q) {
 
 // Check the exact source links a reader sees. A short claim number is only
 // unique within its paper. Keep current notices outside the pinned task.
-export async function sourceNotices(env,known,requireAvailable=false){
+export async function sourceNotices(env,mission,requireAvailable=false){
+  // Proposals and published questions store the same instructions at different depths.
+  // Only inspect scientific fields, never private credit or review metadata.
+  const text=JSON.stringify([mission.title,mission.body,mission.opportunity,
+    mission.milestones ?? mission.mission?.milestones,mission.source,mission.locator,mission.sources]);
   const pattern=/https:\/\/atlas\.xeroth\.ai\/records\/(urn(?::|%3A)xeroth-atlas(?::|%3A)source(?::|%3A)[a-f0-9-]{36})\/revisions\/([a-f0-9]{64})\b/gi;
   const pins=new Map();
-  for(const line of known)for(const [href,id,revision] of line.matchAll(pattern))
+  for(const [href,id,revision] of text.matchAll(pattern))
     pins.set(href,[decodeURIComponent(id),revision]);
   if(!pins.size)return [];
   const rows=await all(env,`SELECT item.key AS href,json_extract(r.status,'$.review') AS review
@@ -540,9 +545,12 @@ export async function sourceNotices(env,known,requireAvailable=false){
     }
     const review=stored.get(href) ?? imported?.status.review;
     if(review==="superseded" || review==="challenged"){
-      const next=review==="superseded" && await replacementClaim(env,id,imported?.corpus_snapshot);
+      // A locally stored status may omit the catalogue's reason for this exact revision.
+      const source=imported ?? await aetherRecord(env,id,revision);
+      const reason=source?.status.review===review ? source.support : null;
+      const next=review==="superseded" && await replacementClaim(env,id,source?.corpus_snapshot);
       notices.push((review==="superseded"?"Superseded":"Challenged")+" source: "+href+
-        (imported?.support?" — "+imported.support:"")+(next?" · [Current claim](https://atlas.xeroth.ai"+next+")":""));
+        (reason?" — "+reason:"")+(next?" · [Current claim](https://atlas.xeroth.ai"+next+")":""));
     }
   }
   return notices;
@@ -653,7 +661,7 @@ export async function missionView(env, view) {
     },
     origin: q.content.mission?.origin || "record",
     opportunity,
-    source_notices: await sourceNotices(env,opportunity?.known_results || []),
+    source_notices: await sourceNotices(env,q.content),
     programs: programs.map(({text,...file})=>file),
     sources: (await publicSources(env, q)).map(s => ({
       ...s, locator: sourceLabel(s.locator), correspondence: paperText(s.correspondence),

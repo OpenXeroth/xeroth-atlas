@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { corpus, aetherRecord, replacementClaim, syncCorpus } from "./aether.mjs";
 import { paperPage } from "./public.mjs";
-import { publicSources } from "./missions.mjs";
+import { publicSources, sourceNotices } from "./missions.mjs";
 import { sha } from "./record.mjs";
 
 async function fixture(sourceProject, replacements=[]) {
@@ -377,4 +377,21 @@ test("a replacement link follows the same paper to a current claim and stops on 
     if(cycle)assert.equal(link,null);
     else assert.equal(link,"/collections/1234.56789?record=claims%2Fc005&snapshot="+snapshot);
   }
+});
+
+test("a stored source gets a withdrawal reason only from the matching catalogue revision",async()=>{
+  const {env,snapshot}=await fixture();
+  const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789");
+  const {id,revision}=(await aetherRecord(env,record.id,null,snapshot)).record;
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE revisions(id,revision,status)");
+  env.DB={prepare:q=>({bind:(...args)=>({all:()=>({results:db.prepare(q).all(...args)})})})};
+  for(const pin of [revision,"0".repeat(64)]){
+    db.prepare("INSERT INTO revisions VALUES(?,?,?)").run(id,pin,JSON.stringify({review:"superseded"}));
+    const url="https://atlas.xeroth.ai/records/"+id+"/revisions/"+pin;
+    const [notice]=await sourceNotices(env,{opportunity:{known_results:[url]}});
+    assert.ok(notice.includes(url));
+    assert.equal(notice.includes("superseded by claims/c004"),pin===revision);
+  }
+  db.close();
 });

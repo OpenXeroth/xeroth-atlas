@@ -370,7 +370,7 @@ async function reviewPack(env,row,p,notices=[]){
   const proposing=missionTask(p)===24;
   if(proposing){
     const o=p.opportunity;
-    notices.push(...await sourceNotices(env,o.known_results));
+    notices.push(...await sourceNotices(env,p));
     if(p.original_proposal)lines.push("",originalTerms,
       "Open the pinned source with get_record using id "+p.target.id+" and revision "+p.target.revision+".",
       "Field: "+p.field,"Opportunity: "+o.opportunity_class+" — "+o.classification_basis,

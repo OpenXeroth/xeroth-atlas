@@ -724,6 +724,27 @@ test("the task and referee pack distinguish unavailable and superseded exact sou
   }
 });
 
+test("a source pinned only in a completion test is checked before review and visible afterwards",async()=>{
+  const {env,author,bea}=await refereeSession();
+  env.ARCHIVE={head:async()=>null};
+  const url="https://atlas.xeroth.ai/records/urn:xeroth-atlas:source:"+crypto.randomUUID()+"/revisions/"+"f".repeat(64);
+  const request=new Request(origin,{headers:{cookie:await signedIn(env)}});
+  for(const field of ["milestone1_done","resources","question"]){
+    await assert.rejects(action(request,env,"mission-preview",{...proposalForm,[field]:"Use "+url},ctx),/Source revision unavailable/);
+  }
+  assert.ok((await action(request,env,"mission-preview",{...proposalForm,question:"Use claim c001"},ctx)).data.preview);
+  env.db.prepare(`UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].done_when',?,
+    '$.content.opportunity.prerequisites',json('[]'),'$.content.opportunity.prior_work_search.queries',json('[]'),
+    '$.content.relations',json('[]')) WHERE id=?`)
+    .run("Check "+url,missionId);
+  const task=await author("get_task",{record:missionId,revision:missionRevision,milestone:"m1"});
+  const review=await bea("next_review");
+  for(const result of [task,review])assert.ok(result.content[0].text.includes("Source revision unavailable: "+url));
+  const page=await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx);
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/Source revision unavailable/);
+});
+
 test("a mission proposal goes from proposal through two referees' submit_review verdicts to the editor's acceptance and m1 open",async()=>{
   const {env,id,bea,cal,editor}=await proposalSession();
   const packs=[];
