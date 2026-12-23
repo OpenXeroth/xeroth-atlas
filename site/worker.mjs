@@ -4,6 +4,7 @@ import {reviseMission} from "./mission-revision.mjs";
 import {teamRoute,teamPage} from "./paired-review.mjs";
 import {deskPage,submissionPage} from "./review-desk.mjs";
 import {activityPage,logged} from "./desk-activity.mjs";
+import {subject,subjectField} from "./referee-fields.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
@@ -32,7 +33,7 @@ import { statementPack } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
 import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
 import { missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
-import { submissionHistory, submissionsPage } from "./submission-history.mjs";
+import { submissionHistory, submissionsPage, needsReviewField } from "./submission-history.mjs";
 import { publishSeniorCredits, seniorReviewPack } from "./senior-service.mjs";
 import { errorReviewPack, publishErrorReviewCredits } from "./error-review-service.mjs";
 import { privateDrawPage, editorPairHistory, pendingPairAudits } from "./referee-draws.mjs";
@@ -910,13 +911,13 @@ async function site(req, env, ctx) {
     const edit = sp.get("revise")
       ? await first(
           env,
-          "SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND status='revision requested'",
+          "SELECT id,nonce,proposal,feedback,status FROM drafts WHERE id=? AND owner=? AND status IN ('revision requested','received')",
           sp.get("revise"),
           a.id,
         )
       : null;
-    insist(!sp.has("revise") || edit, "No editable submission", 404);
     const old = edit ? JSON.parse(edit.proposal) : {};
+    insist(!sp.has("revise") || edit && (edit.status==="revision requested" || needsReviewField(edit.status,old)), "No editable submission", 404);
     if(old.mode==="mission")return reviseMission(edit,old);
     const id =
       (old.new_source ? "new" : old.target?.id) ||
@@ -992,7 +993,7 @@ async function site(req, env, ctx) {
             (checking ? "<h2>Check claim "+checkNumber+"</h2><blockquote>"+esc(checking)+"</blockquote>"+
               "<p>Use the evidence URL and locator to identify the exact source version and passage. Explain your check, assumptions and any correction. This is a separate investigation. It does not complete a milestone or change the original record.</p>"+
               '<label><input type="radio" name="task_type" value="claim_check" checked> Submit this claim check</label>'+
-              hidden("claim_number",String(checkNumber))+(r.content.field?"":field("claim_field","Research field",false,old.field||"",false))+
+              hidden("claim_number",String(checkNumber))+(subject(r.content.field)?"":subjectField("claim_field","Research field",old.field))+
               '<label>What does the evidence show?<select name="claim_outcome"><option value="">Choose</option>'+
               outcomes.map(x=>'<option value="'+x+'"'+(old.claim_check?.outcome===x?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select></label>' : "")+
             hidden("target", r?.id || "new") +
@@ -1081,7 +1082,7 @@ async function site(req, env, ctx) {
                 link("/api/v1/certificates/"+challenge.contribution+"/manifest.json","Read the original acceptance")+hidden("challenged_acceptance",challenge.manifest_sha256)+
                 hidden("challenge_pack",(await challengePack()).sha256)+field("challenge_consequence","Which conclusions change if the objection is upheld?",true,old.scientific_challenge?.consequence||"",false) :
                 '<label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>')+
-              hidden("error_pack",(await errorReportPack()).sha256)+(r.content.field?"":field("error_research_field","Research field",false,old.field||"",false))+
+              hidden("error_pack",(await errorReportPack()).sha256)+(subject(r.content.field)?"":subjectField("error_research_field","Research field",old.field))+
               '<label>Evidence<select name="error_kind">'+[["reasoned_argument","Reasoned argument"],["numerical_recheck","Reproduced incompatible calculation"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.kind===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
               '<label>Source field<select name="error_field">'+(await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>'<option'+(old.error_report?.field===k?' selected':'')+'>'+k+'</option>').join("")+'</select></label>'+
               '<details><summary>Read the original text</summary>'+pre(Object.fromEntries((await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>[k,r.content[k]])))+'</details>'+
@@ -1098,7 +1099,7 @@ async function site(req, env, ctx) {
               field("search_scope","Search scope and its limitations",true,old.prior_work?.scope||"",false)+'</details>':"")+
             (r ? '<details'+(old.explanation || sp.get("task_type")==="30"?' open':'')+'><summary>Explain this record in plain English</summary><label><input type="radio" name="task_type" value="30"'+(old.explanation || sp.get("task_type")==="30"?' checked':'')+'> Submit an explanation of this revision</label>'+
               hidden("explanation_pack",(await explanationPack()).sha256)+
-              (r.content.field?"":field("explanation_field","Field for review",false,old.field||"",false))+
+              (subject(r.content.field)?"":subjectField("explanation_field","Field for review",old.field))+
               '<p>In the finding above, use one paragraph per line. For each paragraph, give the source field and an exact extract on the corresponding line below. Separate the field and extract with |.</p>'+
               '<details><summary>Read the source revision</summary>'+pre(Object.fromEntries((await explanationPack()).body.fields.filter(key=>typeof r.content[key]==="string").map(key=>[key,r.content[key]])))+'</details>'+
               field("explanation_sources","Source field and extract for each paragraph",true,old.explanation?.anchors.map(a=>a.field+" | "+a.quote).join("\n")||"",false)+'</details>' : "")+

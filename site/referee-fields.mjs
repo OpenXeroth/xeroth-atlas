@@ -1,3 +1,5 @@
+import {esc} from "./views.mjs";
+
 // A referee is matched to a submission by broad field, chosen by what a referee can judge.
 // Every mission field label in use maps to one of three broad fields. A label not listed here
 // stands for itself. Mission records keep the label their proposer gave.
@@ -35,6 +37,13 @@ const quote = text => "'" + text.replaceAll("'", "''") + "'";
 const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THEN " + quote(broad)).join(" ");
 export const broadSQL = expression =>
   `(SELECT CASE lower(x) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;
+
+// Claims imported from papers carry the label of their collection. It names no subject, so no
+// referee can be drawn for it. Work on such a record states its own field.
+export const subject = label => typeof label === "string" && label.trim().toLowerCase() === "papers" ? "" : label;
+export const subjectField = (name, label, old) =>
+  '<label>' + esc(label) + '<input name="' + name + '" list="' + name + '-choices" value="' + esc(subject(old) || "") + '"></label><datalist id="' + name + '-choices">' +
+  broadFields.map(f => '<option value="' + esc(f) + '"></option>').join("") + '</datalist>';
 
 // A referee is an account appointed in a broad field. The account keeps its own role, so a
 // researcher who qualifies can still do everything a contributor can. The account loader
