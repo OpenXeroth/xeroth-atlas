@@ -395,3 +395,20 @@ test("a stored source gets a withdrawal reason only from the matching catalogue 
   }
   db.close();
 });
+
+test("withdrawn support is caught even without a URL and historical criticism stays possible",async()=>{
+  const {env,snapshot}=await fixture();
+  const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789");
+  const {id,revision}=(await aetherRecord(env,record.id,null,snapshot)).record;
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE revisions(id,revision,status)");
+  env.DB={prepare:q=>({bind:(...args)=>({all:()=>({results:db.prepare(q).all(...args)})})})};
+  const ref={id,revision};
+  for(const input of [{related:[ref]},{builds_on:[ref]},{milestones:[{links:[ref]}]}])
+    await assert.rejects(sourceNotices(env,input,true),/Superseded source/);
+  assert.match((await sourceNotices(env,{target:ref},true))[0],/Superseded source/);
+  await assert.rejects(sourceNotices(env,{related:[{id,revision:"0".repeat(64)}]},true),/catalogue revision/);
+  const missing=await sourceNotices(env,{body:"arXiv:2011.03506v2 and https://arxiv.org/abs/1234.56789"});
+  assert.match(missing.join(" "),/outside the indexed versions.*Unversioned/);
+  db.close();
+});

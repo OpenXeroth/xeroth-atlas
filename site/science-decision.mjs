@@ -4,7 +4,7 @@ import {all,first,sql} from "./record.mjs";
 
 // These packs already have a publication rule for the exact scientific evidence. A milestone submission
 // requires two matching sealed verdicts or a senior ruling for a final decision.
-const standalone=["source_claim","reading_gap","printed_number","replication","measurement","error_report","scientific_correction","explanation","prior_work","metadata_correction","author_response","target_disproof","formal_statement"];
+const standalone=["claim_check","source_claim","reading_gap","printed_number","replication","measurement","error_report","scientific_correction","explanation","prior_work","metadata_correction","author_response","target_disproof","formal_statement"];
 const eligibleDraft=d=>`json_extract(${d}.proposal,'$.mode')='investigation' AND (json_type(${d}.proposal,'$.milestone')='object' OR ${standalone.map(k=>"json_type("+d+".proposal,'$."+k+"')='object'").join(" OR ")})`;
 export const isStandaloneScience=p=>p.mode==="investigation" && Boolean(p.milestone || standalone.some(k=>p[k]));
 const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
