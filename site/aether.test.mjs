@@ -406,6 +406,11 @@ test("withdrawn support is caught even without a URL and historical criticism st
   const ref={id,revision};
   for(const input of [{related:[ref]},{builds_on:[ref]},{milestones:[{links:[ref]}]}])
     await assert.rejects(sourceNotices(env,input,true),/Superseded source/);
+  const published={mission:{milestones:[{links:[{...ref,type:"equivalent_to"}]}]}};
+  const notices=await sourceNotices(env,published);
+  assert.equal(notices.length,1);
+  assert.match(notices[0],/Superseded source: .*superseded by claims\/c004/);
+  assert.deepEqual(await sourceNotices(env,{mission:{milestones:[{task:"Check c003"}]}}),[]);
   assert.match((await sourceNotices(env,{target:ref},true))[0],/Superseded source/);
   await assert.rejects(sourceNotices(env,{related:[{id,revision:"0".repeat(64)}]},true),/catalogue revision/);
   const missing=await sourceNotices(env,{body:"arXiv:2011.03506v2 and https://arxiv.org/abs/1234.56789"});
