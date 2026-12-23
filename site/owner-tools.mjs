@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {adminRead,admins} from "./admin.mjs";
 import {founderActive} from "./founding-review.mjs";
-import {allowAudits,workingAssistant,reopenSide} from "./paired-review.mjs";
+import {workingAssistant,reopenSide} from "./paired-review.mjs";
 import {demand} from "./record.mjs";
 
 // The connection the owner named as their working assistant does what the owner can do on the website. The two paired
@@ -31,10 +31,7 @@ export function ownerTools(server,env,researcher,via,{guarded,text,desk}){
       const next=offset+size<page.length?offset+size:null;
       return text(page.slice(offset,offset+size)+(next?"\n\nMore of this page: call again with offset "+next+".":""));
     }));
-  server.registerTool("manage_reviews",{description:"Reopen a side of the pair that declined a submission, or allow or revoke public audits by this connection. Allow audits only when the owner asks for it: each audit is published under their name.",
-    inputSchema:{action:z.enum(["reopen","allow_audits","revoke_audits"]),id:z.string().uuid().optional().describe("For reopen, the submission.")},annotations:{destructiveHint:false,idempotentHint:true}},
-    desk("manage_reviews",async({action,id})=>{
-      if(action==="reopen"){demand(id,"submission_required","id",null);return reopenSide(env,researcher,id);}
-      return allowAudits(env,researcher,action==="allow_audits");
-    }));
+  server.registerTool("reopen_review",{description:"Reopen a side of the pair that declined a submission, once its reason is resolved.",
+    inputSchema:{id:z.string().uuid().describe("The submission.")},annotations:{destructiveHint:false,idempotentHint:true}},
+    desk("reopen_review",async({id})=>reopenSide(env,researcher,id)));
 }

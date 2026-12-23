@@ -2643,8 +2643,8 @@ test("the owner's working assistant reads the admin section, settles a split and
   await phase("on");
   const spare=await assistantFor(env,"b",{submit:true,review:true});
   env.ADMIN_ACCOUNTS="b";
-  for(const other of [bea,spare])for(const name of ["admin","manage_reviews"])
-    assert.ok(!await has(other,name) && (await other(name,{action:"allow_audits"})).isError,"no connection inherits this from the account");
+  for(const other of [bea,spare])for(const name of ["admin","reopen_review","next_audit"])
+    assert.ok(!await has(other,name) && (await other(name,{id})).isError,"no connection inherits this from the account");
   const own=async tool=>env.db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get((await tool("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase()+"%").id;
   const beaKey=await own(bea),team=db.prepare("SELECT claude FROM referee_teams WHERE reviewer='b'").get();
   for(const bad of [team.claude,"unknown"])await assert.rejects(configure({working:bad}),/outside the pair/);
@@ -2658,7 +2658,7 @@ test("the owner's working assistant reads the admin section, settles a split and
   db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(team.claude);
   delete env.ADMIN_ACCOUNTS;
   for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
-    for(const name of ["admin","manage_reviews"]){assert.ok(!await has(other,name));assert.ok((await other(name,{action:"reopen",id})).isError);}
+    for(const name of ["admin","reopen_review","next_audit"]){assert.ok(!await has(other,name));assert.ok((await other(name,{id})).isError);}
   const page=(await bea("admin")).content[0].text;
   assert.match(page,/^Everything happening in Atlas/);
   assert.match(page,/\/admin\/submissions/);
@@ -2674,34 +2674,56 @@ test("the owner's working assistant reads the admin section, settles a split and
   assert.ok(!(await claude("next_review",{id,...model})).isError);
   assert.equal((await claude("decline_review",{id,revision,reason:"Possible conflict",...model})).structuredContent.status,"paused");
   assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"review_paused");
-  assert.equal((await bea("manage_reviews",{action:"reopen",id})).structuredContent.reopened,1);
-  assert.equal((await bea("manage_reviews",{action:"reopen",id})).structuredContent.code,"nothing_paused");
-  assert.equal((await bea("manage_reviews",{action:"allow_audits"})).structuredContent.audits,true);
-  assert.ok(await has(bea,"next_audit") && !await has(claude,"next_audit"));
+  assert.equal((await bea("reopen_review",{id})).structuredContent.reopened,1);
+  assert.equal((await bea("reopen_review",{id})).structuredContent.code,"nothing_paused");
+  // Audits follow from being named and from nothing else.
+  const spareKey=await own(spare),audits=async()=>[await has(bea,"next_audit"),await has(spare,"next_audit")];
+  const permissions=()=>db.prepare("SELECT count(*) AS n FROM audit_permissions").get().n;
+  assert.deepEqual(await audits(),[true,false]);
+  assert.equal(permissions(),0,"nothing is stored beside the owner's choice");
   await configure({working:"off"});
-  assert.ok(!await has(bea,"next_audit"),"removal revokes the working assistant's audit grant");
-  const {allowAudits}=await import("./paired-review.mjs");
-  await assert.rejects(allowAudits(env,{id:"b",agentKey:beaKey,credit:"Bea Referee"},true),{status:403});
-  const spareKey=await own(spare);
+  assert.deepEqual(await audits(),[false,false],"taking it away ends audits");
   await configure({working:beaKey});
-  await bea("manage_reviews",{action:"allow_audits"});
   await configure({working:spareKey});
-  assert.ok(!await has(bea,"next_audit") && !await has(spare,"next_audit"));
+  assert.deepEqual(await audits(),[false,true],"naming another connection moves it");
   await configure({audit:beaKey,licence:"yes"});
+  assert.deepEqual(await audits(),[true,true]);
   await configure({working:"off"});
-  assert.ok(await has(bea,"next_audit"),"a separate grant to a different connection survives");
+  assert.deepEqual(await audits(),[true,false],"the owner's separate grant to another connection is untouched");
   await configure({audit:"off"});
   await configure({working:beaKey});
-  assert.ok(!await has(bea,"next_audit"),"reappointment does not restore the old grant");
-  await bea("manage_reviews",{action:"allow_audits"});
   await phase("off");
-  assert.ok(!await has(bea,"next_audit"),"leaving the founding phase revokes delegated audits");
+  assert.deepEqual(await audits(),[false,false],"leaving the founding phase ends it");
   await phase("on");
-  assert.ok(!await has(bea,"next_audit"));
+  assert.deepEqual(await audits(),[false,false],"and returning does not restore it");
   await configure({working:beaKey});
-  await bea("manage_reviews",{action:"allow_audits"});
-  await bea("manage_reviews",{action:"revoke_audits"});
-  assert.ok(!await has(bea,"next_audit"));
+  db.prepare("UPDATE desk_accounts SET disabled=1 WHERE id='b'").run();
+  const {auditPermission}=await import("./paired-review.mjs");
+  assert.equal(await auditPermission(env,{id:"b",agentKey:beaKey}),false);
+  db.prepare("UPDATE desk_accounts SET disabled=0 WHERE id='b'").run();
+  assert.equal(await auditPermission(env,{id:"b",agentKey:beaKey}),true);
+
+  // A recovered copy follows the owner's choice too, in both directions.
+  const {AtlasWriter}=await import("./native-store.mjs");
+  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
+    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
+    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
+  const recovered=async()=>{
+    const blank=new DatabaseSync(":memory:");
+    writer(blank).initialize(writer(db).snapshot());
+    const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
+      run:async()=>({meta:blank.prepare(query).run(...args)})})});
+    return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
+  };
+  const {workingAssistant}=await import("./paired-review.mjs"),{phaseControl}=await import("./founding-review.mjs");
+  const rights=async on=>[await workingAssistant(on,{id:"b",agentKey:beaKey}),await auditPermission(on,{id:"b",agentKey:beaKey})];
+  const restored=await recovered();
+  assert.deepEqual(await rights(restored),[true,true]);
+  await phaseControl(restored,"b","off");
+  assert.deepEqual(await rights(restored),[false,false],"ending the phase after recovery ends both");
+  await configure({working:"off"});
+  assert.deepEqual(await rights(await recovered()),[false,false]);
+  await configure({working:beaKey});
 
   // A split that does not go back to its author waits for the owner's ruling.
   await seal(claude);
