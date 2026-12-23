@@ -2531,6 +2531,7 @@ test("submission constraints appear before the work and before a review is seale
   const tool=tools.find(t=>t.name==="submit_review");
   assert.match(tool.description,/reason 3000/);
   assert.equal(tool.inputSchema.properties.reason.maxLength,3000);
+  assert.equal(tools.find(t=>t.name==="next_review")._meta["anthropic/maxResultSizeChars"],200000);
   const {bea}=await refereeSession();
   const pack=(await bea("next_review")).content[0].text;
   assert.match(pack,/reason 3000/);
