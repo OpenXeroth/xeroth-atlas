@@ -1,6 +1,7 @@
 import pack from "../schemas/measurement-pack-v1.json" with {type:"json"};
 import {all,bytes,canonical,external,first,insist,sha,sql,words} from "./record.mjs";
 import {esc,field,hidden} from "./views.mjs";
+import {subject,subjectField} from "./referee-fields.mjs";
 
 export async function measurementPack() {
   return {body:pack,sha256:await sha(canonical(pack))};
@@ -83,7 +84,7 @@ export function measurementReviews(spec,reports,commitments) {
 export async function measurementForm(record,old,selected) {
   if(!record)return "";
   return '<details'+(selected?' open':'')+'><summary>Match a prediction to independent data</summary><label><input type="radio" name="task_type" value="16"'+(selected?' checked':'')+'> Submit a measurement comparison</label>'+
-    hidden("measurement_pack",(await measurementPack()).sha256)+(record.content.field?"":field("measure_research_field","Research field",false,"",false))+
+    hidden("measurement_pack",(await measurementPack()).sha256)+(subject(record.content.field)?"":subjectField("measure_research_field","Research field",""))+
     '<p>Use the evidence URL and its locator for the published measurement report. Enter scalar values in the same unit.</p>'+
     '<label>Prediction field<select name="measurement_field">'+sourceFields.filter(k=>typeof record.content[k]==="string").map(k=>'<option'+(old?.field===k?' selected':'')+'>'+esc(k)+'</option>').join("")+'</select></label>'+
     inputs.map(([k,l,size])=>field("measurement_"+k,l,size>300,old?.[k]||"",false)).join("")+'</details>';
