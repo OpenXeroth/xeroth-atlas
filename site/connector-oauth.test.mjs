@@ -2212,6 +2212,9 @@ test("founding switch uses the recorded production waiver once and releases idle
   await preparePhase(production);
   assert.match(await phaseControl(production,"b"),/phase is off/);
   await assert.rejects(phaseControl(production,"c","on"),{status:403});
+  db.prepare("UPDATE referee_applications SET reason=? WHERE applicant='b'").run("Fixture. Decision "+pin+"X");
+  await preparePhase(production);
+  assert.match(await phaseControl(production,"b"),/phase is off/);
   db.prepare("UPDATE referee_applications SET reason=? WHERE applicant='b'").run("Fixture. Decision "+pin);
   await preparePhase(production);
   assert.match(await phaseControl(production,"b"),/phase is on/);

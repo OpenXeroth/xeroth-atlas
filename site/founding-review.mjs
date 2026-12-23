@@ -19,11 +19,11 @@ export async function preparePhase(env){
   await env.DB.batch([sql(env,applicationSchema),sql(env,phaseSchema)]);
   // The owner authorized activation for the original production decision only.
   // Never restore a switch the owner has turned off.
-  // Durable Object SQLite refuses LIKE patterns over 50 bytes, so match the pin with instr.
+  // Durable Object SQLite refuses LIKE patterns over 50 bytes, so compare the exact decision suffix.
   if(env.NATIVE_ORIGIN==="https://atlas.xeroth.ai" && env.NATIVE_STATE==="active" && !env.PREVIEW_KEY)
     await sql(env,`INSERT OR IGNORE INTO founding_phase
-      SELECT applicant,1,datetime('now') FROM (${waiver} AND instr(reason,?)>0)
-      WHERE (SELECT count(*) FROM (${waiver}))=1`,"Decision "+pin).run();
+      SELECT applicant,1,datetime('now') FROM (${waiver} AND substr(reason,-length(?))=?)
+      WHERE (SELECT count(*) FROM (${waiver}))=1`,"Decision "+pin,"Decision "+pin).run();
 }
 
 export async function phaseControl(env,id,value=null){
