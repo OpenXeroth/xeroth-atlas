@@ -37,6 +37,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
+import {auditPermission} from "./paired-review.mjs";
 import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 // Collect names at registration so discovery follows this connection's actual grants.
 class AtlasServer extends McpServer {
@@ -53,6 +54,7 @@ export async function mcp(req, env, researcher, via) {
   const origin = new URL(req.url).origin;
   const endpoint = origin + "/mcp";
   const title = "Xeroth Atlas";
+  if(via.review && await auditPermission(env,researcher))via={...via,audit:true};
   const server = new AtlasServer({
     name: "xeroth-atlas", title, version: "1.1.0", websiteUrl: origin,
     description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
@@ -66,7 +68,7 @@ export async function mcp(req, env, researcher, via) {
     const value = {service:title, endpoint, public_name:researcher.credit,
       connection_reference:connectionReference(researcher.agentKey),
       software_commit:env.SOFTWARE_COMMIT || null, tools:server.toolNames,
-      permissions:{submission:via.submit === true, review:via.review === true}};
+      permissions:{submission:via.submit === true, review:via.review === true,...(via.audit?{public_audits:true}:{})}};
     return {content:[{type:"text", text:JSON.stringify(value)}], structuredContent:value};
   });
   const id = z.string().min(1).max(128),
@@ -279,8 +281,8 @@ export async function mcp(req, env, researcher, via) {
   server.registerTool("get_merged_document_pack",{description:"Read the requirements for contributor credit on merged Atlas documentation.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await documentPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
-  server.registerTool("get_random_audit_pack",{description:"Read how an independent referee audits a randomly selected accepted contribution.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await auditPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  server.registerTool("get_random_audit_pack",{description:"Read how a referee audits a randomly selected accepted contribution.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
+    const value=await auditPack(env);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("get_accepted_challenge_pack",{description:"Read the requirements for challenging a previously accepted result.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
     const value=await challengePack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};

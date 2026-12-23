@@ -1,3 +1,4 @@
+import {activeFounder,foundingRuling} from "./founding-review.mjs";
 import {companions,reviewSeats} from "./paired-review.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
@@ -59,17 +60,22 @@ export async function appointSenior(env, appointment) {
 }
 
 export async function adjudicate(env,draft,account,fields,verdict) {
-  insist(fields.basis==="independent_person" || fields.basis==="second_model" && fields.independence?.reviewer_models?.length, "Name the models used for this review",422);
+  insist((fields.founding_ruling && fields.basis==="self") || fields.basis==="independent_person" || fields.basis==="second_model" && fields.independence?.reviewer_models?.length, "Name the models used for this review",422);
   insist(["accept","reject"].includes(verdict),"Choose a verdict");
   const body=canonical({...fields,verdict});
   const salt=crypto.randomUUID();
   const commitment=await sha(canonical([draft.id,draft.nonce,salt,JSON.parse(body)]));
   const key=[draft.id,draft.nonce,account.id];
-  const credit=await seniorCreditStatements(env,draft,account.id,commitment);
+  const ownerRuling=fields.founding_ruling===true;
+  const credit=ownerRuling ? [] : await seniorCreditStatements(env,draft,account.id,commitment);
   const results=await env.DB.batch([
     sql(env,`UPDATE senior_reviews SET body=?,salt=?,commitment=? WHERE draft=? AND revision=? AND reviewer=? AND body IS NULL
       AND EXISTS(SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=senior_reviews.reviewer WHERE d.id=senior_reviews.draft
-        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role IN ('contributor','reviewer') AND a.disabled=0 AND d.owner<>a.id)
+        AND d.nonce=senior_reviews.revision AND d.status='review' AND a.role IN ('contributor','reviewer') AND a.disabled=0
+        AND ${ownerRuling && reviewMode(env)==="human"?`senior_reviews.standing='${foundingRuling}' AND ${activeFounder("a.id")}
+          AND EXISTS(SELECT 1 FROM referee_companions c JOIN referee_assignments r USING(draft,revision,reviewer)
+            WHERE c.reviewer=a.id AND c.draft=d.id AND c.revision=d.nonce AND c.commitment IS NOT NULL AND r.commitment IS NOT NULL
+            AND json_extract(c.body,'$.verdict')<>json_extract(r.body,'$.verdict'))`:`d.owner<>a.id AND senior_reviews.standing<>'${foundingRuling}'`})
       AND NOT (${suspendedSeat("senior_reviews")})`,body,salt,commitment,...key),
     ...(fields.reported_ai ? stamp(env,"senior_reviews",draft.id,commitment) : []),
     sql(env,`INSERT INTO assessments(id,draft,reviewer,proposal_sha,body)

@@ -1,3 +1,5 @@
+import {reviewMode} from "./contribution-certificates.mjs";
+import {founder,offerRulings,activeFounder,foundingRuling} from "./founding-review.mjs";
 import {reviewView} from "./mission-review.mjs";
 import {legacyReports} from "./saved-output.mjs";
 import {companions} from "./evidence-context.mjs";
@@ -36,6 +38,8 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   const status = desk ? [...open, "revision requested"] : open;
   if (role === "reviewer") await drawRounds(env);
   else await prepareRounds(env);
+  if(role==="reviewer" && desk)await offerRulings(env,account);
+  const phase=role==="reviewer" && desk && !account.agentKey && reviewMode(env)==="human" && !!await first(env,`SELECT 1 WHERE ?=${founder}`,account.id);
   const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
   const proofReceipt=proofs ? "(SELECT json_object('digest',digest,'body',json(body)) FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");
@@ -53,6 +57,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         FROM ${reviewSeats} WHERE draft=d.id AND revision=d.nonce
         HAVING COUNT(commitment)=2) AS revealed,
       (SELECT reviewer=? FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS senior,
+      (SELECT standing='${foundingRuling}' FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS founding_ruling,
       (SELECT json_extract(body,'$.verdict') FROM senior_reviews WHERE draft=d.id AND revision=d.nonce) AS adjudication,
       (SELECT count(*) FROM referee_assignments WHERE draft=d.id AND revision=d.nonce) AS assigned,
       EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce AND c.reviewer=?) AS paired,
@@ -62,7 +67,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
         WHERE s.draft=d.id AND s.proposal_sha=d.nonce AND (? OR s.reviewer=?)
         ORDER BY s.rowid DESC LIMIT 1)) AS assessment
       FROM drafts d JOIN desk_accounts o ON o.id=d.owner
-      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>?)
+      WHERE d.rowid>? AND (? IS NULL OR d.id=?) AND d.status IN (${status.map(() => "?").join(",")}) AND (? OR d.owner<>? OR (${phase?activeFounder("d.owner")+" AND EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce AND s.reviewer=d.owner)":"0"}))
       AND (? OR COALESCE(json_extract(d.proposal,'$.mode'),'') NOT IN ('mission','question')
            OR ((length(json_extract(d.proposal,'$.proposal_pack_sha256'))=64 OR
                (json_extract(d.proposal,'$.mode')='mission' AND json_type(d.proposal,'$.proposal_pack_sha256') IS NULL
@@ -110,6 +115,13 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       round.outcome="Waiting for both assistant reviews";
     }
     if(!row.paired)delete row.paired;
+    if(row.founding_ruling && row.senior){
+      if(!phase || row.adjudication)continue;
+      row.assessment=null;
+      delete row.paired;
+      round.founding_ruling=true;
+    }
+    delete row.founding_ruling;
     if (!machine && row.senior) round.senior_assignment = true;
     delete row.senior;
     delete row.adjudication;

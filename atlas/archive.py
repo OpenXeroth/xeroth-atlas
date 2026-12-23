@@ -14,7 +14,7 @@ from .anonymous_declaration import anonymous_declaration
 from .proof_prerequisites import verify_prerequisite_replays, verify_proof_reviews
 from .maintainer_review import verify_maintainer_review
 from .merged_document import verify_document
-from .random_audit import verify_audit
+from .random_audit import verify_audit, verify_archived_audit
 from .blind_contributor import verify_blind_reading
 from .reading_review import verify_reading_service
 from .formal_statement import verify_statement
@@ -409,7 +409,24 @@ def restore(store, path, release=None):
                 acceptances = m.get("acceptances", [])
                 if [a["contribution"] for a in acceptances] != m["event"].get("certificate_contributions", []):
                     raise ValueError("Certificate entries differ from publication")
-                for reproduction in (r for r in records if any(k in r["content"] for k in ("replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document","maintainer_review","completed_proof_plan"))):
+                for r in records:
+                    panel = r["content"].get("referee_round", {})
+                    founding = panel.get("founding_review")
+                    if founding:
+                        if (acceptances or r["kind"]!="review_decision" or not any(founding.values())
+                                or len(panel.get("assistant_pair", []))!=2 or r["content"]["basis"]!="self"
+                                or (founding["owner_ruling"] and not panel.get("senior_commitment"))):
+                            raise ValueError("Invalid founding review or entitlement")
+                    elif any(method["basis"]=="self" for method in panel.get("review_methods", [])):
+                        raise ValueError("Undisclosed self-review")
+                services = ("replication","calculator","proof_port","author_response","metadata_correction","target_disproof","formal_statement","printed_number","prior_work","explanation","error_report","scientific_correction","measurement","reading_review","error_review","senior_review","mission_review","calculation_review","blind_contributor_reading","random_audit","merged_document","maintainer_review","completed_proof_plan")
+                for reproduction in (r for r in records if any(k in r["content"] for k in services)):
+                    audit = reproduction["content"].get("random_audit", {})
+                    if "decision" in audit:
+                        if acceptances or len(records)!=1 or set(services).intersection(reproduction["content"])!={"random_audit"}:
+                            raise ValueError("Archived audits must be standalone and uncertified")
+                        verify_archived_audit(db, reproduction, store)
+                        continue
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")

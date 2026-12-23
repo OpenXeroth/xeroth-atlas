@@ -1928,3 +1928,185 @@ test("changing a selected connection preserves the sealed side and retires an ol
   assert.ok((await replacement("submit_review",next)).structuredContent.sealed);
   assert.equal(db.prepare("SELECT commitment FROM referee_companions").get().commitment,sealed.assessment);
 });
+
+async function foundingSession(){
+  const x=await pairedSession();
+  const {db,env,bea}=x;
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await bea("get_task",pin)).content[0].text)[1];
+  const submitted=await bea("submit",{...work(pin),pack_sha256:digest,title:"My own base case"});
+  assert.ok(!submitted.isError,JSON.stringify(submitted));
+  const id=submitted.structuredContent.submission_id;
+  const revision=db.prepare("SELECT nonce FROM drafts WHERE id=? AND owner='b'").get(id).nonce;
+  const open=async tool=>tool("next_review",{id,models:"unavailable",effort:"unavailable"});
+  const seal=async(tool,verdict="accept")=>{
+    const result=await open(tool);
+    assert.ok(!result.isError,JSON.stringify(result));
+    const args=x.input(result.content[0].text,tool===x.claude?"claude-opus-4-6":"gpt-5.4",{verdict,reason:"Checked the substitution, "+verdict});
+    const response=await tool("submit_review",args);
+    assert.ok(response.structuredContent?.sealed,JSON.stringify(response));
+    return args;
+  };
+  const phase=async value=>assert.equal((await x.configure({phase:value})).status,303);
+  const finish=async()=>{
+    await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+    return db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  };
+  return {...x,id,revision,open,seal,phase,finish};
+}
+
+test("founding pair can check its author's revision without a certificate and only while active",async()=>{
+  const {env,id,db,claude,codex,bea,phase,seal,open,finish}=await foundingSession();
+  assert.ok((await open(claude)).isError);
+  await phase("on");
+  assert.equal((await open(bea)).structuredContent.code,"use_selected_review_connection");
+  const left=await seal(claude);
+  assert.doesNotMatch(JSON.stringify(await open(codex)),/Checked the substitution/);
+  await phase("off");
+  assert.ok((await open(codex)).isError);
+  assert.ok((await codex("submit_review",{...left,models:"GPT-5.4"})).isError);
+  assert.equal(db.prepare("SELECT count(*) n FROM assessments WHERE draft=?").get(id).n,0);
+  await phase("on");
+  await seal(codex);
+  const done=await finish();
+  assert.equal(done.status,"accepted",done.feedback);
+  assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM founding_publications WHERE draft=?").get(id).n,1);
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:false});
+  assert.equal(decision.content.basis,"self");
+  const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
+  const r=await query(env,"records/"+decision.content.target.id,new URLSearchParams());
+  assert.equal(r.status.review,"self_reviewed");
+  assert.equal(r.review_attribution.independent,false);
+  assert.match(showRecord(r),/Not independently reviewed/);
+  db.exec("UPDATE publications SET archived=1");
+  await phase("off");
+  const m2={record:missionId,revision:missionRevision,milestone:"m2"};
+  const task=(await bea("get_task",m2)).content[0].text;
+  assert.doesNotMatch(task,/SUBMISSION LOCKED/);
+  const next=await bea("submit",{...work(m2),pack_sha256:/pack_sha256: ([a-f0-9]{64})/.exec(task)[1]});
+  assert.ok(!next.isError,JSON.stringify(next));
+});
+
+test("founding split is settled on the signed-in desk after both reports, never through a paired assistant",async()=>{
+  const {env,db,claude,codex,id,phase,seal,open,finish}=await foundingSession();
+  await phase("on");
+  const left=await seal(claude);
+  const url="/review-desk/submissions/"+id;
+  assert.equal((await deskPageFor(env,"b",url)).status,404);
+  await seal(codex,"reject");
+  const page=await deskPageFor(env,"b",url);
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.match(html,/Resolve the disputed review/);
+  assert.match(html,/Checked the substitution, reject/);
+  assert.doesNotMatch(JSON.stringify(await open(claude)),/Checked the substitution, reject/);
+  const form={draft:id,proposal_sha:left.revision,review_input_pack:left.pack_sha256,review_milestone:"m1",verdict:"accept",reason:"Both substitutions agree. The objection uses a different value."};
+  const assess=async()=>action(new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}}),env,"assess",form,ctx);
+  await phase("off");
+  await assert.rejects(assess(),{status:403});
+  await phase("on");
+  await assess();
+  const done=await finish();
+  assert.equal(done.status,"accepted",done.feedback);
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
+  assert.ok(decision.content.referee_round.senior_commitment);
+});
+
+test("founding self-audit and subsequent independent audit preserve the archived decision without entitlements",async()=>{
+  const {env,id,db,claude,codex,phase,seal,finish,configure,grant}=await foundingSession();
+  const {canonical}=await import("./record.mjs");
+  const {currentAudit,drawAudit,submitAudit}=await import("./random-audit.mjs");
+  const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
+  await phase("on");
+  await seal(claude);
+  await seal(codex);
+  assert.equal((await finish()).status,"accepted");
+  const owner={id:"b",referee:true},other={id:"c",referee:true};
+  const {subject,payload}=db.prepare("SELECT p.id AS subject,p.payload FROM drafts d JOIN publications p ON d.publication=p.id WHERE d.id=?").get(id);
+  const {flush}=await import("./publication.mjs");
+  const objects=new Map([["channels/stable.json",canonical({release:"p1",sequence:1})]]);
+  env.ARCHIVE={
+    put:async(k,v)=>{objects.set(k,v);return {};},
+    get:async k=>objects.has(k)?new Response(objects.get(k)):null,
+    head:async k=>objects.has(k),
+  };
+  assert.equal((await drawAudit(env,owner,{})).assignment,null);
+  await flush(env);
+  const path="releases/"+subject+"/manifest.json",original=objects.get(path);
+  await assert.rejects(drawAudit(env,owner,{subject}),{status:422});
+  assert.equal((await drawAudit(env,other,{})).assignment,null);
+  const {assignment:r}=await drawAudit(env,owner,{});
+  assert.equal(r.self_audit,true);
+  assert.deepEqual((await drawAudit(env,owner,{})).assignment,r);
+  objects.set(path,canonical({release_id:subject}));
+  await assert.rejects(currentAudit(env,owner),{status:503});
+  objects.set(path,original);
+  const report=x=>({assignment:x.id,subject,revision:x.target.revision,manifest_sha256:x.manifest_sha256,licence:"yes",
+    audit_evidence:"Substitution in the supplied expression",audit_method:"Recomputed the base case",audit_finding:"The values agree",
+    outcome:"supported",audit_limits:"Only this case",disclosure:"Checked by hand"});
+  await phase("off");
+  await assert.rejects(submitAudit(env,owner,report(r)),{status:409});
+  await phase("on");
+  await assert.rejects(submitAudit(env,owner,{...report(r),licence:""}),{status:422});
+  const permission={audit:grant.Claude,licence:"yes"};
+  const model={models:"claude-opus-4-6",effort:"high"};
+  await assert.rejects(configure({...permission,licence:"no"}),{status:422});
+  assert.equal((await configure(permission)).status,303);
+  const draw=await claude("next_audit",model);
+  assert.deepEqual(draw.structuredContent?.assignment,r,JSON.stringify(draw));
+  assert.equal((await codex("atlas_connection")).structuredContent.tools.includes("submit_audit"),false);
+  const args={...report(r),...model,independent:false};
+  delete args.disclosure;
+  delete args.licence;
+  await configure({audit:"off"});
+  assert.equal((await claude("atlas_connection")).structuredContent.tools.includes("submit_audit"),false);
+  await configure(permission);
+  const submitted=await claude("submit_audit",args);
+  const mine=submitted.structuredContent;
+  assert.ok(mine?.record,JSON.stringify(submitted));
+  assert.equal((await drawAudit(env,owner,{})).assignment,null);
+  await flush(env);
+  const record=await query(env,"records/"+mine.record,new URLSearchParams());
+  assert.match(record.record.content.random_audit.disclosure,/claude-opus-4-6, effort high/);
+  assert.match(showRecord(record),/Self-audit/);
+  assert.doesNotMatch(showRecord(record),/Independent scientific audit/);
+  await phase("off");
+  db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('c','human','third','2000')");
+  const {assignment:s}=await drawAudit(env,other,{});
+  assert.equal(s.self_audit,false);
+  assert.deepEqual(s.target,r.target);
+  await assert.rejects(submitAudit(env,other,report(s)),{status:422});
+  const second=await submitAudit(env,other,{...report(s),independent:"yes",outcome:"challenge_warranted"});
+  assert.notEqual(second.record,mine.record);
+  await flush(env);
+  const result=await query(env,"records/"+r.target.id+"/revisions/"+r.target.revision,new URLSearchParams());
+  for(const item of [mine,second])assert.ok(result.related_contributions.some(c=>c.id===item.record && c.revision===item.revision));
+  assert.match(showRecord(result),/Not independently reviewed/);
+  assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+  assert.equal(db.prepare("SELECT payload FROM publications WHERE id=?").get(subject).payload,payload);
+});
+
+test("founding switch uses the recorded production waiver once and releases idle seats",async()=>{
+  const {env,db,id,claude,open}=await foundingSession();
+  const {drawRounds}=await import("./referee-round.mjs");
+  const {phaseControl,preparePhase}=await import("./founding-review.mjs");
+  const {pin}=await import("./founding-decision.mjs");
+  const production={...env,NATIVE_STATE:"active",NATIVE_ORIGIN:"https://atlas.xeroth.ai",PREVIEW_KEY:undefined};
+  await preparePhase(production);
+  assert.match(await phaseControl(production,"b"),/phase is off/);
+  await assert.rejects(phaseControl(production,"c","on"),{status:403});
+  db.prepare("UPDATE referee_applications SET reason=? WHERE applicant='b'").run("Fixture. Decision "+pin);
+  await preparePhase(production);
+  assert.match(await phaseControl(production,"b"),/phase is on/);
+  assert.ok(!(await open(claude)).isError);
+  const count=()=>db.prepare("SELECT count(*) AS n FROM referee_assignments WHERE draft=?").get(id).n;
+  assert.equal(count(),1);
+  await phaseControl(production,"b","off");
+  await drawRounds(production,id);
+  assert.equal(count(),0);
+  assert.match(await phaseControl(production,"b"),/phase is off/);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=?").get(id).n,0);
+});

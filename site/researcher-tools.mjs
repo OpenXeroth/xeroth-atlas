@@ -1,3 +1,5 @@
+import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
+import {activeFounder} from "./founding-review.mjs";
 import {milestoneReservations} from "./revision-loop.mjs";
 import {legacyReports,reportNotice,savedOutputs} from "./saved-output.mjs";
 import { gapReasons } from "./gap-return.mjs";
@@ -302,7 +304,7 @@ const hex64=/^[a-f0-9]{64}$/;
 const tableExists=(env,name)=>first(env,"SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name=?",name);
 async function appointedReferee(env,researcher){
   demand(await isAppointed(env,researcher.id),"referee_qualification_required","referee",null,403);
-  return {id:researcher.id,credit:researcher.credit,role:"contributor",referee:true};
+  return {id:researcher.id,credit:researcher.credit,role:"contributor",referee:true,agentKey:researcher.agentKey};
 }
 
 // These task types ask the referee for more than a verdict and a reason. Their pack ends with the
@@ -427,19 +429,20 @@ async function nextReview(env,researcher,id,pairedOnly=false){
     LEFT JOIN referee_companions c ON c.draft=a.draft AND c.revision=a.revision AND c.reviewer=a.reviewer
     LEFT JOIN referee_teams t ON t.reviewer=a.reviewer
     WHERE a.reviewer=? AND d.status IN ('received','screening','review')
+      AND (d.owner<>a.reviewer OR ((${reviewMode(env)==="human"?activeFounder("a.reviewer"):"0"}) AND (c.draft IS NOT NULL OR (${pairCandidate}))))
       AND (a.commitment IS NULL OR c.draft IS NOT NULL AND c.commitment IS NULL)
     ORDER BY c.draft IS NULL,a.assigned_at,a.rowid`,researcher.agentKey,researcher.agentKey,researcher.agentKey,
       Number(reviewMode(env)==="human"),researcher.agentKey,researcher.id);
   // A split that this person was appointed to settle comes first.
   if(!pairedOnly && await tableExists(env,"senior_reviews"))rows.unshift(...(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,1 AS senior FROM senior_reviews s
-    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' ORDER BY s.rowid`,researcher.id)));
+    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=s.draft AND c.revision=s.revision AND c.reviewer=s.reviewer) ORDER BY s.rowid`,researcher.id)));
   // An assignment without a task or a test to apply is not offered.
   const open=[];
   let outside=false;
   for(const r of rows){
     if(r.pairing==="sealed")continue;
     const p=await reviewView(r);
-    if(!sealable(p))continue;
+    if(!sealable(p) || r.owner===researcher.id && !pairable(p))continue;
     const paired=r.reserved || (!r.senior && pairable(p) && r.pairing);
     if(paired && r.pairing==="outside"){
       if(!id || id===r.id)outside=true;
@@ -472,7 +475,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
-    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+sourceLink+warnings+context;
+    return (row.owner===researcher.id?"Author-account check. Use a fresh session. This is not independent review.\n":"")+"Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+sourceLink+warnings+context;
   }
   demand(!pairedOnly && !row.paired,"paired_review_unavailable","paired_only",null,409);
   return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+warnings+context+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
@@ -666,7 +669,21 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("rerun_prior_work",{description:"Rerun the search query assigned to you for a prior-work review and get the receipt submit_review needs.",
     inputSchema:{id:z.string(),revision:z.string(),...says},annotations:{destructiveHint:false,idempotentHint:true}},
     desk("rerun_prior_work",args=>rerunSearch(env,researcher,args)));
-  // Review consent covers assigned work. Public audits use the separate licence flow on the website.
+  if(via.audit){
+    const auditor=()=>appointedReferee(env,researcher);
+    server.registerTool("next_audit",{description:"Draw or resume a public audit. Open both pinned records with get_record. Report only what you checked.",
+      inputSchema:{models:model,effort},annotations:{destructiveHint:false}},
+      desk("next_audit",async()=>({...await drawAudit(env,await auditor(),{}),pack:await auditPack(env)})));
+    server.registerTool("submit_audit",{description:"Publish the assigned report under your referee’s public name under CC BY 4.0. Use the assigned id, subject, target revision and manifest. Confirm independence only if you had no prior involvement. Self-audits are labelled.",
+      inputSchema:{assignment:z.string().uuid(),subject:z.string(),revision:z.string(),manifest_sha256:z.string(),
+        audit_evidence:z.string(),audit_method:z.string(),audit_limits:z.string(),audit_finding:z.string(),
+        outcome:z.enum(["supported","challenge_warranted","insufficient_evidence"]),independent:z.boolean(),models:model,effort},annotations:{destructiveHint:true}},
+      desk("submit_audit",async args=>{
+        modelReport(args.models,args.effort,"models",true);
+        return submitAudit(env,await auditor(),{...args,licence:"yes",independent:args.independent?"yes":"no",
+        disclosure:"Model "+args.models+", effort "+args.effort+", "+new Date().toISOString()});
+      }));
+  }
   server.registerTool("review_activity",{description:"Read what this connection has done on the review desk, including refused calls and their reasons. Other connections are not shown.",inputSchema:{before:z.number().optional()},annotations:readOnly},
     guarded(async args=>text(await assistantActivity(env,researcher,args?.before))));
   }

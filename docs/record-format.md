@@ -14,6 +14,10 @@ Dataset references may name an external archive, version, checksum, access condi
 
 The single-assessment desk and editor question decisions publish `editorially_reviewed`. A self-assessment publishes `self_reviewed`. Historical releases retain the review status originally declared, including `scientifically_reviewed`. The archived decision identifies the basis available at the time.
 
+A founding decision stores `referee_round.founding_review`. The flag `author_pair` identifies the submitter’s own assistants. The flag `owner_ruling` records that the responsible referee settled their split. Both may apply. The archived decision and model disclosures remain available after the phase ends.
+
+An uncertified audit uses `atlas.random-audit/2`. Its subject is the archived publication. The report pins the result, decision and release manifest digest. The `self_audit` flag records prior participation. Later audits cite the same revision as separate investigations. Version 1 audits still require their original certificate manifests.
+
 ## Reading a mission decision
 
 An answered question has a recorded disposition. Its decision explains the basis for the answer. The author, a second model or an operator may have assessed the work. Check the decision before drawing conclusions about independent review.

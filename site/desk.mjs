@@ -1,3 +1,4 @@
+import {foundership,foundingRuling} from "./founding-review.mjs";
 import {returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {reviewSeats,pairReport} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -849,7 +850,10 @@ export async function action(req, env, path, d, ctx) {
 
 // Seals an assigned referee's verdict. The browser desk and the connector both come here.
 export async function assessDraft(env, ctx, a, draft, d) {
-  insist(!isReferee(a) || draft.owner !== a.id, "Cannot referee your own submission", 403);
+  const self=isReferee(a) && draft.owner===a.id;
+  const ruling=isReferee(a) && !a.paired && !a.agentKey && reviewMode(env)==="human" &&
+    await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
+  if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
   const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
   insist(
     retryClosed || !["accepted", "closed", "withdrawn"].includes(draft.status),
@@ -858,7 +862,8 @@ export async function assessDraft(env, ctx, a, draft, d) {
   );
   const independence = isReferee(a) ? independentReview(JSON.parse(draft.proposal),d) : null;
   const reported_ai=independence ? modelReport(d.reviewer_models,d.effort,"reviewer_models") : null;
-  const basis = draft.owner === a.id ? "self" : independence ? independence.basis : d.basis || "operator";
+  if(ruling)independence.basis="self";
+  const basis = ruling || draft.owner === a.id ? "self" : independence ? independence.basis : d.basis || "operator";
   insist(
     [
       "self",
@@ -964,6 +969,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(calculation?.receipt.unverified_output_reports ? {output_confirmation:d.output_confirmation} : {}),
     ...(independence ? {independence} : {}),
     ...(reported_ai ? {reported_ai} : {}),
+    ...(ruling ? {founding_ruling:true} : {}),
     ...(a.paired ? {assistant_review:pairReport(a.paired,reported_ai)} : {}),
     ...(readingTest ? {reading_gap_test:readingTest} : {}),
     ...(claimTest ? {claim_test:claimTest} : {}),
@@ -1116,8 +1122,16 @@ async function writeDecision(env,draft,d,actor,ctx){
   } : null;
   const evidenceReports = [...reports,...(adjudicated ? [senior] : [])].map(r=>JSON.parse(r.body));
   // A model-assisted report must name the models used.
-  for (const report of evidenceReports) {
-    insist(report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
+  const authorPair=reports.every(r=>r.reviewer===draft.owner);
+  const ownerRuling=adjudicated && evidenceReports[2].founding_ruling===true;
+  if(authorPair || ownerRuling){
+    insist(reports[0].reviewer===reports[1].reviewer && (!ownerRuling || senior.reviewer===reports[0].reviewer) &&
+      await foundership(env,draft,reports[0].reviewer),"Founding review is paused or the appointment changed",409);
+    round.founding_review={author_pair:authorPair,owner_ruling:ownerRuling};
+  }
+  for (const [index,report] of evidenceReports.entries()) {
+    if(index===2 && ownerRuling)continue;
+    insist((index<2 && authorPair && report.basis==="self" && report.independence?.reviewer_models?.length) || report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
@@ -1270,10 +1284,9 @@ async function writeDecision(env,draft,d,actor,ctx){
     reports[1].commitment,draft.id,draft.nonce);
   insist(decidingAssessment,"The sealed assessment is unavailable",409);
   const reviewed = JSON.parse(decidingAssessment.body);
-  // Missions, milestone evidence and a mission's outcome are published only on
-  // an assessment by someone other than the submitter.
+  // The declared founding exception never authorizes deciding a question disposition.
   insist(
-    !(f.mode === "mission" || f.milestone || d.disposition) ||
+    (round.founding_review && round.assistant_pair && !d.disposition) || !(f.mode === "mission" || f.milestone || d.disposition) ||
       (decidingAssessment.reviewer !== draft.owner && reviewed.basis !== "self"),
     "This needs an assessment by someone other than the submitter",
     422,

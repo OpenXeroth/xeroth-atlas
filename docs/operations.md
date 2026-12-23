@@ -172,6 +172,12 @@ The current formal-name index is built from the Git-verified index shards for ea
 
 During indexing, requests for the current export can return HTTP 503. For exploratory browsing, [allow the previous export](https://atlas.xeroth.ai/api/v1/library/current?q=Nat&allow_previous=1). Both `/api/v1/library/current` and `/api/v1/library/live` accept this option. If `index_current` is false, cite the returned `snapshot` and label it as an earlier export. For a current prior-proof check, omit `allow_previous`, retry after indexing and confirm that `snapshot` equals `latest_observed`. A missing result in an earlier export cannot establish absence in a newer one.
 
+## Temporary founding phase
+
+In human mode the original production waiver activates this setting once. Only its holder can change it on the signed-in assistants page. A field appointment and two selected connections are still required for paired review. Ordinary assignments take priority. On shutdown, unsealed self-assignments return to the pool on the next draw. One sealed report pauses the pair. Re-enable the phase to finish it. Archived acceptances and their prerequisite links remain valid. No founding review or human-mode audit earns an entitlement.
+
+Check the human-mode OAuth paths with `node --test --test-name-pattern=founding connector-oauth.test.mjs` from `site`. The rollback rehearsal exercises the separate certificate path. For live verification, use the authorised connections and genuine submissions. Check that both seals, the decision and any audit resolve to the same revision. Verify the disclosure on the public page and API before treating the journey as tested.
+
 ## A disputed referee decision
 
 When the two sealed verdicts disagree, the operator can appoint an independent reviewer with a documented record in the submission’s field. Using the native operator client, post `draft`, `revision`, `reviewer`, `field` and `standing` to `/internal/native/senior-review`. The reviewer needs a verified identity in the deployment’s review mode, an active field appointment and no prior assessment of that revision. The founding waiver alone does not qualify a senior reviewer. The field must match the submitted mission or its pinned record. A test verification is eligible only on a restricted test deployment.
