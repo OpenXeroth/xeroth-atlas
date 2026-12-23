@@ -1512,8 +1512,82 @@ test("a lone appointed referee can publish through two separately sealed assista
   assert.equal(db.prepare("SELECT COUNT(*) n FROM contribution_certificates").get().n,0);
 });
 
-test("Codex can seal first. Pausing hides the pair, a split needs a different adjudicator",async()=>{
+test("Codex can seal first. Pausing hides the pair, an unresolved split returns for evidence",async()=>{
+  const {db,env,id,author,claude,codex,pack,input,configure,grant}=await pairedSession();
+  const right=input(await pack(codex),"GPT-5.4",{verdict:"reject",reason:"The n=2 test is missing."});
+  assert.ok((await codex("submit_review",right)).structuredContent.sealed);
+  await configure({disable:"yes"});
+  assert.ok((await claude("next_review")).isError);
+  await configure(grant);
+  const left=input(await pack(claude),"Claude Opus 4.6");
+  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"revision requested");
+  assert.match(draft.feedback,/n=2 test is missing/);
+  assert.match(draft.feedback,/substituted n=1/);
+  assert.doesNotMatch(draft.feedback,/Bea|Claude|GPT/);
+  const detail=(await author("get_submission",{id})).structuredContent;
+  assert.equal(detail.referee_state,"split");
+  assert.equal(detail.referees.outcome,null);
+  assert.equal(detail.certificate.owed,false);
+  for(const status of ["closed","accepted"])
+    assert.throws(()=>db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,id),/verdicts conflict/);
+  assert.equal(db.prepare("SELECT count(*) n FROM revision_requests").get().n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions").get().n,0);
+});
+
+test("owner assistant answers a paired proposal split and both fresh reviewers see the response",async()=>{
+  const {db,env,author,claude,codex,pack,input,bea}=await pairedSession();
+  db.exec("DELETE FROM drafts");
+  const owner=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const {data:preview}=await action(owner,env,"mission-preview",proposalForm,ctx);
+  const {data:{id}}=await action(owner,env,"mission-submit",{...proposalForm,preview:preview.preview,attest:"yes"},ctx);
+  const a=await pack(claude),first=input(a,"Claude Opus 4.6",proposalVerdict(pinOf(a),{models:"Claude Opus 4.6",verdict:"reject",reason:"Missing n=1 check."}));
+  const sealed=await claude("submit_review",first);
+  assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  const b=await pack(codex);
+  assert.doesNotMatch(b,/Missing n=1 check/);
+  const other=await codex("submit_review",input(b,"GPT-5.4",proposalVerdict(pinOf(b),{models:"GPT-5.4"})));
+  assert.ok(other.structuredContent?.sealed,JSON.stringify(other));
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const read=await author("get_submission",{id});
+  assert.ok(read.structuredContent?.proposal_revision,JSON.stringify(read).slice(0,700));
+  const {previous,fields}=read.structuredContent.proposal_revision;
+  assert.equal(fields.milestone1_done,proposalForm.milestone1_done);
+  assert.equal(previous,first.revision);
+  const args={id,previous,revision_response:"Added direct substitution at n=1.",proposal_changes:{milestone1_done:"Substitute n=1 and verify both sides."},author_models:"Claude Sonnet 5.5",effort:"high",assistance:"An assistant corrected the test."};
+  assert.ok((await bea("revise",args)).isError);
+  for(const change of [{previous:"0".repeat(64)},{proposal_changes:{target:"new"}},{revision_response:""}])
+    assert.ok((await author("revise",{...args,...change})).isError);
+  const reply=await author("revise",args);
+  assert.ok(reply.structuredContent?.receipt_fingerprint,JSON.stringify(reply));
+  assert.deepEqual((await author("revise",args)).structuredContent,reply.structuredContent);
+  assert.equal(db.prepare("SELECT count(*) n FROM draft_versions WHERE draft=?").get(id).n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n,1);
+  for(const [assistant,models] of [[claude,"Claude Opus 4.6"],[codex,"GPT-5.4"]]){
+    const fresh=await pack(assistant);
+    assert.ok(fresh.includes(args.revision_response),fresh.slice(0,500));
+    assert.ok(fresh.includes(args.proposal_changes.milestone1_done));
+    assert.doesNotMatch(fresh,/Missing n=1 check/);
+    assert.notEqual(pinOf(fresh).revision,previous);
+    assert.match(fresh,/Try to reproduce the disputed failure/);
+    const verdict=input(fresh,models,proposalVerdict(pinOf(fresh),{models,reason:"Direct substitution checks both sides."}));
+    const accepted=await assistant("submit_review",verdict);
+    assert.ok(accepted.structuredContent?.sealed,JSON.stringify(accepted));
+  }
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n,2);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"review");
+  assert.equal(db.prepare("SELECT count(*) n FROM revision_requests WHERE draft=?").get(id).n,1);
+});
+
+test("after two automatic returns a new split allows an independent senior ruling",async()=>{
   const {db,env,id,claude,codex,pack,input,configure,grant}=await pairedSession();
+  const {revisionTable}=await import("./revision-loop.mjs");
+  db.exec(revisionTable);
+  db.prepare("INSERT INTO revision_requests(draft,revision,automatic) VALUES(?,'old1',1),(?,'old2',1)").run(id,id);
   const right=input(await pack(codex),"GPT-5.4",{verdict:"reject"});
   assert.ok((await codex("submit_review",right)).structuredContent.sealed);
   await configure({disable:"yes"});
@@ -1521,6 +1595,7 @@ test("Codex can seal first. Pausing hides the pair, a split needs a different ad
   await configure(grant);
   const left=input(await pack(claude),"Claude Opus 4.6");
   assert.ok((await claude("submit_review",left)).structuredContent.sealed);
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
   assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions").get().n,0);
   assert.throws(()=>db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(id),/verdicts conflict/);
   const {appointSenior}=await import("./senior-review.mjs");

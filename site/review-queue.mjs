@@ -102,7 +102,8 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     const revealed = row.revealed ? JSON.parse(row.revealed) : [];
     const round = !machine && row.assigned ? {
       outcome: row.adjudication || (revealed.length === 0 ? "awaiting verdicts" :
-        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict : "senior review required"),
+        revealed[0].verdict === revealed[1].verdict ? revealed[0].verdict :
+        row.status==="revision requested" ? "Split. Revision requested" : "senior review required"),
       reports: revealed.map(r => editor ? r : {verdict:r.verdict,commitment:r.commitment,...(row.senior ? {body:r.body} : {})}),
     } : null;
     if (row.paired && round && !revealed.length) {

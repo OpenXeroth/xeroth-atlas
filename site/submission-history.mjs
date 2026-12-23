@@ -59,7 +59,7 @@ export async function submissionStatuses(env, account, after, limit) {
     const c = certificates.get(r.id), found = c && claims.get(c.contribution), claim = found?.status === "expired" ? null : found;
     const tx = c && (transactions.get(c.contribution) || []).find(t => t.role !== "recorder");
     submissions.push({ awaitsExecution: needsCalculation(r.proposal), id: r.id, status: r.status, title: r.proposal.title, feedback: r.feedback || null, revision: r.nonce,
-      mission: r.proposal.target?.id, milestone: r.proposal.milestone?.id, evidence_kind: r.proposal.milestone?.evidence_kind,
+      ...(r.proposal.mode==="mission" && r.status==="revision requested"?{proposal_revision:true}:{}), mission: r.proposal.target?.id, milestone: r.proposal.milestone?.id, evidence_kind: r.proposal.milestone?.evidence_kind,
       check: await checkResult(env, r, r.proposal), referees: await refereeOutcome(env, r),
       certificate: !c ? { state: "none" } : claim?.status === "minted" ? { state: "minted", contribution: c.contribution, chain: tx?.chain || null, tx_hash: tx?.tx_hash || null }
         : { state: claim ? "claimed" : "owed", contribution: c.contribution, claim: claim?.status || null } });
@@ -68,7 +68,7 @@ export async function submissionStatuses(env, account, after, limit) {
 }
 
 const outcomeText = o => o.state === "settled" ? "Settled: " + o.verdict
-  : o.state === "split" ? "The two verdicts differ. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "A senior reviewer will be appointed.")
+  : o.state === "split" ? "The two verdicts differ. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "Check your submission status and feedback for the next step.")
   : "Pending: the referees have not both finished";
 const certificateText = c => c.state === "none" ? "None owed"
   : c.state === "owed" ? "Owed. " : c.state === "claimed" ? "Claimed. The claim is under way. " : "Minted";
