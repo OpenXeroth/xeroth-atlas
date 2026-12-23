@@ -726,7 +726,7 @@ test("a mission proposal goes from proposal through two referees' submit_review 
     const next=await referee("next_review");
     assert.ok(!next.isError,JSON.stringify(next));
     const text=next.content[0].text;
-    for(const part of ["MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
+    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
       assert.ok(text.includes(part),"the pack holds: "+part);
     assert.doesNotMatch(text,/pack_sha256 none/,"a proposal's pin carries its pack");
     assert.doesNotMatch(text,/Alice/);
@@ -1830,5 +1830,25 @@ test("a missing modern pin, incomplete saved terms and a changed original stay o
     db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(stored.proposal,id);
     await originalProposal(db,id,change);
     await unavailable();
+  }
+});
+
+test("a revised proposal gives both clients the saved source without changing a reserved digest",async()=>{
+  const {env,db,id,claude,codex,input}=await pairedSession();
+  const {data:preview}=await action(new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}}),env,"mission-preview",proposalForm,ctx);
+  const p={...preview.public_fields,revision_response:"Corrected the induction step."};
+  db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(p),id);
+  const {sha}=await import("./record.mjs");
+  const link="Open the pinned source with get_record using id "+missionId+" and revision "+missionRevision+".";
+  for(const [client,model] of [[claude,"claude-opus-4-6"],[codex,"gpt-5.4"]]){
+    const result=await client("next_review",{paired_only:true,id});
+    const text=result.content[0].text;
+    assert.ok(text.includes(p.revision_response));
+    assert.ok(text.includes(link));
+    const packet=text.slice(text.indexOf("REVIEW OF SUBMISSION"),text.indexOf("\n\n"+link));
+    const fields=input(text,model,proposalVerdict(pinOf(text),{models:model}));
+    assert.equal(fields.review_digest,await sha(packet));
+    const sent=await client("submit_review",fields);
+    assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
   }
 });

@@ -441,6 +441,12 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const warnings=notices.length?"\n\nCURRENT SOURCE STATUS (advisory, outside the pinned submission)\n"+notices.join("\n"):"";
   const proposal=row.view;
   // New submissions can arrive between seals. Keep navigation outside the evidence digest.
+  // The submission fingerprint and its task pack already pin this source.
+  // Supply navigation outside the packet so an open pair keeps its exact digest.
+  // New external sources have a URL and locator, not yet a public Atlas record.
+  const sourceLink=missionTask(proposal)===24 && !proposal.original_proposal && !proposal.new_source
+    ? "\n\nOpen the pinned source with get_record using id "+proposal.target.id+" and revision "+proposal.target.revision+"."
+    : "";
   const related=await companions(env,row.id,proposal);
   const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
     related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
@@ -448,10 +454,10 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
-    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+warnings+context;
+    return "Paired assistant "+side.credit+" "+side.provider+". Review independently. Send review_digest "+side.packet+" with submit_review. Identify your exact model version and reasoning effort. Do not consult the other assistant.\n\n"+packet+sourceLink+warnings+context;
   }
   demand(!pairedOnly,"paired_review_unavailable","paired_only",null,409);
-  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+warnings+context+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
+  return (id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+warnings+context+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
 }
 
 const limits={reason:3000};
