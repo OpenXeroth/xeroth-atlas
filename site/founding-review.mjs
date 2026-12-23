@@ -32,13 +32,13 @@ export async function founderActive(env,id){
   await preparePhase(env);
   return !!await first(env,`SELECT 1 WHERE ?=${founder}`,id);
 }
-export async function phaseControl(env,id,value=null){
+export async function phaseControl(env,id,value=null,onDisable=[]){
   await preparePhase(env);
   const allowed=reviewMode(env)==="human" && await first(env,`SELECT 1 WHERE ? IN (${waiver}) AND (SELECT count(*) FROM (${waiver}))=1`,id);
   if(value!==null){
     insist(allowed && ["on","off"].includes(value),"Founding account required",403);
-    await sql(env,`INSERT INTO founding_phase VALUES(?,?,datetime('now'))
-      ON CONFLICT(account) DO UPDATE SET enabled=excluded.enabled,changed=excluded.changed`,id,Number(value==="on")).run();
+    await env.DB.batch([sql(env,`INSERT INTO founding_phase VALUES(?,?,datetime('now'))
+      ON CONFLICT(account) DO UPDATE SET enabled=excluded.enabled,changed=excluded.changed`,id,Number(value==="on")),...(value==="off"?onDisable:[])]);
   }
   if(!allowed)return "";
   const active=await first(env,`SELECT 1 WHERE ?=${founder}`,id);

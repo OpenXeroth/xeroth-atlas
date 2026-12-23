@@ -1,4 +1,4 @@
-import {phaseControl,activeFounder,founderActive} from "./founding-review.mjs";
+import {phaseControl,activeFounder,founderActive,founder} from "./founding-review.mjs";
 import {all,first,sql,insist,demand,sha} from "./record.mjs";
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
@@ -71,11 +71,20 @@ export const teamSchema=[teams,companions,agentSchema,pauses,
 // and a member of the pair never holds it, even if it was named before it joined the pair.
 const working=`CREATE TABLE IF NOT EXISTS working_assistants(
  account TEXT PRIMARY KEY REFERENCES desk_accounts(id),connection TEXT NOT NULL,granted TEXT NOT NULL)`;
+const outsidePair=`NOT EXISTS(SELECT 1 FROM referee_teams t WHERE t.reviewer=w.account AND w.connection IN(t.claude,t.codex))`;
+function withdrawWorking(env,id,pair=[]){
+  const match=pair.length?" AND connection IN (?,?)":"";
+  return [
+    sql(env,`DELETE FROM audit_permissions WHERE reviewer=? AND connection IN
+      (SELECT connection FROM working_assistants WHERE account=audit_permissions.reviewer)${match}`,id,...pair),
+    sql(env,"DELETE FROM working_assistants WHERE account=?"+match,id,...pair)
+  ];
+}
 export async function workingAssistant(env,a){
   if(!a.agentKey)return false;
   await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,working)]);
   return !!await first(env,`SELECT 1 FROM working_assistants w WHERE w.account=? AND w.connection=?
-    AND NOT EXISTS(SELECT 1 FROM referee_teams t WHERE t.reviewer=w.account AND w.connection IN(t.claude,t.codex))`,a.id,a.agentKey);
+    AND ${outsidePair}`,a.id,a.agentKey);
 }
 const resume=`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE reviewer=? AND resumed IS NULL
   AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
@@ -89,7 +98,11 @@ export async function reopenSide(env,a,draft){
 export async function allowAudits(env,a,on){
   await sql(env,grants).run();
   if(!on){await sql(env,"DELETE FROM audit_permissions WHERE reviewer=?",a.id).run();return {audits:false};}
-  await sql(env,"INSERT OR REPLACE INTO audit_permissions VALUES(?,?,?,?)",a.id,a.agentKey,a.credit,new Date().toISOString()).run();
+  // Recheck the delegation at the write, even if the tool list is stale.
+  const {meta}=await sql(env,`INSERT OR REPLACE INTO audit_permissions
+    SELECT w.account,w.connection,?,? FROM working_assistants w WHERE w.account=? AND w.connection=?
+    AND w.account=${founder} AND ${outsidePair}`,a.credit,new Date().toISOString(),a.id,a.agentKey).run();
+  insist(meta.changes,"Working assistant permission revoked",403);
   return {audits:true,next:"Call next_audit. Reconnect if it is not in your tools."};
 }
 const providers=["Claude","Codex"];
@@ -110,16 +123,17 @@ export async function teamPage(req,env,a){
   if(req.method==="POST"){
     insist(req.headers.get("origin")===url.origin,"Unrecognised origin",403);
     const data=new URLSearchParams(await req.text());
-    if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"));
+    if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"),withdrawWorking(env,a.id));
     else if(data.has("resume")){
       await sql(env,resume+" AND id=?",a.id,data.get("resume")).run();
     }
     else if(data.has("working")){
-      if(data.get("working")==="off")await sql(env,"DELETE FROM working_assistants WHERE account=?",a.id).run();
+      if(data.get("working")==="off")await env.DB.batch(withdrawWorking(env,a.id));
       else{
         const key=candidates.find(c=>c.id===data.get("working"));
         insist(key && await founderActive(env,a.id),"Choose a connection outside the pair with submission and review permission",422);
-        await sql(env,"INSERT OR REPLACE INTO working_assistants VALUES(?,?,?)",a.id,key.id,new Date().toISOString()).run();
+        await env.DB.batch([...withdrawWorking(env,a.id),
+          sql(env,"INSERT INTO working_assistants VALUES(?,?,?)",a.id,key.id,new Date().toISOString())]);
       }
     }
     else if(data.has("audit")){
@@ -141,6 +155,7 @@ export async function teamPage(req,env,a){
       insist(claude&&codex&&claude!==codex&&data.get("accept")==="yes","Choose two different review connections and confirm responsibility.");
       const consent=new Date().toISOString(),credit=a.credit.replace(/^@/,"");
       await env.DB.batch([
+        ...withdrawWorking(env,a.id,[claude,codex]),
         sql(env,`INSERT OR REPLACE INTO referee_teams VALUES(?,?,?,?,?)`,a.id,claude,codex,credit,consent),
         // A replacement connection can finish a missing side, never overwrite a sealed vote.
         sql(env,`UPDATE referee_companions AS c SET
@@ -183,7 +198,7 @@ export async function teamPage(req,env,a){
     (paused.length?"<h2>Declined by an assistant</h2><p>Resolve the conflict or change the connection before reopening that side. Sealed reports stay sealed.</p>"+
       paused.map(b=>'<form method=post><p>'+esc(b.title)+" · "+esc(b.provider)+" · "+esc(b.reason)+'</p><button name=resume value="'+esc(b.id)+'">Reopen '+esc(b.provider)+' review</button></form>').join(""):"")+
     await phaseControl(env,a.id)+
-    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>One connection outside the pair can do what you do on this website. It reads the whole admin section, including both reviewers’ sealed verdicts. It can submit every kind of contribution, reopen a declined review, settle a remaining split and publish audits under your name. No connection has this until you name one.</p>'+
+    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>One connection outside the pair can do what you do on this website. It reads the whole admin section, including both reviewers’ sealed verdicts. It can submit every kind of contribution, reopen a declined review, settle a remaining split and publish audits under your name. Removing or replacing this assistant, adding it to the pair or ending the founding phase also revokes public audits for this connection. A grant to another connection remains in place.</p>'+
       (named?'<p>Named: '+label(named)+'</p><form method=post><button name=working value=off>Take this away</button></form>':
       candidates.length?'<form method=post><label>Connection<select name=working>'+candidates.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+'</select></label><button>Let it act for me</button></form>':
       '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+

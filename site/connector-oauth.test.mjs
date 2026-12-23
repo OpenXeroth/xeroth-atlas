@@ -2623,6 +2623,28 @@ test("the owner's working assistant reads the admin section, settles a split and
   assert.equal((await bea("manage_reviews",{action:"reopen",id})).structuredContent.code,"nothing_paused");
   assert.equal((await bea("manage_reviews",{action:"allow_audits"})).structuredContent.audits,true);
   assert.ok(await has(bea,"next_audit") && !await has(claude,"next_audit"));
+  await configure({working:"off"});
+  assert.ok(!await has(bea,"next_audit"),"removal revokes the working assistant's audit grant");
+  const {allowAudits}=await import("./paired-review.mjs");
+  await assert.rejects(allowAudits(env,{id:"b",agentKey:beaKey,credit:"Bea Referee"},true),{status:403});
+  const spareKey=await own(spare);
+  await configure({working:beaKey});
+  await bea("manage_reviews",{action:"allow_audits"});
+  await configure({working:spareKey});
+  assert.ok(!await has(bea,"next_audit") && !await has(spare,"next_audit"));
+  await configure({audit:beaKey,licence:"yes"});
+  await configure({working:"off"});
+  assert.ok(await has(bea,"next_audit"),"a separate grant to a different connection survives");
+  await configure({audit:"off"});
+  await configure({working:beaKey});
+  assert.ok(!await has(bea,"next_audit"),"reappointment does not restore the old grant");
+  await bea("manage_reviews",{action:"allow_audits"});
+  await phase("off");
+  assert.ok(!await has(bea,"next_audit"),"leaving the founding phase revokes delegated audits");
+  await phase("on");
+  assert.ok(!await has(bea,"next_audit"));
+  await configure({working:beaKey});
+  await bea("manage_reviews",{action:"allow_audits"});
   await bea("manage_reviews",{action:"revoke_audits"});
   assert.ok(!await has(bea,"next_audit"));
 
