@@ -101,6 +101,19 @@ test("a referee's assistant can search and read the original text of a cited pap
   const long="\\section{Long} "+"π".repeat(20000);
   const asked=[],serve=body=>async(url,options)=>{asked.push([url,options.redirect]);return new Response(body);};
   const paper="1234.00001v2",packed=gzipSync(tar([["main.tex","\\documentclass{article}\nThe İ bound holds\n  only for symmetric views."],["sections/long.tex",long],["figure.png","find me"]]));
+  for(const wrap of [data=>data,data=>gzipSync(tar([["main.tex",data]]))]){
+    for(const bom of ["","\ufeff"]){
+      const bytes=Buffer.from(bom+"\\documentclass{article} π 🐝 sample");
+      const {matches:[hit]}=await readPaper({paper,find:"sample"},serve(wrap(bytes)));
+      assert.equal(hit.offset,bytes.indexOf("sample"));
+      const reopened=await readPaper({paper,file:hit.file,offset:hit.offset},serve(wrap(bytes)));
+      assert.equal(reopened.text,"sample");
+      assert.equal((await readPaper({paper},serve(wrap(bytes)))).text,bytes.toString());
+    }
+    const bad=Buffer.concat([Buffer.from("\\section{A} "),Buffer.from([0xff]),Buffer.from(" sample")]);
+    for(const ask of [{},{find:"sample"}])
+      await assert.rejects(readPaper({paper,...ask},serve(wrap(bad))),/UTF-8/);
+  }
   for(const names of [["main.tex","main.tex"],["main.tex","./main.tex"]]) {
     const repeated=gzipSync(tar([[names[0],"first finding"],["other.tex","x"],[names[1],"opposite finding"]]));
     for(const ask of [{},{file:"main.tex"},{file:"other.tex"},{find:"finding"}])
