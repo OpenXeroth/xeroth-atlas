@@ -174,7 +174,7 @@ During indexing, requests for the current export can return HTTP 503. For explor
 
 ## A disputed referee decision
 
-When the two sealed verdicts disagree, the operator can appoint an independent reviewer with a documented record in the submission’s field. Using the native operator client, post `draft`, `revision`, `reviewer`, `field` and `standing` to `/internal/native/senior-review`. The reviewer needs a verified Stripe identity in the deployment’s mode, an active reviewer appointment and no prior assessment of that revision. The field must match the submitted mission or its pinned record. A test verification is eligible only on a restricted test deployment.
+When the two sealed verdicts disagree, the operator can appoint an independent reviewer with a documented record in the submission’s field. Using the native operator client, post `draft`, `revision`, `reviewer`, `field` and `standing` to `/internal/native/senior-review`. The reviewer needs a verified identity in the deployment’s review mode, an active field appointment and no prior assessment of that revision. The founding waiver alone does not qualify a senior reviewer. The field must match the submitted mission or its pinned record. A test verification is eligible only on a restricted test deployment.
 
 The senior reviewer opens the normal review desk, reads each original report and the evidence, and records an independent decision with reasons and a disclosure. An accepted public decision retains the two original commitments and the senior commitment. The private backup retains the appointment, reports and salts. Production adjudication requires a genuinely verified and appointed person.
 
