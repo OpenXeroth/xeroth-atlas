@@ -1,5 +1,5 @@
 import {foundership,foundingRuling} from "./founding-review.mjs";
-import {returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
+import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {reviewSeats,pairReport} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -479,6 +479,9 @@ export async function action(req, env, path, d, ctx) {
         return path === "submit"
           ? { data: { id: prior.id, status: prior.status, ...(fields.experiment ? await lodgingReceipt(env,prior.id,preview) : {}) } }
           : { data: { preview, public_fields: fields } };
+      if(prior.status==="revision requested" && !fields.revision_response &&
+        await first(env,"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='paired_dispute_v1_referee_companions'") &&
+        await disputedRevision(env,prior))demand(false,"revision_response_required","revision_response",4000);
       const previous=JSON.parse(prior.proposal);
       insist(
         ["revision requested","received"].includes(prior.status) &&
@@ -1039,8 +1042,8 @@ export async function assessDraft(env, ctx, a, draft, d) {
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
   return settleScienceDecisions(env,async(draft,verdict)=>{
-    const outcome=verdict==="reject" ? await returnDecision(env,draft)
-      : {decision:"accepted",reason:"The assigned scientific review accepted this revision."};
+    const outcome=verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}
+      : await returnDecision(env,draft);
     if(!outcome){
       await sql(env,`UPDATE drafts SET feedback=? WHERE id=? AND nonce=? AND status=?`,
         "Editor decision needed. Check the sealed objections and revision history before another return.",draft.id,draft.nonce,draft.status).run();

@@ -61,7 +61,7 @@ export async function readMilestonePack(env, fields) {
   const base=await milestonePack(record,fields.milestone,fields.evidence_kind,sources);
   const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
   // The top-level alias is for older clients. Only the hashed body defines new work.
-  return {...pack,...(pack.body.calculation_interface?{calculation_interface:pack.body.calculation_interface}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution."};
+  return {...pack,...(pack.body.calculation_interface?{calculation_interface:pack.body.calculation_interface}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution. For paired assistants under one referee, a split can prompt a private correction or rebuttal before a fresh review."};
 }
 
 export async function gapPack(base){

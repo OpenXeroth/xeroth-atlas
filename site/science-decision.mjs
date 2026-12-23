@@ -1,9 +1,9 @@
-import {revisionTable} from "./revision-loop.mjs";
+import {pairedDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
 // These packs already have a publication rule for the exact scientific evidence. A milestone submission
-// settles the same way: two matching sealed verdicts decide it, and a split goes to the senior referee.
+// requires two matching sealed verdicts or a senior ruling for a final decision.
 const standalone=["source_claim","reading_gap","printed_number","replication","measurement","error_report","scientific_correction","explanation","prior_work","metadata_correction","author_response","target_disproof","formal_statement"];
 const eligibleDraft=d=>`json_extract(${d}.proposal,'$.mode')='investigation' AND (json_type(${d}.proposal,'$.milestone')='object' OR ${standalone.map(k=>"json_type("+d+".proposal,'$."+k+"')='object'").join(" OR ")})`;
 export const isStandaloneScience=p=>p.mode==="investigation" && Boolean(p.milestone || standalone.some(k=>p[k]));
@@ -25,7 +25,13 @@ function enqueue(table,senior){
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  if(await installed(env,"science_decision_v7_senior_reviews","trigger"))return;
+  if(await installed(env,"paired_dispute_v1_referee_companions","trigger"))return;
+  const disputes=(filter="")=>`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
+    SELECT d.id,d.nonce,'split' FROM drafts d WHERE d.status IN ('received','screening','review')
+    ${filter} AND ${pairedDispute("d")}`;
+  const onSeal=table=>`CREATE TRIGGER IF NOT EXISTS paired_dispute_v1_${table} AFTER UPDATE OF commitment ON ${table}
+    WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
+    ${disputes("AND d.id=NEW.draft AND d.nonce=NEW.revision")}; END`;
   const backfill=`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,CASE WHEN COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 THEN MIN(json_extract(p.body,'$.verdict'))
       ELSE json_extract(s.body,'$.verdict') END
@@ -41,7 +47,10 @@ export async function enableScienceDecisions(env){
   await env.DB.batch([
     ...["referee_assignments","referee_companions","senior_reviews"].map(t=>sql(env,"DROP TRIGGER IF EXISTS science_decision_v6_"+t)),
     ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_","science_decision_v5_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
-    sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill)]);
+    sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill),
+    sql(env,onSeal("referee_assignments")),sql(env,onSeal("referee_companions")),sql(env,disputes()),
+    sql(env,`CREATE TRIGGER IF NOT EXISTS paired_dispute_appointed AFTER INSERT ON senior_reviews BEGIN
+      DELETE FROM pending_science_decisions WHERE draft=NEW.draft AND revision=NEW.revision AND verdict='split'; END`)]);
 
 }
 export async function settleScienceDecisions(env,decide,only=null,revision=null){
@@ -56,19 +65,20 @@ export async function settleScienceDecisions(env,decide,only=null,revision=null)
     const draft=await first(env,"SELECT * FROM drafts WHERE id=?",row.draft);
     if(draft?.nonce===row.revision && ["received","screening","review"].includes(draft.status)){
       try{
+        if(row.verdict==="split" && await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=?",...key))continue;
         await decide(draft,row.verdict);
       }catch(error){
         // A signed verdict remains durable when an archive is offline or a scientific gate refuses publication.
         const explanation=error.status && error.status<500 ? String(error.message).slice(0,500) : "Retrying scientific publication";
         const delay=Math.min(3600,30*2**Math.min(row.attempts,7));
         await env.DB.batch([
-          sql(env,"UPDATE pending_science_decisions SET attempts=attempts+1,problem=?,next_attempt=unixepoch()+? WHERE draft=? AND revision=?",explanation,delay,...key),
+          sql(env,"UPDATE pending_science_decisions SET attempts=attempts+1,problem=?,next_attempt=unixepoch()+? WHERE draft=? AND revision=? AND verdict=?",explanation,delay,...key,row.verdict),
           sql(env,"UPDATE drafts SET feedback=? WHERE id=? AND nonce=? AND status='review'","Sealed reviews received. "+explanation,...key),
         ]);
         continue;
       }
     }
-    await sql(env,"DELETE FROM pending_science_decisions WHERE draft=? AND revision=?",...key).run();
+    await sql(env,"DELETE FROM pending_science_decisions WHERE draft=? AND revision=? AND verdict=?",...key,row.verdict).run();
   }
 }
 

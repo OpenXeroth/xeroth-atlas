@@ -1,5 +1,6 @@
 import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
 import {pauseIndex,assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
+import {pairedDispute} from "./revision-loop.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -23,9 +24,10 @@ import { seniorTable } from "./senior-review.mjs";
 
 export {assignmentsTable};
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v5
+const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v6
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
+  AND NOT (NEW.status='revision requested' AND COALESCE(${pairedDispute("OLD")},0))
   AND NOT (NEW.status IN ('closed','revision requested') AND EXISTS (SELECT 1 FROM technical_returns t WHERE t.draft=OLD.id AND t.revision=OLD.nonce))
   AND (EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=OLD.id AND revision=OLD.nonce)
     OR EXISTS (SELECT 1 FROM review_recusals WHERE draft=OLD.id AND revision=OLD.nonce))
@@ -45,7 +47,7 @@ export async function prepareRounds(env) {
   await prepareExchanges(env);
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
-  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await sql(env,pauseIndex).run();
   await prepareCertificates(env);
   await preparePhase(env);

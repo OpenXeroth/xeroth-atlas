@@ -140,7 +140,7 @@ export async function teamPage(req,env,a){
   return page("Paired reviews",'<h1>Review with Claude and Codex</h1>'+
     (ready?'<p class=lead>Paired reviews are on. Ask each assistant to review your next Atlas assignment in a fresh session.</p>':
       '<p class=lead>Connect both assistants with review permission. Each will receive the same evidence for a vacant second seat.</p>')+
-    '<p>Both assistants work under your name. They cannot read each other’s sealed report. Matching verdicts can decide a milestone after the evidence checks pass. A split goes to a separate senior referee unless the founding exception applies. Two available referees still take separate seats.</p>'+
+    '<p>Both assistants work under your name. They cannot read each other’s sealed report. Matching verdicts can decide a milestone after the evidence checks pass. If the assistants disagree, Atlas can privately ask the author to correct or rebut the objection. A new version needs fresh reviews. Two available referees still take separate seats.</p>'+
     '<p>Atlas publishes both labels, reported models, effort and UTC times on accepted work. Client names and model details are self-reported. Never share one assistant’s answer with the other.</p>'+
     '<form method=post>'+selects.join("")+(providers.every(p=>choices(connections,p).length)?
     '<label><input required type=checkbox name=accept value=yes> I take responsibility for both reviews, including the evidence and any conflicts.</label><button>'+(team?"Update connections":"Enable paired reviews")+'</button>':"")+'</form>'+

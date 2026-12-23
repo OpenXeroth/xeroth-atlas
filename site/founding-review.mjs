@@ -1,4 +1,5 @@
 // One existing waiver, one review setting. No new identity, appointment or certificate.
+import {maxReturns,pairedDispute,revisionTable} from "./revision-loop.mjs";
 import {pin} from "./founding-decision.mjs";
 import {first,sql,insist} from "./record.mjs";
 import {applicationSchema,waiverMethod} from "./referee-eligibility.mjs";
@@ -34,7 +35,7 @@ export async function phaseControl(env,id,value=null){
   }
   if(!allowed)return "";
   const active=await first(env,`SELECT 1 WHERE ?=${founder}`,id);
-  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Your selected pair may check your own submissions. You can settle a split on the review desk and audit work you participated in. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
+  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Your selected pair may check your own submissions. Mission and milestone splits go back to the author first. You can settle remaining splits on the review desk and audit work you participated in. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
     '<form method=post><button name=phase value='+(active?'off>Turn off':'on>Turn on')+' founding phase</button></form>';
 }
 export const phaseField=broadSQL(`coalesce(nullif(json_extract(d.proposal,'$.field'),''),
@@ -76,11 +77,15 @@ export async function foundDraw(env,draft){
 export const foundingRuling="Founding phase: accountable referee resolves own assistant split";
 export async function offerRulings(env,account){
   if(reviewMode(env)!=="human" || account.agentKey)return;
+  // Opening the desk must not preempt a pending automatic return.
+  await sql(env,revisionTable).run();
   await sql(env,`INSERT OR IGNORE INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,c.reviewer,${phaseField},?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
     FROM drafts d JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
     JOIN referee_assignments r USING(draft,revision,reviewer)
     WHERE c.reviewer=? AND d.status='review' AND ${activeFounder("c.reviewer")}
+    AND (NOT COALESCE(${pairedDispute("d")},0) OR
+      (SELECT count(*) FROM revision_requests WHERE draft=d.id AND automatic=1)>=${maxReturns})
     AND c.commitment IS NOT NULL AND r.commitment IS NOT NULL
     AND json_extract(c.body,'$.verdict')<>json_extract(r.body,'$.verdict')
     AND NOT EXISTS(SELECT 1 FROM referee_pair_holds h WHERE h.first=min(d.owner,c.reviewer) AND h.second=max(d.owner,c.reviewer))`,foundingRuling,account.id).run();
