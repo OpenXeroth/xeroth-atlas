@@ -101,6 +101,16 @@ test("a referee's assistant can search and read the original text of a cited pap
   const long="\\section{Long} "+"π".repeat(20000);
   const asked=[],serve=body=>async(url,options)=>{asked.push([url,options.redirect]);return new Response(body);};
   const paper="1234.00001v2",packed=gzipSync(tar([["main.tex","\\documentclass{article}\nThe İ bound holds\n  only for symmetric views."],["sections/long.tex",long],["figure.png","find me"]]));
+  for(const names of [["main.tex","main.tex"],["main.tex","./main.tex"]]) {
+    const repeated=gzipSync(tar([[names[0],"first finding"],["other.tex","x"],[names[1],"opposite finding"]]));
+    for(const ask of [{},{file:"main.tex"},{file:"other.tex"},{find:"finding"}])
+      await assert.rejects(readPaper({paper,...ask},serve(repeated)),/more than one file named main\.tex/);
+  }
+  for(const page of ["<html>Maintenance</html>","\n<!DOCTYPE html><p>\\textbf</p>","<!-- x -->\n<html>\\section</html>","Service unavailable",""])
+    for(const ask of [{},{find:"a"}])
+      await assert.rejects(readPaper({paper,...ask},serve(page)),/other than the paper/);
+  assert.match((await readPaper({paper},serve("\\magnification=1200\nPlain TeX."))).text,/Plain TeX/);
+  asked.length=0;
   const index=await readPaper({paper},serve(packed));
   assert.deepEqual(index.files.map(f=>f.name),["main.tex","sections/long.tex"]);
   assert.deepEqual(asked,[["https://arxiv.org/src/"+paper,"manual"]]);
