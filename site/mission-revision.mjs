@@ -14,8 +14,8 @@ export function missionInputs(p){
     prior_searched_at:s.searched_at,prior_sources:s.sources.join("\n"),prior_queries:s.queries.join("\n"),
     prior_scope:s.scope,prior_conclusion:s.conclusion,first_action:o.first_action,
     distinguishing:o.distinguishing_result,prerequisites:o.prerequisites.join("\n"),resources:o.resources,
-    attempts:o.attempts.join("\n"),deliverable:o.deliverable,review_criteria:o.review_criteria,limits:o.limits,
-    related:p.related.map(x=>x.id).join("\n"),assistance:p.assistance,proposer_kind:p.proposed_by.kind,
+    attempts:(o.attempts||[]).join("\n"),deliverable:o.deliverable,review_criteria:o.review_criteria,limits:o.limits,
+    related:(p.related||[]).map(x=>x.id).join("\n"),assistance:p.assistance,proposer_kind:p.proposed_by.kind,
     origin:p.origin,lens:p.lens||"",author_models:p.author_models?.join("\n")||"",
     effort:p.reported_ai?.map(x=>x.effort).join("\n")||""};
   if(p.proof_plan)Object.assign(d,{plan_target:p.proof_plan.target_milestone,plan_root:p.proof_plan.root});

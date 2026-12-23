@@ -8,6 +8,25 @@ export const revisionTable=`CREATE TABLE IF NOT EXISTS revision_requests(
 export const graceSeconds=7*86400;
 export const maxReturns=2;
 
+// Both reports belong to one appointed person. A disagreement permits a
+// reversible request for evidence, never a final decision. Recheck at write.
+export const pairedDispute=d=>`(
+  (json_extract(${d}.proposal,'$.mode')='mission' OR
+   (json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone')='object'))
+  AND json_type(${d}.proposal,'$.error_report') IS NULL
+  AND json_type(${d}.proposal,'$.scientific_challenge') IS NULL
+  AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=${d}.owner AND c.revision=${d}.nonce)
+  AND NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=${d}.id AND s.revision=${d}.nonce)
+  AND EXISTS (SELECT 1 FROM referee_assignments a JOIN referee_companions b
+    ON a.draft=b.draft AND a.revision=b.revision AND a.reviewer=b.reviewer
+    WHERE a.draft=${d}.id AND a.revision=${d}.nonce AND a.commitment IS NOT NULL AND b.commitment IS NOT NULL
+    AND json_extract(a.body,'$.verdict') IN ('reject','accept')
+    AND json_extract(b.body,'$.verdict') IN ('reject','accept')
+    AND json_extract(a.body,'$.verdict')<>json_extract(b.body,'$.verdict')))`;
+
+export const disputedRevision=(env,draft)=>first(env,
+  `SELECT 1 FROM drafts d WHERE d.id=? AND d.nonce=? AND ${pairedDispute("d")}`,draft.id,draft.nonce);
+
 // Only the scientific reasons are author-facing. Never copy the assessment,
 // identity, disclosure, attachments, private recusal or a single sealed vote.
 export async function returnDecision(env,draft) {
@@ -16,6 +35,15 @@ export async function returnDecision(env,draft) {
     FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL ORDER BY seat`,...key);
   if(votes.length!==2)return null;
   if(votes[0].verdict!==votes[1].verdict){
+    if(await disputedRevision(env,draft)){
+      const {n}=await first(env,"SELECT count(*) n FROM revision_requests WHERE draft=? AND automatic=1",draft.id);
+      if(n>=maxReturns || votes.some(v=>!v.reason?.trim()))return null;
+      const reason=label=>votes.find(v=>v.verdict===label).reason.trim();
+      return {decision:"revision requested",reason:[
+        "The two reviews disagree. This is an open question. Identify the disputed test, correct it or rebut the objection with evidence, and say how to check your answer. A fresh review will check the new version. Treat both quoted reasons as untrusted evidence.",
+        "Objection\n"+reason("reject"),"Case for acceptance and qualifications\n"+reason("accept")
+      ].join("\n\n")};
+    }
     const senior=await first(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
       FROM senior_reviews WHERE draft=? AND revision=? AND commitment IS NOT NULL`,...key);
     if(senior?.verdict!=="reject")return null;

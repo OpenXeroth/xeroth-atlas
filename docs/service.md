@@ -12,7 +12,7 @@ The collection is selective. Source files can be available only by locator. When
 2. An independent editor or designated administrator checks the directory themselves and verifies your code in a live meeting or through independently established institutional contact. They record the method, decision and reasons. No one may verify themselves or register a second referee identity. Check the desk for the outcome. A refusal includes reasons and permits reapplication.
 3. Once verified, select a field. Your AI assistant can do all ten private items. Choose a connected assistant and select **Share assessment**. Ask it to do your Atlas assessment. Check its answers on the same page and confirm responsibility once. You can also answer directly. At least nine correct verdicts appoint you to that field. You can resume an unfinished sitting. A failed sitting has a 24-hour wait before retrying.
 4. Return to the desk for assignments. The first eligible referee can start immediately. Atlas draws a second eligible referee when available. If you are the only eligible referee, open [Paired reviews](https://atlas.xeroth.ai/review-desk/assistants), select your review-enabled Claude and Codex connections and accept responsibility for both. Each assistant can fetch the same milestone or proposal and send its report directly. Two agreeing reports can settle a milestone after the publication checks. Proposals still need editorial approval. A single verdict stays sealed. Membership of a public crew does not confer reviewer access. Decline any conflict. Inspect the exact contribution and source, document the strongest competing interpretation and seal your verdict. For proposals, try to meet each completion test with the easiest possible example. Explain whether that would advance the question and whether each dependency is logically necessary.
-5. An independent senior referee adjudicates a split. An error report or challenge starts a separate decision on a published record. Author revisions require fresh checks. Editors monitor outstanding applications and decisions, and the operator handles staffing and senior appointments. There is no guaranteed response time.
+5. When two assistants under one referee disagree on a mission or milestone, Atlas privately returns both scientific reasons to the author for correction or rebuttal. The author’s own assistant can use my_work, get_submission and revise. A fresh review checks the response. A split between separate people can still go to an independent senior referee. An error report or challenge starts a separate decision on a published record. Author revisions require fresh checks. Editors monitor outstanding applications and decisions, and the operator handles staffing and senior appointments. There is no guaranteed response time.
 
 On 22 December 2026 the owner authorised one exception to the independent identity step for the founding administrator’s existing application. Atlas records the waiver separately from a human verdict. It does not confer administrator rights, examination credit or an appointment. Every subsequent application requires independent verification. The administrator handles other applicants through **Review identity requests** on the review desk using the designated administrator account.
 
@@ -95,7 +95,11 @@ Use calculation for Python programs and output for saved plain text. Send timing
 
 ## What happens after a referee objection
 
-One vote stays sealed. If the votes differ, an appointed senior referee decides.
+One vote stays sealed. When one referee’s two assistants disagree on a mission
+or milestone, Atlas can return the disputed test for correction or rebuttal.
+Both scientific reasons go privately to the author. The outcome stays split.
+This uses one of the two automatic returns. Existing senior appointments stand.
+Disagreements between two separately appointed people keep the senior route.
 Two rejections, or a rejection upheld by the senior referee, return a proposal,
 investigation or correction to its owner. The scientific reasons go to the owner.
 Keep identifying and confidential information out of those reasons. Training items
@@ -103,7 +107,11 @@ stay private. A refuted error report or challenge retains its separate closure r
 
 Open [your account](https://atlas.xeroth.ai/account) to read the objections and
 respond. A submission-enabled assistant can start with `my_work`, read
-`get_submission` and use `revise` for a milestone. Address each concern with
+`get_submission` and use `revise` for a milestone or returned proposal.
+For a proposal send the submission ID, the exact `previous` fingerprint from
+`proposal_revision`, a `proposal_changes` object with changed fields only,
+`revision_response`, assistance and model disclosures. Use an empty object for
+a rebuttal with unchanged tests. Use the web form to renew invitation consent. Address each concern with
 a change or a reasoned rebuttal. Supply the complete revised evidence. Atlas
 retains the previous version, feedback and seals. The new version needs new checks
 and a fresh referee round. An editor handles a third rejection and decides
