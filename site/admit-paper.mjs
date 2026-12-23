@@ -147,14 +147,22 @@ export async function readPaper(input,fetcher=fetch) {
   insist(typeof paper==="string" && paper.length<=64 && versionedPaper.test(paper),"Supply the arXiv identifier including its version, such as 1512.03385v1");
   insist(!file || file==="@source.tex" || sourceMember(file),"Choose a TeX filename from files");
   const {source,archive,unpacked}=await download(paper,fetcher);
-  const members=new Map(),skipped=[];
+  const members=new Map(),skipped=[],seen=new Set();
   try {
     const {start,replay}=await peek(unpacked);
     insist(!start.startsWith("%PDF"),"arXiv supplies PDF only for this version. Atlas cannot read it.");
-    if(!start.includes("\u0000"))members.set("@source.tex",await bounded(replay,2_000_000));
-    else await parseTar(replay,{maxEntries:10000,maxTotalSize:32_000_000,maxEntrySize:32_000_000},async entry=>{
+    if(!start.includes("\u0000")) {
+      const data=await bounded(replay,2_000_000),body=new TextDecoder().decode(data);
+      // A maintenance or error page also arrives as one text file. Older papers may lack \documentclass.
+      insist(!body.includes("\u0000") && !/^\s*(?:<!--[^]*?-->\s*)?<(?:!doctype|\?xml|[a-z])/i.test(body) && /\\[A-Za-z]{2,}/.test(body),
+        "arXiv returned something other than the paper's TeX source. Try again later.",502);
+      members.set("@source.tex",data);
+    } else await parseTar(replay,{maxEntries:10000,maxTotalSize:32_000_000,maxEntrySize:32_000_000},async entry=>{
       const name=entry.name.replace(/^\.\//,"");
       if(entry.header.type!=="file" || !sourceMember(name))return;
+      // Two files under one name can say opposite things, and Atlas cannot tell which one was typeset.
+      insist(!seen.has(name),"The source archive holds more than one file named "+name+". Atlas cannot tell which one is the paper.",422);
+      seen.add(name);
       if(entry.size>2_000_000)skipped.push(name);
       else members.set(name,await entry.bytes());
     });
