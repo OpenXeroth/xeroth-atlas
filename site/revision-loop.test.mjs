@@ -18,12 +18,13 @@ function fixture(){
     batch:stmts=>stmts.map(s=>s.run())}};
   return {db,env};
 }
-test("upgrade finds a legacy paired rejection once, keeps identities private and bounds automatic returns",async()=>{
+test("upgrade finds a legacy paired rejection once, keeps identities private and returns later objections",async()=>{
   const {db,env}=fixture();
   const vote=reason=>JSON.stringify({reason,verdict:"reject",credit:"secret",disclosure:"hidden"});
   db.exec(`INSERT INTO drafts VALUES('d','owner','v','{"mode":"mission"}','review','')`);
   db.prepare("INSERT INTO referee_assignments VALUES('d','v',0,'a','today',?,'salt','one')").run(vote("A"));
   db.prepare("INSERT INTO referee_companions VALUES('d','v','a','today','x','y','secret','packet','yes',?,'salt','two')").run(vote("B"));
+  db.exec("CREATE TRIGGER paired_dispute_v1_referee_companions AFTER INSERT ON referee_companions BEGIN SELECT 1; END");
   await enableScienceDecisions(env);
   const results=[];
   const run=()=>settleScienceDecisions(env,async(d,v)=>{
@@ -40,7 +41,7 @@ test("upgrade finds a legacy paired rejection once, keeps identities private and
   assert.equal(results.length,1);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM revision_requests").get().n,1);
   db.exec("INSERT INTO revision_requests(draft,revision,automatic) VALUES('d','old',1)");
-  assert.equal(await returnDecision(env,results[0]),null);
+  assert.equal((await returnDecision(env,results[0])).decision,'revision requested');
   db.close();
 });
 

@@ -174,7 +174,7 @@ During indexing, requests for the current export can return HTTP 503. For explor
 
 ## Temporary founding phase
 
-In human mode the original production waiver activates this setting once. Only its holder can change it on the signed-in assistants page. A field appointment and two selected connections are still required for paired review. Ordinary assignments take priority. The same paired return rule applies to the referee’s own submissions and other authors. The founding referee may settle remaining splits only outside that rule or after the two automatic returns, respecting existing senior appointments. On shutdown, unsealed self-assignments return to the pool on the next draw. One sealed report pauses the pair. Re-enable the phase to finish it. Archived acceptances and their prerequisite links remain valid. No founding review or human-mode audit earns an entitlement.
+In human mode the original production waiver activates this setting once. Only its holder can change it on the signed-in assistants page. A field appointment and two selected connections are still required for paired review. Ordinary assignments take priority. The same paired return rule applies to the referee’s own submissions and other authors. The founding referee may settle remaining splits only outside that rule, respecting existing senior appointments. On shutdown, unsealed self-assignments return to the pool on the next draw. One sealed report pauses the pair. Re-enable the phase to finish it. Archived acceptances and their prerequisite links remain valid. No founding review or human-mode audit earns an entitlement.
 
 Check the human-mode OAuth paths with `node --test --test-name-pattern=founding connector-oauth.test.mjs` from `site`. The rollback rehearsal exercises the separate certificate path. For live verification, use the authorised connections and genuine submissions. Check that both seals, the decision and any audit resolve to the same revision. Verify the disclosure on the public page and API before treating the journey as tested.
 
@@ -279,8 +279,8 @@ processes it immediately and on the existing schedule. Installation also checks
 unsettled rounds, excluding controls, withdrawals and completed decisions. The
 editor or owner can POST the draft ID as `draft` and the current fingerprint as
 `proposal_sha` to `/actions/process-sealed` to drain a due decision for that
-version. This takes no verdict or reason and starts no model. Automatic returns
-are counted per draft in the private snapshot table `revision_requests`. They
-stop after two. Inspect the review desk for editor decisions and stalled returns.
+version. This takes no verdict or reason and starts no model. Atlas records each return once per revision in the private table `revision_requests`.
+Earlier returns never prevent feedback. A revised submission needs fresh reviews.
+An unused founding offer on an older split stays on file without blocking a return.
 No email, paid model invocation, delegation, public release or transfer of
 authorship is implied by a request for revision.
