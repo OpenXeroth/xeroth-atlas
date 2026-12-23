@@ -1,5 +1,5 @@
 // One existing waiver, one review setting. No new identity, appointment or certificate.
-import {maxReturns,pairedDispute,revisionTable} from "./revision-loop.mjs";
+import {pairedDispute} from "./revision-loop.mjs";
 import {pin} from "./founding-decision.mjs";
 import {first,sql,insist} from "./record.mjs";
 import {applicationSchema,waiverMethod} from "./referee-eligibility.mjs";
@@ -84,14 +84,12 @@ export const foundingRuling="Founding phase: accountable referee resolves own as
 export async function offerRulings(env,account){
   if(reviewMode(env)!=="human" || account.agentKey)return;
   // Opening the desk must not preempt a pending automatic return.
-  await sql(env,revisionTable).run();
   await sql(env,`INSERT OR IGNORE INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,c.reviewer,${phaseField},?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
     FROM drafts d JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
     JOIN referee_assignments r USING(draft,revision,reviewer)
     WHERE c.reviewer=? AND d.status='review' AND ${activeFounder("c.reviewer")}
-    AND (NOT COALESCE(${pairedDispute("d")},0) OR
-      (SELECT count(*) FROM revision_requests WHERE draft=d.id AND automatic=1)>=${maxReturns})
+    AND NOT COALESCE(${pairedDispute("d")},0)
     AND c.commitment IS NOT NULL AND r.commitment IS NOT NULL
     AND json_extract(c.body,'$.verdict')<>json_extract(r.body,'$.verdict')
     AND NOT EXISTS(SELECT 1 FROM referee_pair_holds h WHERE h.first=min(d.owner,c.reviewer) AND h.second=max(d.owner,c.reviewer))`,foundingRuling,account.id).run();

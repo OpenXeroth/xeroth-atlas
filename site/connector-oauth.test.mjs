@@ -1629,7 +1629,12 @@ test("owner assistant answers a paired proposal split and both fresh reviewers s
   assert.equal(db.prepare("SELECT count(*) n FROM revision_requests WHERE draft=?").get(id).n,1);
 });
 
-test("after two automatic returns a new split allows an independent senior ruling",async()=>{
+// Reproduce the old installation after it had drained a split at its return cap.
+function stallSplit(db){
+  db.exec("CREATE TEMP TRIGGER legacy_cap BEFORE INSERT ON pending_science_decisions WHEN NEW.verdict='split' BEGIN SELECT RAISE(IGNORE); END");
+}
+
+test("an independent appointment before settlement preserves the senior ruling",async()=>{
   const {db,env,id,claude,codex,pack,input,configure,grant}=await pairedSession();
   const {revisionTable}=await import("./revision-loop.mjs");
   db.exec(revisionTable);
@@ -1639,11 +1644,12 @@ test("after two automatic returns a new split allows an independent senior rulin
   await configure({disable:"yes"});
   assert.ok((await claude("next_review")).isError);
   await configure(grant);
+  stallSplit(db);
   const left=input(await pack(claude),"Claude Opus 4.6");
   assert.ok((await claude("submit_review",left)).structuredContent.sealed);
-  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
-  assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions").get().n,0);
   assert.throws(()=>db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(id),/verdicts conflict/);
+  db.exec("DROP TRIGGER legacy_cap");
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"review");
   const {appointSenior}=await import("./senior-review.mjs");
   const appointment={draft:id,revision:right.revision,field:"Mathematics",standing:"Independent adjudication of split"};
   await assert.rejects(appointSenior(env,{...appointment,reviewer:"b"}),{status:409});
@@ -2106,8 +2112,10 @@ test("founding pair can check its author's revision without a certificate and on
   assert.ok(!next.isError,JSON.stringify(next));
 });
 
-test("founding author's own split returns both reasons even when the referee opens the desk",async()=>{
+test("opening the desk after repeated returns still sends both reasons to the author",async()=>{
   const {env,db,claude,codex,id,phase,seal,finish}=await foundingSession();
+  db.exec((await import("./revision-loop.mjs")).revisionTable);
+  db.prepare("INSERT INTO revision_requests(draft,revision,automatic) VALUES(?,'old1',1),(?,'old2',1)").run(id,id);
   await phase("on");
   await seal(claude);
   await seal(codex,"reject");
@@ -2119,7 +2127,29 @@ test("founding author's own split returns both reasons even when the referee ope
   assert.match(done.feedback,/Checked the substitution, reject/);
 });
 
-test("after two returns a founding split is settled on the signed-in desk, never through a paired assistant",async()=>{
+test("upgrade returns a stalled split once and keeps the unused offer and both seals on file",async()=>{
+  const {env,db,claude,codex,id,phase,seal,finish,revision}=await foundingSession();
+  db.exec((await import("./revision-loop.mjs")).revisionTable);
+  db.prepare("INSERT INTO revision_requests(draft,revision,automatic) VALUES(?,'old1',1),(?,'old2',1)").run(id,id);
+  await phase("on");
+  await seal(claude);
+  stallSplit(db);
+  await seal(codex,"reject");
+  db.exec("DROP TRIGGER legacy_cap");
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"review");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
+  db.exec("DROP TRIGGER paired_dispute_v2_referee_companions");
+  assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions WHERE draft=?").get(id).n,0);
+  for(const status of ["accepted","closed"])
+    assert.throws(()=>db.prepare("UPDATE drafts SET status=? WHERE id=?").run(status,id),/verdicts conflict/);
+  assert.equal((await finish()).status,"revision requested");
+  assert.match((await finish()).feedback,/reject[\s\S]*accept/);
+  assert.equal(db.prepare("SELECT count(*) n FROM revision_requests WHERE draft=?").get(id).n,3);
+  assert.equal(db.prepare("SELECT commitment FROM senior_reviews WHERE draft=?").get(id).commitment,null);
+  assert.ok(db.prepare("SELECT 1 FROM referee_assignments a JOIN referee_companions b USING(draft,revision) WHERE a.draft=? AND a.commitment IS NOT NULL AND b.commitment IS NOT NULL").get(id));
+});
+
+test("an existing founding ruling can seal only on the signed-in desk before a return",async()=>{
   const {env,db,claude,codex,id,phase,seal,open,finish}=await foundingSession();
   db.exec((await import("./revision-loop.mjs")).revisionTable);
   db.prepare("INSERT INTO revision_requests(draft,revision,automatic) VALUES(?,'old1',1),(?,'old2',1)").run(id,id);
@@ -2127,7 +2157,12 @@ test("after two returns a founding split is settled on the signed-in desk, never
   const left=await seal(claude);
   const url="/review-desk/submissions/"+id;
   assert.equal((await deskPageFor(env,"b",url)).status,404);
+  stallSplit(db);
   await seal(codex,"reject");
+  db.exec("DROP TRIGGER legacy_cap");
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"review");
+  // Simulate a previously offered ruling racing a pending return.
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,left.revision,(await import("./founding-review.mjs")).foundingRuling);
   const page=await deskPageFor(env,"b",url);
   assert.equal(page.status,200);
   const html=await page.text();
