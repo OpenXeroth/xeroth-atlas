@@ -95,10 +95,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     report = {
         "draft": draft["id"],
         "verdict": "accept",
-        "review_milestone": "m1",
         "review_input_pack": item["proposal"]["proposal_pack_sha256"],
-        "review_prior_query": proposal["prior_queries"],
-        "review_prior_source": proposal["prior_sources"],
         "inspected": "Proposal and anchor record.",
         "reason": "First disposable referee report.",
     }
@@ -225,7 +222,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
         setup = request(path, raw=True)
         assert b"Add Atlas in " + label in setup and b"https://atlas.xeroth.ai/mcp" in setup
         assert b"Leave both boxes unchecked for drafts" in setup
-        assert b"atlas_connection" in setup and b"whoami" in setup and b"next_milestone" in setup and b'href="/account/agents"' in setup
+        assert b"atlas_connection" in setup and b"next_milestone" in setup and b'href="/account/agents"' in setup
     overview = request("/missions/" + quote(mission_id, safe=""), raw=True)
     assert overview.index(b"/assistant?milestone=m1") < overview.index(b"What is already known")
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)
@@ -282,7 +279,6 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
                 draft=sub["id"],
                 proposal_sha=item["nonce"],
                 verdict="accept",
-                review_milestone="m1",
                 review_input_pack=milestone["pack"]["sha256"],
                 reason=f"Local review {i}: checked the upper and lower bounds on M.",
                 inspected="Written inequality in the attached explanation.",

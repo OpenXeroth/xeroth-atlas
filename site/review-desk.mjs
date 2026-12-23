@@ -43,14 +43,9 @@ function fidelityFields(d,pack) {
 }
 function missionAssessmentFields(p) {
   const proposal=missionTask(p)===24;
-  const select=(name,label,values)=>'<label>'+esc(label)+'<select required name="'+name+'">'+
-    values.map(([value,text])=>'<option value="'+esc(value)+'">'+esc(text)+'</option>').join("")+'</select></label>';
-  const search=p.opportunity?.prior_work_search;
   return (p.original_proposal?"<p>"+esc(originalTerms)+"</p>":"")+link("/api/v1/task-packs/"+(proposal?"proposal":"milestone")+"-review","Read the mission referee instructions")+
     hidden("review_input_pack",proposal?p.proposal_pack_sha256:p.milestone.pack.sha256)+
-    (proposal ? select("review_milestone","Milestone checked",p.milestones.map(m=>[m.id,m.title+" — "+m.done_when]))+
-      select("review_prior_source","Prior-work source checked",search.sources.map(s=>[s,s]))+
-      select("review_prior_query","Search query checked",search.queries.map(q=>[q,q])) :
+    (proposal ? "" :
       hidden("review_milestone",p.milestone.id)+"<p>"+esc(p.milestone.pack.body.completion_test)+"</p>");
 }
 // The one definition of what a referee must send. The website shows it as a form and the

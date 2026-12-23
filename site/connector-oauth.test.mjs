@@ -129,10 +129,10 @@ test("approval with a passkey needs a recent sign-in and defaults to drafts",asy
   const code2=new URL(approvedAgain.response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code:code2,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   assert.ok(issued.access_token && issued.refresh_token);
-  const who=await (await call(env,issued.access_token,{method:"tools/call",params:{name:"whoami",arguments:{}}})).json();
-  assert.deepEqual(who.result.structuredContent,{credit:"Alice Researcher"});
+  const who=await (await call(env,issued.access_token,{method:"tools/call",params:{name:"atlas_connection",arguments:{}}})).json();
+  assert.equal(who.result.structuredContent.public_name,"Alice Researcher");
   const names=(await (await call(env,issued.access_token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
-  assert.ok(["search_atlas","get_record","whoami"].every(n=>names.includes(n)),"a signed-in researcher keeps every read-only tool");
+  assert.ok(["search_atlas","get_record"].every(n=>names.includes(n)),"a signed-in researcher keeps every read-only tool");
   const keys=env.db.prepare("SELECT id,revoked_at FROM contributor_agent_keys ORDER BY issued_at,rowid").all();
   assert.equal(keys.length,2);
   assert.ok(keys[0].revoked_at && !keys[1].revoked_at,"approving the same client again revokes the key its earlier grant issued");
@@ -145,7 +145,7 @@ test("approval with a passkey needs a recent sign-in and defaults to drafts",asy
   assert.ok(live.length>=1);
   for(const {id} of live)await agentAction(env,{id:"a",credit:"Alice Researcher",role:"contributor"},"revoke-agent",{agent_id:id});
   for(const token of [issued.access_token,refreshed.access_token]){
-    const after=await call(env,token,{method:"tools/call",params:{name:"whoami",arguments:{}}});
+    const after=await call(env,token,{method:"tools/call",params:{name:"atlas_connection",arguments:{}}});
     assert.equal(after.status,401);assert.match(after.headers.get("www-authenticate"),/error="invalid_token"/);
   }
   assert.equal((await call(env,null,{method:"tools/list"})).status,401);
@@ -687,7 +687,7 @@ const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
   milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
   deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5",effort:"high"};
-const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
+const proposalVerdict=(pack,change={})=>({...verdict(pack),
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
   reason:"The proposal is checkable and its milestones have tests.",...change});
 
@@ -752,7 +752,7 @@ test("a mission proposal goes from proposal through two referees' submit_review 
     const next=await referee("next_review");
     assert.ok(!next.isError,JSON.stringify(next));
     const text=next.content[0].text;
-    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
+    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper"])
       assert.ok(text.includes(part),"the pack holds: "+part);
     assert.doesNotMatch(text,/pack_sha256 none/,"a proposal's pin carries its pack");
     assert.doesNotMatch(text,/Alice/);
@@ -838,10 +838,6 @@ test("submit_review refuses a mission proposal's verdict with the specific code 
   const refuse=async change=>(await bea("submit_review",proposalVerdict(pack,change))).structuredContent;
   assert.deepEqual(await refuse({pack_sha256:"none"}),{code:"pack_sha256_required",field:"pack_sha256",limit:64});
   assert.deepEqual(await refuse({pack_sha256:"0".repeat(64)}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
-  assert.deepEqual(await refuse({milestone:undefined}),{code:"milestone_required",field:"milestone",limit:null});
-  assert.deepEqual(await refuse({milestone:"m9"}),{code:"milestone_unknown",field:"milestone",limit:null});
-  assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null,message:"Identify the cited source and search query you checked"});
-  assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
 });
 
@@ -1168,7 +1164,7 @@ test("asking to stay connected never enables submissions or reviews",async()=>{
   assert.equal(issued.scope,"offline_access");
   const refreshed=await (await exchange(env,client,{grant_type:"refresh_token",refresh_token:issued.refresh_token})).json();
   const tools=(await (await call(env,refreshed.access_token,{method:"tools/list"})).json()).result.tools.map(t=>t.name);
-  for(const name of ["whoami","next_milestone","read_collection","get_task"]) assert.ok(tools.includes(name));
+  for(const name of ["next_milestone","read_collection","get_task"]) assert.ok(tools.includes(name));
   for(const name of ["submit","revise","get_submission","my_work","submit_review"]) assert.ok(!tools.includes(name));
   const page=await worker.fetch(new Request(origin+"/account/agents",{headers:{cookie}}),env,ctx);
   const html=await page.text();
@@ -1197,7 +1193,7 @@ test("setup offers a server URL, real connection test and a task without sign-in
     ["codex","codex mcp login atlas"],["claude-code","claude mcp login atlas"],["other","Streamable HTTP"]]){
     const r=await worker.fetch(new Request(origin+"/assistants?app="+app),{},ctx);
     const html=await r.text();
-    for(const text of [marker,"https://atlas.xeroth.ai/mcp","whoami","next_milestone","/account/agents","Copy task"]) assert.ok(html.includes(text),text);
+    for(const text of [marker,"https://atlas.xeroth.ai/mcp","next_milestone","/account/agents","Copy task"]) assert.ok(html.includes(text),text);
     assert.doesNotMatch(html,/atlas_agent_/);
   }
 });
@@ -1946,14 +1942,13 @@ test("an original mission is bound to its saved terms through paired seals, desk
     const fields=input(packet,model,proposalVerdict(pin,{models:model}));
     const send=change=>tool("submit_review",{...fields,...change});
     assert.equal((await send({pack_sha256:preview.public_fields.proposal_pack_sha256})).structuredContent.code,"pack_sha256_changed");
-    assert.equal((await send({prior_query:"never searched"})).structuredContent.code,"prior_work_unknown");
     const result=await send({});
     assert.ok(result.structuredContent?.sealed,JSON.stringify(result));
   }
   for(const table of ["referee_assignments","referee_companions"]){
     const test=JSON.parse(db.prepare("SELECT body FROM "+table+" WHERE draft=? AND revision=?").get(id,stored.nonce).body).mission_review_test;
     assert.equal(test.pack,stored.nonce);
-    assert.equal(test.criterion,proposalForm.milestone1_done);
+    assert.equal(test.criterion,"m1: "+proposalForm.milestone1_done+"\nm2: "+proposalForm.milestone2_done);
   }
   assert.equal(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal,stored.proposal);
   db.prepare("INSERT INTO desk_accounts VALUES('e','Edna Editor','editor','ke',0)").run();
@@ -2360,7 +2355,7 @@ test("founding pair reviews a fixed Lean proposal only with its prepublication c
     assert.match(packet,/theorem sample/);
     assert.match(packet,/THEOREM CHECKS/);
     const args={...formPin(packet),pack_sha256:pinOf(packet).digest,review_digest:/review_digest (\w+)/.exec(packet)[1],models,effort:"high",verdict:"accept",reason:"I checked the fixed declaration against the first step.",
-      fields:{review_milestone:"m1",review_prior_source:proposalForm.prior_sources,review_prior_query:proposalForm.prior_queries}};
+      fields:{}};
     assert.ok((await t("submit_review",{...args,pack_sha256:"0".repeat(64)})).isError);
     const sent=await t("submit_review",args);
     assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));

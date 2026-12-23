@@ -8,7 +8,7 @@ const schema=`CREATE TABLE IF NOT EXISTS software_problems(
  UNIQUE(owner,fingerprint))`;
 const choices=["received","investigating","fixed","closed"];
 const receipt="reference,status,received_at,updated_at,software_commit";
-export const problemHelp="If Atlas itself malfunctions use report_problem and check get_problem later. Omit credentials, private evidence and personal details. Use get_error_report_pack for scientific errors and https://github.com/OpenXeroth/xeroth-atlas/blob/main/SECURITY.md for vulnerabilities.";
+export const problemHelp="If Atlas itself malfunctions use report_problem and check get_problem later. Omit credentials, private evidence and personal details. For an error in the science use contribute with kind error_report and https://github.com/OpenXeroth/xeroth-atlas/blob/main/SECURITY.md for vulnerabilities.";
 export async function softwareProblem(env,who,fields){
   await sql(env,schema).run();
   if(!fields.reference){

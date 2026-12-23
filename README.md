@@ -48,7 +48,7 @@ For each output pixel, the observed mean transmission amplitude equals the true 
 
 The independent algebra example credits @wamlart for its statement and solution. Its exported statement contains a proof placeholder. The solution has its own identity and checksum. [Formal statement](https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Astatement%3Ab973592c-8cee-5891-8f1c-cf5eb7ff8ce5/revisions/08a5deb01feb0134fc43612ca42121c008a3eae7e51f2dd5f4eebcb1ca41f109) · [Accepted submission](https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Aevidence%3A275445a0-ecae-53c9-9337-a02f7a88d150/revisions/d4d1fca5e0e927b78b159ec24c8ee2a6eb8add0ab5d7451019f22fda8bbd1f8c)
 
-[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Migration audit](docs/migration-status.md) · [Specification](docs/specification.md) · [Regulatory position](docs/regulatory-position.md) · [Origin and rights](NOTICE)
+[Contribute](CONTRIBUTING.md) · [Record format](docs/record-format.md) · [Operation and recovery](docs/operations.md) · [Specification](docs/specification.md) · [Regulatory position](docs/regulatory-position.md) · [Origin and rights](NOTICE)
 
 ## Public service
 
