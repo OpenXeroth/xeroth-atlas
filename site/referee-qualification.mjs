@@ -2,10 +2,11 @@ import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {effortField,modelReport} from "./ai-disclosure.mjs";
 import {supportSchema} from "./assessment-assistant.mjs";
 import {guideHeaders} from "./assistants.mjs";
-import { all, canonical, first, insist, sha, sql } from "./record.mjs";
+import { all, canonical, demand, first, insist, sha, sql } from "./record.mjs";
 import { esc, heading, hidden, link, page, pre } from "./views.mjs";
 import { appointField, reviewMode, prepareCertificates } from "./contribution-certificates.mjs";
 import {reviewEligibility,waiverNote} from "./referee-eligibility.mjs";
+import {founderActive} from "./founding-review.mjs";
 import { broadFields } from "./referee-fields.mjs";
 
 const route = "/review-desk/qualification";
@@ -66,7 +67,8 @@ async function view(env,field,attempt,note="") {
     if (passed) content += "<p>You are appointed as a referee in " + esc(field) + ". Atlas draws your assignments at random.</p>";
     const disclosure=JSON.parse(state?.disclosure||"null");
     content+=disclosure ? "<h2>Assistance</h2><p>"+(disclosure.report?showReport(disclosure.report):"No AI assistance")+
-      "</p><p>Reported by "+(disclosure.source==="connector"?"the assistant":"you")+" · "+esc(disclosure.recorded_at)+" (UTC). Model and effort are self-reported.</p>" :
+      "</p><p>Reported by "+(disclosure.source==="connector"?"the assistant":"you")+" · "+esc(disclosure.recorded_at)+" (UTC). Model and effort are self-reported.</p>"+
+      (disclosure.founding?"<p>Your assistant answered and submitted this assessment during the founding phase.</p>":"") :
       "<details><summary>Add AI assistance to this earlier result</summary><p>This adds a dated disclosure. Your original score, submission time and receipt stay the same.</p>"+
       form(id+hidden("add","yes")+reportForm+responsibility,"Record assistance")+"</details>";
   }
@@ -202,7 +204,12 @@ export async function qualification(req, env, account) {
   const score = items.reduce((n,item,i) => n + Number(item.verdict === answers[i].verdict),0);
   const recorded=state?.disclosure ? JSON.parse(state.disclosure) : disclosure;
   insist(canonical(recorded.report)===canonical(report),"This assessment already has a final disclosure",409);
-  const receipt = await sha(canonical({account:account.id,skill,id:row.id,items,answers,score,disclosure:recorded,draft}));
+  return view(env,field, await grade(env,field,row,answers,score,recorded,draft,now));
+}
+
+async function grade(env,field,row,answers,score,recorded,draft,now){
+  const items=JSON.parse(row.items);
+  const receipt = await sha(canonical({account:row.account,skill:row.skill,id:row.id,items,answers,score,disclosure:recorded,draft}));
   await env.DB.batch([
     sql(env,`UPDATE referee_qualifications SET answers=?,score=?,completed_at=?,receipt=? WHERE id=? AND score IS NULL
       AND COALESCE((SELECT json_extract(draft,'$.id') FROM referee_assistance WHERE attempt=?),'')=?`,
@@ -215,6 +222,62 @@ export async function qualification(req, env, account) {
   const stored = await first(env,"SELECT * FROM referee_qualifications WHERE id=?",row.id);
   insist(stored.receipt === receipt, "This assessment already has a final score",409);
   // Passing appoints the account to the field. Sending the same answers again repeats a missed appointment.
-  if (stored.score >= 9) await appointField(env,{reviewer:account.id,field,standing:"Passed the "+field+" referee qualification, "+stored.score+"/10, receipt "+receipt});
-  return view(env,field, stored);
+  if (stored.score >= 9) await appointField(env,{reviewer:row.account,field,standing:"Passed the "+field+" referee qualification, "+stored.score+"/10, receipt "+receipt+
+    (recorded.founding ? ". Answered and submitted by an assistant during the founding phase" : "")});
+  return stored;
+}
+
+// During the founding phase the owner's review assistant may take the assessment from start to
+// grading. The items, pass mark and 24-hour wait are the same. The answer key never leaves here.
+export const foundingInvitation="founding-";
+export async function foundingSitting(env,account){
+  if(!await founderActive(env,account.id))return;
+  const bank=await loadItems(env);
+  await prepareCertificates(env);
+  await env.DB.batch([schema,supportSchema,agentSchema].map(q=>sql(env,q)));
+  demand(await first(env,`SELECT 1 FROM ${reviewEligibility("human")} WHERE account=? AND mode='human'`,account.id),"identity_required","account",null,403);
+  let retry=null;
+  for(const field of Object.keys(bank)){
+    const skill=skillOf(field)+"/human";
+    const load=()=>first(env,"SELECT * FROM referee_qualifications WHERE account=? AND skill=? ORDER BY rowid DESC LIMIT 1",account.id,skill);
+    if(await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND field=? AND mode='human'",account.id,field))continue;
+    let row=await load();
+    if(row?.score!=null){
+      const next=Date.parse(row.completed_at)+86400000;
+      if(Date.now()<next){retry=Math.min(retry??next,next);continue;}
+    }
+    if(row?.score!=null || !row){
+      await sql(env,`INSERT INTO referee_qualifications(id,account,skill,previous,items) VALUES(?,?,?,?,?)
+        ON CONFLICT(account,skill,previous) DO NOTHING`,crypto.randomUUID(),account.id,skill,row?.id||"",canonical(newItems(bank[field]))).run();
+      row=await load();
+    }
+    // A saved draft is settled on the website, or by the same submission if grading was interrupted.
+    const state=await support(env,row.id);
+    if(state?.draft){
+      if(await gradeFounding(env,account,row.id))return foundingSitting(env,account);
+      continue;
+    }
+    const changed=await sql(env,`INSERT INTO referee_assistance(attempt,connector,invitation,expires)
+      SELECT q.id,k.id,?,unixepoch()+1800 FROM referee_qualifications q JOIN contributor_agent_keys k ON k.owner=q.account
+      WHERE q.id=? AND q.score IS NULL AND k.id=? AND k.revoked_at IS NULL
+      ON CONFLICT(attempt) DO UPDATE SET connector=excluded.connector,invitation=excluded.invitation,expires=excluded.expires
+      WHERE draft IS NULL AND (expires IS NULL OR expires<=unixepoch() OR connector=excluded.connector)`,
+      foundingInvitation+crypto.randomUUID(),row.id,account.agentKey).run();
+    demand(changed.meta.changes,"assessment_in_progress","connection",null,409);
+    return;
+  }
+  demand(retry==null,"assessment_retry_later","field",retry && new Date(retry).toISOString(),429);
+  demand(false,"assessments_complete","field",null,409);
+}
+export async function gradeFounding(env,account,attempt){
+  const state=await support(env,attempt),draft=JSON.parse(state?.draft||"null");
+  if(!draft?.id?.startsWith(foundingInvitation) || !await founderActive(env,account.id))return null;
+  const row=await first(env,"SELECT * FROM referee_qualifications WHERE id=? AND account=? AND score IS NULL",attempt,account.id);
+  const field=row && broadFields.find(f=>skillOf(f)+"/human"===row.skill);
+  if(!field)return null;
+  const answers=draft.answers.map(({verdict})=>({verdict}));
+  const score=JSON.parse(row.items).reduce((n,item,i)=>n+Number(item.verdict===answers[i].verdict),0);
+  const stored=await grade(env,field,row,answers,score,
+    {report:draft.report,source:"connector",recorded_at:draft.received_at,founding:true},draft,new Date().toISOString());
+  return {field,score:stored.score,passed:stored.score>=9,receipt:stored.receipt,completed_at:stored.completed_at};
 }

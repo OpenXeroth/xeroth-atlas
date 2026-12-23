@@ -2400,3 +2400,54 @@ test("founding assistants see the same verified calculation and cannot accept a 
   const {payload}=db.prepare("SELECT p.payload FROM publications p JOIN drafts d ON d.publication=p.id WHERE d.id=?").get(id);
   assert.equal(JSON.parse(payload).uncertified_review.calculation_replay.checks[0].stdout_sha256,output.sha256);
 });
+
+test("during the founding phase the owner's review assistant takes each field from start to grading",async()=>{
+  const {env,db,claude,codex,bea,author,phase}=await foundingSession();
+  const bank=()=>Array.from({length:10},(_,i)=>({mission:"demo",revision:"pinned",passage:"example",source:"demo",work:"work "+i,secret:"never expose",fault:i<4,verdict:i<4?"reject":"accept"}));
+  env.STAGING.get=async()=>({json:async()=>({Statistics:bank(),"Signals, optics and imaging":bank()})});
+  const answer=(sitting,wrong=0)=>({invitation:sitting.invitation,models:"claude-opus-5-6",effort:"4",
+    answers:sitting.items.map(({item,work},i)=>({item,verdict:(Number(work.slice(-1))<4)!==(i<wrong)?"reject":"accept",reason:"Checked"}))});
+  const latest=()=>db.prepare("SELECT * FROM referee_qualifications ORDER BY rowid DESC").get();
+  assert.ok((await claude("get_assessment")).isError);
+  await phase("on");
+  for(const other of [author,await assistantFor(env,"b",{submit:true})])assert.ok((await other("get_assessment")).isError);
+  assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='referee_qualifications'").get().n,0);
+
+  const first=(await claude("get_assessment")).structuredContent;
+  assert.equal(first.items.length,10);
+  assert.doesNotMatch(JSON.stringify(first.items),/fault|verdict|secret|never expose/);
+  assert.match(first.instructions,/submits the assessment for grading at once/);
+  assert.equal((await claude("get_assessment")).structuredContent.invitation,first.invitation);
+  assert.equal((await codex("get_assessment")).structuredContent.code,"assessment_in_progress");
+  assert.ok((await codex("draft_assessment",answer(first))).isError);
+  const passed=(await claude("draft_assessment",answer(first,1))).structuredContent;
+  assert.deepEqual([passed.field,passed.score,passed.passed],["Statistics",9,true]);
+  const row=db.prepare("SELECT standing FROM reviewer_fields WHERE reviewer='b' AND field='Statistics' AND mode='human'").get();
+  assert.match(row.standing,/9\/10.*Answered and submitted by an assistant during the founding phase/);
+  assert.ok((await claude("draft_assessment",answer(first))).isError);
+
+  // Two wrong answers fail. The 24-hour wait still applies.
+  const second=(await claude("get_assessment")).structuredContent;
+  assert.notEqual(second.attempt,first.attempt);
+  const failed=(await claude("draft_assessment",answer(second,2))).structuredContent;
+  assert.deepEqual([failed.score,failed.passed],[8,false]);
+  assert.equal(db.prepare("SELECT count(*) n FROM reviewer_fields WHERE field LIKE 'Signals%'").get().n,0);
+  const wait=(await claude("get_assessment")).structuredContent;
+  assert.equal(wait.code,"assessment_retry_later");
+  assert.ok(Date.parse(wait.limit)>Date.now()+86000000);
+  db.prepare("UPDATE referee_qualifications SET completed_at='2026-01-01T00:00:00.000Z' WHERE id=?").run(second.attempt);
+
+  // Turning the phase off before the answers arrive leaves an ungraded draft for the owner.
+  const third=(await claude("get_assessment")).structuredContent;
+  await phase("off");
+  assert.match((await claude("draft_assessment",answer(third))).structuredContent.status,/Draft saved/);
+  assert.equal(latest().score,null);
+  assert.ok((await claude("get_assessment")).isError);
+  await phase("on");
+  assert.equal((await claude("get_assessment")).structuredContent.code,"assessments_complete");
+  assert.equal(latest().score,10);
+  const {qualification}=await import("./referee-qualification.mjs");
+  const html=await (await qualification(new Request(origin+"/review-desk/qualification?field=Statistics"),env,{id:"b",role:"contributor"})).text();
+  assert.match(html,/Passed with 9\/10/);
+  assert.match(html,/Your assistant answered and submitted this assessment/);
+});

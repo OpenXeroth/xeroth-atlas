@@ -26,6 +26,11 @@ export async function preparePhase(env){
       WHERE (SELECT count(*) FROM (${waiver}))=1`,"Decision "+pin,"Decision "+pin).run();
 }
 
+export async function founderActive(env,id){
+  if(reviewMode(env)!=="human")return false;
+  await preparePhase(env);
+  return !!await first(env,`SELECT 1 WHERE ?=${founder}`,id);
+}
 export async function phaseControl(env,id,value=null){
   await preparePhase(env);
   const allowed=reviewMode(env)==="human" && await first(env,`SELECT 1 WHERE ? IN (${waiver}) AND (SELECT count(*) FROM (${waiver}))=1`,id);
@@ -36,7 +41,7 @@ export async function phaseControl(env,id,value=null){
   }
   if(!allowed)return "";
   const active=await first(env,`SELECT 1 WHERE ?=${founder}`,id);
-  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Your selected pair may check your own submissions. Mission and milestone splits go back to the author first. You can settle remaining splits on the review desk and audit work you participated in. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
+  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Your selected pair may check your own submissions. Mission and milestone splits go back to the author first. You can settle remaining splits on the review desk and audit work you participated in. An assistant you gave review permission may take your field assessments and submit them. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
     '<form method=post><button name=phase value='+(active?'off>Turn off':'on>Turn on')+' founding phase</button></form>';
 }
 export const phaseField=broadSQL(`coalesce(nullif(json_extract(d.proposal,'$.field'),''),
