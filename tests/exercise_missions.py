@@ -95,7 +95,10 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     report = {
         "draft": draft["id"],
         "verdict": "accept",
+        "review_milestone": "m1",
         "review_input_pack": item["proposal"]["proposal_pack_sha256"],
+        "review_prior_query": proposal["prior_queries"],
+        "review_prior_source": proposal["prior_sources"],
         "inspected": "Proposal and anchor record.",
         "reason": "First disposable referee report.",
     }
@@ -279,6 +282,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
                 draft=sub["id"],
                 proposal_sha=item["nonce"],
                 verdict="accept",
+                review_milestone="m1",
                 review_input_pack=milestone["pack"]["sha256"],
                 reason=f"Local review {i}: checked the upper and lower bounds on M.",
                 inspected="Written inequality in the attached explanation.",
