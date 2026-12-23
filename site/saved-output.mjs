@@ -52,6 +52,6 @@ export async function outputNotice(reports,receipt,excerpts){
       }
     }
   }
-  return matches.size?"Same text as stdout after adjusting line endings or a final newline: "+
+  return matches.size?"Saved output file. Same text as stdout after adjusting line endings or a final newline: "+
     [...matches].join(", ")+". The bytes differ. Inspect and confirm these reports too.":"";
 }

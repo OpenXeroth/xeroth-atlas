@@ -443,7 +443,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   // revision in the evidence and label current status separately.
   const notices=[];
   const packet=await reviewPack(env,row,row.view,notices);
-  const warnings=notices.length?"\n\nREVIEW NOTES (advisory, outside the pinned submission)\n"+notices.join("\n"):"";
+  const warnings=notices.length?"\n\nCURRENT SOURCE STATUS (advisory, outside the pinned submission)\n"+notices.join("\n"):"";
   const proposal=row.view;
   // New submissions can arrive between seals. Keep navigation outside the evidence digest.
   // The submission fingerprint and its task pack already pin this source.
