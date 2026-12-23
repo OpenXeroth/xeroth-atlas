@@ -3,7 +3,7 @@ import {founder,offerRulings,activeFounder,foundingRuling} from "./founding-revi
 import {reviewView} from "./mission-review.mjs";
 import {legacyReports,outputNotice} from "./saved-output.mjs";
 import {companions} from "./evidence-context.mjs";
-import {outsidePair,reviewSeats} from "./paired-review.mjs";
+import {workingAssistant,reviewSeats} from "./paired-review.mjs";
 import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { all, first, insist } from "./record.mjs";
@@ -39,7 +39,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   if (role === "reviewer") await drawRounds(env);
   else await prepareRounds(env);
   if(role==="reviewer" && desk)await offerRulings(env,account);
-  const phase=role==="reviewer" && desk && (!account.agentKey || await outsidePair(env,account)) && reviewMode(env)==="human" && !!await first(env,`SELECT 1 WHERE ?=${founder}`,account.id);
+  const phase=role==="reviewer" && desk && (!account.agentKey || await workingAssistant(env,account)) && reviewMode(env)==="human" && !!await first(env,`SELECT 1 WHERE ?=${founder}`,account.id);
   // The connector needs the same form pins as the desk. Restrict this path to
   // one open, selected seat. A paired connection never becomes the adjudicator.
   const ownForm=role==="reviewer" && desk && only && account.agentKey && reviewMode(env)==="human" &&

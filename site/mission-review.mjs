@@ -71,15 +71,18 @@ async function ordinaryMissionReview(p,d) {
   if (!task || (!p.mission_referee_pack && !d.review_milestone)) return null;
   const proposal = task === 24;
   const pack = proposal ? p.proposal_pack_sha256 : p.milestone.pack.sha256;
-  // The revision a referee seals already fixes its task pack. A stale copy is refused if one is sent.
-  insist(!d.review_input_pack || d.review_input_pack === pack, "Inspect the current mission task pack", 409, {code:"pack_sha256_changed",field:"pack_sha256",limit:null});
-  // A verdict on a proposal covers every milestone, never one the referee picked.
-  const milestone = proposal ? {id:p.milestones.map(m=>m.id).join(", "),done_when:p.milestones.map(m=>m.id+": "+m.done_when).join("\n")} : p.milestone;
+  insist(d.review_input_pack === pack, "Inspect the current mission task pack", 409, {code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  const milestone = proposal ? p.milestones.find(m => m.id === d.review_milestone) : p.milestone;
+  insist(milestone && d.review_milestone === milestone.id, "Choose a milestone from this submission", 409, {code:"milestone_unknown",field:"milestone",limit:null});
+  const search = p.opportunity?.prior_work_search;
+  if (proposal) insist(search.sources.includes(d.review_prior_source) && search.queries.includes(d.review_prior_query),
+    "Identify the cited source and search query you checked", 409, {code:"prior_work_unknown",field:search.sources.includes(d.review_prior_source) ? "prior_query" : "prior_source",limit:null});
   const work = proposal ? [p.target,p.body,p.milestones] :
     [p.target,milestone.id,milestone.evidence_kind,p.body,p.method,p.source,p.locator,(p.artifacts||[]).map(f=>f.sha256)];
   const subject = await sha(canonical(["atlas.mission-review-input/1",task,work]));
   const test = {task_type:task,subject,pack, milestone:milestone.id,
-    criterion:proposal ? milestone.done_when : milestone.pack.body.completion_test};
+    criterion:proposal ? milestone.done_when : milestone.pack.body.completion_test,
+    ...(proposal ? {prior_source:d.review_prior_source,prior_query:d.review_prior_query} : {})};
   return {test,source:{task_type:task,subject,field:p.field,pack,...(proposal ? {} : {target:p.target})}};
 }
 export const accrueMissionReview = (env,draft,referee,source,seal) =>
@@ -94,7 +97,7 @@ export const publishMissionReviews = (env,draft=null) => publishServiceCredits(e
       test.comparison===a.readback_comparison?.source_comparison && test.opening_sha256===a.readback_comparison?.opening_sha256,
       "Fidelity review differs from its sealed comparison",503);
   } else {
-    insist(test.criterion,
+    insist(test.criterion && (s.task_type!==24 || test.prior_source && test.prior_query),
       "The mission assessment is incomplete",503);
   }
 },async(row,assessment,s)=>{

@@ -14,7 +14,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {outsidePair,pauseSide,lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
+import {workingAssistant,pauseSide,lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
@@ -338,7 +338,7 @@ export const reviewInstructions=[
   "For mission proposals, try the easiest submission allowed by each test. Reject a test that permits no scientific progress. Check whether every dependency is logically necessary.",
   "4. Check the evidence against the completion test. Look for planted faults: a misquoted or overstated source, a wrong calculation, a hard-coded answer, a claim wider than its evidence.",
   "5. For a gap report, test the stated obstacle independently, send the result in gap_test and accept only if that test confirms the obstacle. For other work, accept only if it meets the completion test and every claim holds.",
-  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reason (what you checked, what you found and why), and the models you actually used, one per line. A verdict on a mission proposal covers every milestone and the prior-work search. Name each test and source you checked in the reason. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again. If the pack ends with answers to send, answer each from your own check and send them in fields with fields_sha256. Use decline_review only for a conflict or missing competence, and tell the researcher.",
+  "6. Call submit_review once with the submission id and revision from the pack, your verdict, your reason (what you checked, what you found and why), and the models you actually used, one per line. For a mission proposal also send the pack_sha256 from the pin, the milestone whose test you applied, and the prior_source and prior_query you checked. If submit_review refuses, it returns a code, the field and the limit; fix that field and call it again. If the pack ends with answers to send, answer each from your own check and send them in fields with fields_sha256. Use decline_review only for a conflict or missing competence, and tell the researcher.",
   "7. Report once to the researcher: what you checked, your verdict, and the receipt. Never ask for or show a password, key or token.",
 ].join("\n\n");
 
@@ -435,6 +435,8 @@ async function reviewPack(env,row,p,notices=[]){
   lines.push("","EVIDENCE ATLAS HOLDS",...(kept.length?kept.flatMap(([a,b])=>[a,b]):["None beyond the submission itself."]));
   lines.push("","VERDICT OPTIONS",p.gap ? "- accept: your test confirms the stated obstacle." : "- accept: the work meets the completion test and every claim in it holds.","- reject: it does not, or it misquotes or overstates a source, calculates wrongly or hard-codes an answer.","",
     "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(proposing?p.proposal_pack_sha256:step?.pack?.sha256||"none"));
+  if(proposing && !needsFields(p))lines.push("Also send milestone (one of: "+p.milestones.map(m=>m.id).join(", ")+") for the milestone whose test you applied,",
+    "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
 }
 const pairable=p=>Boolean(p.milestone || missionTask(p)===24 || extraKinds.some(k=>p[k]));
@@ -484,7 +486,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
       Number(reviewMode(env)==="human"),researcher.agentKey,researcher.id);
   // A split that this person was appointed to settle comes first. The owner's working assistant
   // may settle one between the owner's two reviewers. Neither reviewer may.
-  const working=await outsidePair(env,researcher);
+  const working=await workingAssistant(env,researcher);
   if(working)await offerRulings(env,researcher);
   if(!pairedOnly && await tableExists(env,"senior_reviews"))rows.unshift(...(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,1 AS senior FROM senior_reviews s
     JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' AND ((? AND s.standing=?) OR NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=s.draft AND c.revision=s.revision AND c.reviewer=s.reviewer)) ORDER BY s.rowid`,researcher.id,Number(working),foundingRuling)));
@@ -571,7 +573,7 @@ async function submitReview(env,researcher,args,via){
   await prepareRounds(env);
   const key=[args.id,args.revision,a.id];
   // The owner's working assistant settles its own split here. It never holds one of the two seats.
-  const settling=await tableExists(env,"senior_reviews") && await outsidePair(env,researcher) &&
+  const settling=await tableExists(env,"senior_reviews") && await workingAssistant(env,researcher) &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",...key,foundingRuling);
   a.paired=settling ? null : await lane(env,researcher,args.id,args.revision);
   const table=a.paired?.provider==="Codex"?"referee_companions":"referee_assignments";
@@ -630,9 +632,18 @@ async function submitReview(env,researcher,args,via){
   }
   // The sealed revision fixes the pack. A copy is optional, and a wrong one is refused.
   if(step?.pack && args.pack_sha256){sentPack();demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);}
-  if(proposing && args.pack_sha256){
+  if(proposing && needsFields(p)){
     sentPack();
     demand(args.pack_sha256===p.proposal_pack_sha256,"pack_sha256_changed","pack_sha256",null,409);
+  }
+  if(proposing && !(ruling || needsFields(p))){
+    // The browser form sends these three from the page; the connector sends the same values from the pack.
+    sentPack();
+    demand(args.pack_sha256===p.proposal_pack_sha256,"pack_sha256_changed","pack_sha256",null,409);
+    demand(typeof args.milestone==="string" && args.milestone,"milestone_required","milestone",null);
+    demand(p.milestones.some(m=>m.id===args.milestone),"milestone_unknown","milestone",null,409);
+    Object.assign(form,{review_input_pack:p.proposal_pack_sha256,review_milestone:args.milestone,
+      review_prior_source:args.prior_source,review_prior_query:args.prior_query});
   }
   // The pinned revision fixes Atlas's own rerun and kernel receipt, which the pack showed in full.
   if(step && await tableExists(env,"milestone_calculation_receipts")){
@@ -752,7 +763,7 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("submit_review",{description:reviewLimits+" Seal your verdict and reasons for the submission next_review gave you. If the pack lists answers to send, put them in fields with its fields_sha256. Report exact models and effort, using unavailable for hidden values. Sending the same verdict again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({id:z.string().optional(),revision:z.string().optional(),pack_sha256:z.string().optional(),verdict:z.string().optional(),reason:z.string().meta({maxLength:limits.reason}).describe("At most "+limits.reason+" characters. Give the test, observations, conclusion and scope.").optional(),
       output_confirmation:z.string().optional().describe("Only for legacy reports listed in next_review. Confirm their digest if you inspected each and found output only."),
-      gap_test:z.string().max(3000).optional(),fields:z.record(z.string(),z.string()).optional(),fields_sha256:z.string().optional(),
+      milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),gap_test:z.string().max(3000).optional(),fields:z.record(z.string(),z.string()).optional(),fields_sha256:z.string().optional(),
       review_digest:z.string().optional().describe("Required for a paired review. Use the digest from next_review."),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     desk("submit_review",args=>submitReview(env,researcher,args,via)));
   server.registerTool("decline_review",{description:"Step aside from an unsealed assignment because of a conflict of interest or because the work is outside the referee's competence. A paired decline pauses only your side until the referee reopens it. A personal recusal releases the seat to another referee. Never decline because a review is hard.",

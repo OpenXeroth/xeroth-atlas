@@ -1,15 +1,15 @@
 import {z} from "zod";
 import {adminRead,admins} from "./admin.mjs";
 import {founderActive} from "./founding-review.mjs";
-import {allowAudits,outsidePair,reopenSide} from "./paired-review.mjs";
+import {allowAudits,workingAssistant,reopenSide} from "./paired-review.mjs";
 import {demand} from "./record.mjs";
 
-// The owner's working assistant does what the owner can do on the website. The two paired
+// The connection the owner named as their working assistant does what the owner can do on the website. The two paired
 // reviewers never qualify: they read other people's submissions, and the admin section would
 // show each of them the other's verdict.
 export async function ownerAssistant(env,researcher,via){
   return !!via.submit && !!via.review && (admins(env).includes(researcher.id) || await founderActive(env,researcher.id)) &&
-    await outsidePair(env,researcher);
+    await workingAssistant(env,researcher);
 }
 // The admin pages as text. Links keep their path, which is what the tool takes next.
 const plain=html=>{

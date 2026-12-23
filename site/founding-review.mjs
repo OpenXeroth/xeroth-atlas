@@ -4,7 +4,7 @@ import {pin} from "./founding-decision.mjs";
 import {first,sql,insist} from "./record.mjs";
 import {applicationSchema,waiverMethod} from "./referee-eligibility.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
-import {outsidePair} from "./paired-review.mjs";
+import {workingAssistant} from "./paired-review.mjs";
 import {broadSQL} from "./referee-fields.mjs";
 
 const waiver=`SELECT applicant FROM referee_applications WHERE method='${waiverMethod}'
@@ -83,7 +83,7 @@ export async function foundDraw(env,draft){
 // A founding ruling belongs to the responsible person or their working assistant, never either reviewer.
 export const foundingRuling="Founding phase: accountable referee resolves own assistant split";
 export async function offerRulings(env,account){
-  if(reviewMode(env)!=="human" || account.agentKey && !await outsidePair(env,account))return;
+  if(reviewMode(env)!=="human" || account.agentKey && !await workingAssistant(env,account))return;
   // Opening the desk must not preempt a pending automatic return.
   await sql(env,`INSERT OR IGNORE INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,c.reviewer,${phaseField},?,strftime('%Y-%m-%dT%H:%M:%fZ','now')

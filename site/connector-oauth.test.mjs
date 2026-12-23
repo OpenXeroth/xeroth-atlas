@@ -687,7 +687,7 @@ const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
   milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
   deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5",effort:"high"};
-const proposalVerdict=(pack,change={})=>({...verdict(pack),
+const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
   reason:"The proposal is checkable and its milestones have tests.",...change});
 
@@ -752,7 +752,7 @@ test("a mission proposal goes from proposal through two referees' submit_review 
     const next=await referee("next_review");
     assert.ok(!next.isError,JSON.stringify(next));
     const text=next.content[0].text;
-    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper"])
+    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
       assert.ok(text.includes(part),"the pack holds: "+part);
     assert.doesNotMatch(text,/pack_sha256 none/,"a proposal's pin carries its pack");
     assert.doesNotMatch(text,/Alice/);
@@ -838,6 +838,10 @@ test("submit_review refuses a mission proposal's verdict with the specific code 
   const refuse=async change=>(await bea("submit_review",proposalVerdict(pack,change))).structuredContent;
   assert.deepEqual(await refuse({pack_sha256:"none"}),{code:"pack_sha256_required",field:"pack_sha256",limit:64});
   assert.deepEqual(await refuse({pack_sha256:"0".repeat(64)}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(await refuse({milestone:undefined}),{code:"milestone_required",field:"milestone",limit:null});
+  assert.deepEqual(await refuse({milestone:"m9"}),{code:"milestone_unknown",field:"milestone",limit:null});
+  assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null,message:"Identify the cited source and search query you checked"});
+  assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
 });
 
@@ -1942,13 +1946,14 @@ test("an original mission is bound to its saved terms through paired seals, desk
     const fields=input(packet,model,proposalVerdict(pin,{models:model}));
     const send=change=>tool("submit_review",{...fields,...change});
     assert.equal((await send({pack_sha256:preview.public_fields.proposal_pack_sha256})).structuredContent.code,"pack_sha256_changed");
+    assert.equal((await send({prior_query:"never searched"})).structuredContent.code,"prior_work_unknown");
     const result=await send({});
     assert.ok(result.structuredContent?.sealed,JSON.stringify(result));
   }
   for(const table of ["referee_assignments","referee_companions"]){
     const test=JSON.parse(db.prepare("SELECT body FROM "+table+" WHERE draft=? AND revision=?").get(id,stored.nonce).body).mission_review_test;
     assert.equal(test.pack,stored.nonce);
-    assert.equal(test.criterion,"m1: "+proposalForm.milestone1_done+"\nm2: "+proposalForm.milestone2_done);
+    assert.equal(test.criterion,proposalForm.milestone1_done);
   }
   assert.equal(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal,stored.proposal);
   db.prepare("INSERT INTO desk_accounts VALUES('e','Edna Editor','editor','ke',0)").run();
@@ -2355,7 +2360,7 @@ test("founding pair reviews a fixed Lean proposal only with its prepublication c
     assert.match(packet,/theorem sample/);
     assert.match(packet,/THEOREM CHECKS/);
     const args={...formPin(packet),pack_sha256:pinOf(packet).digest,review_digest:/review_digest (\w+)/.exec(packet)[1],models,effort:"high",verdict:"accept",reason:"I checked the fixed declaration against the first step.",
-      fields:{}};
+      fields:{review_milestone:"m1",review_prior_source:proposalForm.prior_sources,review_prior_query:proposalForm.prior_queries}};
     assert.ok((await t("submit_review",{...args,pack_sha256:"0".repeat(64)})).isError);
     const sent=await t("submit_review",args);
     assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
@@ -2577,11 +2582,27 @@ test("a researcher can check one public claim without completing a milestone",as
 });
 
 test("the owner's working assistant reads the admin section, settles a split and reopens a side, and the pair cannot",async()=>{
-  const {env,db,id,revision,claude,codex,bea,author,phase,seal,finish}=await foundingSession();
+  const {env,db,id,revision,claude,codex,bea,author,phase,seal,finish,configure}=await foundingSession();
   const has=async(tool,name)=>(await tool("atlas_connection")).structuredContent.tools.includes(name);
   assert.ok(!await has(bea,"admin"),"nothing before the phase is on");
   await phase("on");
-  for(const other of [claude,codex,author,await assistantFor(env,"b",{review:true})])
+  const spare=await assistantFor(env,"b",{submit:true,review:true});
+  env.ADMIN_ACCOUNTS="b";
+  for(const other of [bea,spare])for(const name of ["admin","manage_reviews"])
+    assert.ok(!await has(other,name) && (await other(name,{action:"allow_audits"})).isError,"no connection inherits this from the account");
+  const own=async tool=>env.db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get((await tool("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase()+"%").id;
+  const beaKey=await own(bea),team=db.prepare("SELECT claude FROM referee_teams WHERE reviewer='b'").get();
+  for(const bad of [team.claude,"unknown"])await assert.rejects(configure({working:bad}),/outside the pair/);
+  assert.equal((await configure({working:beaKey})).status,303);
+  assert.ok(await has(bea,"admin") && !await has(spare,"admin"),"only the named connection");
+  assert.equal((await configure({working:"off"})).status,303);
+  assert.ok(!await has(bea,"admin"),"taken away at once");
+  await configure({working:beaKey});
+  db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(beaKey);
+  assert.ok(!await has(bea,"admin"),"a named connection that joins the pair loses it");
+  db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(team.claude);
+  delete env.ADMIN_ACCOUNTS;
+  for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
     for(const name of ["admin","manage_reviews"]){assert.ok(!await has(other,name));assert.ok((await other(name,{action:"reopen",id})).isError);}
   const page=(await bea("admin")).content[0].text;
   assert.match(page,/^Everything happening in Atlas/);

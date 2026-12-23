@@ -2,7 +2,7 @@ import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
 import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
-import {outsidePair,reviewSeats,pairReport} from "./paired-review.mjs";
+import {workingAssistant,reviewSeats,pairReport} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -863,7 +863,7 @@ export async function action(req, env, path, d, ctx) {
 // Seals an assigned referee's verdict. The browser desk and the connector both come here.
 export async function assessDraft(env, ctx, a, draft, d) {
   const self=isReferee(a) && draft.owner===a.id;
-  const ruling=isReferee(a) && !a.paired && (!a.agentKey || await outsidePair(env,a)) && reviewMode(env)==="human" &&
+  const ruling=isReferee(a) && !a.paired && (!a.agentKey || await workingAssistant(env,a)) && reviewMode(env)==="human" &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
   const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
