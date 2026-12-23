@@ -13,6 +13,9 @@ export async function savePreview(env, owner, input, result) {
   const summary = {
     "Public credit": f.credit,
     "Contribution type": f.mode,
+    "Claim checked": f.claim_check && f.claim_check.number+". "+f.claim_check.statement,
+    "Evidence assessment": f.claim_check?.outcome,
+    "Sources to check": result.source_notices?.join("\n"),
     "Mission milestone": [f.milestone?.id, f.milestone?.pack?.body?.title].filter(Boolean).join(" · "),
     "Completion test": f.milestone?.pack?.body.completion_test,
     "Evidence instructions": f.milestone?.pack?.body.instructions,
