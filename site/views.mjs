@@ -222,8 +222,15 @@ const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewe
   self_reviewed: "Reviewed by its author only", mechanically_checked: "Checked by machine" };
 const PROOF_CHECK = { not_requested: "No Lean proof was asked for", replayed: "Lean proof rechecked by Atlas", failed: "Lean proof failed when Atlas rechecked it" };
 const MATCH = { not_reviewed: "Not yet compared with the paper", reviewed: "Compared with the paper", matches: "Matches the paper", differs: "Differs from the paper" };
-function statusLines(st = {}, support) {
-  const rows = [["Review", REVIEW[st.review] || st.review], ["Proof check", PROOF_CHECK[st.atlas_proof_check] || st.atlas_proof_check],
+function statusLines(st = {}, support, attribution) {
+  const review=attribution?.status==="founding_review" ?
+    (attribution.author_pair?"Checked by the author’s own assistants. ":"Checked by two assistants under one referee. ")+
+    (attribution.owner_ruling?"Their referee settled the split. ":"")+"Not independently reviewed." :
+    attribution?.status==="paired_assistants" ?
+    (attribution.adjudicated ? "Two assistants under one referee, followed by a senior ruling" :
+      "Two assistants under one referee"+(attribution.referee ? " · "+attribution.referee : "")) :
+    REVIEW[st.review] || st.review;
+  const rows = [["Review", review], ["Proof check", PROOF_CHECK[st.atlas_proof_check] || st.atlas_proof_check],
     ["Match with the paper", MATCH[st.source_correspondence] || st.source_correspondence], ["Support", support]].filter(([, x]) => x);
   return "<dl>" + rows.map(([k, x]) => "<dt>" + k + "</dt><dd>" + esc(String(x).replaceAll("_", " ")) + "</dd>").join("") + "</dl>";
 }
@@ -267,6 +274,8 @@ export function showRecord(v) {
         : v.snapshot
           ? "?import_snapshot=" + url(v.snapshot)
           : "");
+  const pair=v.review_attribution?.assistants || c.referee_round?.assistant_pair;
+  const founding=v.review_attribution || c.referee_round?.founding_review;
   const authors = [...c.authors, ...c.contributors].filter((a) => a.role !== "Source collection");
   return (
     "<article><div class=dim>" +
@@ -279,8 +288,11 @@ export function showRecord(v) {
         "</p>"
       : "") +
     recordBody(c.body) +
-    (c.referee_round?.assistant_pair ? '<h2>Two AI reviews under one referee</h2><p>One person takes responsibility for both verdicts. Model and effort are self-reported. Atlas records UTC times.</p><ul>'+
-      c.referee_round.assistant_pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
+    (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
+      (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
+        founding?.owner_ruling?"The referee settled the split between their own assistants. Not independently adjudicated. ":
+        "One person takes responsibility for both verdicts. ")+"Model and effort are self-reported. Atlas records UTC times.</p><ul>"+
+      pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
     workedConclusions(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
     prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +
@@ -373,7 +385,7 @@ export function showRecord(v) {
       ? "<h2>Checks Atlas reran</h2>" + listing(v.checked_evidence)
       : "") +
     "<h2>Evidence and review</h2>" +
-    statusLines(v.status, atlasText(v.support)) +
+    statusLines(v.status, atlasText(v.support), v.review_attribution) +
     v.observations
       .map(
         (o) =>
@@ -502,8 +514,8 @@ export function showRecord(v) {
       c.maintainer_review.written.inline.map(comment=>"<h3>"+esc(comment.path)+(comment.original_line?" · line "+comment.original_line:"")+"</h3>"+pre(comment.body)).join("") : "")+
     (c.merged_document ? "<h2>Merged documentation</h2>"+link("https://github.com/OpenXeroth/xeroth-atlas/pull/"+c.merged_document.pull,"Open the merged pull request")+" · "+
       link("https://github.com/OpenXeroth/xeroth-atlas/blob/"+c.merged_document.merge+"/"+c.merged_document.path,"Read the merged document")+dl({github_account_id:c.merged_document.github_id,git_blob:c.merged_document.blob,sha256:c.merged_document.sha256}) : "")+
-    (c.random_audit ? "<h2>Independent scientific audit</h2>"+dl({result:c.random_audit.outcome,evidence:c.random_audit.evidence,check:c.random_audit.method,finding:c.random_audit.finding,limits:c.random_audit.limits})+
-      link("/records/"+url(c.random_audit.target.id)+"/revisions/"+c.random_audit.target.revision,"Open the audited record")+" · "+link("/api/v1/certificates/"+c.random_audit.subject+"/manifest.json","Read its acceptance")+
+    (c.random_audit ? (c.random_audit.self_audit?"<h2>Self-audit</h2><p>Not independent. The auditor contributed to the result or its decision.</p>":"<h2>Independent scientific audit</h2>")+dl({result:c.random_audit.outcome,evidence:c.random_audit.evidence,check:c.random_audit.method,finding:c.random_audit.finding,limits:c.random_audit.limits})+
+      link("/records/"+url(c.random_audit.target.id)+"/revisions/"+c.random_audit.target.revision,"Open the audited record")+" · "+link(c.random_audit.decision?"/records/"+url(c.random_audit.decision.id)+"/revisions/"+c.random_audit.decision.revision:"/api/v1/certificates/"+c.random_audit.subject+"/manifest.json","Read its acceptance")+
       (c.random_audit.outcome==="challenge_warranted" ? " · "+link("/contribute?task_type=33&record="+url(c.random_audit.target.id)+"&revision="+c.random_audit.target.revision,"Challenge the original acceptance") : "") : "")+
     (c.blind_contributor_reading ? "<h2>Blind contributor reading</h2>"+pre(c.blind_contributor_reading.declaration)+
       dl({assumptions:c.blind_contributor_reading.report.assumptions,conclusion:c.blind_contributor_reading.report.conclusion,limits:c.blind_contributor_reading.report.limits})+

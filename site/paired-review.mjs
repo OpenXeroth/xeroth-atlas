@@ -1,3 +1,4 @@
+import {phaseControl,activeFounder} from "./founding-review.mjs";
 import {all,first,sql,insist,demand,sha} from "./record.mjs";
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
@@ -17,6 +18,15 @@ export const assignmentsTable = `CREATE TABLE IF NOT EXISTS referee_assignments 
 export const teams=`CREATE TABLE IF NOT EXISTS referee_teams(
  reviewer TEXT PRIMARY KEY REFERENCES desk_accounts(id), claude TEXT NOT NULL, codex TEXT NOT NULL,
  credit TEXT NOT NULL, consent TEXT NOT NULL, CHECK(claude<>codex))`;
+const grants=`CREATE TABLE IF NOT EXISTS audit_permissions(
+  reviewer TEXT PRIMARY KEY REFERENCES desk_accounts(id),connection TEXT NOT NULL,credit TEXT NOT NULL,granted TEXT NOT NULL)`;
+export const mayAudit=`EXISTS(SELECT 1 FROM audit_permissions g JOIN contributor_agent_keys k ON k.id=g.connection AND k.owner=g.reviewer
+  JOIN desk_accounts a ON a.id=g.reviewer AND a.credit=g.credit AND a.disabled=0
+  WHERE g.reviewer=? AND g.connection=? AND k.revoked_at IS NULL)`;
+export async function auditPermission(env,a){
+  return reviewMode(env)==="human" && !!a.agentKey && !!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_permissions'")
+    && !!await first(env,"SELECT 1 WHERE "+mayAudit,a.id,a.agentKey);
+}
 export const companions=`CREATE TABLE IF NOT EXISTS referee_companions(
  draft TEXT NOT NULL,revision TEXT NOT NULL,reviewer TEXT NOT NULL,assigned_at TEXT NOT NULL,
  claude TEXT NOT NULL,codex TEXT NOT NULL,credit TEXT NOT NULL,packet TEXT NOT NULL,consent TEXT NOT NULL,
@@ -28,7 +38,27 @@ export const reviewSeats=`(SELECT draft,revision,seat,reviewer,assigned_at,body,
  UNION ALL SELECT draft,revision,1,reviewer,assigned_at,body,salt,commitment FROM referee_companions)`;
 export const pairedGuard=`NOT EXISTS(SELECT 1 FROM referee_companions c
  WHERE c.draft=referee_assignments.draft AND c.revision=referee_assignments.revision)`;
-export const teamSchema=[teams,companions,agentSchema,
+// Keep a decline scoped to its assistant and revision. Reopening is a desk
+// action, never an assistant action. Both the reason and any seal survive.
+const pauses=`CREATE TABLE IF NOT EXISTS referee_pair_pauses(
+ id TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
+ reviewer TEXT NOT NULL REFERENCES desk_accounts(id), provider TEXT NOT NULL, reason TEXT NOT NULL,
+ paused TEXT NOT NULL, resumed TEXT)`;
+export const pauseIndex=`CREATE UNIQUE INDEX IF NOT EXISTS open_pair_pause ON referee_pair_pauses(draft,revision,provider) WHERE resumed IS NULL`;
+export async function pauseSide(env,draft,a,side,reason){
+  const column=side.provider==="Claude"?"claude":"codex";
+  const id=crypto.randomUUID();
+  await sql(env,`INSERT OR IGNORE INTO referee_pair_pauses
+    SELECT ?,r.draft,r.revision,r.reviewer,?,?,datetime('now'),NULL FROM referee_assignments r
+    JOIN referee_companions c USING(draft,revision,reviewer) JOIN referee_teams t USING(reviewer)
+    JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision
+    WHERE r.draft=? AND r.revision=? AND r.reviewer=? AND d.status IN ('received','screening','review')
+    AND c.${column}=t.${column} AND t.${column}=? AND ${column==="claude"?"r":"c"}.commitment IS NULL`,
+    id,side.provider,reason,draft.id,draft.nonce,a.id,a.agentKey).run();
+  demand(await first(env,"SELECT 1 FROM referee_pair_pauses WHERE id=?",id),"unsealed_seat_required","id",null,409);
+  return {status:"paused",assistant:side.provider,resume:"https://atlas.xeroth.ai/review-desk/assistants"};
+}
+export const teamSchema=[teams,companions,agentSchema,pauses,
  `CREATE TRIGGER IF NOT EXISTS release_idle_companion AFTER DELETE ON referee_assignments BEGIN
    DELETE FROM referee_companions WHERE draft=OLD.draft AND revision=OLD.revision AND commitment IS NULL; END`,
  `CREATE TRIGGER IF NOT EXISTS preserve_sealed_companion BEFORE DELETE ON referee_assignments
@@ -45,14 +75,29 @@ const choices=(connections,provider)=>connections.filter(k=>{
 });
 export async function teamPage(req,env,a){
   insist(isReferee(a)&&!a.agentKey&&!req.headers.has("authorization")&&reviewMode(env)==="human","Sign in as an appointed referee",403);
-  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,agentSchema),sql(env,companions)]);
+  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,pauses),sql(env,agentSchema),sql(env,companions)]);
+  await sql(env,pauseIndex).run();
   const connections=await all(env,`SELECT id,label FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
     AND label LIKE 'Connector (% + reviews): %' ORDER BY issued_at DESC`,a.id);
   const url=new URL(req.url);
   if(req.method==="POST"){
     insist(req.headers.get("origin")===url.origin,"Unrecognised origin",403);
     const data=new URLSearchParams(await req.text());
-    if(data.has("disable")){
+    if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"));
+    else if(data.has("resume")){
+      await sql(env,`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE id=? AND reviewer=? AND resumed IS NULL
+        AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
+          AND d.status IN ('received','screening','review'))`,data.get("resume"),a.id).run();
+    }
+    else if(data.has("audit")){
+      if(data.get("audit")==="off")await sql(env,"DELETE FROM audit_permissions WHERE reviewer=?",a.id).run();
+      else{
+        const key=connections.find(c=>c.id===data.get("audit"));
+        insist(key && data.get("licence")==="yes","Choose a review connection and confirm public release",422);
+        await sql(env,"INSERT OR REPLACE INTO audit_permissions VALUES(?,?,?,?)",a.id,key.id,a.credit,new Date().toISOString()).run();
+      }
+    }
+    else if(data.has("disable")){
       await env.DB.batch([
         sql(env,"DELETE FROM referee_teams WHERE reviewer=?",a.id),
         sql(env,`DELETE FROM referee_companions WHERE reviewer=? AND commitment IS NULL AND EXISTS(
@@ -75,15 +120,21 @@ export async function teamPage(req,env,a){
   }
   insist(req.method==="GET","Use POST",405);
   const team=await first(env,"SELECT * FROM referee_teams WHERE reviewer=?",a.id);
+  const grant=await first(env,"SELECT connection FROM audit_permissions WHERE reviewer=? AND credit=?",a.id,a.credit);
+  const label=k=>esc(k.label.split("): ").slice(1).join("): "))+" · "+connectionReference(k.id);
+  const selected=connections.find(k=>k.id===grant?.connection);
   const pending=await all(env,`SELECT json_extract(d.proposal,'$.title') AS title,a.commitment IS NOT NULL AS claude,c.commitment IS NOT NULL AS codex
     FROM referee_companions c JOIN referee_assignments a USING(draft,revision,reviewer)
     JOIN drafts d ON d.id=c.draft AND d.nonce=c.revision WHERE c.reviewer=? AND d.status IN ('received','screening','review')
     ORDER BY c.rowid DESC LIMIT 30`,a.id);
+  const paused=await all(env,`SELECT b.id,b.provider,b.reason,json_extract(d.proposal,'$.title') AS title
+    FROM referee_pair_pauses b JOIN drafts d ON d.id=b.draft AND d.nonce=b.revision
+    WHERE b.reviewer=? AND b.resumed IS NULL AND d.status IN ('received','screening','review') ORDER BY b.rowid`,a.id);
   const ready=team&&providers.every(p=>choices(connections,p).some(c=>c.id===team[p.toLowerCase()]));
   const selects=providers.map(p=>{
     const list=choices(connections,p);
     return '<h2>'+esc(a.credit.replace(/^@/,"")+" "+p)+'</h2>'+(list.length?
-      '<label>Review connection<select name="'+p+'">'+list.map(k=>'<option value="'+esc(k.id)+'"'+(team?.[p.toLowerCase()]===k.id?' selected':'')+'>'+esc(k.label.split("): ").slice(1).join("): "))+" · "+connectionReference(k.id)+'</option>').join("")+'</select></label>':
+      '<label>Review connection<select name="'+p+'">'+list.map(k=>'<option value="'+esc(k.id)+'"'+(team?.[p.toLowerCase()]===k.id?' selected':'')+'>'+label(k)+'</option>').join("")+'</select></label>':
       '<p>'+link("/assistants?app="+(p==="Claude"?"claude-code":"codex"),"Connect "+p)+' and enable confidential reviews.</p>');
   });
   return page("Paired reviews",'<h1>Review with Claude and Codex</h1>'+
@@ -95,21 +146,41 @@ export async function teamPage(req,env,a){
     '<label><input required type=checkbox name=accept value=yes> I take responsibility for both reviews, including the evidence and any conflicts.</label><button>'+(team?"Update connections":"Enable paired reviews")+'</button>':"")+'</form>'+
     (team?'<form method=post><button name=disable value=yes>Pause paired reviews</button></form><p>Pausing preserves sealed reviews. Re-enable to finish outstanding pairs.</p>':"")+
     (pending.length?"<h2>Current pairs</h2><ul>"+pending.map(r=>"<li>"+esc(r.title)+" · Claude "+(r.claude?"sealed":"pending")+" · Codex "+(r.codex?"sealed":"pending")+"</li>").join("")+"</ul>":"")+
+    (paused.length?"<h2>Declined by an assistant</h2><p>Resolve the conflict or change the connection before reopening that side. Sealed reports stay sealed.</p>"+
+      paused.map(b=>'<form method=post><p>'+esc(b.title)+" · "+esc(b.provider)+" · "+esc(b.reason)+'</p><button name=resume value="'+esc(b.id)+'">Reopen '+esc(b.provider)+' review</button></form>').join(""):"")+
+    await phaseControl(env,a.id)+
+    '<h2>Public audits</h2><p>Separate from paired reviews. One connection can draw and publish scientific audits until you revoke access, even while pairing is paused.</p>'+
+    (selected?'<p>Enabled for '+label(selected)+'</p><form method=post><button name=audit value=off>Revoke audit permission</button></form>':
+    connections.length?'<form method=post><label>Audit connection<select name=audit>'+connections.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+
+    '</select></label><label><input type=checkbox name=licence value=yes required> I authorise this connection to publish audits under my name under CC BY 4.0. I take responsibility for the reports.</label><button>Allow public audits</button></form>':"")+
     link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
+}
+
+// Use the same eligibility at discovery, reservation and the final unpaired write.
+// A second human seat or a control must never be taken over by an assistant pair.
+export const pairCandidate=`a.commitment IS NULL AND a.seat=0
+  AND d.status IN ('received','screening','review')
+  AND NOT EXISTS(SELECT 1 FROM referee_assignments b WHERE b.draft=a.draft AND b.revision=a.revision AND b.seat=1)
+  AND NOT EXISTS(SELECT 1 FROM review_controls v WHERE v.owner=d.owner AND v.revision=d.nonce)
+  AND (SELECT count(*) FROM contributor_agent_keys k WHERE k.owner=t.reviewer AND k.id IN(t.claude,t.codex) AND k.revoked_at IS NULL)=2`;
+const candidateFrom=`FROM referee_assignments a JOIN referee_teams t ON t.reviewer=a.reviewer
+  JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision`;
+export const unreservedSeat=`NOT EXISTS(SELECT 1 ${candidateFrom}
+  WHERE a.draft=referee_assignments.draft AND a.revision=referee_assignments.revision
+  AND a.reviewer=referee_assignments.reviewer AND ${pairCandidate})`;
+
+export async function pendingPair(env,actor,draft){
+  if(reviewMode(env)!=="human")return null;
+  return first(env,`SELECT ? IN(t.claude,t.codex) AS selected ${candidateFrom}
+    WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND ${pairCandidate}`,actor.agentKey,draft.id,draft.nonce,actor.id);
 }
 
 export async function reservePair(env,actor,row,packet){
   if(reviewMode(env)!=="human")return;
-  // Only an unsealed lone draw can start a pair. Never appropriate a second person's seat.
   await sql(env,`INSERT OR IGNORE INTO referee_companions(draft,revision,reviewer,assigned_at,claude,codex,credit,packet,consent)
     SELECT a.draft,a.revision,a.reviewer,a.assigned_at,t.claude,t.codex,t.credit,?,t.consent
-    FROM referee_assignments a JOIN referee_teams t ON t.reviewer=a.reviewer
-    JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision
-    WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND a.commitment IS NULL AND a.seat=0
-      AND d.owner<>a.reviewer AND d.status IN ('received','screening','review') AND ? IN(t.claude,t.codex)
-      AND NOT EXISTS(SELECT 1 FROM referee_assignments b WHERE b.draft=a.draft AND b.revision=a.revision AND b.seat=1)
-      AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
-      AND (SELECT count(*) FROM contributor_agent_keys k WHERE k.owner=t.reviewer AND k.id IN(t.claude,t.codex) AND k.revoked_at IS NULL)=2`,
+    ${candidateFrom} WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND ? IN(t.claude,t.codex) AND ${pairCandidate}
+    AND (d.owner<>a.reviewer OR (${activeFounder("a.reviewer")}))`,
     await sha(packet),row.id,row.nonce,actor.id,actor.agentKey).run();
 }
 
@@ -119,6 +190,8 @@ export async function lane(env,actor,id,revision){
   if(!pair)return null;
   const provider=providers.find(p=>pair[p.toLowerCase()]===actor.agentKey && pair["current_"+p.toLowerCase()]===actor.agentKey);
   demand(provider&&reviewMode(env)==="human","use_selected_review_connection","review",null,403);
+  demand(!await first(env,`SELECT 1 FROM referee_pair_pauses WHERE draft=? AND revision=? AND reviewer=? AND provider=? AND resumed IS NULL`,
+    id,revision,actor.id,provider),"review_paused","id",null,409);
   return {provider,credit:pair.credit,packet:pair.packet,key:actor.agentKey};
 }
 

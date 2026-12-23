@@ -1,5 +1,5 @@
 import validators from "./.generated/validators.cjs";
-import { releaseAcceptances } from "./acceptance-manifest.mjs";
+import { releaseAcceptances,reviewEvidence } from "./acceptance-manifest.mjs";
 import {
   canonical,
   bytes,
@@ -87,7 +87,18 @@ async function publishOnce(
     insist(contribution.length>0 && contribution.every(hex) && new Set(contribution).size===contribution.length,
       "Each accepted contribution must have its own fingerprint",422);
   }
+  // Keep the complete evidence in the release even when there is no entitlement.
+  // The archived result and decision are both immutable members of this event.
+  const decision=changes.find(({r})=>r.kind==="review_decision" && r.content.referee_round?.assistant_pair)?.r;
+  let evidence;
+  if(decision){
+    const target=decision.content.target;
+    const result=changes.find(({r})=>r.id===target.id && r.revision===target.revision)?.r;
+    insist(!contribution && result,"A paired decision requires its exact result and no entitlement",409);
+    evidence=await reviewEvidence(result,decision);
+  }
   const event = {
+    ...(evidence ? {uncertified_review:evidence} : {}),
     schema_version: "1.0",
     parent: head?.id ?? null,
     software_commit: env.SOFTWARE_COMMIT,

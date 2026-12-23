@@ -1,3 +1,4 @@
+import {reviewSeats} from "./paired-review.mjs";
 import {listPaperReadings} from "./paper-readings.mjs";
 import pack from "../schemas/source-claim-pack-v1.json" with {type:"json"};
 import {canonical,first,insist,sha,sql,words} from "./record.mjs";
@@ -28,7 +29,7 @@ function claimIdentity(claim){
     key=>claim[key].normalize("NFC").trim().replace(/\s+/gu," "))]));
 }
 export async function acceptSourceClaim(env,draft,claim,senior){
-  const accepted=await first(env,`SELECT COUNT(*) AS n FROM referee_assignments
+  const accepted=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats}
     WHERE draft=? AND revision=? AND commitment IS NOT NULL
       AND json_extract(body,'$.claim_test.sha256')=?`,draft.id,draft.nonce,claim.sha256);
   insist(accepted.n===2 && (!senior || JSON.parse(senior.body).claim_test?.sha256===claim.sha256),"Two sealed reviews must address this claim and search for earlier or split claims",409);

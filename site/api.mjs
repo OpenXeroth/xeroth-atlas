@@ -215,6 +215,22 @@ export async function query(env, path, params) {
         };
     }
     if(r?.record && (!sub || sub==="revisions" && rev)){
+      // Display the actual review on the result as well as on the decision.
+      // A later citation, another revision or a different publication cannot supply it.
+      if(r.recorded_publication && ["investigation","review_decision","question"].includes(r.record.kind)){
+        const decision=r.record.kind==="review_decision" ? r.record :
+          JSON.parse((await first(env,`SELECT body FROM revisions WHERE seq=? AND kind='review_decision'
+            AND json_extract(body,'$.content.target.id')=? AND json_extract(body,'$.content.target.revision')=?
+            AND json_extract(body,'$.content.referee_round.verdict')='accept' LIMIT 1`,
+            r.recorded_publication,r.record.id,r.record.revision))?.body || "null");
+        const round=decision?.content.referee_round;
+        if(round?.assistant_pair?.length===2 && round.verdict==="accept"){
+          r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
+            ...(round.founding_review?{...round.founding_review,independent:false}:{}),
+            assistants:round.assistant_pair,adjudicated:Boolean(round.senior_commitment),
+            ...(round.senior_commitment && !round.founding_review?.owner_ruling || decision.content.reviewer?.role==="editor"?{}:{referee:decision.content.reviewer?.name})};
+        }
+      }
       if(r.recorded_publication && await first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'"))
         r.accepted_contribution=(await first(env,`SELECT c.contribution FROM contribution_certificates c JOIN publications p ON p.id=c.publication
           WHERE c.record=? AND c.revision=? AND p.archived=1 AND p.seq<=?`,r.record.id,r.record.revision,cp.archived))?.contribution || null;

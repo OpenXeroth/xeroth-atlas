@@ -1021,7 +1021,7 @@ test("a copied task reads one mission revision and includes the exact pack for e
   env.db.exec(readFileSync(new URL("../migrations/library.sql",import.meta.url),"utf8"));
   const kinds=["argument","calculation","counterexample"];
   env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].evidence',json(?)) WHERE id=?")
-    .run(JSON.stringify(kinds),missionId);
+    .run(JSON.stringify([...kinds,"lean_proof"]),missionId);
   const get=path=>worker.fetch(new Request(origin+path),env,ctx);
   const route="/missions/"+encodeURIComponent(missionId)+"/assistant?milestone=";
   const prepare=env.DB.prepare;
@@ -1034,6 +1034,9 @@ test("a copied task reads one mission revision and includes the exact pack for e
   assert.equal(r.status,200);
   const html=await r.text();
   assert.equal(reads,1);
+  assert.doesNotMatch(html,/lean_proof/);
+  const unsupported=new URLSearchParams({record:missionId,revision:missionRevision,milestone:"m1",evidence_kind:"lean_proof"});
+  assert.equal((await get("/api/v1/task-pack?"+unsupported)).status,404);
   for(const evidence_kind of kinds){
     const params=new URLSearchParams({record:missionId,revision:missionRevision,milestone:"m1",evidence_kind});
     const pack=await (await get("/api/v1/task-pack?"+params)).json();
@@ -1147,6 +1150,8 @@ test("asking to stay connected never enables submissions or reviews",async()=>{
   const check={method:"tools/call",params:{name:"atlas_connection",arguments:{}}};
   const identity=(await (await call(env,refreshed.access_token,check)).json()).result.structuredContent;
   assert.deepEqual(identity.permissions,{submission:false,review:false});
+  assert.deepEqual(identity.tools,tools);
+  assert.ok(!identity.tools.includes("submit_review"));
   assert.match(identity.connection_reference,/^AT-[A-F0-9]{8}$/);
   assert.ok(html.includes(identity.connection_reference));
   const agent_id=env.db.prepare("SELECT id FROM contributor_agent_keys WHERE revoked_at IS NULL").get().id;
@@ -1190,10 +1195,14 @@ test("MCP identity, discovery and saved collection calls agree",async()=>{
   const tools=(await (await call(env,token,{method:"tools/list"})).json()).result.tools;
   assert.doesNotMatch(JSON.stringify([init,tools]),/aether|factory/i);
   for (const name of ["atlas_connection","search_collections","read_collection"]) assert.ok(tools.some(t=>t.name===name));
+  env.SOFTWARE_COMMIT="b".repeat(40);
   const identity=(await tool("atlas_connection")).structuredContent;
   assert.match(identity.connection_reference,/^AT-[A-F0-9]{8}$/);
   assert.deepEqual(identity,{service:"Xeroth Atlas",endpoint:origin+"/mcp",public_name:"Alice Researcher",
-    connection_reference:identity.connection_reference,permissions:{submission:true,review:true}});
+    connection_reference:identity.connection_reference,permissions:{submission:true,review:true},
+    software_commit:env.SOFTWARE_COMMIT,tools:tools.map(t=>t.name)});
+  env.SOFTWARE_COMMIT="c".repeat(40);
+  assert.equal((await tool("atlas_connection")).structuredContent.software_commit,env.SOFTWARE_COMMIT);
   env.ARCHIVE={head:async()=>null};
   const current=await tool("search_collections");
   assert.equal(current.structuredContent.available,false);
@@ -1509,6 +1518,17 @@ test("a lone appointed referee can publish through two separately sealed assista
   const pair=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round.assistant_pair;
   assert.deepEqual(pair.map(r=>r.label),["Bea Referee Claude","Bea Referee Codex"]);
   assert.equal(pair[0].packet_sha256,pair[1].packet_sha256);
+  const result=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation' ORDER BY rowid DESC LIMIT 1").get().body);
+  const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
+  for(const path of ["records/"+result.id,"records/"+result.id+"/revisions/"+result.revision]){
+    const view=await query(env,path,new URLSearchParams());
+    assert.deepEqual(view.record,result);
+    assert.deepEqual(view.review_attribution.assistants,pair);
+    assert.equal(view.review_attribution.referee,"Bea Referee");
+    const html=showRecord(view);
+    for(const label of ["Bea Referee","claude-opus-4-6","GPT-5.4"])assert.ok(html.includes(label));
+    assert.doesNotMatch(html,/Reviewed by an editor/);
+  }
   assert.equal(db.prepare("SELECT COUNT(*) n FROM contribution_certificates").get().n,0);
 });
 
@@ -1926,4 +1946,412 @@ test("a revised proposal gives both clients the saved source without changing a 
     const sent=await client("submit_review",fields);
     assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
   }
+});
+
+test("an outside review connection never gets a pair's evidence or a chance to seal first",async()=>{
+  const {env,db,id,claude,codex,bea,pack,input}=await pairedSession();
+  const model={models:"claude-opus-5-6",effort:"4"};
+  const refuse=async(name,args={})=>{
+    const answer=await bea(name,{...model,...args});
+    assert.equal(answer.structuredContent?.code,"use_selected_review_connection");
+    assert.match(answer.structuredContent.message,/Claude.*Codex.*\/review-desk\/assistants/);
+    assert.doesNotMatch(JSON.stringify(answer),/REVIEW OF SUBMISSION|pack_sha256|review_digest/);
+  };
+  await refuse("next_review");
+  await refuse("next_review",{id});
+  const revision=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
+  await refuse("submit_review",{id,revision,verdict:"accept",reason:"Stale assignment"});
+  await refuse("decline_review",{id,revision,reason:"No longer assigned"});
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions").get().n,0);
+  const left=input(await pack(claude),"claude-opus-4-6");
+  await refuse("next_review");
+  await refuse("submit_review",left);
+  const missing=await claude("submit_review",{...left,review_digest:undefined});
+  assert.match(missing.structuredContent.message,/review_digest.*reconnect/i);
+  const bad=await bea("submit_review",{id,revision,verdict:"unknown",...model});
+  assert.equal(bad.structuredContent.code,"verdict_invalid");
+  const log=(await bea("review_activity")).structuredContent.results;
+  const html=await (await deskPageFor(env,"b","/review-desk/activity")).text();
+  for(const code of ["verdict_invalid","use_selected_review_connection"]){
+    assert.ok(log.some(e=>e.code===code && e.models===model.models && e.effort==="4" && e.software===env.SOFTWARE_COMMIT && e.at));
+    assert.ok(html.includes(code));
+  }
+  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
+  const right=input(await pack(codex),"GPT-5.4");
+  assert.ok((await codex("submit_review",right)).structuredContent.sealed);
+});
+
+test("a third connection can still review a separate two-person draw",async()=>{
+  const {db,bea}=await pairedSession();
+  db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('c','human','third','2000')");
+  const text=(await bea("next_review")).content[0].text;
+  assert.match(text,/REVIEW OF SUBMISSION/);
+  assert.ok((await bea("submit_review",verdict(pinOf(text)))).structuredContent.sealed);
+});
+
+
+test("changing a selected connection preserves the sealed side and retires an old pack",async()=>{
+  const {env,db,claude,codex,configure,grant,pack,input}=await pairedSession();
+  const previous=input(await pack(claude),"claude-opus-4-6");
+  const sealed=(await codex("submit_review",input(await pack(codex),"gpt-5.4"))).structuredContent;
+  const replacement=await assistantFor(env,"b",{review:true,client_name:"Claude Desktop"});
+  const key=db.prepare("SELECT id FROM contributor_agent_keys WHERE label LIKE '%Claude Desktop%'").get().id;
+  assert.equal((await configure({...grant,Claude:key})).status,303);
+  assert.equal((await claude("submit_review",previous)).structuredContent.code,"use_selected_review_connection");
+  const next=input(await pack(replacement),"claude-opus-4-6");
+  assert.equal(next.review_digest,previous.review_digest);
+  assert.ok((await replacement("submit_review",next)).structuredContent.sealed);
+  assert.equal(db.prepare("SELECT commitment FROM referee_companions").get().commitment,sealed.assessment);
+});
+
+async function foundingSession(){
+  const x=await pairedSession();
+  const {db,env,bea}=x;
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await bea("get_task",pin)).content[0].text)[1];
+  const submitted=await bea("submit",{...work(pin),pack_sha256:digest,title:"My own base case"});
+  assert.ok(!submitted.isError,JSON.stringify(submitted));
+  const id=submitted.structuredContent.submission_id;
+  const revision=db.prepare("SELECT nonce FROM drafts WHERE id=? AND owner='b'").get(id).nonce;
+  const open=async tool=>tool("next_review",{id,models:"unavailable",effort:"unavailable"});
+  const seal=async(tool,verdict="accept")=>{
+    const result=await open(tool);
+    assert.ok(!result.isError,JSON.stringify(result));
+    const args=x.input(result.content[0].text,tool===x.claude?"claude-opus-4-6":"gpt-5.4",{verdict,reason:"Checked the substitution, "+verdict});
+    const response=await tool("submit_review",args);
+    assert.ok(response.structuredContent?.sealed,JSON.stringify(response));
+    return args;
+  };
+  const phase=async value=>assert.equal((await x.configure({phase:value})).status,303);
+  const finish=async()=>{
+    await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+    return db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  };
+  return {...x,id,revision,open,seal,phase,finish};
+}
+
+test("founding pair can check its author's revision without a certificate and only while active",async()=>{
+  const {env,id,db,claude,codex,bea,phase,seal,open,finish}=await foundingSession();
+  assert.ok((await open(claude)).isError);
+  await phase("on");
+  assert.equal((await open(bea)).structuredContent.code,"use_selected_review_connection");
+  const left=await seal(claude);
+  assert.doesNotMatch(JSON.stringify(await open(codex)),/Checked the substitution/);
+  await phase("off");
+  assert.ok((await open(codex)).isError);
+  assert.ok((await codex("submit_review",{...left,models:"GPT-5.4"})).isError);
+  assert.equal(db.prepare("SELECT count(*) n FROM assessments WHERE draft=?").get(id).n,0);
+  await phase("on");
+  await seal(codex);
+  const done=await finish();
+  assert.equal(done.status,"accepted",done.feedback);
+  assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM founding_publications WHERE draft=?").get(id).n,1);
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:false});
+  assert.equal(decision.content.basis,"self");
+  const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
+  const r=await query(env,"records/"+decision.content.target.id,new URLSearchParams());
+  assert.equal(r.status.review,"self_reviewed");
+  assert.equal(r.review_attribution.independent,false);
+  assert.match(showRecord(r),/Not independently reviewed/);
+  db.exec("UPDATE publications SET archived=1");
+  await phase("off");
+  const m2={record:missionId,revision:missionRevision,milestone:"m2"};
+  const task=(await bea("get_task",m2)).content[0].text;
+  assert.doesNotMatch(task,/SUBMISSION LOCKED/);
+  const next=await bea("submit",{...work(m2),pack_sha256:/pack_sha256: ([a-f0-9]{64})/.exec(task)[1]});
+  assert.ok(!next.isError,JSON.stringify(next));
+});
+
+test("founding author's own split returns both reasons even when the referee opens the desk",async()=>{
+  const {env,db,claude,codex,id,phase,seal,finish}=await foundingSession();
+  await phase("on");
+  await seal(claude);
+  await seal(codex,"reject");
+  await deskPageFor(env,"b","/review-desk/submissions/"+id);
+  assert.equal(db.prepare("SELECT count(*) n FROM senior_reviews WHERE draft=?").get(id).n,0);
+  const done=await finish();
+  assert.equal(done.status,"revision requested",done.feedback);
+  assert.match(done.feedback,/Checked the substitution, accept/);
+  assert.match(done.feedback,/Checked the substitution, reject/);
+});
+
+test("after two returns a founding split is settled on the signed-in desk, never through a paired assistant",async()=>{
+  const {env,db,claude,codex,id,phase,seal,open,finish}=await foundingSession();
+  db.exec((await import("./revision-loop.mjs")).revisionTable);
+  db.prepare("INSERT INTO revision_requests(draft,revision,automatic) VALUES(?,'old1',1),(?,'old2',1)").run(id,id);
+  await phase("on");
+  const left=await seal(claude);
+  const url="/review-desk/submissions/"+id;
+  assert.equal((await deskPageFor(env,"b",url)).status,404);
+  await seal(codex,"reject");
+  const page=await deskPageFor(env,"b",url);
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.match(html,/Resolve the disputed review/);
+  assert.match(html,/Checked the substitution, reject/);
+  assert.doesNotMatch(JSON.stringify(await open(claude)),/Checked the substitution, reject/);
+  const form={draft:id,proposal_sha:left.revision,review_input_pack:left.pack_sha256,review_milestone:"m1",verdict:"accept",reason:"Both substitutions agree. The objection uses a different value."};
+  const assess=async()=>action(new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}}),env,"assess",form,ctx);
+  await phase("off");
+  await assert.rejects(assess(),{status:403});
+  await phase("on");
+  await assess();
+  const done=await finish();
+  assert.equal(done.status,"accepted",done.feedback);
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
+  assert.ok(decision.content.referee_round.senior_commitment);
+});
+
+test("founding self-audit and subsequent independent audit preserve the archived decision without entitlements",async()=>{
+  const {env,id,db,claude,codex,phase,seal,finish,configure,grant}=await foundingSession();
+  const {canonical}=await import("./record.mjs");
+  const {currentAudit,drawAudit,submitAudit}=await import("./random-audit.mjs");
+  const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
+  await phase("on");
+  await seal(claude);
+  await seal(codex);
+  assert.equal((await finish()).status,"accepted");
+  const owner={id:"b",referee:true},other={id:"c",referee:true};
+  const {subject,payload}=db.prepare("SELECT p.id AS subject,p.payload FROM drafts d JOIN publications p ON d.publication=p.id WHERE d.id=?").get(id);
+  const {flush}=await import("./publication.mjs");
+  const objects=new Map([["channels/stable.json",canonical({release:"p1",sequence:1})]]);
+  env.ARCHIVE={
+    put:async(k,v)=>{objects.set(k,v);return {};},
+    get:async k=>objects.has(k)?new Response(objects.get(k)):null,
+    head:async k=>objects.has(k),
+  };
+  assert.equal((await drawAudit(env,owner,{})).assignment,null);
+  await flush(env);
+  const path="releases/"+subject+"/manifest.json",original=objects.get(path);
+  await assert.rejects(drawAudit(env,owner,{subject}),{status:422});
+  assert.equal((await drawAudit(env,other,{})).assignment,null);
+  const {assignment:r}=await drawAudit(env,owner,{});
+  assert.equal(r.self_audit,true);
+  assert.deepEqual((await drawAudit(env,owner,{})).assignment,r);
+  objects.set(path,canonical({release_id:subject}));
+  await assert.rejects(currentAudit(env,owner),{status:503});
+  objects.set(path,original);
+  const report=x=>({assignment:x.id,subject,revision:x.target.revision,manifest_sha256:x.manifest_sha256,licence:"yes",
+    audit_evidence:"Substitution in the supplied expression",audit_method:"Recomputed the base case",audit_finding:"The values agree",
+    outcome:"supported",audit_limits:"Only this case",disclosure:"Checked by hand"});
+  await phase("off");
+  await assert.rejects(submitAudit(env,owner,report(r)),{status:409});
+  await phase("on");
+  await assert.rejects(submitAudit(env,owner,{...report(r),licence:""}),{status:422});
+  const permission={audit:grant.Claude,licence:"yes"};
+  const model={models:"claude-opus-4-6",effort:"high"};
+  await assert.rejects(configure({...permission,licence:"no"}),{status:422});
+  assert.equal((await configure(permission)).status,303);
+  const draw=await claude("next_audit",model);
+  assert.deepEqual(draw.structuredContent?.assignment,r,JSON.stringify(draw));
+  assert.equal((await codex("atlas_connection")).structuredContent.tools.includes("submit_audit"),false);
+  const args={...report(r),...model,independent:false};
+  delete args.disclosure;
+  delete args.licence;
+  await configure({audit:"off"});
+  assert.equal((await claude("atlas_connection")).structuredContent.tools.includes("submit_audit"),false);
+  await configure(permission);
+  assert.ok((await claude("submit_audit",{...args,independent:true})).isError);
+  const submitted=await claude("submit_audit",args);
+  const mine=submitted.structuredContent;
+  assert.ok(mine?.record,JSON.stringify(submitted));
+  assert.deepEqual((await claude("submit_audit",args)).structuredContent,mine);
+  assert.ok((await claude("submit_audit",{...args,audit_finding:"Different report"})).isError);
+  assert.equal((await drawAudit(env,owner,{})).assignment,null);
+  await flush(env);
+  const record=await query(env,"records/"+mine.record,new URLSearchParams());
+  assert.match(record.record.content.random_audit.disclosure,/claude-opus-4-6, effort high/);
+  assert.match(showRecord(record),/Self-audit/);
+  assert.doesNotMatch(showRecord(record),/Independent scientific audit/);
+  await phase("off");
+  db.exec("INSERT INTO reviewer_fields VALUES('c','Mathematics','human','fixture','2002'); INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('c','human','third','2000')");
+  const {assignment:s}=await drawAudit(env,other,{});
+  assert.equal(s.self_audit,false);
+  assert.deepEqual(s.target,r.target);
+  await assert.rejects(submitAudit(env,other,report(s)),{status:422});
+  const second=await submitAudit(env,other,{...report(s),independent:"yes",outcome:"challenge_warranted"});
+  assert.notEqual(second.record,mine.record);
+  await flush(env);
+  const result=await query(env,"records/"+r.target.id+"/revisions/"+r.target.revision,new URLSearchParams());
+  for(const item of [mine,second])assert.ok(result.related_contributions.some(c=>c.id===item.record && c.revision===item.revision));
+  assert.match(showRecord(result),/Not independently reviewed/);
+  assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+  assert.equal(db.prepare("SELECT payload FROM publications WHERE id=?").get(subject).payload,payload);
+});
+
+test("founding switch uses the recorded production waiver once and releases idle seats",async()=>{
+  const {env,db,id,claude,open}=await foundingSession();
+  const {drawRounds}=await import("./referee-round.mjs");
+  const {phaseControl,preparePhase}=await import("./founding-review.mjs");
+  const {pin}=await import("./founding-decision.mjs");
+  const production={...env,NATIVE_STATE:"active",NATIVE_ORIGIN:"https://atlas.xeroth.ai",PREVIEW_KEY:undefined};
+  await preparePhase(production);
+  assert.match(await phaseControl(production,"b"),/phase is off/);
+  await assert.rejects(phaseControl(production,"c","on"),{status:403});
+  db.prepare("UPDATE referee_applications SET reason=? WHERE applicant='b'").run("Fixture. Decision "+pin);
+  await preparePhase(production);
+  assert.match(await phaseControl(production,"b"),/phase is on/);
+  assert.ok(!(await open(claude)).isError);
+  const count=()=>db.prepare("SELECT count(*) AS n FROM referee_assignments WHERE draft=?").get(id).n;
+  assert.equal(count(),1);
+  await phaseControl(production,"b","off");
+  await drawRounds(production,id);
+  assert.equal(count(),0);
+  assert.match(await phaseControl(production,"b"),/phase is off/);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=?").get(id).n,0);
+});
+
+test("founding pair confirms an obstacle without unlocking the dependent step",async()=>{
+  const {env,db,id,phase,bea,claude,codex,open,input,finish}=await foundingSession();
+  const revised=await bea("revise",{...work({record:missionId,revision:missionRevision,milestone:"m1"}),submission_id:id,
+    gap_reason:"missing_premise",gap_passage:"Apply the lemma for every n.",gap_missing:"The lemma assumes n is positive.",gap_searches:"Section 2 and the cited lemma."});
+  assert.ok(!revised.isError,JSON.stringify(revised));
+  await phase("on");
+  for(const [t,model] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+    const pack=(await open(t)).content[0].text;
+    assert.match(pack,/GAP REPORT/);
+    const args=input(pack,model);
+    assert.ok((await t("submit_review",args)).isError);
+    const sent=await t("submit_review",{...args,gap_test:"Section 2 requires positivity. The cited argument lacks this."});
+    assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
+  }
+  const state=await finish();
+  assert.equal(state.status,"accepted",JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all()));
+  const mission=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  assert.equal(mission.milestones[0].gaps.length,1);
+  assert.equal(mission.milestones[1].state,"waiting for m1");
+  const {missionPage}=await import("./missions.mjs");
+  Object.assign(mission.opportunity,{prerequisites:[],resources:"Fixture",prior_work_search:{sources:[],queries:[]}});
+  assert.match(await missionPage({...mission,relations:[]},null).text(),/author.s own assistants.*Not independently reviewed/i);
+});
+
+test("founding pair seals two substantive error checks on the original quoted statement",async()=>{
+  const {env,db,configure,claude,codex}=await pairedSession();
+  const {errorReportPack}=await import("./error-report.mjs");
+  const req=new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}});
+  const {milestone,evidence_kind,...base}=work({record:missionId,revision:missionRevision,milestone:"m1"});
+  const form={...base,task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"body",error_research_field:"Mathematics",
+    error_quote:"sample claim",error_kind:"reasoned_argument",error_statement:"The base case implies the general case.",
+    error_argument:"The induction step is absent."};
+  const {data:preview}=await action(req,env,"preview",form,ctx);
+  const {data:{id}}=await action(req,env,"submit",{...form,preview:preview.preview,attest:"yes"},ctx);
+  await configure({phase:"on"});
+  const open=t=>t("next_review",{id,models:"unavailable",effort:"unavailable"});
+  const fields={error_outcome:"confirmed",error_check:"The induction has no step.",error_alternative:"The claim may be a conjecture.",error_prior:"No previous report."};
+  for(const [t,models] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+    const packet=(await open(t)).content[0].text;
+    assert.match(packet,/error_check/);
+    const args={...formPin(packet),review_digest:/review_digest (\w+)/.exec(packet)[1],fields,models,effort:"high",verdict:"accept",reason:"The induction step is missing."};
+    assert.ok((await t("submit_review",{...args,fields_sha256:"0".repeat(64)})).isError);
+    const sealed=await t("submit_review",args);
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+  const state=db.prepare("SELECT status FROM drafts WHERE id=?").get(id);
+  assert.equal(state.status,"accepted",JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all()));
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body);
+  assert.equal(decision.content.referee_round.error_reviews.length,2);
+  assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+});
+
+test("founding pair reviews a fixed Lean proposal only with its prepublication check",async()=>{
+  const {env,db,configure,claude,codex}=await pairedSession();
+  const req=new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}});
+  const form={...proposalForm,milestone1_evidence:"lean_proof",milestone1_theorem:"sample",
+    milestone1_challenge:"theorem sample (n : Nat) : n + 0 = n := by sorry"};
+  const {data:preview}=await action(req,env,"mission-preview",form,ctx);
+  const {data:{id}}=await action(req,env,"mission-submit",{...form,preview:preview.preview,attest:"yes"},ctx);
+  await configure({phase:"on"});
+  const {nonce,proposal}=db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
+  const early=await claude("next_review",{id,models:"claude-opus-4-6",effort:"high"});
+  assert.equal(early.structuredContent.code,"review_checks_pending");
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=?").get(id).n,0);
+  const fixed=JSON.parse(proposal).milestones[0].formal_challenge;
+  const {receiveOpening}=await import("./proof-opening.mjs");
+  const result={milestone:"m1",theorem:fixed.theorem,challenge_sha256:fixed.sha256,toolchain_image:fixed.toolchain_image,
+    status:"closure_unestablished",build:"00000000-0000-4000-8000-000000000000",result_sha256:"1".repeat(64),challenge_export_sha256:"3".repeat(64),candidate_sha256:"2".repeat(64)};
+  await assert.rejects(receiveOpening(env,{draft:id,revision:nonce,results:[{...result,theorem:"another"}]}));
+  await receiveOpening(env,{draft:id,revision:nonce,results:[result]});
+  for(const [t,models] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+    const packet=(await t("next_review",{id,models,effort:"high"})).content[0].text;
+    assert.match(packet,/theorem sample/);
+    assert.match(packet,/THEOREM CHECKS/);
+    const args={...formPin(packet),pack_sha256:pinOf(packet).digest,review_digest:/review_digest (\w+)/.exec(packet)[1],models,effort:"high",verdict:"accept",reason:"I checked the fixed declaration against the first step.",
+      fields:{review_milestone:"m1",review_prior_source:proposalForm.prior_sources,review_prior_query:proposalForm.prior_queries}};
+    assert.ok((await t("submit_review",{...args,pack_sha256:"0".repeat(64)})).isError);
+    const sent=await t("submit_review",args);
+    assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
+  }
+  db.exec("INSERT INTO desk_accounts VALUES('e','Edna Editor','editor','ke',0)");
+  await decide(new Request(origin,{headers:{cookie:await signedIn(env,0,"e")}}),env,id);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+});
+
+test("founding decline pauses one side only, preserves a seal and allows a signed-in reopen",async()=>{
+  const {db,id,phase,claude,codex,open,seal,configure,revision,input,finish}=await foundingSession();
+  await phase("on");
+  const packet=(await open(claude)).content[0].text;
+  const drop={id,revision,reason:"Outside this assistant’s competence",models:"claude-opus-4-6",effort:"high"};
+  const declined=await claude("decline_review",drop);
+  assert.equal(declined.structuredContent?.status,"paused",JSON.stringify(declined));
+  assert.equal((await open(claude)).structuredContent.code,"review_paused");
+  assert.ok((await claude("submit_review",input(packet,drop.models))).isError);
+  await seal(codex);
+  assert.ok((await codex("decline_review",{...drop,models:"GPT-5.4"})).isError);
+  const page=await (await configure()).text();
+  assert.match(page,/Outside this assistant/);
+  const resume=/name=resume value="([^"]+)"/.exec(page)[1];
+  await configure({resume});
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n,1);
+  await seal(claude);
+  assert.equal((await finish()).status,"accepted");
+});
+
+test("founding decline never excludes a revised submission",async()=>{
+  const {phase,id,revision,claude,bea,open,codex,seal,finish}=await foundingSession();
+  await phase("on");
+  await open(codex);
+  const declined=await codex("decline_review",{id,revision,reason:"Unclear evidence",models:"GPT-5.4",effort:"high"});
+  assert.ok(!declined.isError);
+  const changed=await bea("revise",{...work({record:missionId,revision:missionRevision,milestone:"m1"}),submission_id:id,method:"Expand and compare."});
+  assert.ok(!changed.isError,JSON.stringify(changed));
+  await seal(claude);
+  await seal(codex);
+  assert.equal((await finish()).status,"accepted");
+});
+
+test("founding assistants see the same verified calculation and cannot accept a changed rerun",async()=>{
+  const {env,db,configure,bea,claude,codex,input}=await pairedSession();
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await bea("get_task",pin)).content[0].text)[1];
+  const sent=await bea("submit",{...work(pin),pack_sha256,attachment1_purpose:"calculation",attachment1_text:"print(6*7)",
+    attachment2_purpose:"output",attachment2_text:"42\n"});
+  const id=sent.structuredContent.submission_id;
+  const row=db.prepare("SELECT proposal,nonce FROM drafts WHERE id=?").get(id);
+  const [program,output]=JSON.parse(row.proposal).artifacts;
+  const {receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
+  const results=[{input_sha256:program.sha256,ran:true,exit:0,stdout_sha256:output.sha256,stdout_bytes:output.bytes,stdout:"42\n"}];
+  await receiveCalculation(env,{draft:id,revision:row.nonce,image:calculationImage,build:crypto.randomUUID(),result_sha256:"e".repeat(64),results});
+  await configure({phase:"on"});
+  for(const [t,model] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+    const packet=(await t("next_review",{id,models:model,effort:"high"})).content[0].text;
+    assert.match(packet,/stdout_tail":"42/);
+    const args=input(packet,model);
+    if(t===codex){
+      const {excerpts}=db.prepare("SELECT excerpts FROM milestone_calculation_receipts WHERE draft=?").get(id);
+      const update=db.prepare("UPDATE milestone_calculation_receipts SET excerpts=? WHERE draft=?");
+      update.run(excerpts.replace('"42','"43'),id);
+      assert.equal((await t("submit_review",args)).structuredContent.code,"review_evidence_changed");
+      update.run(excerpts,id);
+    }
+    const receipt=await t("submit_review",args);
+    assert.ok(receipt.structuredContent?.sealed,JSON.stringify(receipt));
+  }
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+  const {payload}=db.prepare("SELECT p.payload FROM publications p JOIN drafts d ON d.publication=p.id WHERE d.id=?").get(id);
+  assert.equal(JSON.parse(payload).uncertified_review.calculation_replay.checks[0].stdout_sha256,output.sha256);
 });
