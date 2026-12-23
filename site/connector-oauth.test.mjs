@@ -2491,3 +2491,54 @@ test("during the founding phase the owner's review assistant takes each field fr
   assert.match(html,/Passed with 9\/10/);
   assert.match(html,/Your assistant answered and submitted this assessment/);
 });
+
+test("submission constraints appear before the work and before a review is sealed",async()=>{
+  const {env,token}=await researcherSession();
+  const tools=(await (await call(env,token,{method:"tools/list"})).json()).result.tools;
+  const tool=tools.find(t=>t.name==="submit_review");
+  assert.match(tool.description,/reason 3000/);
+  assert.equal(tool.inputSchema.properties.reason.maxLength,3000);
+  assert.equal(tools.find(t=>t.name==="next_review")._meta["anthropic/maxResultSizeChars"],200000);
+  const {bea}=await refereeSession();
+  const pack=(await bea("next_review")).content[0].text;
+  assert.match(pack,/reason 3000/);
+  assert.match(pack,/before|correct that field/);
+});
+
+test("a researcher can check one public claim without completing a milestone",async()=>{
+  const {db,env,claude,codex,author}=await pairedSession();
+  const pin={id:missionId,revision:missionRevision};
+  const items=await author("get_claim_checks",pin);
+  assert.ok(!items.isError,JSON.stringify(items));
+  const claim=items.structuredContent.claims[0];
+  assert.equal(claim.statement,"The claim holds for n=1.");
+  assert.deepEqual(claim.checks,[]);
+  const cookie=await signedIn(env,0,"a");
+  const req=new Request(origin+claim.submit_url,{headers:{cookie}});
+  const page=await worker.fetch(req.clone(),env,ctx);
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/Check claim 1[\s\S]*The claim holds for n=1/);
+  const form={...work({record:missionId,revision:missionRevision}),task_type:"claim_check",claim_number:"1",claim_outcome:"supports",title:"Verified base case",mode:"investigation"};
+  delete form.milestone;
+  await assert.rejects(action(req,env,"preview",{...form,claim_number:"2"},ctx),{status:422});
+  await assert.rejects(action(req,env,"preview",{...form,milestone:"m1"},ctx),{status:422});
+  const {data}=await action(req,env,"preview",form,ctx);
+  assert.equal(data.public_fields.claim_check.statement,claim.statement);
+  const {data:{id}}=await action(req,env,"submit",{...form,attest:"yes",preview:data.preview},ctx);
+  for(const [side,models] of [[claude,"claude-opus-4-6"],[codex,"gpt-5.4"]]){
+    const pack=(await side("next_review",{id,models,effort:"high",paired_only:true})).content[0].text;
+    assert.match(pack,/CLAIM CHECK/);
+    const result=await side("submit_review",{...formPin(pack),fields:{},review_digest:/review_digest ([0-9a-f]{64})/.exec(pack)[1],models,effort:"high",verdict:"accept",reason:"The stated equation gives equality at n=1 in section two."});
+    assert.ok(result.structuredContent?.sealed,JSON.stringify(result));
+  }
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+  const row=db.prepare("SELECT status,feedback,publication FROM drafts WHERE id=?").get(id);
+  assert.equal(row.status,"accepted",row.feedback);
+  const record=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.equal(record.content.milestone,undefined);
+  assert.equal(record.content.authors[0].name,data.public_fields.credit);
+  assert.equal(record.content.claim_check.statement,claim.statement);
+  db.prepare("UPDATE publications SET archived=1 WHERE id=?").run(row.publication);
+  const read=await author("get_claim_checks",pin);
+  assert.equal(read.structuredContent.claims[0].checks[0].outcome,"supports");
+});

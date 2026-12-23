@@ -1,3 +1,4 @@
+import {checkList} from "./claim-check.mjs";
 import { legacyChallenge } from "./proof-admission.mjs";
 import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
@@ -18,7 +19,7 @@ import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
 // investigation that names the milestone it addresses.
 import { all, edge, external, first, insist, demand, make, now, pin, sha, sql, words } from "./record.mjs";
 import { questionReview } from "./question-review.mjs";
-import { aetherRecord, replacementClaim } from "./aether.mjs";
+import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
 
 export const evidenceKinds = {
@@ -309,7 +310,6 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     milestones,
     assistance: words(d.assistance, "assistance", 1500),
   };
-  await sourceNotices(env,proposal,true);
   return proposal;
 }
 
@@ -327,6 +327,8 @@ export async function acceptedMission(
   resolveTarget,
   round = null,
 ) {
+
+  // A supporting source can be withdrawn while the proposal is under review.
   await sourceNotices(env,f,true);
   const reviewed = JSON.parse(assessment.body);
   const sources = f.new_source
@@ -525,32 +527,64 @@ export async function sourceNotices(env,mission,requireAvailable=false){
   // Proposals and published questions store the same instructions at different depths.
   // Only inspect scientific fields, never private credit or review metadata.
   const text=JSON.stringify([mission.title,mission.body,mission.opportunity,
-    mission.milestones ?? mission.mission?.milestones,mission.source,mission.locator,mission.sources]);
+    mission.milestones ?? mission.mission?.milestones,mission.source,mission.locator,mission.sources,
+    mission.method,mission.limits,mission.milestone?.pack?.body.sources,mission.claim_check?.statement]);
   const pattern=/https:\/\/atlas\.xeroth\.ai\/records\/(urn(?::|%3A)xeroth-atlas(?::|%3A)source(?::|%3A)[a-f0-9-]{36})\/revisions\/([a-f0-9]{64})\b/gi;
   const pins=new Map();
   for(const [href,id,revision] of text.matchAll(pattern))
     pins.set(href,[decodeURIComponent(id),revision]);
-  if(!pins.size)return [];
+  // Structured references need the same checks as inline record links.
+  // Objects of criticism can be withdrawn. Only current supporting evidence
+  // is required to be active when a new contribution is submitted.
+  const support=new Set();
+  const add=(p,active=false)=>{
+    if(!p?.id?.startsWith("urn:xeroth-atlas:source:") || !p.revision)return;
+    const href="https://atlas.xeroth.ai/records/"+p.id+"/revisions/"+p.revision;
+    pins.set(href,[p.id,p.revision]);
+    if(active)support.add(href);
+  };
+  if(!mission.new_source)add(mission.target);
+  for(const p of [...(mission.related||[]),...(mission.builds_on||[]),
+      ...(mission.milestones||[]).flatMap(m=>m.links||[])])add(p,true);
+  for(const p of mission.relations||[])add(p);
+  const notices=[];
+  const papers=new Set([...text.matchAll(/(?:arxiv:|arxiv\.org\/(?:abs|pdf|src)\/)(\d{4}\.\d{4,5}(?:v\d+)?)\b/gi)].map(m=>m[1]));
+  if(papers.size){
+    const groups=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head ? await paperGroups(env) : [];
+    const versions=new Set(groups.map(g=>g.paper_version));
+    for(const paper of papers){
+      if(!/v[1-9]\d*$/.test(paper))notices.push("Unversioned arXiv citation "+paper+". Check the version and passage used.");
+      else if(!versions.has(paper))notices.push("arXiv "+paper+" is outside the indexed versions. Check the original paper directly.");
+    }
+  }
+  if(!pins.size)return notices;
   const rows=await all(env,`SELECT item.key AS href,json_extract(r.status,'$.review') AS review
     FROM json_each(?) item JOIN revisions r ON r.id=json_extract(item.value,'$[0]')
       AND r.revision=json_extract(item.value,'$[1]')`,JSON.stringify(Object.fromEntries(pins)));
   const stored=new Map(rows.map(row=>[row.href,row.review]));
-  const notices=[];
   for(const [href,[id,revision]] of pins){
-    const imported=stored.has(href)?null:await aetherRecord(env,id,revision);
-    if(!stored.has(href) && !imported){
+    const available=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head;
+    const imported=available && (!stored.has(href) || support.has(href)) ? await aetherRecord(env,id) : null;
+    if(imported && imported.record.revision!==revision){
+      const note="Newer catalogue revision for "+href;
+      insist(!requireAvailable || !support.has(href),note,409);
+      notices.push(note);
+    }
+    if(!stored.has(href) && imported?.record.revision!==revision){
       insist(!requireAvailable,"Source revision unavailable: "+href,422);
       notices.push("Source revision unavailable: "+href);
       continue;
     }
-    const review=stored.get(href) ?? imported?.status.review;
+    const review=imported?.record.revision===revision && ["superseded","challenged"].includes(imported.status.review)
+      ? imported.status.review : stored.get(href) ?? imported?.status.review;
     if(review==="superseded" || review==="challenged"){
       // A locally stored status may omit the catalogue's reason for this exact revision.
-      const source=imported ?? await aetherRecord(env,id,revision);
+      const source=imported?.record.revision===revision ? imported : available && await aetherRecord(env,id,revision);
       const reason=source?.status.review===review ? source.support : null;
-      const next=review==="superseded" && await replacementClaim(env,id,source?.corpus_snapshot);
+      const next=available && review==="superseded" && await replacementClaim(env,id,source?.corpus_snapshot);
       notices.push((review==="superseded"?"Superseded":"Challenged")+" source: "+href+
         (reason?" — "+reason:"")+(next?" · [Current claim](https://atlas.xeroth.ai"+next+")":""));
+      insist(!requireAvailable || !support.has(href),notices.at(-1)+". Use current evidence or describe the historical dispute in the text.",422);
     }
   }
   return notices;
@@ -661,6 +695,7 @@ export async function missionView(env, view) {
     },
     origin: q.content.mission?.origin || "record",
     opportunity,
+    claim_checks: await checkList(env,q),
     source_notices: await sourceNotices(env,q.content),
     programs: programs.map(({text,...file})=>file),
     sources: (await publicSources(env, q)).map(s => ({
@@ -914,11 +949,13 @@ function reportList(title, items) {
 
 export function missionPage(m, a) {
   const o = m.opportunity;
-  const ul = (xs) =>
-    "<ul>" + xs.map((x) => {
+  const ul = (xs,checks) =>
+    "<ul>" + xs.map((x,i) => {
       // A known result can carry an embedded program as "name.py <sha256> <source with ↵ for newlines>"; it is shown as code.
       const code = /^([\w.-]+\.(?:py|lean|m|jl|r|sage)) ([0-9a-f]{64}) ([\s\S]*)$/i.exec(x);
-      return "<li>" + (code ? "<details><summary>Program " + esc(code[1]) + " (SHA-256 " + code[2].slice(0, 12) + "…)</summary><pre>" + esc(code[3].replaceAll("↵", "\n")) + "</pre></details>" : richText(x)) + "</li>";
+      const item=checks?.find(row=>row.number===i+1);
+      return "<li>" + (code ? "<details><summary>Program " + esc(code[1]) + " (SHA-256 " + code[2].slice(0, 12) + "…)</summary><pre>" + esc(code[3].replaceAll("↵", "\n")) + "</pre></details>" : richText(x)) +
+        (item?"<p>"+link(item.submit_url,"Check claim "+item.number)+item.checks.map(c=>" · "+link("/records/"+url(c.id)+"/revisions/"+c.revision,c.outcome+" — "+c.title)).join("")+"</p>":"")+"</li>";
     }).join("") + "</ul>";
   const firstOpen = ["available","being_investigated"].includes(m.disposition) && m.milestones.find(step => step.state==="open");
   const inCrew = a && m.crew.some((c) => c.credit === a.credit);
@@ -964,7 +1001,7 @@ export function missionPage(m, a) {
       richText(withoutLadder(o.importance)) +
       "</p><h2>What is already known</h2>" +
       (m.source_notices||[]).map(note=>"<p>"+richText(note)+"</p>").join("") +
-      ul(o.known_results) +
+      ul(o.known_results,m.claim_checks) +
       "<h2>Milestones</h2><ol>" +
       m.milestones
         .map(
