@@ -263,3 +263,16 @@ The restricted preview retains invitation enrolment. An invited researcher can i
 Cloud Scheduler invokes the private Cloud Run service `atlas-submission-check` in europe-west1. Its production route is POST /production. The service scales to zero, uses its own Google identity and calls Gemini 4 Hydrogen on Vertex with deferred processing. Set the scientific Worker's `SUBMISSION_CHECK_GOOGLE_SUB` to that service account’s numeric ID. Scheduler needs Cloud Run Invoker on this service. The service identity needs Vertex access. No researcher provides credentials.
 
 Each pending milestone draft is eligible on receipt, including older pending submissions. The service reads the pinned mission, contribution and digest-verified attachments, and saves the Vertex interaction ID for later polling. The private receipt displays the assessment for the current draft revision. If Vertex ends an interaction without an assessment, the service logs Vertex's status and error and starts a fresh interaction, up to three in all, before saving `failed` with Vertex's own reason. Withdrawing a draft stops further polling. A check can report corrections, inconclusive evidence, or an operational failure. Scientific acceptance still requires two matching sealed referee verdicts, or a senior referee's decision when they split.
+
+### Returning a settled review
+
+The second seal or senior decision queues work in the same transaction. The Worker
+processes it immediately and on the existing schedule. Installation also checks
+unsettled rounds, excluding controls, withdrawals and completed decisions. The
+editor or owner can POST the draft ID as `draft` and the current fingerprint as
+`proposal_sha` to `/actions/process-sealed` to drain a due decision for that
+version. This takes no verdict or reason and starts no model. Automatic returns
+are counted per draft in the private snapshot table `revision_requests`. They
+stop after two. Inspect the review desk for editor decisions and stalled returns.
+No email, paid model invocation, delegation, public release or transfer of
+authorship is implied by a request for revision.

@@ -107,6 +107,43 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     report["proposal_sha"] = item["nonce"]
     act("assess", report, key=outsider, expected=403)
     act("assess", {**report, "review_input_pack": "0" * 64}, key=assigned[0], expected=409)
+    # Return a real proposal via the same two seals as production. No editor decision.
+    first = {**report, "verdict": "reject", "reason": "Bound the zero denominator."}
+    act("assess", first, key=assigned[0])
+    def mine():
+        return next(x for x in request("/api/v1/desk/mine", key=proposer)["results"] if x["id"] == draft["id"])
+    check = {"draft": draft["id"], "proposal_sha": item["nonce"]}
+    act("process-sealed", check, key=outsider, expected=404)
+    assert act("process-sealed", check, key=proposer)["status"] == "review"
+    assert not mine()["feedback"]
+    act("assess", {**first, "reason": "Check the positive gains."}, key=assigned[1])
+    for _ in range(60):
+        returned = mine()
+        if returned["status"] == "revision requested":
+            break
+        time.sleep(0.1)
+    assert returned["status"] == "revision requested", returned["feedback"]
+    assert "zero denominator" in returned["feedback"] and "positive gains" in returned["feedback"]
+    url = "/contribute?revise=" + draft["id"]
+    request(url, key=outsider, expected=404, raw=True)
+    form = request(url, key=proposer, raw=True)
+    assert b"mission-preview" in form and b"zero denominator" in form
+    assert proposal["milestone2_task"].encode() in form
+    changed = {**proposal, "revise": draft["id"], "previous": item["nonce"],
+               "revision_response": "Explicitly exclude vanishing denominators.",
+               "limits": "Only positive gains and a strictly positive denominator."}
+    act("mission-preview", changed, key=outsider, expected=404)
+    preview = act("mission-preview", changed, key=proposer)
+    lodgement = {**changed, "preview": preview["preview"], "attest": "yes"}
+    revised = act("mission-submit", lodgement, key=proposer)
+    assert revised == act("mission-submit", lodgement, key=proposer)
+    assert revised["id"] == draft["id"] and revised["status"] == "received"
+    assert mine()["nonce"] != item["nonce"] and not mine()["feedback"]
+    act("process-sealed", check, key=proposer, expected=409)
+    act("mission-preview", {**changed, "limits": "Stale edit."}, key=proposer, expected=409)
+    assigned = assigned_pair(request, referees, draft["id"])
+    report["proposal_sha"] = preview["preview"]
+    item = mine()
     with ThreadPoolExecutor(max_workers=4) as pool:
         receipts = list(pool.map(lambda _: act("assess", report, key=assigned[0]), range(4)))
     assert len({r["assessment"] for r in receipts}) == 1
