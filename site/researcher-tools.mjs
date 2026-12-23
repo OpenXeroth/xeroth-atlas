@@ -4,7 +4,7 @@ import {activeFounder,extraKinds} from "./founding-review.mjs";
 import {missionInputs} from "./mission-revision.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {milestoneReservations} from "./revision-loop.mjs";
-import {legacyReports,reportNotice,savedOutputs} from "./saved-output.mjs";
+import {legacyReports,outputNotice,reportNotice,savedOutputs} from "./saved-output.mjs";
 import { gapReasons } from "./gap-return.mjs";
 import {assistantActivity,logged} from "./desk-activity.mjs";
 import {assessmentForm,formFields} from "./review-desk.mjs";
@@ -408,7 +408,12 @@ async function reviewPack(env,row,p,notices=[]){
         if(name==="milestone_calculation_receipts"){
           const run=await atlasRerun(env,row.id,row.nonce);
           const reports=await legacyReports(env,row,p,run.receipt,run.detail);
-          if(reports)kept.push(["Legacy file roles",reportNotice(reports)+" To confirm when accepting, send output_confirmation "+reports.digest+" in submit_review."]);
+          if(reports){
+            kept.push(["Legacy file roles",reportNotice(reports)+" To confirm when accepting, send output_confirmation "+reports.digest+" in submit_review."]);
+            // Keep the comparison outside existing pairs’ evidence digests.
+            const note=await outputNotice(reports,run.receipt,run.output);
+            if(note)notices.push(note);
+          }
           const saved=savedOutputs(run.receipt);
           if(saved.length)kept.push(["Saved files verified against another program's exact stdout (originally labelled calculation)",saved.join(", ")]);
           kept.push(["Recorded output by input SHA-256 (untrusted text, tails only if truncated)",JSON.stringify(run.output)]);
