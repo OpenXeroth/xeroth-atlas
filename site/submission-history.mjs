@@ -1,3 +1,4 @@
+import {subject} from "./referee-fields.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { all, first, insist } from "./record.mjs";
@@ -47,6 +48,11 @@ export async function refereeOutcome(env, row) {
     senior: senior ? (senior.commitment ? "ruled" : "appointed") : null };
 }
 
+// Earlier paper tasks could retain the collection label instead of a referee field.
+export function needsReviewField(status,p){
+  return status==="received" && !subject(p.field) && !!(p.error_report || p.claim_check || p.measurement || p.explanation);
+}
+
 // Every submission with its mission and milestone, current revision, automatic check, referees' outcome and certificate.
 // The certificate is none (nothing owed), owed, claimed (a claim is under way) or minted with its transaction.
 export async function submissionStatuses(env, account, after, limit) {
@@ -58,7 +64,8 @@ export async function submissionStatuses(env, account, after, limit) {
   for (const r of results) {
     const c = certificates.get(r.id), found = c && claims.get(c.contribution), claim = found?.status === "expired" ? null : found;
     const tx = c && (transactions.get(c.contribution) || []).find(t => t.role !== "recorder");
-    submissions.push({ awaitsExecution: needsCalculation(r.proposal), id: r.id, status: r.status, title: r.proposal.title, feedback: r.feedback || null, revision: r.nonce,
+    submissions.push({ ...(needsReviewField(r.status,r.proposal)?{next_action:"/contribute?revise="+r.id}:{}),
+      awaitsExecution: needsCalculation(r.proposal), id: r.id, status: r.status, title: r.proposal.title, feedback: r.feedback || null, revision: r.nonce,
       ...(r.proposal.mode==="mission" && r.status==="revision requested"?{proposal_revision:true}:{}), mission: r.proposal.target?.id, milestone: r.proposal.milestone?.id, evidence_kind: r.proposal.milestone?.evidence_kind,
       check: await checkResult(env, r, r.proposal), referees: await refereeOutcome(env, r),
       certificate: !c ? { state: "none" } : claim?.status === "minted" ? { state: "minted", contribution: c.contribution, chain: tx?.chain || null, tx_hash: tx?.tx_hash || null }
@@ -88,6 +95,7 @@ export async function submissionsPage(account, env, after, signIn) {
       const c = s.certificate;
       return "<section><h2>" + link("/contributions/" + url(s.id), s.title || s.id) + "</h2>" +
         (s.feedback?"<pre>"+esc(s.feedback)+"</pre>":"")+
+        (s.next_action?"<p>"+link(s.next_action,"Choose a research field for review")+"</p>":"")+
         (s.status==="revision requested"?"<p>"+link("/contribute?revise="+url(s.id),"Respond and revise")+"</p>":"")+
         (s.milestone && s.mission ? "<p>" + link("/missions/" + url(s.mission), "Mission") + " · " +
           link("/contribute?record=" + url(s.mission) + "&milestone=" + url(s.milestone || ""), "Milestone " + (s.milestone || "")) + "</p>" : "") +

@@ -40,7 +40,7 @@ export const broadSQL = expression =>
 
 // Claims imported from papers carry the label of their collection. It names no subject, so no
 // referee can be drawn for it. Work on such a record states its own field.
-export const subject = label => label === "Papers" ? "" : label;
+export const subject = label => typeof label === "string" && label.trim().toLowerCase() === "papers" ? "" : label;
 export const subjectField = (name, label, old) =>
   '<label>' + esc(label) + '<input name="' + name + '" list="' + name + '-choices" value="' + esc(subject(old) || "") + '"></label><datalist id="' + name + '-choices">' +
   broadFields.map(f => '<option value="' + esc(f) + '"></option>').join("") + '</datalist>';

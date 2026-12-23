@@ -33,7 +33,7 @@ import { statementPack } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
 import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
 import { missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
-import { submissionHistory, submissionsPage } from "./submission-history.mjs";
+import { submissionHistory, submissionsPage, needsReviewField } from "./submission-history.mjs";
 import { publishSeniorCredits, seniorReviewPack } from "./senior-service.mjs";
 import { errorReviewPack, publishErrorReviewCredits } from "./error-review-service.mjs";
 import { privateDrawPage, editorPairHistory, pendingPairAudits } from "./referee-draws.mjs";
@@ -911,13 +911,13 @@ async function site(req, env, ctx) {
     const edit = sp.get("revise")
       ? await first(
           env,
-          "SELECT id,nonce,proposal,feedback FROM drafts WHERE id=? AND owner=? AND status='revision requested'",
+          "SELECT id,nonce,proposal,feedback,status FROM drafts WHERE id=? AND owner=? AND status IN ('revision requested','received')",
           sp.get("revise"),
           a.id,
         )
       : null;
-    insist(!sp.has("revise") || edit, "No editable submission", 404);
     const old = edit ? JSON.parse(edit.proposal) : {};
+    insist(!sp.has("revise") || edit && (edit.status==="revision requested" || needsReviewField(edit.status,old)), "No editable submission", 404);
     if(old.mode==="mission")return reviseMission(edit,old);
     const id =
       (old.new_source ? "new" : old.target?.id) ||

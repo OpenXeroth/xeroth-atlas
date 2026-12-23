@@ -282,7 +282,7 @@ async function prepared(env, d, a) {
     source: evidence,
     locator,
     ...(newSource
-      ? { new_source: true, field: words(d.field, "research field", 120, "field") }
+      ? { new_source: true, field: words(subject(d.field), "research field", 120, "field") }
       : {field: ["16","18","30","33","claim_check"].includes(d.task_type) ? subject(target.content.field) : target.content.field}),
     assistance,
     ...(d.milestone && d.sources_opened ? {sources_opened:words(d.sources_opened,"sources opened",fieldLimits.sources_opened)} : {}),
@@ -293,7 +293,7 @@ async function prepared(env, d, a) {
   insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","32","33","35","40","claim_check"].includes(d.task_type),"Unknown paper task",422);
   if(d.task_type==="claim_check"){
     fields.claim_check=checkClaim(target,d);
-    fields.field ||= words(d.claim_field,"research field",120);
+    fields.field ||= words(subject(d.claim_field),"research field",120);
   }
   if(d.task_type==="32")fields.replication=await prepareReplication(env,d,fields,target,a);
   if(d.task_type==="40")fields.calculator=await prepareCalculator(d,fields);
@@ -309,18 +309,18 @@ async function prepared(env, d, a) {
       "The source claim needs its published acceptance before formalisation",409);
   }
   if(d.task_type==="16"){
-    fields.field ||= words(d.measure_research_field,"field for review",120);
+    fields.field ||= words(subject(d.measure_research_field),"field for review",120);
     fields.measurement=await prepareMeasurement(env,d,target,fields);
   }
   if(d.task_type==="20")fields.scientific_correction=await prepareCorrection(env,d,target,fields);
   if(d.task_type==="18" || d.task_type==="33"){
-    fields.field ||= words(d.error_research_field,"research field",120);
+    fields.field ||= words(subject(d.error_research_field),"research field",120);
     fields.error_report=await prepareErrorReport(env,d,target,fields,a.id,d.task_type==="33");
     if(d.task_type==="33")fields.scientific_challenge=await prepareChallenge(env,d,target,fields.error_report);
   }
   if(d.task_type==="23")fields.prior_work=await preparePriorWork(env,d,target,a.id);
   if(d.task_type==="30"){
-    fields.field ||= words(d.explanation_field,"field for review",120);
+    fields.field ||= words(subject(d.explanation_field),"field for review",120);
     fields.explanation=await prepareExplanation(env,d,target,fields);
   }
   const reproduction=await printedNumber(env,d,target,fields);
