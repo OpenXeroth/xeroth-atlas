@@ -39,6 +39,7 @@ import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
 import {auditPermission} from "./paired-review.mjs";
+import {ownerAssistant} from "./owner-tools.mjs";
 import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 // Collect names at registration so discovery follows this connection's actual grants.
 class AtlasServer extends McpServer {
@@ -56,6 +57,7 @@ export async function mcp(req, env, researcher, via) {
   const endpoint = origin + "/mcp";
   const title = "Xeroth Atlas";
   if(via.review && await auditPermission(env,researcher))via={...via,audit:true};
+  if(await ownerAssistant(env,researcher,via))via={...via,owner:true};
   const server = new AtlasServer({
     name: "xeroth-atlas", title, version: "1.1.0", websiteUrl: origin,
     description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
@@ -69,7 +71,7 @@ export async function mcp(req, env, researcher, via) {
     const value = {service:title, endpoint, public_name:researcher.credit,
       connection_reference:connectionReference(researcher.agentKey),
       software_commit:env.SOFTWARE_COMMIT || null, tools:server.toolNames,
-      permissions:{submission:via.submit === true, review:via.review === true,...(via.audit?{public_audits:true}:{})}};
+      permissions:{submission:via.submit === true, review:via.review === true,...(via.owner?{owner:true}:{}),...(via.audit?{public_audits:true}:{})}};
     return {content:[{type:"text", text:JSON.stringify(value)}], structuredContent:value};
   });
   const id = z.string().min(1).max(128),

@@ -38,8 +38,8 @@ export const reviewSeats=`(SELECT draft,revision,seat,reviewer,assigned_at,body,
  UNION ALL SELECT draft,revision,1,reviewer,assigned_at,body,salt,commitment FROM referee_companions)`;
 export const pairedGuard=`NOT EXISTS(SELECT 1 FROM referee_companions c
  WHERE c.draft=referee_assignments.draft AND c.revision=referee_assignments.revision)`;
-// Keep a decline scoped to its assistant and revision. Reopening is a desk
-// action, never an assistant action. Both the reason and any seal survive.
+// Keep a decline scoped to its assistant and revision. The owner reopens it on the desk or
+// through their working assistant, never the pair itself. Both the reason and any seal survive.
 const pauses=`CREATE TABLE IF NOT EXISTS referee_pair_pauses(
  id TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
  reviewer TEXT NOT NULL REFERENCES desk_accounts(id), provider TEXT NOT NULL, reason TEXT NOT NULL,
@@ -67,6 +67,27 @@ export const teamSchema=[teams,companions,agentSchema,pauses,
  `CREATE TRIGGER IF NOT EXISTS preserve_paired_recusal BEFORE INSERT ON review_recusals
    WHEN EXISTS(SELECT 1 FROM referee_companions WHERE draft=NEW.draft AND revision=NEW.revision AND commitment IS NOT NULL)
    BEGIN SELECT RAISE(IGNORE); END`];
+// The account's own assistant, but neither member of its pair.
+export async function outsidePair(env,a){
+  if(!a.agentKey)return false;
+  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams)]);
+  return !await first(env,"SELECT 1 FROM referee_teams WHERE reviewer=? AND ? IN(claude,codex)",a.id,a.agentKey);
+}
+const resume=`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE reviewer=? AND resumed IS NULL
+  AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
+    AND d.status IN ('received','screening','review'))`;
+export async function reopenSide(env,a,draft){
+  await env.DB.batch([sql(env,pauses),sql(env,pauseIndex)]);
+  const {meta}=await sql(env,resume+" AND draft=?",a.id,draft).run();
+  demand(meta.changes,"nothing_paused","id",null,409);
+  return {id:draft,reopened:meta.changes,next:"Run the pair on this submission again."};
+}
+export async function allowAudits(env,a,on){
+  await sql(env,grants).run();
+  if(!on){await sql(env,"DELETE FROM audit_permissions WHERE reviewer=?",a.id).run();return {audits:false};}
+  await sql(env,"INSERT OR REPLACE INTO audit_permissions VALUES(?,?,?,?)",a.id,a.agentKey,a.credit,new Date().toISOString()).run();
+  return {audits:true,next:"Call next_audit. Reconnect if it is not in your tools."};
+}
 const providers=["Claude","Codex"];
 export const teamRoute="/review-desk/assistants";
 const choices=(connections,provider)=>connections.filter(k=>{
@@ -85,9 +106,7 @@ export async function teamPage(req,env,a){
     const data=new URLSearchParams(await req.text());
     if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"));
     else if(data.has("resume")){
-      await sql(env,`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE id=? AND reviewer=? AND resumed IS NULL
-        AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
-          AND d.status IN ('received','screening','review'))`,data.get("resume"),a.id).run();
+      await sql(env,resume+" AND id=?",a.id,data.get("resume")).run();
     }
     else if(data.has("audit")){
       if(data.get("audit")==="off")await sql(env,"DELETE FROM audit_permissions WHERE reviewer=?",a.id).run();

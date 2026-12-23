@@ -1,7 +1,7 @@
 import {problemInbox} from "./software-problems.mjs";
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
-// Only accounts listed in ADMIN_ACCOUNTS, signed in with their own passkey, can open it.
+// Accounts listed in ADMIN_ACCOUNTS open it with their own passkey. The owner's working assistant reads it through the connector.
 import {all, first, insist, sha} from "./record.mjs";
 import {esc, page} from "./views.mjs";
 import {passkeySession} from "./passkeys.mjs";
@@ -182,6 +182,15 @@ export async function admin(req, env) {
   if (p === "/admin/sign-in") return signIn(env, u.searchParams.get("code"));
   const me = await owner(req, env);
   if (!me) return page("Sign in", "<h1>Sign in</h1><p>The admin section needs your own passkey sign-in. " + a("/account", "Sign in") + ", then return to " + a("/admin", "the admin section") + ".</p>", 401);
+  return show(req, env, u, p);
+}
+// For the owner's own assistant, after the connector has checked whose it is. Reading only.
+export const adminRead = (env, url) => {
+  const p = url.pathname.replace(/\/+$/, "");
+  insist(/^\/admin(?:\/|$)/.test(p) && p !== "/admin/sign-in", "Choose an admin page", 404);
+  return show(new Request(url), env, url, p);
+};
+async function show(req, env, u, p) {
   const q = u.searchParams;
   if (p === "/admin") return view("Everything happening in Atlas", await overview(env), p);
   if (p === "/admin/researchers") return view("Researchers", await researchers(env), p);
@@ -826,7 +835,8 @@ async function tableRows(env, name, q) {
   const offset = Math.max(0, Number(q.get("offset")) || 0), limit = 100;
   const list = await all(env, 'SELECT * FROM "' + name.replace(/"/g, "") + '" LIMIT ? OFFSET ?', limit, offset);
   const total = (await first(env, 'SELECT COUNT(*) c FROM "' + name.replace(/"/g, "") + '"')).c;
-  const cols = list.length ? Object.keys(list[0]) : [];
+  // Sign-in digests and the salts that keep a sealed verdict sealed are of no use to a reader.
+  const cols = list.length ? Object.keys(list[0]).filter((c) => !/^(key_hash|salt)$/.test(c)) : [];
   const nav = (offset > 0 ? a("?offset=" + Math.max(0, offset - limit), "previous 100") + " " : "") + (offset + limit < total ? a("?offset=" + (offset + limit), "next 100") : "");
   return "<p>Rows " + (total ? offset + 1 : 0) + " to " + Math.min(total, offset + limit) + " of " + total + ". " + nav + "</p>" +
     table(cols.map((c) => [c, (r) => text(r[c])]), list) + "<p>" + nav + "</p>";

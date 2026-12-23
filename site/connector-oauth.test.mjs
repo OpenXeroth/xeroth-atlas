@@ -2574,3 +2574,52 @@ test("a researcher can check one public claim without completing a milestone",as
   const read=await author("get_claim_checks",pin);
   assert.equal(read.structuredContent.claims[0].checks[0].outcome,"supports");
 });
+
+test("the owner's working assistant reads the admin section, settles a split and reopens a side, and the pair cannot",async()=>{
+  const {env,db,id,revision,claude,codex,bea,author,phase,seal,finish}=await foundingSession();
+  const has=async(tool,name)=>(await tool("atlas_connection")).structuredContent.tools.includes(name);
+  assert.ok(!await has(bea,"admin"),"nothing before the phase is on");
+  await phase("on");
+  for(const other of [claude,codex,author,await assistantFor(env,"b",{review:true})])
+    for(const name of ["admin","manage_reviews"]){assert.ok(!await has(other,name));assert.ok((await other(name,{action:"reopen",id})).isError);}
+  const page=(await bea("admin")).content[0].text;
+  assert.match(page,/^Everything happening in Atlas/);
+  assert.match(page,/\/admin\/submissions/);
+  assert.doesNotMatch(page,/<\w/);
+  const tables=(await bea("admin",{path:"/admin/data"})).content[0].text;
+  assert.match(tables,/drafts \[\/admin\/data\/table\/drafts\] \| \d+/);
+  assert.match((await bea("admin",{path:"/admin/data/table/drafts"})).content[0].text,/My own base case/);
+  assert.doesNotMatch((await bea("admin",{path:"/admin/data/table/desk_accounts"})).content[0].text,/key_hash/);
+  for(const path of ["/admin/sign-in?code="+"a".repeat(64),"/admin/data/table/researcher_sessions","/admin/../account"])
+    assert.ok((await bea("admin",{path})).isError,path);
+
+  const model={models:"claude-opus-5-6",effort:"4"};
+  assert.ok(!(await claude("next_review",{id,...model})).isError);
+  assert.equal((await claude("decline_review",{id,revision,reason:"Possible conflict",...model})).structuredContent.status,"paused");
+  assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"review_paused");
+  assert.equal((await bea("manage_reviews",{action:"reopen",id})).structuredContent.reopened,1);
+  assert.equal((await bea("manage_reviews",{action:"reopen",id})).structuredContent.code,"nothing_paused");
+  assert.equal((await bea("manage_reviews",{action:"allow_audits"})).structuredContent.audits,true);
+  assert.ok(await has(bea,"next_audit") && !await has(claude,"next_audit"));
+  await bea("manage_reviews",{action:"revoke_audits"});
+  assert.ok(!await has(bea,"next_audit"));
+
+  // A split that does not go back to its author waits for the owner's ruling.
+  await seal(claude);
+  stallSplit(db);
+  assert.ok((await bea("next_review",{id,...model})).isError,"no ruling before both sides seal");
+  await seal(codex,"reject");
+  db.exec("DROP TRIGGER legacy_cap");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
+  for(const side of [claude,codex])assert.ok((await side("next_review",{id,...model})).isError,"a reviewer never settles its own split");
+  const packet=(await bea("next_review",{id,...model})).content[0].text;
+  assert.match(packet,/YOU ARE THE SENIOR REFEREE/);
+  assert.match(packet,/Checked the substitution, reject/);
+  const ruled=await bea("submit_review",{...formPin(packet),...model,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}});
+  assert.ok(ruled.structuredContent?.sealed,JSON.stringify(ruled));
+  const done=await finish();
+  assert.equal(done.status,"accepted",done.feedback);
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
+  assert.match(JSON.stringify(decision),/owner's assistant, on the owner's authority/,"the public decision says an assistant settled it");
+});

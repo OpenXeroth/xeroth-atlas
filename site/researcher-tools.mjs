@@ -1,6 +1,7 @@
 import {formalTargets} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
-import {activeFounder,extraKinds} from "./founding-review.mjs";
+import {activeFounder,extraKinds,foundingRuling,offerRulings} from "./founding-review.mjs";
+import {ownerTools} from "./owner-tools.mjs";
 import {missionInputs} from "./mission-revision.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {milestoneReservations} from "./revision-loop.mjs";
@@ -13,7 +14,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {pauseSide,lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
+import {outsidePair,pauseSide,lane,reservePair,pairCandidate,pendingPair} from "./paired-review.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
@@ -481,9 +482,12 @@ async function nextReview(env,researcher,id,pairedOnly=false){
       AND (a.commitment IS NULL OR c.draft IS NOT NULL AND c.commitment IS NULL)
     ORDER BY c.draft IS NULL,a.assigned_at,a.rowid`,researcher.agentKey,researcher.agentKey,researcher.agentKey,
       Number(reviewMode(env)==="human"),researcher.agentKey,researcher.id);
-  // A split that this person was appointed to settle comes first.
+  // A split that this person was appointed to settle comes first. The owner's working assistant
+  // may settle one between the owner's two reviewers. Neither reviewer may.
+  const working=await outsidePair(env,researcher);
+  if(working)await offerRulings(env,researcher);
   if(!pairedOnly && await tableExists(env,"senior_reviews"))rows.unshift(...(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,1 AS senior FROM senior_reviews s
-    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=s.draft AND c.revision=s.revision AND c.reviewer=s.reviewer) ORDER BY s.rowid`,researcher.id)));
+    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' AND ((? AND s.standing=?) OR NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=s.draft AND c.revision=s.revision AND c.reviewer=s.reviewer)) ORDER BY s.rowid`,researcher.id,Number(working),foundingRuling)));
   // An assignment without a task or a test to apply is not offered.
   const open=[];
   let outside=false;
@@ -566,7 +570,10 @@ async function submitReview(env,researcher,args,via){
   for(const [field,max] of Object.entries(limits))if(args[field]!=null)demand(typeof args[field]==="string" && args[field].length<=max,field+"_too_long",field,max);
   await prepareRounds(env);
   const key=[args.id,args.revision,a.id];
-  a.paired=await lane(env,researcher,args.id,args.revision);
+  // The owner's working assistant settles its own split here. It never holds one of the two seats.
+  const settling=await tableExists(env,"senior_reviews") && await outsidePair(env,researcher) &&
+    await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",...key,foundingRuling);
+  a.paired=settling ? null : await lane(env,researcher,args.id,args.revision);
   const table=a.paired?.provider==="Codex"?"referee_companions":"referee_assignments";
   demand(!args.review_digest || a.paired,"review_pair_changed","review_digest",null,409);
   const receipt=async assessment=>({assessment,sealed:true,
@@ -753,6 +760,7 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("rerun_prior_work",{description:"Rerun the search query assigned to you for a prior-work review and get the receipt submit_review needs.",
     inputSchema:{id:z.string(),revision:z.string(),...says},annotations:{destructiveHint:false,idempotentHint:true}},
     desk("rerun_prior_work",args=>rerunSearch(env,researcher,args)));
+  if(via.owner)ownerTools(server,env,researcher,via,{guarded,text,desk});
   if(via.audit){
     const auditor=()=>appointedReferee(env,researcher);
     server.registerTool("next_audit",{description:"Draw or resume a public audit. Open both pinned records with get_record. Report only what you checked.",

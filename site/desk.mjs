@@ -2,7 +2,7 @@ import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
 import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
-import {reviewSeats,pairReport} from "./paired-review.mjs";
+import {outsidePair,reviewSeats,pairReport} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -863,7 +863,7 @@ export async function action(req, env, path, d, ctx) {
 // Seals an assigned referee's verdict. The browser desk and the connector both come here.
 export async function assessDraft(env, ctx, a, draft, d) {
   const self=isReferee(a) && draft.owner===a.id;
-  const ruling=isReferee(a) && !a.paired && !a.agentKey && reviewMode(env)==="human" &&
+  const ruling=isReferee(a) && !a.paired && (!a.agentKey || await outsidePair(env,a)) && reviewMode(env)==="human" &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
   const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
@@ -888,7 +888,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
   );
   const disclosure = d.disclosure
     ? words(d.disclosure, "review disclosure", 1500)
-    : null;
+    : ruling && a.agentKey ? "Settled by the account owner's assistant, on the owner's authority." : null;
   const checkedProof = isReferee(a) && d.verdict === "accept"
     ? await reviewedProofDigest(env, draft, JSON.parse(draft.proposal), d.proof_replay_sha256) : null;
   const calculation=isReferee(a) && d.verdict==="accept" ? await requiredCalculation(env,draft,JSON.parse(draft.proposal),[d.output_confirmation]) : null;
