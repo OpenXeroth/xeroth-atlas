@@ -112,7 +112,7 @@ export async function teamPage(req,env,a){
   await preparePhase(env);
   await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,pauses),sql(env,agentSchema),sql(env,companions),...workingSchema.map(q=>sql(env,q))]);
   await sql(env,pauseIndex).run();
-  const connections=await all(env,`SELECT id,label FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
+  const connections=await all(env,`SELECT id,label,issued_at FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
     AND label LIKE 'Connector (% + reviews): %' ORDER BY issued_at DESC`,a.id);
   const team=await first(env,"SELECT * FROM referee_teams WHERE reviewer=?",a.id);
   const candidates=connections.filter(k=>k.label.startsWith("Connector (submissions + reviews): ") && ![team?.claude,team?.codex].includes(k.id));
@@ -167,7 +167,7 @@ export async function teamPage(req,env,a){
   const acting=await first(env,"SELECT connection FROM working_assistants WHERE account=?",a.id);
   const named=candidates.find(k=>k.id===acting?.connection);
   const grant=await first(env,"SELECT connection FROM audit_permissions WHERE reviewer=? AND credit=?",a.id,a.credit);
-  const label=k=>esc(k.label.split("): ").slice(1).join("): "))+" · "+connectionReference(k.id);
+  const label=k=>esc(k.label.split("): ").slice(1).join("): "))+" · "+connectionReference(k.id)+(k.issued_at?" · connected "+esc(String(k.issued_at).slice(0,10)):"");
   const selected=connections.find(k=>k.id===grant?.connection);
   const pending=await all(env,`SELECT json_extract(d.proposal,'$.title') AS title,a.commitment IS NOT NULL AS claude,c.commitment IS NOT NULL AS codex
     FROM referee_companions c JOIN referee_assignments a USING(draft,revision,reviewer)
@@ -191,14 +191,14 @@ export async function teamPage(req,env,a){
     '<form method=post>'+selects.join("")+(providers.every(p=>choices(connections,p).length)?
     '<label><input required type=checkbox name=accept value=yes> I take responsibility for both reviews, including the evidence and any conflicts.</label><button>'+(team?"Update connections":"Enable paired reviews")+'</button>':"")+'</form>'+
     (team?'<form method=post><button name=disable value=yes>Pause paired reviews</button></form><p>Pausing preserves sealed reviews. Re-enable to finish outstanding pairs.</p>':"")+
+    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>Every connection you approved to submit can propose missions and make every kind of contribution. The one connection you name here can also read the whole admin section, including both reviewers’ sealed verdicts, reopen a declined review, settle a remaining split and publish audits under your name and CC BY 4.0. It cannot be one of your two reviewers. You take responsibility for what it does. All of this ends when you take it away, name another connection, add it to the pair or end the founding phase.</p>'+
+      (named?'<p>Named: '+label(named)+'</p><form method=post><button name=working value=off>Take this away</button></form>':
+      candidates.length?'<form method=post><label>Connection<select name=working required><option value="" selected disabled>Choose a connection</option>'+candidates.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+'</select></label><p>Each entry ends with its connection reference. An assistant reports its own with the Atlas tool atlas_connection.</p><button>Let it act for me</button></form>':
+      '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+
     (pending.length?"<h2>Current pairs</h2><ul>"+pending.map(r=>"<li>"+esc(r.title)+" · Claude "+(r.claude?"sealed":"pending")+" · Codex "+(r.codex?"sealed":"pending")+"</li>").join("")+"</ul>":"")+
     (paused.length?"<h2>Declined by an assistant</h2><p>Resolve the conflict or change the connection before reopening that side. Sealed reports stay sealed.</p>"+
       paused.map(b=>'<form method=post><p>'+esc(b.title)+" · "+esc(b.provider)+" · "+esc(b.reason)+'</p><button name=resume value="'+esc(b.id)+'">Reopen '+esc(b.provider)+' review</button></form>').join(""):"")+
     await phaseControl(env,a.id)+
-    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>One connection outside the pair can do what you do on this website. It reads the whole admin section, including both reviewers’ sealed verdicts. It can submit every kind of contribution, reopen a declined review, settle a remaining split and publish audits under your name and CC BY 4.0. You take responsibility for what it submits. All of this ends when you take it away, name another connection, add it to the pair or end the founding phase. The audit permission below is separate.</p>'+
-      (named?'<p>Named: '+label(named)+'</p><form method=post><button name=working value=off>Take this away</button></form>':
-      candidates.length?'<form method=post><label>Connection<select name=working>'+candidates.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+'</select></label><button>Let it act for me</button></form>':
-      '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+
     '<h2>Public audits</h2><p>Separate from paired reviews. One connection can draw and publish scientific audits until you revoke access, even while pairing is paused.</p>'+
     (selected?'<p>Enabled for '+label(selected)+'</p><form method=post><button name=audit value=off>Revoke audit permission</button></form>':
     connections.length?'<form method=post><label>Audit connection<select name=audit>'+connections.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+

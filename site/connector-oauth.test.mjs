@@ -2977,3 +2977,40 @@ test("the owner's working assistant reads the admin section, settles a split and
   assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
   assert.match(JSON.stringify(decision),/owner's assistant, on the owner's authority/,"the public decision says an assistant settled it");
 });
+
+test("a connection approved before every contribution kind existed proposes a mission without being named",async()=>{
+  // The release before f6d17a66 wrote no contribute flag into a grant. Issue one the way it did.
+  const {OAuthAuthorizationServer}=await import("@cloudflare/workers-oauth-provider");
+  const original=OAuthAuthorizationServer.prototype.getOAuthApi;
+  OAuthAuthorizationServer.prototype.getOAuthApi=function(env){
+    const api=original.call(this,env);
+    return new Proxy(api,{get(target,name){
+      if(name==="completeAuthorization")return options=>{const {contribute,...props}=options.props;return target.completeAuthorization({...options,props});};
+      const value=target[name];return typeof value==="function"?value.bind(target):value;}});
+  };
+  let session;
+  try{session=await researcherSession();}finally{OAuthAuthorizationServer.prototype.getOAuthApi=original;}
+  const {env,token}=session;
+  // Through the website's own Worker, as in the test above: a bare connector has no forms to offer.
+  const rpc=async(method,params={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+token},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}),env,ctx)).json()).result;
+  const names=async()=>(await rpc("tools/list")).tools.map(t=>t.name);
+  assert.ok((await names()).includes("contribute"),"the consent to submit is enough");
+  assert.ok(!(await names()).includes("admin"),"the working assistant's powers stay with the named connection");
+  const offered=(await rpc("tools/call",{name:"contribute",arguments:{kind:"mission_proposal",record:missionId,revision:missionRevision}})).structuredContent;
+  assert.ok(offered && !offered.code,JSON.stringify(offered));
+  env.db.prepare("UPDATE contributor_agent_keys SET target='none'").run();
+  assert.ok(!(await names()).includes("contribute"),"a connection without permission to submit gets nothing");
+});
+
+test("the paired reviews page puts the working assistant first and makes the owner choose a connection",async()=>{
+  const {env,phase,configure}=await foundingSession();
+  await phase("on");
+  await assistantFor(env,"b",{submit:true,review:true});
+  const html=await (await configure()).text();
+  const at=text=>html.indexOf(text);
+  assert.ok(at("Your working assistant")>0,"shown while the founding phase is on");
+  assert.ok(at("Your working assistant")<at("Founding phase is on"),"away from the button that turns the phase off");
+  assert.match(html,/<select name=working required><option value="" selected disabled>Choose a connection<\/option>/);
+  assert.match(html,/ · AT-[0-9A-F]{8} · connected \d{4}-\d\d-\d\d/,"each entry carries its reference and the day it was connected");
+});

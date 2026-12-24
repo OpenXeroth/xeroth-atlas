@@ -4,7 +4,6 @@ import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResource
 import {agentAccount,agentAction} from "./agent-keys.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {mcp} from "./mcp.mjs";
-import {workingAssistant} from "./paired-review.mjs";
 import {browserSession} from "./passkeys.mjs";
 import {emailLinks,loginPage} from "./account-email.mjs";
 import {insist,sha} from "./record.mjs";
@@ -31,8 +30,9 @@ function oauth(origin,site){
         submit:researcher?.agentTarget==="*" && ctx.props.submit===true,
         review:ctx.props.review===true};
       via.page=site;
-      // Consent given before 23 December 2026 named milestone work only. Naming a working assistant covers the rest.
-      via.contribute=via.submit && !!site && (ctx.props.contribute===true || await workingAssistant(env,researcher));
+      // The consent to submit covers research of every kind (licenceConsent), so it covers every contribution, whenever it was given.
+      // Being named the owner's working assistant adds the admin section and settling splits, not this.
+      via.contribute=via.submit && !!site;
       if(researcher) await logConnector(env,researcher,req.clone());
       return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
