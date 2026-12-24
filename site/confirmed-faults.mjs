@@ -28,12 +28,11 @@ export async function publishFaults(env,resolveTarget){
   if(!["drafts","draft_versions"].every(t=>tables.has(t)))return;
   await prepare(env);
   if(!["referee_companions","senior_reviews","review_controls"].every(t=>tables.has(t)))return;
-  const settled=await all(env,`SELECT x.id,x.nonce,x.proposal FROM (
+  const settled=await all(env,`SELECT x.id,x.nonce,x.proposal,x.owner FROM (
       SELECT id,owner,nonce,proposal FROM drafts WHERE status IN ('revision requested','closed')
       UNION ALL SELECT v.draft,d.owner,v.nonce,v.proposal FROM draft_versions v JOIN drafts d ON d.id=v.draft) x
     WHERE NOT EXISTS(SELECT 1 FROM confirmed_faults f WHERE f.draft=x.id AND f.revision=x.nonce)
       AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=x.owner AND c.revision=x.nonce)
-      AND json_extract(x.proposal,'$.mode')<>'mission'
       AND (SELECT COUNT(*) FROM ${rejecting} WHERE draft=x.id AND revision=x.nonce)=2
     ORDER BY x.id LIMIT 8`);
   for(const row of settled){
@@ -50,8 +49,11 @@ export async function publishFaults(env,resolveTarget){
 }
 async function faultRecord(env,row,resolveTarget){
   const p=JSON.parse(row.proposal);
-  const found=(await all(env,`SELECT commitment,body FROM ${rejecting} WHERE draft=? AND revision=? ORDER BY seat`,row.id,row.nonce))
-    .map(r=>({commitment:r.commitment,...JSON.parse(r.body)}));
+  const sealed=await all(env,`SELECT commitment,reviewer,body FROM ${rejecting} WHERE draft=? AND revision=? ORDER BY seat`,row.id,row.nonce);
+  const found=sealed.map(r=>({commitment:r.commitment,...JSON.parse(r.body)}));
+  // Both reports can come from chats of the person whose work it was. The record says so.
+  const authorPair=sealed.every(r=>r.reviewer===row.owner);
+  if(p.mode==="mission")return {changes:[{r:await returnedProposal(p,found,row.nonce,authorPair),base:null,status:faultStatus(authorPair)}]};
   // An error report that is a duplicate, or that nobody could settle, was not shown to be wrong.
   if(p.error_report && !found.every(r=>r.error_test?.outcome==="refuted"))return {note:"the report was not refuted"};
   if(found.some(r=>!r.probes))return {note:"a report has no record of its tests"};
@@ -62,21 +64,32 @@ async function faultRecord(env,row,resolveTarget){
   const names=[...new Set(found.map(r=>r.credit))];
   const fault=await make("fault","urn:xeroth-atlas:fault:"+crypto.randomUUID(),{
     created_at:now(),title:"Fault found in work on “"+(step?.title || target.content.title)+"”",
-    body:found.map((r,i)=>"Objection "+(i+1)+"\n"+r.reason.trim()).join("\n\n"),
+    body:(authorPair?ownAssistants+"\n\n":"")+found.map((r,i)=>"Objection "+(i+1)+"\n"+r.reason.trim()).join("\n\n"),
     authors:names.map(name=>({name,role:"reviewer"})),contributors:[],sources:[],artifacts:[],supersedes:[],
     relations:[edge(target,"cites","record the faulty work was about"),
       ...(p.republishes ? [{type:"cites",id:p.republishes.id,revision:p.republishes.revision,role:foundIn}] : [])],
     provenance:{origin:"native_atlas",snapshot:row.nonce,locator:"Sealed reviews of one submission that was not accepted",tool_version:"xeroth-atlas/0.1",
       assistance:"The reviewers’ own words. The submission and its author are not published."},
     field:p.field || target.content.field,licensing:"CC-BY-4.0",target:pin(target),
-    fault:{submission:row.nonce,...(step?{milestone:{id:p.milestone.id,title:step.title,evidence_kind:p.milestone.evidence_kind}}:{}),
-      reports:found.map(r=>({commitment:r.commitment,reason:r.reason.trim(),...r.probes,models:(r.reported_ai||[]).map(({model,effort})=>({model,effort})),
-        ...(r.assistant_review?{assistant:r.assistant_review.label,session:r.assistant_review.session,sealed_at:r.assistant_review.sealed_at}:{})}))},
+    fault:{submission:row.nonce,...(authorPair?{author_pair:true}:{}),...(step?{milestone:{id:p.milestone.id,title:step.title,evidence_kind:p.milestone.evidence_kind}}:{}),
+      reports:found.map(r=>({commitment:r.commitment,reason:r.reason.trim(),...r.probes,...who(r)}))},
   });
-  const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",
-    source_correspondence:"not_reviewed",review:"editorially_reviewed",novelty:"not_assessed"};
-  return {changes:[...imports,{r:fault,base:null,status},...(p.republishes ? await reopened(env,target,fault,found) : [])]};
+  return {changes:[...imports,{r:fault,base:null,status:faultStatus(authorPair)},...(p.republishes ? await reopened(env,target,fault,found) : [])]};
 }
+const ownAssistants="Both reports came from the author’s own assistants. Nobody else has reviewed the work.";
+const faultStatus=authorPair=>({origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",
+  source_correspondence:"not_reviewed",review:authorPair?"self_reviewed":"editorially_reviewed",novelty:"not_assessed"});
+const who=r=>({models:(r.reported_ai||[]).map(({model,effort})=>({model,effort})),
+  ...(r.assistant_review?{assistant:r.assistant_review.label,session:r.assistant_review.session,sealed_at:r.assistant_review.sealed_at}:{})});
+// A proposal that was not accepted stays its author's idea. The reviewers get their entry, and the record says nothing of the subject.
+const returnedProposal=(p,found,nonce,authorPair)=>make("fault","urn:xeroth-atlas:fault:"+crypto.randomUUID(),{
+  created_at:now(),title:"Mission proposal returned to its author",
+  body:(authorPair?ownAssistants+" ":"")+"Two reports found that a proposed mission was not ready. The reasons went to its author. Atlas does not publish a proposal that was not accepted, or what was said about it.",
+  authors:[...new Set(found.map(r=>r.credit))].map(name=>({name,role:"reviewer"})),contributors:[],sources:[],artifacts:[],supersedes:[],relations:[],
+  provenance:{origin:"native_atlas",snapshot:nonce,locator:"Sealed reviews of one mission proposal that was not accepted",tool_version:"xeroth-atlas/0.1",assistance:"Recorded automatically from two sealed reports."},
+  field:p.field,licensing:"CC-BY-4.0",
+  fault:{submission:nonce,proposal:true,...(authorPair?{author_pair:true}:{}),reports:found.map(r=>({commitment:r.commitment,...who(r)}))},
+});
 // The evidence was already published, and an answer may rest on it. The question opens again, and the earlier decision stays in its history.
 async function reopened(env,question,fault,found){
   const now=await first(env,`SELECT qr.revision AS decision,${dispositionSQL} AS disposition FROM revisions r JOIN heads USING(id,revision) ${reviewJoin} WHERE r.id=? AND r.revision=?`,

@@ -422,7 +422,8 @@ const shown = 200000;
 function sourceFile(r, file, download) {
   const by = file.author && file.author !== "Xeroth" ? esc(file.author) + (r.upstream ? ", on " + link(r.upstream.url, "Prove2Me") : "") : "Atlas";
   return "<h2>" + esc(r.path.split("/").pop()) + "</h2><p>Written by " + by + ". Licence: " + esc(file.license) + ". " +
-    link(download, "Download") + "</p><pre>" + esc(file.text.slice(0, shown).toWellFormed()) + "</pre>" +
+    link(download, "Download") + "</p>" + (file.original_sha256 ? "<p>Atlas has taken its own machine’s folder names out of this copy. The file it ran has SHA-256 <code>" + esc(file.original_sha256) + "</code>.</p>" : "") +
+    "<pre>" + esc(file.text.slice(0, shown).toWellFormed()) + "</pre>" +
     (file.text.length > shown ? "<p>This page shows the first " + shown.toLocaleString("en-GB") + " characters. The download has the rest.</p>" : "");
 }
 

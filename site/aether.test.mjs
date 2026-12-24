@@ -428,11 +428,13 @@ test("withdrawn support is caught even without a URL and historical criticism st
 
 test("a program or proof opens with its whole text, its author and its licence",async()=>{
   const long="𝕜 ".repeat(30000),proof="theorem t : 1 + 1 = 2 := rfl\n";
-  const {env}=await fixture("atlas",[],{"replay/p001/Solution.lean":{text:proof,author:"Secousses"},"lean/Long.lean":{text:long}});
+  const {env}=await fixture("atlas",[],{"replay/p001/Solution.lean":{text:proof,author:"Secousses"},"lean/Long.lean":{text:long},"results/o009.py":{text:"open('aether2/queue')",original_sha256:"b".repeat(64)}});
   const open=async p=>paperPage(env,"1234.56789",new URLSearchParams(p));
   const html=await (await open({record:"replay/p001/Solution.lean"})).text();
   assert.ok(html.includes("theorem t : 1 + 1 = 2 := rfl") && html.includes("Written by Secousses") && html.includes("Apache-2.0"));
   assert.equal(await (await open({record:"replay/p001/Solution.lean",download:"1"})).text(),proof);
+  assert.doesNotMatch(html,/machine’s folder names/);
+  assert.match(await (await open({record:"results/o009.py"})).text(),/taken its own machine’s folder names out of this copy\. The file it ran has SHA-256 <code>b{64}/);
   assert.match(await (await open({record:"tex/main.tex"})).text(),/does not publish the text of this file. It comes from the paper&#39;s own source/);
   await assert.rejects(open({record:"tex/main.tex",download:"1"}),{status:404});
   const {record}=await corpus(env,new URLSearchParams({record:"lean/Long.lean"}),"1234.56789");

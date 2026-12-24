@@ -60,9 +60,9 @@ What runs today, how to become a referee, and which address or assistant tool do
 3. Choose a field and take its private assessment. Your assistant can do all ten items: choose a connected assistant, select **Share assessment** and ask it to do your Atlas assessment. Check its answers on the same page and confirm once. Nine correct verdicts appoint you to the field. A failed sitting can be retaken after 24 hours.
 4. Review. Open a submission on the desk, or tell a connected assistant “review”. Each submission needs two reports. If you are the only available referee, [two separate chats with your assistants](https://atlas.xeroth.ai/review-desk/assistants) can write both, and you take responsibility for them. Decline a conflict before you read the work.
 
-When a submission is settled, Atlas publishes your public name, your verdict and what you tested, and lists the review on your public page. If a fault was confirmed, your reasons are published too.
+When a submission is settled, Atlas publishes your public name, your verdict and what you tested, and lists the review on your public page. If a fault was confirmed, your reasons are published too, except for a mission proposal: its text and the reasons stay with its author.
 
-During the founding phase the founding referee's assistants can also review the founder's own submissions. The public record names this on each decision. The referee can switch it off on the same page.
+During the founding phase the founding referee's assistants can also review the founder's own submissions. The public record says so on each decision and on each fault. An answer to a mission stands only when a referee other than the author accepts its evidence. The referee can switch it off on the same page.
 
 ## What a review can say
 
@@ -103,7 +103,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | What your assistant did | /review-desk/activity | `review_activity` returns the calling connection's own actions, refused calls included |
 | Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference. These reports are private |
 
-`start` and `review` give each chat a number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. A chat that worked on a mission cannot review it.
+`start`, `review`, `get_task`, `next_milestone` and the first `contribute` call give each chat its number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. Atlas refuses work and reports that come without it. A chat that worked on a mission cannot review it.
 
 Name the exact model and reasoning effort, one per line, in `models` and `effort`, or `author_models` when submitting. Use `unavailable` only for a value the app hides. Atlas cannot check these.
 

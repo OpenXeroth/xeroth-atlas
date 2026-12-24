@@ -55,14 +55,14 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   return {fixed,fields:fields.filter(f=>belongs(f.name))};
 }
 
-export function contributionTool(server,env,via,{guarded,text,model,effort,receipt}){
+export function contributionTool(server,env,via,{guarded,text,model,effort,number,receipt}){
   server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report or challenge an error, state a claim in Lean and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
     inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
       submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async({kind,record,revision,submission_id,claim_number,fields:sent,author_models,effort})=>{
       const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id,claim_number});
-      if(!sent)return text({kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
+      if(!sent)return text({chat:await number(),kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
         fields:fields.filter(f=>!/^milestone([2-9]|10)_/.test(f.name)).map(f=>({name:f.name,label:f.label,required:f.required,...(f.options?{options:f.options}:{}),...(fieldLimits[f.name]?{limit:fieldLimits[f.name]}:{})})),
         ...(k.page?{milestones:"Give two to ten. Repeat the milestone1 fields as milestone2, milestone3 and so on."}:{attachments:"Optional: attachment1_purpose ("+attachmentLimits.purposes.join(", ")+") and attachment1_text, up to "+attachmentLimits.count}),
         next:"Call contribute again with the same kind and record, plus fields, author_models and effort."});

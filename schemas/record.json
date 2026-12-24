@@ -367,10 +367,12 @@
           "type":"object","additionalProperties":false,"required":["submission","reports"],
           "properties":{
             "submission":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "proposal":{"const":true},
+            "author_pair":{"const":true},
             "milestone":{"type":"object","additionalProperties":false,"required":["id","title","evidence_kind"],
               "properties":{"id":{"type":"string","minLength":1,"maxLength":60},"title":{"type":"string","minLength":1,"maxLength":300},"evidence_kind":{"type":"string","minLength":1,"maxLength":60}}},
             "reports":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"object","additionalProperties":false,
-              "required":["commitment","reason","changed_input","counterexample","easiest_pass","models"],
+              "required":["commitment","models"],
               "properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},
                 "reason":{"type":"string","minLength":1,"maxLength":8000},
                 "changed_input":{"type":"string","minLength":1,"maxLength":2000},
@@ -380,7 +382,9 @@
                   "properties":{"model":{"type":"string","minLength":1,"maxLength":720},"effort":{"type":"string","minLength":1,"maxLength":720}}}},
                 "assistant":{"type":"string","minLength":1,"maxLength":240},
                 "session":{"type":"string","pattern":"^C-[0-9A-HJKMNP-TV-Z]{8}$"},
-                "sealed_at":{"type":"string","format":"date-time"}}}}}
+                "sealed_at":{"type":"string","format":"date-time"}}}}},
+          "if":{"required":["proposal"]},"then":{"not":{"required":["milestone"]}},
+          "else":{"properties":{"reports":{"items":{"required":["reason","changed_input","counterexample","easiest_pass"]}}}}
         },
         "reading_gap": {"type":"object","additionalProperties":false,"required":["paper","item","locator","search","limit","quote","sha256","file_sha256","receipt_sha256","pack_sha256","protocol","kind","offset"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"item":{"type":"string","minLength":1,"maxLength":350},"locator":{"type":"string","minLength":1,"maxLength":500},"search":{"type":"string","minLength":1,"maxLength":2500},"limit":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"protocol":{"const":"atlas.reading-gap/1"},"kind":{"enum":["figure_only","undefined_symbol"]},"offset":{"type":"integer","minimum":0}}},
         "senior_review": {"type":"object","properties":{"task_type":{"const":27},"ordinary_assessments":{"type":"array","items":{"type":"string","pattern":"^[a-f0-9]{64}$"},"minItems":2,"maxItems":2,"uniqueItems":true},"field":{"type":"string","minLength":1,"maxLength":120},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"}},"required":["task_type","ordinary_assessments","field","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false},
@@ -2797,9 +2801,11 @@
           },
           "content": {
             "required": [
-              "target",
               "fault"
             ],
+            "if": {"properties": {"fault": {"required": ["proposal"]}}},
+            "then": {"not": {"required": ["target"]}},
+            "else": {"required": ["target"]},
             "propertyNames": {
               "enum": [
                 "created_at",
