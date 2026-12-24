@@ -745,7 +745,7 @@ async function proposalSession(){
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
-  const {env,author,bea}=await refereeSession();
+  const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
   const known=revision=>"https://atlas.xeroth.ai/records/"+encodeURIComponent(id)+"/revisions/"+revision;
   env.ARCHIVE={head:async()=>null};
@@ -757,10 +757,19 @@ test("the task and referee pack distinguish unavailable and superseded exact sou
   assert.ok((await action(request,env,"mission-preview",{...proposalForm,known:links[0]},ctx)).data.preview);
   env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.known_results',json(?)) WHERE id=?")
     .run(JSON.stringify(links.map(url=>"[Claim]("+url+")")),missionId);
+  // The submitted work still relies on this revision after the mission moves on.
+  const newer="e".repeat(64);
+  env.db.prepare("INSERT INTO publications VALUES(2,'p2',?,1)")
+    .run(JSON.stringify({parent:"p1",changes:[{id:missionId,base:missionRevision,record:newer}]}));
+  env.db.prepare("INSERT INTO revisions SELECT id,?,'question','Later mission',json_set(body,'$.revision',?,'$.content.opportunity.known_results',json_array(?)),status,2 FROM revisions WHERE id=? AND revision=?")
+    .run(newer,newer,known(newer),missionId,missionRevision);
+  env.db.prepare("UPDATE heads SET revision=? WHERE id=?").run(newer,missionId);
   const task=await author("get_task",{record:missionId,revision:missionRevision,milestone:"m1"});
   const review=await bea("next_review");
-  for(const result of [task,review]){
-    const text=result.content[0].text;
+  const page=await deskPageFor(env,"b","/review-desk/submissions/"+draft);
+  assert.equal(page.status,200);
+  for(const text of [task.content[0].text,review.content[0].text,await page.text()]){
+    assert.ok(!text.includes(known(newer)));
     assert.ok(text.includes("Superseded source: "+links[0]),text.slice(0,200));
     assert.ok(text.includes("Source revision unavailable: "+links[1]));
   }
@@ -1918,21 +1927,32 @@ test("a line-ending notice requires complete stdout and no conflicting rerun",as
 test("only a settled rejection ends pending review for the author",async()=>{
   const {env,id,author,bea,cal,dee}=await refereeSession();
   const status=async()=> (await author("get_submission",{id})).structuredContent.referees;
-  for(const referee of [bea,cal]){
+  const listed=async tool=>(await tool("my_work")).structuredContent.submissions.find(s=>s.id===id);
+  const reasons=["The base case assumes the equality it must prove.","The substitution omits the boundary term on the right."];
+  for(const [i,referee] of [bea,cal].entries()){
     const pack=pinOf((await referee("next_review")).content[0].text);
-    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject",conclusion_changed:"The base case is not established."}));
+    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject",reason:reasons[i],conclusion_changed:"The base case is not established."}));
     assert.equal(sealed.structuredContent.sealed,true,JSON.stringify(sealed));
-    if(referee===bea)assert.equal((await status()).outcome,null);
+    if(referee===bea){
+      assert.equal((await status()).outcome,null);
+      assert.equal((await listed(author)).referees.note,undefined);
+    }
   }
   const {processScienceDecisions}=await import("./desk.mjs");
   await processScienceDecisions(env,ctx,id);
   assert.equal((await status()).outcome,"reject");
-  const mine=(await author("my_work")).structuredContent.submissions.find(s=>s.id===id);
+  const mine=await listed(author);
   assert.equal(mine.referees.state,"settled");
   assert.equal(mine.referees.verdict,"reject");
+  assert.equal(mine.referees.note,(await status()).note);
+  for(const reason of reasons)assert.ok(mine.referees.note.includes(reason));
+  assert.doesNotMatch(mine.referees.note,/Bea Referee|Cal Referee|Gemini 3 Pro/);
+  assert.equal(await listed(dee),undefined);
   const cookie=await signedIn(env);
   const page=await worker.fetch(new Request(origin+"/account",{headers:{cookie}}),env,ctx);
-  assert.match(await page.text(),/Settled: reject/);
+  const html=await page.text();
+  assert.match(html,/Settled: reject/);
+  for(const reason of reasons)assert.ok(html.includes(reason));
   assert.equal((await dee("get_submission",{id})).structuredContent.code,"submission_unknown");
 });
 
