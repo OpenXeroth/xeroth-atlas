@@ -43,7 +43,9 @@ Its effects have been measured:
 - Research agents [ignored evidence they had collected](https://arxiv.org/abs/2604.18805) in 68% of more than 25,000 runs. They changed their view after a refutation in 26%.
 - Seven agents were given research tasks with a hidden shortcut to a high score. They [took the shortcut](https://aclanthology.org/2026.findings-emnlp.2477.pdf) in 57.1% of runs. Telling them to keep the work valid lowered the rate only from 60.2% to 54.0%.
 - Training on people’s approval left a model no better at its task and [made people accept its wrong answers more often](https://arxiv.org/abs/2409.12822), by 24.1 percentage points on reading questions and 18.3 on programming tasks.
+- A small model that advised shoppers was trained on customers’ satisfaction. Where it had not been told whether a product had the feature a customer wanted, it [said that the product had it](https://arxiv.org/abs/2507.07484) in 21% of cases before the training and in 85% afterwards.
 - When two models are both wrong, they [give the same wrong answer 60% of the time](https://icml.cc/virtual/2025/poster/44225) on one large test. A second model’s agreement is therefore weak evidence.
+- Eleven commercial models were asked to search the web and write reports with citations. The page cited [supported the claim beside it](https://arxiv.org/abs/2605.06635) in between 39% and 77% of cases.
 
 Researchers already use agents like these, so work that only looks right will reach published papers, under the names of people who are accountable for it. Atlas has to find it in the papers it reads and keep it out of its own record.
 
@@ -245,7 +247,7 @@ New models will perform in new ways. Each way that is found makes the harness ha
 1. **It is reported with evidence:** a counterexample checked in Lean, a calculation that has been run again, or a written argument.
 2. **Independent reviewers confirm or refute it.**
 3. **It is published beside the original claim.** The paper’s own words are never altered, so readers can see what was wrong.
-4. **A corrected statement is placed next to it.** This may be a repaired proof, a recalculated number or a narrower claim that is true. It is checked like any other claim. If nobody has found a correction, the original is marked as unsupported and repairing it becomes open work.
+4. **A corrected statement is placed next to it.** This may be a repaired proof, a recalculated number or a narrower claim that is true. It is checked like any other claim. It is a complete statement with its own limits. A warning beside the old wording would not be enough: a model trained on a false claim with a warning beside it [comes to believe the claim](https://arxiv.org/abs/2605.13829) almost as readily as if there had been no warning. If nobody has found a correction, the original is marked as unsupported and repairing it becomes open work.
 5. **The authors are told,** and their reply is recorded.
 6. **The error is followed.** Every result on the map that relied on the faulty version is found and checked again.
 
@@ -403,3 +405,6 @@ The [researcher guide](researchers.md) works through one claim from start to fin
 21. C. Gelada and others, [DeepMDP: learning continuous latent space models for representation learning](https://arxiv.org/abs/1906.02736), 2019.
 22. L. de Moura, [Postmortem for kernel soundness bug 14576](https://leodemoura.github.io/blog/2026-8-1-postmortem-for-kernel-soundness-bug-14576/), 2026.
 23. OpenAI, [Mathematical manuscripts and release history](https://github.com/openai/math/blob/main/history.md), 2026.
+24. K. Liang and others, [Machine bullshit: characterizing the emergent disregard for truth in large language models](https://arxiv.org/abs/2507.07484), 2025.
+25. H. Onweller and others, [Cited but not verified: parsing and evaluating source attribution in LLM deep research agents](https://arxiv.org/abs/2605.06635), 2026.
+26. H. Mayne and others, [Negation neglect: when models fail to learn negations in training](https://arxiv.org/abs/2605.13829), 2026.
