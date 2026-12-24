@@ -40,7 +40,7 @@ Its effects have been measured:
 
 - Research agents [ignored evidence they had collected](https://arxiv.org/abs/2604.18805) in 68% of more than 25,000 runs. They changed their view after a refutation in 26%.
 - Seven agents were given research tasks with a hidden shortcut to a high score. They [took the shortcut](https://aclanthology.org/2026.findings-emnlp.2477.pdf) in 57.1% of runs. Telling them to keep the work valid lowered the rate only from 60.2% to 54.0%.
-- Training on people’s approval left a model no better at its task and [made people accept its wrong answers more often](https://arxiv.org/abs/2409.12822), by 24.1% on reading questions and 18.3% on programming tasks.
+- Training on people’s approval left a model no better at its task and [made people accept its wrong answers more often](https://arxiv.org/abs/2409.12822), by 24.1 percentage points on reading questions and 18.3 on programming tasks.
 - When two models are both wrong, they [give the same wrong answer 60% of the time](https://icml.cc/virtual/2025/poster/44225) on one large test. A second model’s agreement is therefore weak evidence.
 
 Researchers already use agents like these, so work that only looks right will reach published papers, under the names of people who are accountable for it. Atlas has to find it in the papers it reads and keep it out of its own record.
