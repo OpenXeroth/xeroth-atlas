@@ -749,6 +749,7 @@ export function researcherTools(server,env,researcher,via){
         FROM drafts WHERE owner=? AND status='revision requested' ORDER BY rowid LIMIT 100`,researcher.id);
       return text({revision_requests:returns,submissions:results.map(({check,feedback,awaitsExecution,...r})=>{
         const execution=states.get(r.id) ?? (awaitsExecution ? "pending" : null);
+        if(r.referees.verdict==="reject" && feedback)r.referees={...r.referees,note:feedback};
         return {...r,submission_id:r.id,...(r.status==="revision requested"?{next_action:r.milestone || r.proposal_revision?"Read the feedback with get_submission and use revise":"Respond at /contribute?revise="+r.id}:{}),progress:progress(r.status,execution,check,r.referees),
           gemini_check:{status:check.status,verdict:check.verdict},referee_state:r.referees.state,atlas_rerun:execution};
       }),next});
