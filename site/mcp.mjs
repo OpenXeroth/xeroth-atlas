@@ -33,6 +33,8 @@ import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { corpus, filePart } from "./aether.mjs";
+import { collection } from "./public.mjs";
+import { searchAll } from "./search.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -157,12 +159,12 @@ export async function mcp(req, env, researcher, via) {
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
   const about={
     search_collections:"List the paper collections Atlas has read, by topic or family.",
-    read_collection:"Read one paper's collection: its claims, results, programs and proofs. Send record for a single file with its text.",
+    read_collection:"Read one paper's collection: its claims, reported errors, results, programs and proofs. Send record for one of them. A claim comes with its whole record: source, what it says, conditions, what it rests on, what was found, where the proof fails, the corrected statement, what relied on it and its history. kind=error lists the reported errors.",
     find_proof_returns:"List theorem targets with their proof status, by topic, paper or status.",
     get_latest_exported_theorem:"Read one theorem from the newest Formalpedia export by its full name.",
     search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
     search_formalpedia:"Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions.",
-    search_atlas:"Search every Atlas record by words, kind or field. Also suggests matching collections and formal results.",
+    search_atlas:"Search everything in Atlas by words: missions and results, and under published the claims, reported errors and checks of every paper. Send the paper or key of a match to read_collection.",
     find_questions:"List research questions by topic and disposition. Use next_milestone for work you can start.",
     get_record:"Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version.",
     list_confirmed_error_impacts:"List the results that depend on a record with a confirmed error.",
@@ -222,7 +224,7 @@ export async function mcp(req, env, researcher, via) {
         }
         let value =
           path === "collections" || path === "collections/:slug"
-            ? await corpus(env, new URLSearchParams(args), args.slug)
+            ? await collection(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
               ? await proofReturns(env, new URLSearchParams(args))
               : path === "proof-submissions/:id" ? await requireHistoricalSubmission(env,args.id)
@@ -242,6 +244,7 @@ export async function mcp(req, env, researcher, via) {
         if (name==="search_atlas" && !args.after) {
           const terms=new URLSearchParams({q:args.q || ""});
           value.collections=await corpus(env,terms);
+          value.published=(await searchAll(env,terms)).records;
           if(!args.field && (!args.kind || ["statement","definition"].includes(args.kind))){
             value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
           }

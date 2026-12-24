@@ -39,6 +39,9 @@ class CorpusRecovery(unittest.TestCase):
                 ]
             )
             idx = store({})
+            errors = store([{"id": "M-1"}])
+            found = store([[0, "claims/c001", "claim", "", "A claim"]])
+            find = store(dict(count=1, size=400, blocks=[found], shards={"ab": store({"claim": [0]})}))
             snapshot = store(
                 dict(
                     version=1,
@@ -46,6 +49,8 @@ class CorpusRecovery(unittest.TestCase):
                     exporter="b",
                     coverage={"records": 1, "locator_only": 0},
                     index={"ab": idx},
+                    errors=errors,
+                    find=find,
                     groups=[
                         dict(count=1, parts=[["00000001", part, 1]], files=[texts])
                     ],

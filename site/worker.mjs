@@ -91,7 +91,9 @@ import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
-import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
+import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage, collection } from "./public.mjs";
+import { searchAll, searchPage } from "./search.mjs";
+import { findings } from "./findings.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
 import { accountEmail, contributionTask, loginPage, emailLinks } from "./account-email.mjs";
@@ -712,6 +714,13 @@ async function site(req, env, ctx, viaConnector = false) {
   if (p === "/papers") return papersPage(env, sp);
   if (/^\/papers\/[^/]+$/.test(p)) return paperPage(env, decodeURIComponent(p.slice(8)), sp);
   if (p === "/findings") return findingsPage(env, sp);
+  if (p === "/search") return searchPage(env, sp);
+  if (p === "/api/v1/search") return json(await searchAll(env, sp));
+  if (p === "/api/v1/errors") {
+    const list = await findings(env);
+    insist(list, "The list of reported errors is unavailable", 503);
+    return json({ errors: list.filter((f) => !sp.get("paper") || String(f.paper).startsWith(sp.get("paper"))) });
+  }
   if (p === "/take-part") return takePartPage();
   if (p === "/about") return aboutPage();
   // A paper's address from before the papers pages leads to its paper page; its working files stay at ?view=files.
@@ -725,7 +734,7 @@ async function site(req, env, ctx, viaConnector = false) {
     /^\/(api\/v1\/)?(?:collections|aether)(?:\/([^/]+))?$/.exec(p);
   if (corpusRoute) {
     const slug = corpusRoute[2] && decodeURIComponent(corpusRoute[2]);
-    return json(await corpus(env, sp, slug));
+    return json(await collection(env, sp, slug));
   }
   const sourcesRoute = /^\/api\/v1\/proof-sources\/([a-f0-9]{40})\/([a-f0-9-]{36})(?:\/(statement\.lean|submissions)\b(?:\/([a-f0-9-]{36})\/(original\.lean|exported\.lean))?)?$/.exec(p);
   if (sourcesRoute) {

@@ -2,6 +2,7 @@ import { artifactName, evidenceKind, sourceLink, outcome, evidenceIndex } from "
 import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
+import { ledger } from "./findings.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
 import { esc, link, page, url } from "./views.mjs";
 import { insist, sha, hex, make } from "./record.mjs";
@@ -16,7 +17,7 @@ function keyFor(env, hash) {
     spaces.set(env.PUBLISHED_ARCHIVE || env.ARCHIVE, ++space);
   return spaces.get(env.PUBLISHED_ARCHIVE || env.ARCHIVE) + ":" + hash;
 }
-async function object(env, hash, cache = false) {
+export async function object(env, hash, cache = false) {
   insist(hex(hash), "Invalid corpus snapshot", 400);
   const k = keyFor(env, hash);
   if (cache && cached.has(k)) return cached.get(k);
@@ -28,7 +29,7 @@ async function object(env, hash, cache = false) {
     o.body.pipeThrough(new DecompressionStream("gzip")),
   ).json();
   if (cache) {
-    if (cached.size >= 5) cached.delete(cached.keys().next().value);
+    if (cached.size >= 8) cached.delete(cached.keys().next().value);
     cached.set(k, data);
   }
   return data;
@@ -70,13 +71,19 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
     );
     return Response.json({ snapshot });
   }
+  if (path === "errors" && req.method === "GET") {
+    const errors = await ledger(env);
+    insist(errors, "The list of reported errors is unavailable", 503);
+    return Response.json({ errors });
+  }
   if (path === "titles" && req.method === "GET") {
     const c = await catalogue(env);
     return Response.json(
       Object.fromEntries(
         (c?.m.groups || [])
           .filter((g) => g.bibliographic_title)
-          .map((g) => [g.paper_version, { title: g.bibliographic_title, authors: g.authors, published: g.published, category: g.category }]),
+          .map((g) => [g.paper_version, { title: g.bibliographic_title, authors: g.authors, published: g.published, category: g.category,
+            licence: g.licence, latest: g.latest, latest_date: g.latest_date, source_checked: g.source_checked }]),
       ),
     );
   }
@@ -113,8 +120,11 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
         manifest.counts.results_files,
       "Incomplete corpus",
     );
+    const find = manifest.find && (await object(env, manifest.find));
     const required = new Set([
       h.snapshot,
+      ...(manifest.errors ? [manifest.errors] : []),
+      ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),
       ...manifest.groups.map((g) => g.search).filter(Boolean),
       ...manifest.groups.flatMap((g) => g.parts.map((p) => p[1])),
@@ -148,7 +158,7 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
   });
   return Response.json({ stored: m[1] });
 }
-async function catalogue(env, pin) {
+export async function catalogue(env, pin) {
   const head = pin
     ? null
     : await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).head(headKey);
@@ -493,12 +503,9 @@ export async function corpus(env, params, slug) {
           : {}),
         ...linked,
         ...(paper ? {paper_url: paper[0]} : g.paper_version ? {paper_url:"https://arxiv.org/abs/" + g.paper_version} : {}),
-        source_access: "repository membership required",
-        source_url:
-          "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" +
-          common.commit +
-          "/" +
-          row.path.split("/").map(encodeURIComponent).join("/"),
+        ...(row.path ? { source_access: "repository membership required",
+          source_url: "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" + common.commit + "/" + row.path.split("/").map(encodeURIComponent).join("/") } : {}),
+        ...(row.kind === "error" ? { claims: row.claims, ...(row.detail ? { detail: row.detail } : {}) } : {}),
         ...(row.check_output ? { check_output: row.check_output } : {}),
         ...(row.evidence ? { evidence: row.evidence } : {}),
         ...(row.results ? { results: row.results } : {}),

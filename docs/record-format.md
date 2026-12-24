@@ -48,6 +48,30 @@ A new Lean proof milestone or port requires each accepting referee to open its t
 
 `referee_round.assistant_pair` means one accountable referee took responsibility for two reports, written in two separate chats. Each entry gives the assistant's name, the reported model and effort, the seal time, the common evidence packet hash and `session`, the number of the chat. Atlas issues the chat numbers and compares the packets. Assistants name themselves and their models. The record API gives the decision as `review_attribution` with status `paired_assistants` and both entries. A senior ruling is marked separately. Decisions made before 25 December 2026 have no `session` and came from one Claude and one Codex connection.
 
+## One claim of a paper
+
+The collections at `collections/aether/` hold one row for each claim, check, file and reported error of a paper. A claim's row carries these parts.
+
+| Part | Where it stands in the row |
+| --- | --- |
+| Source and place | `fields.paper`, `fields.location` |
+| What it says | `fields.statement`, and `words` for the paper's own words with the file they come from. `words.whole` is true when the licence in `words.licence` lets Atlas print the passage. Otherwise Atlas prints one sentence |
+| Atlas's comment | `fields.comment`. It never stands in the statement |
+| Conditions | `fields.premises`, `fields.regime`, `fields.definition`, `fields.quantity`, `fields.units` |
+| What it rests on | `rests_on`. `replaces` names the record it was first linked to, when that has been replaced |
+| What was found | `errors`, and every row whose `fields.claim` names this one |
+| Where the proof fails, the corrected statement and how good it is | `detail` of the error's row |
+| What relied on it | `relied_on_by` |
+| History | `history`, with the day each record was first committed |
+
+A results table with three or more recorded values is one claim, keyed `claims/table-` and its number. Its `cells` list the values. Each value keeps its own address and names the table in `part_of`.
+
+A reported error is keyed `errors/` and its number. Each of its `claims` says how the two were matched: `read` when a reader matched them, `named` when the report's evidence names the claim, `number` when a program matched the number of the result and nobody has confirmed it. An error with no claim concerns a passage that Atlas has not recorded.
+
+A claim stays when only the record of something it rests on was replaced, because the paper still says it. A check made under the replaced premise is withdrawn, unless the replacement says exactly the same.
+
+`errors` in the manifest is the full list of reported errors and new results. `find` is the index behind the search.
+
 ## Faults that reviewers confirmed
 
 A record of kind `fault` is published when two reports find the same submission wrong, or one report and a ruling do. `target` is the record the work was about, and `fault.milestone` the step. `fault.reports` gives each reviewer's reason and tests, with models, assistant and chat where one was used. `authors` are the reviewers. `fault.submission` is the hash of the version that was judged. The submission and its author are not published. When the work was already on the public record, a `cites` relation with the role `published result in which the fault was found` names it, and the record API lists the fault under `confirmed_faults`. A fault says that this piece of work failed. It does not say that the claim or the step is false.

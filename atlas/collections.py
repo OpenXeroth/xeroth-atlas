@@ -104,6 +104,15 @@ def restore(upstream, disk):
                 raise ValueError("Research file object missing from the inventory")
             list(pool.map(validate_texts, sorted(texts)))
             objects |= files
+            # The list of reported errors, and the index that the search reads.
+            if manifest.get("errors"):
+                read_object(manifest["errors"])
+                objects.add(manifest["errors"])
+            if manifest.get("find"):
+                find = read_object(manifest["find"])
+                index = {manifest["find"], *find["blocks"], *find["shards"].values()}
+                list(pool.map(read_object, sorted(index - verified)))
+                objects |= index
             verified.update(objects)
             if snapshot == head["snapshot"]:
                 if (

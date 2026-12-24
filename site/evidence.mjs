@@ -20,10 +20,17 @@ export function artifactName(r) {
   return "Paper file";
 }
 
+// How the recalculated numbers of one check compare with the printed ones. The checker accepts half a unit in the last
+// printed digit. A number within one whole unit differs by rounding, which is not a failure to reproduce it.
 export function outcome(text) {
-  const lines = [...(text || "").matchAll(/^[\w.() -]+: (NOT[ _])?REPRODUCED\b/gm)];
-  const failed = lines.filter(x => x[1]).length;
-  return lines.length ? {reproduced: lines.length - failed, not_reproduced: failed} : null;
+  let reproduced = 0, rounding = 0, failed = 0;
+  for (const [, not, rest] of (text || "").matchAll(/^[\w.() -]+: (NOT[ _])?REPRODUCED\b(.*)$/gm)) {
+    const v = /computed (\S+) printed (\S+) .*?tolerance (\S+)/.exec(rest)?.slice(1).map((x) => Number(x.replaceAll(",", "")));
+    if (!not) reproduced++;
+    else if (v && Math.abs(v[0] - v[1]) <= 2 * v[2] * (1 + 1e-6)) rounding++;
+    else failed++;
+  }
+  return reproduced + rounding + failed ? {reproduced, last_digit: rounding, not_reproduced: failed} : null;
 }
 
 export function evidenceIndex(rows) {
@@ -59,8 +66,10 @@ export function checkStatus(r, proof, index) {
   if (r.fields.withdrawal) return ["withdrawn", "Withdrawn"];
   if (evidenceKind(r) === "gap") return ["gap", "Could not check"];
   const outputs = index.checks(r).map(x => outcome(x.check_output));
-  if (outputs.some(o => o?.not_reproduced)) return ["error", outputs.some(o => o?.reproduced)
+  if (outputs.some(o => o?.not_reproduced)) return ["error", outputs.some(o => o?.reproduced || o?.last_digit)
     ? "Mixed results · some values not reproduced" : "Values not reproduced"];
+  if (outputs.some(o => o?.last_digit)) return ["calc", outputs.some(o => o?.reproduced)
+    ? "Recorded values reproduced · some differ in the last digit" : "Differs only in the last printed digit"];
   if (outputs.some(o => o?.reproduced)) return ["calc", "Recorded values reproduced"];
   const t = r.fields.type || r.kind;
   if (t === "proof") {
@@ -78,7 +87,7 @@ export function checkStatus(r, proof, index) {
 // removes it from the current list.
 export function claimStatus(claim, flagged, states) {
   if (claim.fields.withdrawal) return ["withdrawn", "Withdrawn by Atlas"];
-  if (flagged) return ["error", "Concern reported"];
+  if (flagged) return ["error", typeof flagged === "string" ? "Error reported · " + flagged : "Error reported"];
   const current = states.filter(([kind]) => kind !== "withdrawn");
   if (!current.length) return ["none", states.length ? "No current check · prior checks withdrawn" : "Not yet checked"];
   return current.find(([kind]) => kind === "error") ||

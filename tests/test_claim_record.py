@@ -1,0 +1,133 @@
+"""One record for each claim: its own words, its comment, its table, what it rests on, its errors and its history."""
+
+import gzip
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import claim_record as record  # noqa: E402
+import sync_aether as corpus  # noqa: E402
+
+BY = "http://creativecommons.org/licenses/by/4.0/"
+THEOREM = "\\begin{theorem}[Bound]\\label{t}\n  Let $x>0$. Then \\emph{regret} is at most $2x$.\n\\end{theorem}\nA later remark."
+
+
+def claim(number, statement, **more):
+    return dict(id=f"c{number:03d}", paper="2606.27014v2", statement=statement, quote=THEOREM, **more)
+
+
+class Text(unittest.TestCase):
+    def test_a_remark_leaves_the_claim(self):
+        said, remark = record.split_comment("The bound is 2x (eq. (3)). The paper gives no proof. It holds for x > 0. Reader's note: x is undefined. So is y.")
+        self.assertEqual(said, "The bound is 2x (eq. (3)). It holds for x > 0.")
+        self.assertEqual(remark, "The paper gives no proof. Reader's note: x is undefined. So is y.")
+        only = "As printed the bound is false."
+        self.assertEqual(record.split_comment(only), (only, ""))
+
+    def test_the_licence_decides_how_much_is_quoted(self):
+        source = f"--- quote tex/a.tex\n{THEOREM}\n--- end quote"
+        whole = record.own_words(source, "Regret is at most 2x", record.reuse(BY))
+        self.assertTrue(whole["whole"])
+        self.assertEqual(whole["text"], "Bound. \nLet $x>0$. Then regret is at most $2x$.\nA later remark.".replace(". \n", ".\n"))
+        one = record.own_words(source, "Regret is at most 2x", record.reuse("http://arxiv.org/licenses/nonexclusive-distrib/1.0/"))
+        self.assertEqual((one["text"], one["whole"], one["licence"]), ("Then regret is at most $2x$.", False, None))
+
+    def test_numbered_results(self):
+        self.assertEqual(record.numbered("Theorems 4.1 and 4.2, eqs. (3.8)–(3.10), Table II"),
+                         {("theorem", "4.1"), ("theorem", "4.2"), ("equation", "3.8"), ("equation", "3.9"), ("equation", "3.10"), ("table", "II")})
+
+
+class Projection(unittest.TestCase):
+    def project(self, claims, results=(), errors=(), extra=None, titles=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            base = root / "aether2/records/2606.27014"
+            index = {"claims": [], "results": []}
+            for kind, rows in (("claims", claims), ("results", results)):
+                for r in rows:
+                    r = dict(r)
+                    quote = r.pop("quote", None)
+                    path = base / kind / (r["id"] + ".txt")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("\n".join(f"{k}: {v}" for k, v in r.items()) + (f"\n--- quote tex/a.tex\n{quote}\n--- end quote\n" if quote else "\n"))
+                    index[kind].append({**r, "file": str(path)})
+            for name, text in (extra or {}).items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", *args], text=True).strip()
+
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-q", "-m", "records")
+            objects = {}
+
+            def store(value):
+                key = corpus.packed(value)[0]
+                objects[key] = value
+                return key
+
+            manifest = corpus.project(root, git("rev-parse", "HEAD"), {"2606.27014": index}, store, titles, errors=errors)
+        group = manifest["groups"][0]
+        return manifest, group, {r["key"]: r for _, part, _ in group["parts"] for r in objects[part]}, objects
+
+    def test_a_claim_outlives_a_replaced_premise_and_its_old_checks_do_not(self):
+        claims = [claim(1, "Premise.", withdrawal="superseded by 2606.27014/claims/c002"), claim(2, "A different premise.", supersedes="c001"),
+                  claim(3, "Theorem.", depends_on="2606.27014v2/claims/c001", withdrawal="requires 2606.27014/claims/c001 (superseded by 2606.27014/claims/c002)")]
+        checks = [dict(id="p001", paper="2606.27014v2", claim="c003", type="proof",
+                       withdrawal="requires 2606.27014/claims/c003 (requires 2606.27014/claims/c001 (superseded by 2606.27014/claims/c002))")]
+        _, group, rows, _ = self.project(claims, checks)
+        self.assertNotIn("withdrawal", rows["claims/c003"]["fields"])
+        self.assertEqual([(r["key"], r["replaces"]) for r in rows["claims/c003"]["rests_on"]], [("claims/c002", "claims/c001")])
+        self.assertEqual([r["key"] for r in rows["claims/c002"]["relied_on_by"]], ["claims/c003"])
+        self.assertIn("withdrawal", rows["claims/c001"]["fields"])
+        self.assertEqual(group["withdrawn_claims"], 1)
+        self.assertNotIn("withdrawal", rows["results/p001"]["fields"], "the claim's own text did not change")
+        checks[0]["depends_on"] = "2606.27014v2/claims/c001"
+        self.assertIn("withdrawal", self.project(claims, checks)[2]["results/p001"]["fields"], "this check used the replaced premise itself")
+
+    def test_three_values_of_one_table_become_one_claim(self):
+        cells = [claim(n, f"Accuracy is 0.9{n}.", location=f"Table 2, row {n}", quantity="accuracy") for n in (1, 2, 3)]
+        _, group, rows, _ = self.project([*cells, claim(4, "The authors conclude that 3 rows suffice.", location="Table 2", quantity="accuracy")])
+        self.assertEqual(rows["claims/table-2"]["cells"], ["claims/c001", "claims/c002", "claims/c003"])
+        self.assertEqual(rows["claims/c001"]["part_of"], "claims/table-2")
+        self.assertNotIn("part_of", rows["claims/c004"])
+        self.assertEqual((group["values"], group["counts"]["claim"]), (3, 5))
+
+    def test_every_error_says_how_it_was_tied_to_its_claims(self):
+        claims = [claim(1, "Bound A.", location="Theorem 4.1"), claim(2, "Bound B.", location="Theorem 4.1"), claim(3, "Old.", withdrawal="superseded by 2606.27014/claims/c004"),
+                  claim(4, "New.", supersedes="c003")]
+        error = lambda n, **more: dict(id=f"M-{n:010x}", kind="error", paper="2606.27014v2", headline="Wrong", severity="main result", result="Theorem 4.1", checks=[], **more)
+        extra = {"aether2/error_claims.tsv": f"error\tpaper\tclaims\nM-{1:010x}\t2606.27014\tc003\nM-{2:010x}\t2606.27014\t-\n",
+                 f"aether2/error_details/M-{1:010x}.txt": f"id: M-{1:010x}\nfails_at: Equation (2).\ncorrected_by: claims/c001\n"}
+        manifest, _, rows, objects = self.project(claims, [dict(id="g001", paper="2606.27014v2", claim="c002", type="proof", reason="No proof.")],
+            [error(1), error(2), error(3), error(4, records=["results/g001"]), dict(id="M-d", kind="discovery", paper="2606.27014v2", headline="New")], extra)
+        tied = {k[-1]: [(c["key"], c["basis"]) for c in r["claims"]] for k, r in rows.items() if k.startswith("errors/")}
+        self.assertEqual(tied, {"1": [("claims/c004", "read")], "2": [], "3": [("claims/c001", "number"), ("claims/c002", "number")], "4": [("claims/c002", "named")]})
+        self.assertEqual(rows["errors/M-" + f"{1:010x}"]["detail"]["fails_at"], "Equation (2).")
+        self.assertIn(("corrected statement recorded", "claims/c001"), [(e["event"], e.get("key")) for e in rows["claims/c004"]["history"]])
+        self.assertEqual(len(objects[manifest["errors"]]), 5)
+        find = objects[manifest["find"]]
+        shard = objects[find["shards"][corpus.digest(b"4.1")[:2]]]
+        self.assertEqual(shard["4.1"][0], 0, "errors come first in the search")
+        with self.assertRaisesRegex(ValueError, "names claims/c099"):
+            self.project(claims, errors=[error(1)], extra={f"aether2/error_details/M-{1:010x}.txt": f"id: M-{1:010x}\ncorrected_by: claims/c099\n"})
+        with self.assertRaisesRegex(ValueError, "verdict"):
+            self.project(claims, errors=[error(1)], extra={f"aether2/error_details/M-{1:010x}.txt": f"id: M-{1:010x}\nverdict: false\n"})
+
+    def test_a_new_error_or_an_old_look_at_the_paper_publishes_again(self):
+        errors, now = [dict(id="M-1")], corpus.today()
+        head = dict(commit="c", exporter="e", errors=corpus.packed(errors)[0])
+        seen = {"2606.27014v2": dict(source_checked=now)}
+        self.assertTrue(corpus.unchanged(head, "c", "e", errors, seen))
+        self.assertFalse(corpus.unchanged(head, "c", "e", [*errors, dict(id="M-2")], seen))
+        self.assertFalse(corpus.unchanged(head, "c", "e", errors, {"2606.27014v2": dict(source_checked="2026-01-01")}))
+        self.assertEqual(gzip.decompress(corpus.packed(errors)[1]), b'[{"id":"M-1"}]')
+
+
+if __name__ == "__main__":
+    unittest.main()

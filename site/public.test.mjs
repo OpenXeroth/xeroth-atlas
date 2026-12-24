@@ -42,7 +42,7 @@ test("a paper page states the paper, its errors and its claims in order, and no 
   const html = await (await paperPage(env(), "1503.02159")).text();
   assert.match(html, /<h1 class=paper-title>Phaseless inverse scattering<\/h1>/);
   assert.match(html, /Roman Novikov · 2015 · Mathematical physics/);
-  assert.match(html, /Reported concerns/);
+  assert.match(html, /Reported errors/);
   assert.match(html, /Theorem 2 uses half the phase/);
   assert.match(html, /By a calculation rerun from its recorded code: Rerun gives 0.42/);
   assert.ok(html.indexOf("The first claim") < html.indexOf("The second claim"), "claims in the paper's order");
@@ -60,7 +60,7 @@ test("home retains paper evidence and reports unavailable missions when the writ
   const e = env();
   const papers = await (await papersPage(e, new URLSearchParams())).text();
   assert.match(papers, /1 paper</);
-  assert.match(papers, /1 reported concern/);
+  assert.match(papers, /1 reported error/);
   const findings = await (await findingsPage(e, new URLSearchParams())).text();
   assert.match(findings, /With recorded machine checks \(1\)/);
   assert.doesNotMatch(findings, /secret/);
@@ -132,14 +132,14 @@ test("a different paper version or conflicting formal outcomes cannot give a cla
   const html = await (await paperPage(mixed, "1503.02159")).text();
   assert.match(html,/Formal targets have different statuses/);
   assert.doesNotMatch(html,/data-status=proved/);
-  assert.match(html,/View claim and sources/);
+  assert.match(html,/See the whole record or report an error/);
 });
 
-test("reading one concern or claim gives a public question with the right source", async () => {
+test("reading one error or claim gives a public question with the right source", async () => {
   const r = await paperPage(env(), "1503.02159");
   assert.match(r.headers.get("content-security-policy"), /script-src 'self'/);
   const html = await r.text();
-  assert.match(html, /href=#concerns>Explore 1 concern/);
+  assert.match(html, /href=#errors>Read 1 reported error/);
   assert.match(html, /href=#claims>Browse 2 claims/);
   assert.match(html, /<details class=evidence><summary>Read the evidence/);
   assert.ok(html.includes("https://atlas.xeroth.ai/papers/1503.02159?finding=M-1"));

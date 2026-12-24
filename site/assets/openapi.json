@@ -22,15 +22,22 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["software_commit"],
+                  "required": [
+                    "software_commit"
+                  ],
                   "properties": {
-                    "software_commit": {"type": "string", "pattern": "^[a-f0-9]{40}$"}
+                    "software_commit": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{40}$"
+                    }
                   }
                 }
               }
             }
           },
-          "503": {"description": "Source revision unavailable. The software_commit field is null."}
+          "503": {
+            "description": "Source revision unavailable. The software_commit field is null."
+          }
         }
       }
     },
@@ -1380,7 +1387,9 @@
             "description": "Set to 1 to allow the last complete export during indexing. For a current proof check, omit this option and retry if the service returns 503.",
             "schema": {
               "type": "string",
-              "enum": ["1"]
+              "enum": [
+                "1"
+              ]
             }
           }
         ],
@@ -1421,7 +1430,9 @@
             "description": "Set to 1 to allow the last complete export during indexing. For a current proof check, omit this option and retry if the service returns 503.",
             "schema": {
               "type": "string",
-              "enum": ["1"]
+              "enum": [
+                "1"
+              ]
             }
           }
         ],
@@ -1567,6 +1578,62 @@
         "responses": {
           "200": {
             "description": "Read records in a versioned research collection"
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "searchAtlas",
+        "summary": "Search papers, claims, reported errors, checks, missions, results and theorems",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "Every word has to appear. A number such as 4.1 is one word",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next value of the previous reply",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matches by kind, with the address of each"
+          }
+        }
+      }
+    },
+    "/api/v1/errors": {
+      "get": {
+        "operationId": "listErrors",
+        "summary": "List the reported errors and new results",
+        "parameters": [
+          {
+            "name": "paper",
+            "in": "query",
+            "required": false,
+            "description": "The start of an arXiv number",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The public fields of each report"
+          },
+          "503": {
+            "description": "The list is unavailable"
           }
         }
       }
@@ -1726,13 +1793,54 @@
         }
       }
     },
-    "/checks/lean/solutions/{sha256}": {"get":{"summary":"Download a worked Lean proof by its checked source digest","parameters":[{"name":"sha256","in":"path","required":true,"schema":{"type":"string","pattern":"^[a-f0-9]{64}$"}}],"responses":{"200":{"description":"Exact UTF-8 Lean source"},"404":{"description":"Unknown proof"}}}},
-    "/api/v1/checks/lean/ports": {"get":{"summary":"Compare verified proof replays across Lean versions","responses":{"200":{"description":"Fixed input, old and new kernel receipts and negative controls"}}}},
+    "/checks/lean/solutions/{sha256}": {
+      "get": {
+        "summary": "Download a worked Lean proof by its checked source digest",
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exact UTF-8 Lean source"
+          },
+          "404": {
+            "description": "Unknown proof"
+          }
+        }
+      }
+    },
+    "/api/v1/checks/lean/ports": {
+      "get": {
+        "summary": "Compare verified proof replays across Lean versions",
+        "responses": {
+          "200": {
+            "description": "Fixed input, old and new kernel receipts and negative controls"
+          }
+        }
+      }
+    },
     "/api/v1/checks/lean": {
       "get": {
         "summary": "Inspect native kernel replay receipts",
         "parameters": [
-          {"name":"solution_sha256","in":"query","required":false,"schema":{"type":"string","pattern":"^[a-f0-9]{64}$"},"description":"Look up the receipt for this downloadable proof."},
+          {
+            "name": "solution_sha256",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "description": "Look up the receipt for this downloadable proof."
+          },
           {
             "name": "theorem",
             "in": "query",
@@ -2067,10 +2175,81 @@
         }
       }
     },
-    "/api/v1/task-packs/independent-replication": {"get":{"operationId":"getIndependentReplicationPack","summary":"Read requirements for replicating an accepted scalar comparison","responses":{"200":{"description":"Task 32 requirements"}}}},
+    "/api/v1/task-packs/independent-replication": {
+      "get": {
+        "operationId": "getIndependentReplicationPack",
+        "summary": "Read requirements for replicating an accepted scalar comparison",
+        "responses": {
+          "200": {
+            "description": "Task 32 requirements"
+          }
+        }
+      }
+    },
     "/api/v1/checks/reported-test": {
-      "get": {"summary":"Read supported test families and assumptions","responses":{"200":{"description":"Calculator instructions"}}},
-      "post": {"summary":"Check printed fields or transcribe one original source passage","requestBody":{"required":true,"content":{"application/json":{"schema":{"oneOf":[{"type":"object","required":["counts","reported"],"properties":{"counts":{"type":"string"},"reported":{"type":"string"}},"additionalProperties":false},{"type":"object","required":["passage"],"properties":{"passage":{"type":"string","minLength":1,"maxLength":8000},"conventional_tails":{"type":"boolean"}},"additionalProperties":false}]}}}},"responses":{"200":{"description":"Numerical result or source transcription with exact quote, UTF-8 offset or reason for abstention"},"422":{"description":"Invalid input"}}}
+      "get": {
+        "summary": "Read supported test families and assumptions",
+        "responses": {
+          "200": {
+            "description": "Calculator instructions"
+          }
+        }
+      },
+      "post": {
+        "summary": "Check printed fields or transcribe one original source passage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "counts",
+                      "reported"
+                    ],
+                    "properties": {
+                      "counts": {
+                        "type": "string"
+                      },
+                      "reported": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "passage"
+                    ],
+                    "properties": {
+                      "passage": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8000
+                      },
+                      "conventional_tails": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Numerical result or source transcription with exact quote, UTF-8 offset or reason for abstention"
+          },
+          "422": {
+            "description": "Invalid input"
+          }
+        }
+      }
     },
     "/api/v1/task-packs/measurement": {
       "get": {
@@ -2311,8 +2490,26 @@
         }
       }
     },
-    "/api/v1/task-packs/calculator": {"get":{"summary":"Read the calculator submission and hidden-test contract","responses":{"200":{"description":"Task 40 requirements"}}}},
-    "/api/v1/task-packs/proof-port": {"get":{"summary":"Get the accepted-proof port requirements","responses":{"200":{"description":"Task 13 requirements"}}}},
+    "/api/v1/task-packs/calculator": {
+      "get": {
+        "summary": "Read the calculator submission and hidden-test contract",
+        "responses": {
+          "200": {
+            "description": "Task 40 requirements"
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/proof-port": {
+      "get": {
+        "summary": "Get the accepted-proof port requirements",
+        "responses": {
+          "200": {
+            "description": "Task 13 requirements"
+          }
+        }
+      }
+    },
     "/api/v1/task-packs/target-disproof": {
       "get": {
         "summary": "Read the requirements for task 11",
@@ -2343,7 +2540,16 @@
         }
       }
     },
-    "/api/v1/task-packs/merged-document": {"get":{"summary":"Read the merged documentation credit requirements","responses":{"200":{"description":"Merged documentation requirements"}}}},
+    "/api/v1/task-packs/merged-document": {
+      "get": {
+        "summary": "Read the merged documentation credit requirements",
+        "responses": {
+          "200": {
+            "description": "Merged documentation requirements"
+          }
+        }
+      }
+    },
     "/api/v1/task-packs/random-audit": {
       "get": {
         "summary": "Read the scientific audit and sampling requirements",

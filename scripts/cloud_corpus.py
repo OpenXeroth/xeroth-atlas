@@ -17,6 +17,7 @@ ORIGIN = "https://atlas.xeroth.ai"
 PUBLIC = "https://archive.atlas.xeroth.ai/"
 PREFIX = PUBLIC + "collections/aether/"
 GIT = "git@github.com:OpenXeroth/xeroth-atlas-research.git"
+DETAILS = ("authors", "published", "category", "licence", "latest", "latest_date", "source_checked")
 HEADERS = {"User-Agent": "Xeroth-Atlas-Collections/1", "Cache-Control": "no-cache"}
 
 
@@ -33,16 +34,17 @@ def identity(endpoint):
 
 def verify(root, head):
     manifest = json.loads(gzip.decompress(read(PREFIX + head["snapshot"] + ".gz")))
-    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in ("authors", "published", "category") if g.get(k)}}
+    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in DETAILS if g.get(k)}}
               for g in manifest["groups"] if g.get("bibliographic_title")}
+    errors = corpus.published_errors(head)
     hashes = set()
 
     def store(obj):
-        key = corpus.digest(gzip.compress(corpus.encode(obj), compresslevel=6, mtime=0))
+        key = corpus.packed(obj)[0]
         hashes.add(key)
         return key
 
-    result = corpus.project(root, head["commit"], dependencies.index(root / "aether2/records"), store, titles)
+    result = corpus.project(root, head["commit"], dependencies.index(root / "aether2/records"), store, titles, errors=errors)
     result.update(previous=manifest["previous"], exporter=manifest["exporter"])
     snapshot = store(result)
     if result != manifest or hashes != set(head["objects"]) or snapshot != head["snapshot"]:
@@ -62,8 +64,7 @@ def refresh(folder, publish):
 
     commit = git("ls-remote", "--exit-code", GIT, "refs/heads/main").split()[0] if publish else head["commit"]
     endpoint = ORIGIN + "/internal/aether/"
-    current = publish and head["commit"] == commit and head["exporter"] == corpus.digest(Path(corpus.__file__).read_bytes())
-    if current:
+    if publish and corpus.current(head, commit, ORIGIN, identity(endpoint)):
         key.unlink()
         observation = json.loads(read(endpoint + "observed", method="PUT", data=b"",
                                      headers={**identity(endpoint), "X-Atlas-Base": head["snapshot"]}))

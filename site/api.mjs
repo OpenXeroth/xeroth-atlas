@@ -578,6 +578,13 @@ export async function query(env, path, params) {
       args.push(val);
     }
   }
+  // Records whose text or sources name a paper by its number.
+  const paper = params.get("paper");
+  if (paper) {
+    insist(/^[a-z0-9./-]{4,64}$/i.test(paper), "Invalid paper", 400);
+    where.push("instr(r.body,?)>0");
+    args.push(paper);
+  }
   for (const [key, field] of [
     ["prerequisite", "prerequisites"],
     ["resources", "resources"],

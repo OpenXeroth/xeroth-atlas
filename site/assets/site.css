@@ -630,3 +630,7 @@ nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:
 .desk .nowrap { white-space: nowrap; }
 .desk-table td { padding-block: .35rem; }
 .desk-more { margin-top: 1.6rem; }
+.own-words { margin: .6rem 0 .2rem; padding: .1rem 0 .1rem 1rem; border-left: 3px solid var(--rule); font-size: .97em; overflow-x: auto; }
+.table-scroll { overflow-x: auto; }
+.table-scroll td, .table-scroll th { vertical-align: top; text-align: left; padding: .35rem .8rem .35rem 0; }
+.notice { padding: .7rem 1rem; border-left: 3px solid currentColor; }

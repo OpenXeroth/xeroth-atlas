@@ -9,10 +9,10 @@ What runs today, how to become a referee, and which address or assistant tool do
 | Section | Part | State |
 | --- | --- | --- |
 | 2.1 | A claim's statement, place, version, conditions and checks | Running |
-| 2.1 | The paper's exact words, its definitions and what the claim rests on, shown with the claim | Not built. They are recorded in private |
-| 2.1 | An error, where the proof fails and the corrected statement, attached to the claim | Partly. Every reported error opens on [Findings](https://atlas.xeroth.ai/findings). Most are not attached to their claim yet |
+| 2.1 | The paper's own words, its definitions and what the claim rests on, shown with the claim | Running. The whole passage where the paper's licence allows it, one sentence where it does not |
+| 2.1 | An error, where the proof fails and the corrected statement, attached to the claim | Partly. Every reported error stands with its claims and says how the two were matched. Where the proof fails and the corrected statement are written out for one theorem so far |
 | 2.2 | Separate results, no score, old versions kept | Running |
-| 2.3 | Connections inside one paper | Partly. Recorded for some papers and not shown |
+| 2.3 | Connections inside one paper | Partly. Shown both ways on each claim. 99 of 322 papers have them |
 | 2.3 | Connections between papers | Not built |
 | 2.4 | Anyone can propose a paper | Not built |
 | 3 | Reading a paper with your own assistant | Not built. Xeroth's private reader does this |
@@ -84,6 +84,9 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Need | Website and HTTP | Assistant |
 | --- | --- | --- |
 | Cite a paper | /papers/{slug}?record={key}&snapshot={digest} and /api/v1/collections/{slug} with the same parameters | `read_collection` with slug, record and snapshot |
+| Search everything | /search?q= and /api/v1/search?q= | `search_atlas`. Every word has to appear. Numbers such as 4.1 count as words |
+| Read one claim whole | /papers/{slug}?record=claims/{id}, with &data=1 for the same record as data | `read_collection` with slug and record. The reply holds it under `claim` |
+| List reported errors | /findings, and /api/v1/errors?paper={arXiv number} | `read_collection` with slug and kind=error |
 | Share a finding | /papers/{slug}?finding={id} | Open that address. The server returns one finding |
 | Browse Lean statements | /api/v1/library and /api/v1/imports/formalpedia for dates and coverage | `search_formalpedia` for imported records, `search_current_formal_names` for the current export |
 | Find a mission | /missions?q=, /api/v1/missions and /api/v1/missions/{id} | `find_missions` and `get_mission`. `next_milestone` suggests a step and `get_task` gives its exact revision |

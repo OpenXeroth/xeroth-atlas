@@ -11,6 +11,8 @@ import subprocess
 import sys
 from urllib.request import Request, urlopen
 
+import claim_record
+
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
 RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
 # Source quotations, paper sources and datasets stay at source.
@@ -131,8 +133,70 @@ def clean(text):
     ).strip()
 
 
-def paper_metadata(ids, previous):
-    """Title, authors, first-version date and primary arXiv category, resolved once per exact arXiv version."""
+def exporter():
+    """What produced a projection. A change to either file rebuilds an unchanged source revision."""
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__)))
+
+
+def arxiv(path):
+    with urlopen(
+        Request(
+            "https://export.arxiv.org/" + path,
+            headers={"User-Agent": "Xeroth-Atlas bibliographic index (atlas.xeroth.ai)"},
+        ),
+        timeout=15,
+    ) as response:
+        return response.read()
+
+
+ARXIV_ID = re.compile(r"(?:[a-z-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})v\d+")
+
+
+def due(found, today):
+    """The arXiv papers whose licence and newest version were last looked up a week ago or never, oldest first."""
+    from datetime import date, timedelta
+
+    limit = (date.fromisoformat(today) - timedelta(days=7)).isoformat()
+    return sorted(
+        (k for k, v in found.items() if ARXIV_ID.fullmatch(k) and v.get("source_checked", "") <= limit),
+        key=lambda k: (found[k].get("source_checked", ""), k),
+    )
+
+
+def licences(found, today, seconds):
+    """Add each paper's licence and newest version, within the time allowed."""
+    from email.utils import parsedate_to_datetime
+    import time
+
+    start = time.monotonic()
+    for k in due(found, today):
+        if time.monotonic() - start > seconds:
+            break
+        base = re.sub(r"v\d+$", "", k)
+        try:
+            text = arxiv("oai2?verb=GetRecord&metadataPrefix=arXivRaw&identifier=oai:arXiv.org:" + base).decode()
+        except OSError as e:
+            print("Licence lookup unavailable:", type(e).__name__, flush=True)
+            break
+        versions = re.findall(r'<version version="v(\d+)">\s*<date>([^<]*)</date>', text)
+        if versions:
+            number, day = max(versions, key=lambda v: int(v[0]))
+            licence = re.search(r"<license>([^<]*)</license>", text)
+            found[k] = {
+                **found[k],
+                "licence": licence[1] if licence else "",
+                "latest": base + "v" + number,
+                "latest_date": parsedate_to_datetime(day).date().isoformat(),
+                "source_checked": today,
+            }
+        time.sleep(3)
+    return found
+
+
+def paper_metadata(ids, previous, refresh=None):
+    """Title, authors, first-version date and primary arXiv category, resolved once per exact arXiv version.
+
+    With refresh, a day and the seconds allowed, also the licence and the newest version."""
     from urllib.parse import urlencode
     import xml.etree.ElementTree as ET
     import time
@@ -178,10 +242,10 @@ def paper_metadata(ids, previous):
     for k, v in previous.items():
         if k in ids and k not in found:
             found[k] = v if isinstance(v, dict) else dict(title=v)
-    return found
+    return licences(found, *refresh) if refresh else found
 
 
-def project(root, commit, paper_index, store, previous_titles=None):
+def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None):
     groups, rows = {}, defaultdict(dict)
     tokens = defaultdict(set)
     totals = Counter()
@@ -276,6 +340,9 @@ def project(root, commit, paper_index, store, previous_titles=None):
     def textof(path):
         return (root / path).read_text(errors="replace")
 
+    # A claim stays the paper's claim when only the record of something it rests on was replaced.
+    record = claim_record.Record(paper_index)
+    record.restore()
     missions = {}
     for path in sorted(files):
         m = re.fullmatch(r"lean-agent/captain/missions/([^/]+)/paper.txt", path)
@@ -298,7 +365,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
         for pid, paper in paper_index.items()
     }
     titles = (
-        paper_metadata(set(versions.values()) - {None}, previous_titles)
+        paper_metadata(set(versions.values()) - {None}, previous_titles, refresh)
         if previous_titles is not None
         else {}
     )
@@ -619,9 +686,32 @@ def project(root, commit, paper_index, store, previous_titles=None):
         meta = titles.get(g.get("paper_version"))
         if meta and meta.get("title"):
             g["title"] = g["bibliographic_title"] = meta["title"]
-            for k in ("authors", "published", "category"):
+            for k in ("authors", "published", "category", "licence", "latest", "latest_date", "source_checked"):
                 if meta.get(k):
                     g[k] = meta[k]
+    dates = claim_record.dated(root, commit, "aether2/records")
+    read = claim_record.placements(root / "aether2/error_claims.tsv")
+    worked = claim_record.details(root / "aether2/error_details")
+    hidden = lambda text: bool(SENSITIVE.search(text) or RESTRICTED_TOPIC.search(text))
+    for slug, found in paper_index.items():
+        meta = titles.get(versions.get(slug), {})
+        current = [r for r in found["claims"] if not r.get("withdrawal")]
+        reported = claim_record.error_rows(errors, slug, current, read, worked, record)
+        claim_record.describe(
+            rows[slug],
+            record,
+            slug,
+            licence=claim_record.reuse(meta.get("licence")),
+            errors=reported,
+            dates=dates,
+            path_of=lambda name: Path(name).relative_to(root).as_posix(),
+            hidden=hidden,
+        )
+        for row in rows[slug].values():
+            if "suffix" not in row:
+                row["suffix"] = digest(row["key"].encode())[:8]
+                totals[row["kind"]] += 1
+    claim_record.reliance(rows, record)
     packed = []
     for i, slug in enumerate(sorted(k for k in groups if rows[k])):
         meta = groups[slug]
@@ -635,6 +725,8 @@ def project(root, commit, paper_index, store, previous_titles=None):
             for r in group_rows
         )
         meta["withdrawn"] = sum(bool(r["fields"].get("withdrawal")) for r in group_rows)
+        # Values of one table are counted once, under their table.
+        meta["values"] = sum(bool(r.get("part_of")) for r in group_rows)
         meta["count"] = len(group_rows)
         meta["locator_only"] = sum(
             (not r["fields"] or set(r["fields"]) == {"availability"})
@@ -671,7 +763,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
             for r in page:
                 page_words.update(
                     words(
-                        r["path"]
+                        r.get("path", "")
                         + " "
                         + r["title"]
                         + " "
@@ -712,21 +804,53 @@ def project(root, commit, paper_index, store, previous_titles=None):
         ),
         groups=packed,
         index={k: store(v) for k, v in buckets.items()},
+        errors=store(list(errors)),
+        find=claim_record.search_index(packed, rows, store),
     )
 
 
-def sync(root, commit, origin, headers, *, index=None):
-    base = origin + "/internal/aether/"
+PUBLISHED = "https://archive.atlas.xeroth.ai/collections/aether/"
+
+
+def packed(obj):
+    data = gzip.compress(encode(obj), compresslevel=6, mtime=0)
+    return digest(data), data
+
+
+def today():
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def published_errors(head):
+    if not head.get("errors"):
+        return []
+    with urlopen(Request(PUBLISHED + head["errors"] + ".gz", headers={"User-Agent": "Xeroth-Atlas-corpus"}), timeout=90) as res:
+        return json.loads(gzip.decompress(res.read()))
+
+
+def unchanged(head, commit, version, errors, titles):
+    """Whether the published collections already hold this revision, these errors and recent paper details."""
+    return (
+        head.get("commit") == commit
+        and head.get("exporter") == version
+        and head.get("errors") == packed(errors)[0]
+        and not due(titles, today())
+    )
+
+
+def service(origin, headers):
+    """Requests to the site's private publishing routes, tried again when the service is briefly unavailable."""
+    from urllib.error import HTTPError
+    import time
 
     def request(path, data=None, extra=None):
-        from urllib.error import HTTPError
-        import time
-
         for attempt in range(4):
             try:
                 with urlopen(
                     Request(
-                        base + path,
+                        origin + "/internal/aether/" + path,
                         data=data,
                         headers={**headers, **(extra or {})},
                         method="GET" if data is None else "PUT",
@@ -742,10 +866,30 @@ def sync(root, commit, origin, headers, *, index=None):
                     raise
             time.sleep(2**attempt)
 
+    return request
+
+
+def inputs(head, request):
+    """The reported errors and the paper details that a projection needs besides the research revision."""
+    try:
+        errors = json.loads(request("errors"))["errors"]
+    except OSError as err:
+        # A ledger that cannot be read must not empty the published list of errors.
+        print("Reported errors unavailable:", type(err).__name__, flush=True)
+        errors = published_errors(head)
+    return errors, json.loads(request("titles"))
+
+
+def current(head, commit, origin, headers):
+    return unchanged(head, commit, exporter(), *inputs(head, service(origin, headers)))
+
+
+def sync(root, commit, origin, headers, *, index=None):
+    request = service(origin, headers)
     prior = json.loads(request("head"))
-    # A projection format change must also rebuild an unchanged source revision.
-    version = digest(Path(__file__).read_bytes())
-    if prior.get("commit") == commit and prior.get("exporter") == version:
+    errors, titles = inputs(prior, request)
+    version = exporter()
+    if unchanged(prior, commit, version, errors, titles):
         return
     if index is None:
         sys.path.insert(0, str(root / "aether"))
@@ -756,8 +900,7 @@ def sync(root, commit, origin, headers, *, index=None):
         folder = Path(tmp)
 
         def store(obj):
-            data = gzip.compress(encode(obj), compresslevel=6, mtime=0)
-            key = digest(data)
+            key, data = packed(obj)
             (folder / key).write_bytes(data)
             return key
 
@@ -766,7 +909,9 @@ def sync(root, commit, origin, headers, *, index=None):
             commit,
             index(root / "aether2/records"),
             store,
-            json.loads(request("titles")),
+            titles,
+            errors=errors,
+            refresh=(today(), 240),
         )
         manifest["previous"] = prior.get("snapshot")
         manifest["exporter"] = version
@@ -787,63 +932,8 @@ def sync(root, commit, origin, headers, *, index=None):
             commit=commit,
             exporter=version,
             snapshot=snapshot,
+            errors=manifest["errors"],
             objects=sorted(p.name for p in folder.iterdir()),
         )
         request("head", encode(head), {"x-atlas-base": prior.get("snapshot", "")})
         print("Published Aether corpus", snapshot, flush=True)
-
-
-def main():
-    import argparse
-    import tempfile
-    from sync_proof_returns import git
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repository", type=Path, required=True)
-    parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--key", type=Path, required=True)
-    parser.add_argument("--origin", default="https://atlas.xeroth.ai")
-    args = parser.parse_args()
-    repo = args.repository
-    git(
-        repo,
-        "fetch",
-        "--quiet",
-        "--no-write-fetch-head",
-        "origin",
-        "+refs/heads/main:refs/atlas/corpus-main",
-    )
-    commit = git(repo, "rev-parse", "refs/atlas/corpus-main")
-    origin = args.origin.rstrip("/")
-    headers = {
-        "Authorization": "Bearer " + args.key.read_text().strip(),
-        "User-Agent": "Xeroth-Atlas-corpus",
-    }
-    with urlopen(
-        Request(origin + "/internal/aether/head", headers=headers), timeout=60
-    ) as res:
-        head = json.load(res)
-    if head.get("commit") == commit and head.get("exporter") == digest(
-        Path(__file__).read_bytes()
-    ):
-        req = Request(
-            origin + "/internal/aether/observed",
-            method="PUT",
-            data=b"",
-            headers={**headers, "x-atlas-base": head["snapshot"]},
-        )
-        with urlopen(req, timeout=60) as response:
-            response.read()
-        print("Atlas corpus current at", commit, flush=True)
-        return
-    with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
-        checkout = Path(tmp) / "source"
-        git(repo, "worktree", "add", "--quiet", "--detach", str(checkout), commit)
-        try:
-            sync(checkout, commit, origin, headers)
-        finally:
-            git(repo, "worktree", "remove", "--force", str(checkout))
-
-
-if __name__ == "__main__":
-    main()
