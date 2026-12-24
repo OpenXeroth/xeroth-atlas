@@ -1,6 +1,7 @@
 import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus } from "./evidence.mjs";
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { claimHtml, claimParts, newerNotice, ownWords } from "./claim-record.mjs";
+import { KINDS as USES, STATES, account, linkedPapers, paperLinks, wholeMap } from "./connections.mjs";
 import { CHECKS, SEVERITY, findings, machineChecked, reportedErrors, slugOf, weight } from "./findings.mjs";
 import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
@@ -145,8 +146,9 @@ const recordAddress = (snapshot) => (key, paper) => "/papers/" + url(paper) + "?
 // Everything Atlas holds about one claim, for its page, an assistant and the data address.
 async function claimRecord(env, d, key, pin, feed) {
   const r = d.rows.find((x) => x.key === key);
-  const work = pin ? [] : (await paperWork(env, d.group)).filter((w) => namesClaim(r)(w.text));
-  return claimParts(d.group, d.rows, key, { address: recordAddress(pin), proofs: proofStates(feed || await proofFeed(env), d.group),
+  const [all, links, map, reported] = await Promise.all([pin ? [] : paperWork(env, d.group), paperLinks(env, d.group), wholeMap(env, pin), findings(env)]);
+  const work = all.filter((w) => namesClaim(r)(w.text));
+  return claimParts(d.group, d.rows, key, { address: recordAddress(pin), links, map, reported: reported || [], proofs: proofStates(feed || await proofFeed(env), d.group),
     missions: work.map(({ text, ...w }) => w) });
 }
 // A collection as the site's data address and an assistant read it. A claim carries its whole record.
@@ -160,10 +162,11 @@ export async function collection(env, params, slug) {
 
 export async function paperPage(env, slug, sp = new URLSearchParams()) {
   if (sp.has("record") || sp.has("snapshot") || sp.get("view") === "files") return paperRecordPage(env, slug, sp);
+  if (sp.get("view") === "connections") return paperConnectionsPage(env, slug, sp);
   const d = await paperRows(env, slug);
   insist(d, "Atlas has not read this paper", 404);
   const { group: g, rows } = d;
-  const [all, feed, reported, work] = await Promise.all([findings(env), proofFeed(env), reportedErrors(env, g, rows), paperWork(env, g)]);
+  const [all, feed, reported, work, links, held] = await Promise.all([findings(env), proofFeed(env), reportedErrors(env, g, rows), paperWork(env, g), paperLinks(env, g), paperGroups(env)]);
   const errors = reported.map((r) => flat(r, g));
   const discoveries = (all || []).filter((f) => f.kind !== "error" && slugOf(f.paper) === slugOf(g.paper_version || g.slug));
   const names = new Map(rows.filter((r) => r.kind === "claim").map((r) => [r.key, (r.fields.location || "").replace(/,? PDF p.*$/, "").slice(0, 60) || r.key.split("/")[1]]));
@@ -226,6 +229,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     (discoveries.length ? "<section><h2>New results from this paper</h2>" + discoveries.map((f) => findingCard(f, null, g)).join("") + "</section>" : "") +
     (work.length ? "<section id=missions><h2>Missions and results about this paper</h2><ul class=papers>" + work.map((w) => "<li>" + link(w.url, w.title) + "<p>" +
       (w.kind === "mission" ? "Mission · " : "") + esc(w.state) + "</p></li>").join("") + "</ul></section>" : "") +
+    linkedSection(g, links, new Map(held.map((h) => [h.slug, h]))) +
     '<section id=claims><h2>What the paper claims</h2><p>Open a claim to check the source, ask an assistant or report an error.</p>' +
     '<div id=claim-filter hidden><div class=filter><label>Find a claim<input type=search placeholder="Try a theorem or phrase"></label>' +
     '<label>Check status<select><option value="">All statuses</option></select></label></div><p role=status></p></div>' +
@@ -235,6 +239,41 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     (withdrawn.length ? "<details><summary>Withdrawn by Atlas (" + withdrawn.length + ")</summary><ul>" + withdrawn.map((c) => "<li id=" + esc(c.key.split("/")[1]) + ">" +
       link(record(c), c.key.split("/")[1]) + " · " + esc(paperText(c.fields.location || "")) + " · " + esc(paperText(c.fields.withdrawal)) + "</li>").join("") + "</ul></details>" : "") +
     "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
+}
+
+// How many uses a reader has named, by kind, and how many passages wait for a reader.
+const useCount = (p) => [...Object.entries(p.read).sort((a, b) => Object.keys(USES).indexOf(a[0]) - Object.keys(USES).indexOf(b[0])).map(([k, n]) => (k === "cites" ? "only cites it" : USES[k].out) + (n > 1 ? " (" + n + ")" : "")),
+  ...(p.unread ? [plural(p.unread, "passage") + " nobody has read"] : [])].join(" · ");
+function linkedSection(g, links, held) {
+  const uses = linkedPapers(links, g.slug, "out"), used = linkedPapers(links, g.slug, "in");
+  if (!uses.length && !used.length) return "";
+  const page = "/papers/" + url(g.slug) + "?view=connections";
+  const block = (label, papers, side) => !papers.length ? "" : "<h3>" + label + " (" + papers.length + ")</h3><ul class=papers>" + papers.slice(0, 5).map((p) => "<li>" + link(page + "&with=" + url(p.paper), held.get(p.paper)?.title || p.paper) +
+    "<p>" + (side === "in" ? "That paper: " : "This paper: ") + esc(useCount(p)) + "</p></li>").join("") + "</ul>" + (papers.length > 5 ? "<p>" + link(page, "See all " + papers.length) + "</p>" : "");
+  return "<section id=connections><h2>Connections with other papers</h2>" + block("Papers in Atlas that use this one", used, "in") + block("Papers in Atlas that this one uses", uses, "out") + "</section>";
+}
+// Every passage that links a paper with others, with what a reader said of it.
+async function paperConnectionsPage(env, slug, sp) {
+  const d = await paperRows(env, slug);
+  insist(d, "Atlas has not read this paper", 404);
+  const { group: g } = d, root = "/papers/" + url(g.slug), only = sp.get("with");
+  const [links, held, map] = await Promise.all([paperLinks(env, g), paperGroups(env), wholeMap(env)]);
+  const groups = new Map(held.map((h) => [h.slug, h]));
+  const result = (paper, key) => { const n = map?.at.get(paper + "/" + key); return link("/papers/" + url(paper) + "?record=" + url(key), (n !== undefined && map.nodes[n][2]) || key.split("/")[1]); };
+  const end = ([paper, keys], place) => keys.length ? keys.slice(0, 4).map((k) => result(paper, k)).join(", ") + (keys.length > 4 ? " and " + (keys.length - 4) + " more" : "") : esc(place || "the paper");
+  const items = (paper, dir) => links.filter((l) => l[dir === "out" ? "from" : "to"][0] === g.slug && l[dir === "out" ? "to" : "from"][0] === paper)
+    .sort((a, b) => Object.keys(STATES).indexOf(account(a)) - Object.keys(STATES).indexOf(account(b)))
+    .map((l) => "<li><strong>" + (l.kind ? esc((l.kind === "cites" ? "Only cites it" : USES[l.kind].out.replace(/^./, (c) => c.toUpperCase()))) : "Not read yet") + ".</strong> " + end(l.from, "The paper") + " → " + end(l.to, l.place) + (l.how ? "<p>" + mathText(l.how) + "</p>" : "") +
+      (l.words ? "<blockquote class=own-words>" + mathText(l.words) + "</blockquote>" : "") + "</li>").join("");
+  const section = (label, dir) => {
+    const papers = linkedPapers(links, g.slug, dir).filter((p) => !only || p.paper === only);
+    return papers.length ? "<h2>" + label + "</h2>" + papers.map((p, i) => "<details" + (only || i === 0 ? " open" : "") + "><summary>" + mathText(groups.get(p.paper)?.title || p.paper) + " <span class=dim>" + esc(useCount(p)) + "</span></summary><p>" + link("/papers/" + url(p.paper), "Open that paper") + "</p><ul>" + items(p.paper, dir) + "</ul></details>").join("") : "";
+  };
+  const body = section("Where that paper uses this one".replace("that paper uses", only ? "that paper uses" : "other papers use"), "in") + section(only ? "Where this paper uses that one" : "Where this paper uses others", "out");
+  insist(body, "Atlas has recorded no link between these papers", 404);
+  return page("Connections of " + g.title, "<p class=crumb>" + link("/papers", "Papers") + " / " + link(root, g.title) + "</p><h1 class=paper-title>Connections</h1><p>" + mathText(g.title) + "</p>" +
+    "<p>A program found each passage in the papers’ own LaTeX. Where a reader has compared the two papers, the link says how one result uses the other. No reviewer has judged these links yet.</p>" + body +
+    (only ? "<p>" + link(root + "?view=connections", "See this paper’s other connections") + "</p>" : ""), 200, {}, root + "?view=connections" + (only ? "&with=" + url(only) : ""));
 }
 
 function paginate(path,sp,rows,size) {

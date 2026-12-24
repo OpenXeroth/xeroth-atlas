@@ -58,10 +58,9 @@ The collections at `collections/aether/` hold one row for each claim, check, fil
 | What it says | `fields.statement`, and `words` for the paper's own words with the file they come from. `words.whole` is true when the licence in `words.licence` lets Atlas print the passage. Otherwise Atlas prints one sentence |
 | Atlas's comment | `fields.comment`. It never stands in the statement |
 | Conditions | `fields.premises`, `fields.regime`, `fields.definition`, `fields.quantity`, `fields.units` |
-| What it rests on | `rests_on`. `replaces` names the record it was first linked to, when that has been replaced |
+| What it rests on, and what relied on it | The paper's links, described below |
 | What was found | `errors`, and every row whose `fields.claim` names this one |
 | Where the proof fails, the corrected statement and how good it is | `detail` of the error's row |
-| What relied on it | `relied_on_by` |
 | History | `history`, with the day each record was first committed |
 
 A results table with three or more recorded values is one claim, keyed `claims/table-` and its number. Its `cells` list the values. Each value keeps its own address and names the table in `part_of`.
@@ -71,6 +70,31 @@ A reported error is keyed `errors/` and its number. Each of its `claims` says ho
 A claim stays when only the record of something it rests on was replaced, because the paper still says it. A check made under the replaced premise is withdrawn, unless the replacement says exactly the same.
 
 `errors` in the manifest is the full list of reported errors and new results. `find` is the index behind the search.
+
+## Links between results
+
+Each paper's group names a `links` object: every link with an end in that paper. A link runs `from` one result `to` the result it uses. Each end is a paper and a list of claims. The list is empty when no claim is recorded for the result, and `place` then names it as the passage does.
+
+| `state` | Who found the link | What it holds |
+| --- | --- | --- |
+| `read` | A reader compared the two papers | `kind`, `how` the result is used, the passage in `words`, the file it stands in, and `read_by` |
+| `recorded` | The paper's reader listed it in the claim's file | `kind` is `requires`. `replaces` gives the record a link first named, when that has been replaced |
+| `found` | A program found the reference in the LaTeX | `in` says whether it stands in a `proof`, in the `statement` of a claim or elsewhere in the `text`, with the passage. It has no `kind`: nobody has said how the result is used |
+
+`kind` says what the first result does with the second.
+
+| Kind | Meaning |
+| --- | --- |
+| `requires` | Its statement or proof uses the result |
+| `definition` | It uses the paper's definition, method, data or software, and does not depend on a result being true |
+| `proves` | It proves the result, again or as a special case |
+| `contradicts` | The two cannot both be true |
+| `corrects` | It gives a corrected form of the result, or says where it stops holding |
+| `cites` | It only names the paper |
+
+Both ends are the exact versions Atlas read. A citation often gives the number a result has in another version, so the reader matches the result and not only its number. No reviewer has judged any link yet, and a link does not change what Atlas says of a claim.
+
+`graph` in the manifest is one map of every linked claim. A node is a paper, a key, the name of the result and the start of its statement. An edge gives the two nodes and the strongest account of the link: the position of its kind in `kinds`, or `proof`, `statement` or `text`. `errors` lists the reported errors by node. The page and the assistant follow `requires` through any number of steps to say what an error reaches.
 
 ## Faults that reviewers confirmed
 

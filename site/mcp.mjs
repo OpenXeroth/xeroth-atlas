@@ -33,6 +33,7 @@ import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { corpus, filePart } from "./aether.mjs";
+import { dependencies } from "./connections.mjs";
 import { collection } from "./public.mjs";
 import { searchAll } from "./search.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
@@ -148,7 +149,8 @@ export async function mcp(req, env, researcher, via) {
     get_historical_submission: [{id:z.string().uuid()}, "proof-submissions/:id"],
     get_question_brief: [{ id }, "questions/:id/brief"],
     get_dependencies: [
-      { id, revision:fingerprint.optional(),direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
+      { paper:z.string().max(80).optional().describe("arXiv number of a paper, such as 2009.02824"), result:z.string().max(60).optional().describe("A result of that paper as it is printed, such as Theorem 2, or its record, such as c004. Leave it out for the papers that use this one"),
+        direction: z.enum(["in", "out"]).optional(), id:id.optional().describe("Instead of a paper: an Atlas record"), revision:fingerprint.optional(),after:position,limit:size },
       "records/:id/relations",
     ],
     get_changes: [{before:position,limit:size}, "changes"],
@@ -171,7 +173,7 @@ export async function mcp(req, env, researcher, via) {
     list_scientific_corrections:"List accepted corrections to an exact record revision.",
     get_historical_submission:"Read a proof submission from before Atlas, by its id.",
     get_question_brief:"Read a question as a short text overview.",
-    get_dependencies:"List what a record uses (out) or what uses it (in).",
+    get_dependencies:"Answer “what rests on this result?” (in) and “what does it rest on?” (out). Send a paper and a result, such as 2009.02824 and Theorem 2. The answer names each result, how one uses the other, the passage that shows it, and any error reported in what it rests on. With id it lists the links of an Atlas record.",
     get_changes:"List recent publications, newest first.",
     find_investigations:"List accepted findings, by topic.",
     find_missions:"List research missions with their milestone progress, by topic and disposition.",
@@ -222,7 +224,7 @@ export async function mcp(req, env, researcher, via) {
             structuredContent: value,
           };
         }
-        let value =
+        let value = name === "get_dependencies" && !args.id ? await dependencies(env, args) :
           path === "collections" || path === "collections/:slug"
             ? await collection(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"

@@ -12,8 +12,9 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 2.1 | The paper's own words, its definitions and what the claim rests on, shown with the claim | Running. The whole passage where the paper's licence allows it, one sentence where it does not |
 | 2.1 | An error, where the proof fails and the corrected statement, attached to the claim | Partly. Every reported error stands with its claims and says how the two were matched. Where the proof fails and the corrected statement are written out for one theorem so far |
 | 2.2 | Separate results, no score, old versions kept | Running |
-| 2.3 | Connections inside one paper | Partly. Shown both ways on each claim. 99 of 322 papers have them |
-| 2.3 | Connections between papers | Not built |
+| 2.3 | Connections inside one paper | Partly. Shown both ways on each claim, with the passage where a program found one. Readers named the use in 99 of 322 papers. In the others a program found the references and nobody has read them |
+| 2.3 | Connections between papers | Partly. A program found every place where one held paper cites another. Readers have named the use in some of them. No reviewer has judged one |
+| 2.3 | An error shown on every claim that rests on the result | Running. It follows the uses that a reader named, and references in the claim's own proof |
 | 2.4 | Anyone can propose a paper | Not built |
 | 3 | Reading a paper with your own assistant | Not built. Xeroth's private reader does this |
 | 3 | A program compares each quotation with its source | Partly. Every mission proposal is checked. Other work is checked for short passages in papers with LaTeX source |
@@ -41,7 +42,8 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 7.2 | Published evidence that nobody refereed goes through review | Running |
 | 7.3 | A long proof split into steps | Built, not used |
 | 8 | Plain requests: “start” and “review” | Running |
-| 8 | “Read this paper into Atlas” and “What rests on this result?” | Not built |
+| 8 | “What rests on this result?” | Running |
+| 8 | “Read this paper into Atlas” | Not built |
 | 8.2 | Credit in your own name, with assistants disclosed | Running |
 | 9 | Reading without an account, and restoring the whole public record elsewhere | Running |
 | 9 | Every proof, program and output behind a published number | Running |
@@ -86,6 +88,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Cite a paper | /papers/{slug}?record={key}&snapshot={digest} and /api/v1/collections/{slug} with the same parameters | `read_collection` with slug, record and snapshot |
 | Search everything | /search?q= and /api/v1/search?q= | `search_atlas`. Every word has to appear. Numbers such as 4.1 count as words |
 | Read one claim whole | /papers/{slug}?record=claims/{id}, with &data=1 for the same record as data | `read_collection` with slug and record. The reply holds it under `claim` |
+| See what rests on a result, and what it rests on | /papers/{slug}?record=claims/{id}, /papers/{slug}?view=connections and /api/v1/connections?paper={arXiv number}&result=Theorem 2 | `get_dependencies` with paper and result. Without a result it lists the papers that use this one and the papers it uses |
 | List reported errors | /findings, and /api/v1/errors?paper={arXiv number} | `read_collection` with slug and kind=error |
 | Share a finding | /papers/{slug}?finding={id} | Open that address. The server returns one finding |
 | Browse Lean statements | /api/v1/library and /api/v1/imports/formalpedia for dates and coverage | `search_formalpedia` for imported records, `search_current_formal_names` for the current export |

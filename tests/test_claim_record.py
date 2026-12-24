@@ -1,4 +1,4 @@
-"""One record for each claim: its own words, its comment, its table, what it rests on, its errors and its history."""
+"""One record for each claim: its own words, its comment, its table, its errors and its history."""
 
 import gzip
 from pathlib import Path
@@ -100,10 +100,10 @@ class Projection(unittest.TestCase):
                   claim(3, "Theorem.", depends_on="2606.27014v2/claims/c001", withdrawal="requires 2606.27014/claims/c001 (superseded by 2606.27014/claims/c002)")]
         checks = [dict(id="p001", paper="2606.27014v2", claim="c003", type="proof",
                        withdrawal="requires 2606.27014/claims/c003 (requires 2606.27014/claims/c001 (superseded by 2606.27014/claims/c002))")]
-        _, group, rows, _ = self.project(claims, checks)
+        _, group, rows, objects = self.project(claims, checks)
         self.assertNotIn("withdrawal", rows["claims/c003"]["fields"])
-        self.assertEqual([(r["key"], r["replaces"]) for r in rows["claims/c003"]["rests_on"]], [("claims/c002", "claims/c001")])
-        self.assertEqual([r["key"] for r in rows["claims/c002"]["relied_on_by"]], ["claims/c003"])
+        self.assertEqual(objects[group["links"]], [{"state": "recorded", "kind": "requires", "from": ["2606.27014", ["claims/c003"]],
+                                                    "to": ["2606.27014", ["claims/c002"]], "replaces": {"claims/c002": "claims/c001"}}])
         self.assertIn("withdrawal", rows["claims/c001"]["fields"])
         self.assertEqual(group["withdrawn_claims"], 1)
         self.assertNotIn("withdrawal", rows["results/p001"]["fields"], "the claim's own text did not change")

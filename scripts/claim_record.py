@@ -1,8 +1,8 @@
 """Give every claim of a paper one record.
 
 The reader's files keep each claim, each check and each quotation apart. This module joins them for publication: the
-paper's own words, Atlas's comment beside the claim, the table a value belongs to, what the claim rests on, the errors
-reported in it and how the record changed.
+paper's own words, Atlas's comment beside the claim, the table a value belongs to, the errors reported in it and how
+the record changed. What a claim rests on is joined by connections.py.
 """
 
 from collections import defaultdict
@@ -307,15 +307,6 @@ class Record:
                 del self.nodes[key]["withdrawal"]
         return changed
 
-    def rests_on(self, key):
-        """What this claim was recorded as resting on, each led to the current record."""
-        out = []
-        for parent in self.links(key):
-            now = self.current(parent)
-            slug, kind, name = (now or parent).split("/")
-            out.append({k: v for k, v in dict(paper=slug, key=f"{kind}/{name}", replaces="/".join(parent.split("/")[1:]) if now and now != parent else None, missing=now is None or None).items() if v})
-        return out
-
     def earlier(self, key):
         """The records this one replaced, oldest last."""
         slug, kind, _ = key.split("/")
@@ -489,9 +480,6 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
         words = own_words(text, statement, licence, table_row=is_cell(source))
         if words and not hidden(words["text"]):
             row["words"] = words
-        rests = record.rests_on(prefix + key)
-        if rests:
-            row["rests_on"] = rests
         event(key, dates.get(path_of(source["file"])), "recorded")
         for old in record.earlier(prefix + key):
             event(key, dates.get(path_of(record.nodes[old]["file"])), "recorded first as", key=old[len(prefix):])
@@ -502,9 +490,10 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
             check = record.nodes[prefix + t]
             if not check.get("withdrawal"):
                 event(key, dates.get(path_of(check["file"])), "checked", key=t)
-        for link in rests:
-            if link.get("replaces"):
-                event(key, dates.get(path_of(record.nodes[link["paper"] + "/" + link["key"]]["file"])), "a claim it rests on was replaced", key=link["replaces"], by=link["key"])
+        for old in record.links(prefix + key):
+            now = record.current(old)
+            if now and now != old:
+                event(key, dates.get(path_of(record.nodes[now]["file"])), "a claim it rests on was replaced", key=old.split("/", 1)[1], by=now.split("/", 1)[1])
 
     current = [c for k, c in claims.items() if not c.get("withdrawal")]
     for label, cells in tables(current).items():
@@ -544,26 +533,6 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
     for key, found in events.items():
         # Records from one day keep the order in which they happened: recorded, checked, disputed, corrected.
         rows[key]["history"] = sorted(found, key=lambda e: e.get("date", "9999"))
-
-
-def reliance(rows_by_slug, record):
-    """Tell each claim which current claims rest on it, in any paper."""
-    for slug, rows in rows_by_slug.items():
-        for key, row in rows.items():
-            for link in row.get("rests_on", []) if not row["fields"].get("withdrawal") else []:
-                parent = rows_by_slug.get(link["paper"], {}).get(link["key"])
-                if parent and not (link["paper"] == slug and link["key"] == key):
-                    parent.setdefault("relied_on_by", []).append(dict(paper=slug, key=key))
-    for rows in rows_by_slug.values():
-        for row in rows.values():
-            if row.get("relied_on_by"):
-                row["relied_on_by"].sort(key=lambda r: (r["paper"], natural(r["key"])))
-            for link in [*row.get("rests_on", []), *row.get("relied_on_by", [])]:
-                target = rows_by_slug.get(link["paper"], {}).get(link["key"])
-                if target:
-                    link["title"] = target["title"][:160]
-                    if target["fields"].get("location"):
-                        link["location"] = target["fields"]["location"][:80]
 
 
 SEARCHED = {"error": 0, "claim": 1, "proof": 2, "local_proof": 2, "operator": 2, "measurement": 2, "research_run": 2, "instrument": 2, "result": 2, "gap": 3}

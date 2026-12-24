@@ -1613,6 +1613,53 @@
         }
       }
     },
+    "/api/v1/connections": {
+      "get": {
+        "operationId": "getConnections",
+        "summary": "What rests on a printed result, and what it rests on",
+        "parameters": [
+          {
+            "name": "paper",
+            "in": "query",
+            "required": true,
+            "description": "The arXiv number of a paper Atlas holds",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "A result as the paper prints it, such as Theorem 2, or its record, such as c004. Without it the reply lists the papers that use this one and the papers it uses",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "description": "in for what rests on the result, out for what it rests on. Both by default",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in",
+                "out"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each linked result, how one uses the other, the passage that shows it, and any error reported in what the result rests on"
+          },
+          "404": {
+            "description": "Atlas does not hold the paper or the result"
+          }
+        }
+      }
+    },
     "/api/v1/errors": {
       "get": {
         "operationId": "listErrors",

@@ -12,6 +12,7 @@ import sys
 from urllib.request import Request, urlopen
 
 import claim_record
+import connections
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
 RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
@@ -134,8 +135,8 @@ def clean(text):
 
 
 def exporter():
-    """What produced a projection. A change to either file rebuilds an unchanged source revision."""
-    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__)))
+    """What produced a projection. A change to any of these files rebuilds an unchanged source revision."""
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__)))
 
 
 def arxiv(path):
@@ -266,6 +267,18 @@ def paper_metadata(ids, previous, refresh=None):
     return licences(found, *refresh) if refresh else found
 
 
+def version_read(pid, rows):
+    """The exact arXiv version a paper's records were read from, however the reader wrote it.
+
+    Folder names write an old arXiv name with an underscore, as in cond-mat_0408414."""
+    name = pid.replace("_", "/")
+    if not re.fullmatch(r"(?:[a-z.-]+/)?[0-9.]+", name):
+        return None
+    written = re.compile(rf"(?:.*(?:^|[\s:]))?(?:{re.escape(name)}|{re.escape(pid)})\s*(v[1-9][0-9]*)")
+    found = (written.fullmatch(r.get("paper", "")) for r in rows)
+    return next((name + m[1] for m in found if m), None)
+
+
 def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None):
     groups, rows = {}, defaultdict(dict)
     tokens = defaultdict(set)
@@ -374,20 +387,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             pid = textof(path).strip().removeprefix("arXiv:").replace("/", "_")
             if re.fullmatch(r"[a-zA-Z0-9_.-]+", pid):
                 missions[m[1]] = re.sub(r"v[0-9]+$", "", pid)
-    # Folder names write an old arXiv name with an underscore, as in cond-mat_0408414.
-    versions = {
-        pid: next(
-            (
-                r["paper"].removeprefix("arXiv:").replace("_", "/")
-                for r in paper["claims"] + paper["results"]
-                if re.fullmatch(
-                    r"(?:arXiv:)?(?:[a-z.-]+[/_])?[0-9.]+v[0-9]+", r.get("paper", "")
-                )
-            ),
-            None,
-        )
-        for pid, paper in paper_index.items()
-    }
+    versions = {pid: version_read(pid, paper["claims"] + paper["results"]) for pid, paper in paper_index.items()}
     titles = (
         paper_metadata(set(versions.values()) - {None}, previous_titles, refresh)
         if previous_titles is not None
@@ -735,7 +735,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             if "suffix" not in row:
                 row["suffix"] = digest(row["key"].encode())[:8]
                 totals[row["kind"]] += 1
-    claim_record.reliance(rows, record)
+    links, graph = connections.link_papers(rows, record, *connections.load(root), groups, hidden)
     packed = []
     for i, slug in enumerate(sorted(k for k in groups if rows[k])):
         meta = groups[slug]
@@ -752,6 +752,8 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         # Values of one table are counted once, under their table.
         meta["values"] = sum(bool(r.get("part_of")) for r in group_rows)
         meta["count"] = len(group_rows)
+        if links.get(slug):
+            meta["links"] = store(links[slug])
         meta["locator_only"] = sum(
             (not r["fields"] or set(r["fields"]) == {"availability"})
             and not (
@@ -829,6 +831,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         groups=packed,
         index={k: store(v) for k, v in buckets.items()},
         errors=store(list(errors)),
+        graph=store(graph),
         find=claim_record.search_index(packed, rows, store),
     )
 

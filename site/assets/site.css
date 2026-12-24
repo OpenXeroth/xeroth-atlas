@@ -634,3 +634,13 @@ nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:
 .table-scroll { overflow-x: auto; }
 .table-scroll td, .table-scroll th { vertical-align: top; text-align: left; padding: .35rem .8rem .35rem 0; }
 .notice { padding: .7rem 1rem; border-left: 3px solid currentColor; }
+.links { margin: 0 0 .8rem; max-width: 24rem; }
+.links svg { width: 100%; height: auto; overflow: visible; }
+.links rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.links rect.own { fill: var(--pale); stroke: var(--green); }
+.links rect.faulty { stroke: var(--error); stroke-width: 2; }
+.links text { font: 600 12px "DM Sans", sans-serif; fill: var(--ink); text-anchor: middle; }
+.links text.small { font-weight: 400; font-size: 10.5px; fill: var(--muted); }
+.links line { stroke: var(--muted); stroke-width: 1.3; }
+.links line.unread { stroke-dasharray: 4 3; }
+.links marker path { fill: var(--muted); }

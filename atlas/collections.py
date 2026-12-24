@@ -108,6 +108,11 @@ def restore(upstream, disk):
             if manifest.get("errors"):
                 read_object(manifest["errors"])
                 objects.add(manifest["errors"])
+            # The links between results: one list for each paper, and one map of them all.
+            for name in [manifest.get("graph"), *(g.get("links") for g in manifest["groups"])]:
+                if name:
+                    read_object(name)
+                    objects.add(name)
             if manifest.get("find"):
                 find = read_object(manifest["find"])
                 index = {manifest["find"], *find["blocks"], *find["shards"].values()}
