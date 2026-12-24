@@ -29,6 +29,7 @@ import { portPack } from "./contributor-proof-port.mjs";
 import { disproofPack } from "./target-disproof.mjs";
 import { publishBlindReadings } from "./blind-reading-publication.mjs";
 import { contributorPage } from "./contributor-page.mjs";
+import { serviceHealth } from "./service-health.mjs";
 import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
 import { statementPack } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
@@ -269,6 +270,7 @@ async function site(req, env, ctx, viaConnector = false) {
     await flush(env);
     return json(await cp());
   }
+  if (p==="/api/v1/health") return json(await serviceHealth(env),200,{"cache-control":"no-store"});
   if (p==="/account/recover") return recoveryPage(req,env);
   if (p==="/account/invite" || p==="/account/email" || p.startsWith("/account/email/")) return accountEmail(req,env);
   if (p==="/account/passkeys" || p.startsWith("/account/passkeys/")) return passkeys(req,env,await account(req,env));

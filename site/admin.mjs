@@ -7,6 +7,7 @@ import {esc, page} from "./views.mjs";
 import {passkeySession} from "./passkeys.mjs";
 import {milestonesOf} from "./missions.mjs";
 import {requireGoogleJob} from "./google-job.mjs";
+import {serviceHealth} from "./service-health.mjs";
 
 const FEED = "admin/feed/";
 
@@ -255,6 +256,15 @@ async function overview(env) {
   const runs = await feed(env, "runs.json");
   const xen1 = await feed(env, "xen1.json");
   const out = [];
+  out.push(await block("Needs attention", async () => {
+    const health = await serviceHealth(env);
+    const offers = await rows(env, have, "offered_evidence", "SELECT record,mission,milestone,problem FROM offered_evidence WHERE problem IS NOT NULL");
+    const faults = await rows(env, have, "confirmed_faults", "SELECT draft,note FROM confirmed_faults WHERE publication IS NULL AND note NOT LIKE 'submitted before%' AND draft<>''");
+    return (health.ok ? "<p>Everything Atlas watches is working.</p>" : table([["What", (r) => AGENTS[r.what] ? a("/admin/agents/" + enc(r.what), r.what) : h(r.what)], ["Since", (r) => when(r.since)], ["What happened", (r) => h(r.detail)]], health.problems)) +
+      "<p>The same list, without the links, is public at " + a("/api/v1/health", "/api/v1/health") + ". A check every six hours opens an issue when it is not empty.</p>" +
+      (offers.length ? "<h3>Published results that could not go to referees</h3>" + table([["Result", (r) => '<a href="/records/' + enc(r.record) + '">' + h(r.record) + "</a>"], ["Step", (r) => h(r.milestone)], ["Why", (r) => h(r.problem)]], offers) : "") +
+      (faults.length ? "<h3>Rejected work whose fault was not published</h3>" + table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Why", (r) => h(r.note)]], faults) : "");
+  }));
   out.push(await block("Running now", async () => {
     const jobs = runs?.data?.jobs || [];
     const running = jobs.flatMap((j) => (j.executions || []).filter((e) => !e.completed).map((e) => ({...e, job: j.name})));
