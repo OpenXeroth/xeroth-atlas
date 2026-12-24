@@ -1,3 +1,4 @@
+import {reminding} from "./open-question.mjs";
 import {checkList} from "./claim-check.mjs";
 import {connectionReference} from "./agent-keys.mjs";
 import {documentPack} from "./document-credit.mjs";
@@ -39,7 +40,6 @@ import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
 import {auditPermission} from "./paired-review.mjs";
-import {reminding} from "./open-question.mjs";
 import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 // Collect names at registration so discovery follows this connection's actual grants.
 class AtlasServer extends McpServer {
