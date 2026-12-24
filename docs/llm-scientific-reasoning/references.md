@@ -1092,7 +1092,7 @@ Von Arx, S., Chan, L., Barnes, B. (2025). [Recent frontier models are reward hac
 
 Wagner, B. J. (2026). [Two Axes of LLM Abstention: Answer Correctness and Question Answerability](https://arxiv.org/abs/2607.08456). arXiv:2607.08456.
 
-Wallington, G. (2026a). [Atlas: a white paper](https://github.com/OpenXeroth/xeroth-atlas/blob/beadbe5ca615bd467249ed91e78375ed4e118b82/docs/white-paper.md). OpenXeroth/xeroth-atlas on GitHub, 24 December 2026.
+Wallington, G. (2026a). [Atlas: an open map of science, built by people and their AI assistants](https://github.com/OpenXeroth/xeroth-atlas/blob/7bb03b136023e05141be0897223462976850ee02/docs/white-paper.md). OpenXeroth/xeroth-atlas on GitHub, 24 December 2026.
 
 Wallington, G. (2026b). [Built to pass: Goodhart's law in LLM-assisted science, and how to build a harness that resists it](https://open.xeroth.ai/research/built-to-pass-goodharts-law-llm-science/). OpenXeroth, 1 December 2026.
 
