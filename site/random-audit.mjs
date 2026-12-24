@@ -168,7 +168,7 @@ async function submitArchived(env,a,d){
   const record=await auditRecord({field,credit,id,digest,submitted:now()},audit,archivePack);
   const release=await publish(env,[{r:record,base:null,status}],[],digest,p=>[
     sql(env,`UPDATE archived_audits SET publication=?,subject=CASE WHEN publication IS NULL AND retired IS NULL
-      AND ${stillEligible} ${a.agentKey?"AND "+mayAudit:""} THEN subject END WHERE id=? AND auditor=?`,
+      AND ${stillEligible} ${a.agentKey?"AND "+mayAudit():""} THEN subject END WHERE id=? AND auditor=?`,
       p,a.id,...(a.agentKey?[a.id,a.agentKey]:[]),id,a.id)]);
   return first(env,"SELECT v.id AS record,v.revision FROM revisions v JOIN publications p USING(seq) WHERE p.id=? AND v.id=?",release,record.id);
 }

@@ -1,4 +1,4 @@
-import {phaseControl,activeFounder} from "./founding-review.mjs";
+import {phaseControl,preparePhase,activeFounder,founderActive,founder} from "./founding-review.mjs";
 import {all,first,sql,insist,demand,sha} from "./record.mjs";
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
@@ -20,12 +20,27 @@ export const teams=`CREATE TABLE IF NOT EXISTS referee_teams(
  credit TEXT NOT NULL, consent TEXT NOT NULL, CHECK(claude<>codex))`;
 const grants=`CREATE TABLE IF NOT EXISTS audit_permissions(
   reviewer TEXT PRIMARY KEY REFERENCES desk_accounts(id),connection TEXT NOT NULL,credit TEXT NOT NULL,granted TEXT NOT NULL)`;
-export const mayAudit=`EXISTS(SELECT 1 FROM audit_permissions g JOIN contributor_agent_keys k ON k.id=g.connection AND k.owner=g.reviewer
-  JOIN desk_accounts a ON a.id=g.reviewer AND a.credit=g.credit AND a.disabled=0
-  WHERE g.reviewer=? AND g.connection=? AND k.revoked_at IS NULL)`;
+const working=`CREATE TABLE IF NOT EXISTS working_assistants(
+ account TEXT PRIMARY KEY REFERENCES desk_accounts(id),connection TEXT NOT NULL,granted TEXT NOT NULL)`;
+// The database ends the owner's choice itself, so leaving the phase or joining the pair under an earlier release,
+// which does not know this table, still ends it and nothing can revive it later.
+const endPhase=on=>`CREATE TRIGGER IF NOT EXISTS working_ends_with_phase_${on.toLowerCase()} AFTER ${on} ON founding_phase
+  WHEN NEW.enabled=0 BEGIN DELETE FROM working_assistants WHERE account=NEW.account; END`;
+const joinPair=on=>`CREATE TRIGGER IF NOT EXISTS working_ends_in_pair_${on.toLowerCase()} AFTER ${on} ON referee_teams
+  BEGIN DELETE FROM working_assistants WHERE account=NEW.reviewer AND connection IN (NEW.claude,NEW.codex); END`;
+const workingSchema=[working,...["INSERT","UPDATE"].flatMap(on=>[endPhase(on),joinPair(on)])];
+const outsidePair=`NOT EXISTS(SELECT 1 FROM referee_teams t WHERE t.reviewer=w.account AND w.connection IN(t.claude,t.codex))`;
+// An audit needs the owner's own grant to this connection, or the owner naming it as their working assistant.
+// The second is read from that choice each time, so nothing is left behind when the owner withdraws it.
+export const mayAudit=()=>`EXISTS(SELECT 1 FROM contributor_agent_keys k JOIN desk_accounts a ON a.id=k.owner AND a.disabled=0
+  WHERE k.owner=? AND k.id=? AND k.revoked_at IS NULL
+  AND (EXISTS(SELECT 1 FROM audit_permissions g WHERE g.reviewer=a.id AND g.connection=k.id AND g.credit=a.credit)
+    OR EXISTS(SELECT 1 FROM working_assistants w WHERE w.account=a.id AND w.connection=k.id AND w.account=${founder} AND ${outsidePair})))`;
 export async function auditPermission(env,a){
-  return reviewMode(env)==="human" && !!a.agentKey && !!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_permissions'")
-    && !!await first(env,"SELECT 1 WHERE "+mayAudit,a.id,a.agentKey);
+  if(reviewMode(env)!=="human" || !a.agentKey)return false;
+  await preparePhase(env);
+  await env.DB.batch([sql(env,agentSchema),sql(env,assignmentsTable),sql(env,teams),sql(env,grants),...workingSchema.map(q=>sql(env,q))]);
+  return !!await first(env,"SELECT 1 WHERE "+mayAudit(),a.id,a.agentKey);
 }
 export const companions=`CREATE TABLE IF NOT EXISTS referee_companions(
  draft TEXT NOT NULL,revision TEXT NOT NULL,reviewer TEXT NOT NULL,assigned_at TEXT NOT NULL,
@@ -38,8 +53,8 @@ export const reviewSeats=`(SELECT draft,revision,seat,reviewer,assigned_at,body,
  UNION ALL SELECT draft,revision,1,reviewer,assigned_at,body,salt,commitment FROM referee_companions)`;
 export const pairedGuard=`NOT EXISTS(SELECT 1 FROM referee_companions c
  WHERE c.draft=referee_assignments.draft AND c.revision=referee_assignments.revision)`;
-// Keep a decline scoped to its assistant and revision. Reopening is a desk
-// action, never an assistant action. Both the reason and any seal survive.
+// Keep a decline scoped to its assistant and revision. The owner reopens it on the desk or
+// through their working assistant, never the pair itself. Both the reason and any seal survive.
 const pauses=`CREATE TABLE IF NOT EXISTS referee_pair_pauses(
  id TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
  reviewer TEXT NOT NULL REFERENCES desk_accounts(id), provider TEXT NOT NULL, reason TEXT NOT NULL,
@@ -67,6 +82,25 @@ export const teamSchema=[teams,companions,agentSchema,pauses,
  `CREATE TRIGGER IF NOT EXISTS preserve_paired_recusal BEFORE INSERT ON review_recusals
    WHEN EXISTS(SELECT 1 FROM referee_companions WHERE draft=NEW.draft AND revision=NEW.revision AND commitment IS NOT NULL)
    BEGIN SELECT RAISE(IGNORE); END`];
+// One connection the account owner has named to act for them. No other connection inherits this,
+// and a member of the pair never holds it, even if it was named before it joined the pair.
+const withdrawWorking=(env,id,pair=[])=>
+  sql(env,"DELETE FROM working_assistants WHERE account=?"+(pair.length?" AND connection IN (?,?)":""),id,...pair);
+export async function workingAssistant(env,a){
+  if(!a.agentKey || !await founderActive(env,a.id))return false;
+  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),...workingSchema.map(q=>sql(env,q))]);
+  return !!await first(env,`SELECT 1 FROM working_assistants w WHERE w.account=? AND w.connection=?
+    AND ${outsidePair}`,a.id,a.agentKey);
+}
+const resume=`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE reviewer=? AND resumed IS NULL
+  AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
+    AND d.status IN ('received','screening','review'))`;
+export async function reopenSide(env,a,draft){
+  await env.DB.batch([sql(env,pauses),sql(env,pauseIndex)]);
+  const {meta}=await sql(env,resume+" AND draft=?",a.id,draft).run();
+  demand(meta.changes,"nothing_paused","id",null,409);
+  return {id:draft,reopened:meta.changes,next:"Run the pair on this submission again."};
+}
 const providers=["Claude","Codex"];
 export const teamRoute="/review-desk/assistants";
 const choices=(connections,provider)=>connections.filter(k=>{
@@ -75,19 +109,29 @@ const choices=(connections,provider)=>connections.filter(k=>{
 });
 export async function teamPage(req,env,a){
   insist(isReferee(a)&&!a.agentKey&&!req.headers.has("authorization")&&reviewMode(env)==="human","Sign in as an appointed referee",403);
-  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,pauses),sql(env,agentSchema),sql(env,companions)]);
+  await preparePhase(env);
+  await env.DB.batch([sql(env,assignmentsTable),sql(env,teams),sql(env,grants),sql(env,pauses),sql(env,agentSchema),sql(env,companions),...workingSchema.map(q=>sql(env,q))]);
   await sql(env,pauseIndex).run();
   const connections=await all(env,`SELECT id,label FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
     AND label LIKE 'Connector (% + reviews): %' ORDER BY issued_at DESC`,a.id);
+  const team=await first(env,"SELECT * FROM referee_teams WHERE reviewer=?",a.id);
+  const candidates=connections.filter(k=>k.label.startsWith("Connector (submissions + reviews): ") && ![team?.claude,team?.codex].includes(k.id));
   const url=new URL(req.url);
   if(req.method==="POST"){
     insist(req.headers.get("origin")===url.origin,"Unrecognised origin",403);
     const data=new URLSearchParams(await req.text());
-    if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"));
+    if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"),[withdrawWorking(env,a.id)]);
     else if(data.has("resume")){
-      await sql(env,`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE id=? AND reviewer=? AND resumed IS NULL
-        AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
-          AND d.status IN ('received','screening','review'))`,data.get("resume"),a.id).run();
+      await sql(env,resume+" AND id=?",a.id,data.get("resume")).run();
+    }
+    else if(data.has("working")){
+      if(data.get("working")==="off")await withdrawWorking(env,a.id).run();
+      else{
+        const key=candidates.find(c=>c.id===data.get("working"));
+        insist(key && await founderActive(env,a.id),"Choose a connection outside the pair with submission and review permission",422);
+        await env.DB.batch([withdrawWorking(env,a.id),
+          sql(env,"INSERT INTO working_assistants VALUES(?,?,?)",a.id,key.id,new Date().toISOString())]);
+      }
     }
     else if(data.has("audit")){
       if(data.get("audit")==="off")await sql(env,"DELETE FROM audit_permissions WHERE reviewer=?",a.id).run();
@@ -108,6 +152,7 @@ export async function teamPage(req,env,a){
       insist(claude&&codex&&claude!==codex&&data.get("accept")==="yes","Choose two different review connections and confirm responsibility.");
       const consent=new Date().toISOString(),credit=a.credit.replace(/^@/,"");
       await env.DB.batch([
+        withdrawWorking(env,a.id,[claude,codex]),
         sql(env,`INSERT OR REPLACE INTO referee_teams VALUES(?,?,?,?,?)`,a.id,claude,codex,credit,consent),
         // A replacement connection can finish a missing side, never overwrite a sealed vote.
         sql(env,`UPDATE referee_companions AS c SET
@@ -119,7 +164,8 @@ export async function teamPage(req,env,a){
     return Response.redirect(url.origin+teamRoute,303);
   }
   insist(req.method==="GET","Use POST",405);
-  const team=await first(env,"SELECT * FROM referee_teams WHERE reviewer=?",a.id);
+  const acting=await first(env,"SELECT connection FROM working_assistants WHERE account=?",a.id);
+  const named=candidates.find(k=>k.id===acting?.connection);
   const grant=await first(env,"SELECT connection FROM audit_permissions WHERE reviewer=? AND credit=?",a.id,a.credit);
   const label=k=>esc(k.label.split("): ").slice(1).join("): "))+" · "+connectionReference(k.id);
   const selected=connections.find(k=>k.id===grant?.connection);
@@ -149,6 +195,10 @@ export async function teamPage(req,env,a){
     (paused.length?"<h2>Declined by an assistant</h2><p>Resolve the conflict or change the connection before reopening that side. Sealed reports stay sealed.</p>"+
       paused.map(b=>'<form method=post><p>'+esc(b.title)+" · "+esc(b.provider)+" · "+esc(b.reason)+'</p><button name=resume value="'+esc(b.id)+'">Reopen '+esc(b.provider)+' review</button></form>').join(""):"")+
     await phaseControl(env,a.id)+
+    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>One connection outside the pair can do what you do on this website. It reads the whole admin section, including both reviewers’ sealed verdicts. It can submit every kind of contribution, reopen a declined review, settle a remaining split and publish audits under your name and CC BY 4.0. You take responsibility for what it submits. All of this ends when you take it away, name another connection, add it to the pair or end the founding phase. The audit permission below is separate.</p>'+
+      (named?'<p>Named: '+label(named)+'</p><form method=post><button name=working value=off>Take this away</button></form>':
+      candidates.length?'<form method=post><label>Connection<select name=working>'+candidates.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+'</select></label><button>Let it act for me</button></form>':
+      '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+
     '<h2>Public audits</h2><p>Separate from paired reviews. One connection can draw and publish scientific audits until you revoke access, even while pairing is paused.</p>'+
     (selected?'<p>Enabled for '+label(selected)+'</p><form method=post><button name=audit value=off>Revoke audit permission</button></form>':
     connections.length?'<form method=post><label>Audit connection<select name=audit>'+connections.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+

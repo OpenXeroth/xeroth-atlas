@@ -4,6 +4,7 @@ import {pin} from "./founding-decision.mjs";
 import {first,sql,insist} from "./record.mjs";
 import {applicationSchema,waiverMethod} from "./referee-eligibility.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
+import {workingAssistant} from "./paired-review.mjs";
 import {broadSQL} from "./referee-fields.mjs";
 
 const waiver=`SELECT applicant FROM referee_applications WHERE method='${waiverMethod}'
@@ -31,17 +32,17 @@ export async function founderActive(env,id){
   await preparePhase(env);
   return !!await first(env,`SELECT 1 WHERE ?=${founder}`,id);
 }
-export async function phaseControl(env,id,value=null){
+export async function phaseControl(env,id,value=null,onDisable=[]){
   await preparePhase(env);
   const allowed=reviewMode(env)==="human" && await first(env,`SELECT 1 WHERE ? IN (${waiver}) AND (SELECT count(*) FROM (${waiver}))=1`,id);
   if(value!==null){
     insist(allowed && ["on","off"].includes(value),"Founding account required",403);
-    await sql(env,`INSERT INTO founding_phase VALUES(?,?,datetime('now'))
-      ON CONFLICT(account) DO UPDATE SET enabled=excluded.enabled,changed=excluded.changed`,id,Number(value==="on")).run();
+    await env.DB.batch([sql(env,`INSERT INTO founding_phase VALUES(?,?,datetime('now'))
+      ON CONFLICT(account) DO UPDATE SET enabled=excluded.enabled,changed=excluded.changed`,id,Number(value==="on")),...(value==="off"?onDisable:[])]);
   }
   if(!allowed)return "";
   const active=await first(env,`SELECT 1 WHERE ?=${founder}`,id);
-  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Your selected pair may check your own submissions. Mission and milestone splits go back to the author first. You can settle remaining splits on the review desk and audit work you participated in. An assistant you gave review permission may take your field assessments and submit them. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
+  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Your selected pair may check your own submissions. Mission and milestone splits go back to the author first. You or your working assistant can settle remaining splits and audit work you participated in. An assistant you gave review permission may take your field assessments and submit them. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
     '<form method=post><button name=phase value='+(active?'off>Turn off':'on>Turn on')+' founding phase</button></form>';
 }
 export const phaseField=broadSQL(`coalesce(nullif(json_extract(d.proposal,'$.field'),''),
@@ -79,10 +80,10 @@ export async function foundDraw(env,draft){
     ORDER BY d.rowid LIMIT 32`,draft,draft).run();
 }
 
-// A founding ruling belongs to the responsible person, never either assistant.
+// A founding ruling belongs to the responsible person or their working assistant, never either reviewer.
 export const foundingRuling="Founding phase: accountable referee resolves own assistant split";
 export async function offerRulings(env,account){
-  if(reviewMode(env)!=="human" || account.agentKey)return;
+  if(reviewMode(env)!=="human" || account.agentKey && !await workingAssistant(env,account))return;
   // Opening the desk must not preempt a pending automatic return.
   await sql(env,`INSERT OR IGNORE INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at)
     SELECT d.id,d.nonce,c.reviewer,${phaseField},?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
