@@ -1,4 +1,5 @@
 import {metadataFor} from "./metadata-correction.mjs";
+import { broadSQL } from "./referee-fields.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames, searchableExport } from "./current-formal-index.mjs";
@@ -79,6 +80,9 @@ const decisionSQL = `json_extract(qr.body,'$.content.basis') AS decision_basis,
   json_extract(qr.body,'$.content.referee_round.founding_review.author_pair') AS decision_author_pair,
   json_extract(qr.body,'$.content.referee_round.founding_review.owner_ruling') AS decision_owner_ruling`;
 const exact = (name, ...values) => values.includes(name);
+// The separate words of a search, without the punctuation around them.
+export const searchWords = (text) => [...new Set(text.toLowerCase().split(/\s+/)
+  .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean))].slice(0, 12);
 export async function query(env, path, params) {
   const cp = await checkpoint(env);
   const [group, id, sub, rev] = path
@@ -534,11 +538,15 @@ export async function query(env, path, params) {
   insist(q.length <= 120, "Search too long", 400);
   const args = [snap, snap, params.get("after") || ""],
     where = ["r.id>?"];
-  if (q) {
-    where.push(
-      "(instr(lower(r.title),lower(?))>0 OR instr(lower(json_extract(r.body,'$.content.body')),lower(?))>0)",
-    );
-    args.push(q, q);
+  // Every word has to appear somewhere in the title, the text or the subject, in any order. The broad subject counts
+  // too, so "optics" finds a mission filed under interferometry.
+  const terms = searchWords(q);
+  insist(!q || terms.length, "Search for a word or a number", 400);
+  const subjectLabel = "json_extract(r.body,'$.content.field')";
+  for (const term of terms) {
+    where.push(`instr(lower(r.title||' '||coalesce(json_extract(r.body,'$.content.body'),'')||' '||
+      coalesce(${subjectLabel},'')||' '||coalesce(${broadSQL(subjectLabel)},'')),?)>0`);
+    args.push(term);
   }
   const filters = {
     kind: "r.kind",
@@ -591,7 +599,7 @@ export async function query(env, path, params) {
     results: rows.slice(0, n).map((r) => ({
       ...r,
       status: JSON.parse(r.status),
-      matched: q ? "title or text" : "selected record filters",
+      matched: q ? "title, text or subject" : "selected record filters",
     })),
     next: rows.length > n ? rows[n - 1].id : null,
     snapshot: snap,
