@@ -1,7 +1,7 @@
 import {problemInbox} from "./software-problems.mjs";
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
-// Only accounts listed in ADMIN_ACCOUNTS, signed in with their own passkey, can open it.
+// Accounts listed in ADMIN_ACCOUNTS open it with their own passkey. The owner's working assistant reads it through the connector.
 import {all, first, insist, sha} from "./record.mjs";
 import {esc, page} from "./views.mjs";
 import {passkeySession} from "./passkeys.mjs";
@@ -182,6 +182,36 @@ export async function admin(req, env) {
   if (p === "/admin/sign-in") return signIn(env, u.searchParams.get("code"));
   const me = await owner(req, env);
   if (!me) return page("Sign in", "<h1>Sign in</h1><p>The admin section needs your own passkey sign-in. " + a("/account", "Sign in") + ", then return to " + a("/admin", "the admin section") + ".</p>", 401);
+  return show(req, env, u, p);
+}
+// For the owner's own assistant, after the connector has checked whose it is. Reading only.
+export const adminRead = (env, url) => {
+  const p = url.pathname.replace(/\/+$/, "");
+  insist(/^\/admin(?:\/|$)/.test(p) && p !== "/admin/sign-in", "Choose an admin page", 404);
+  // A backup is a copy of the whole store, one-sided reviews and sign-in digests included.
+  insist(!/^\/admin\/data\/file$/.test(p) || !(url.searchParams.get("key") || "").startsWith("backups/"), "Backups stay with the owner", 403);
+  return show(new Request(url), {...env, DB: sealedStore(env.DB)}, url, p);
+};
+// The owner's store as his assistant may read it. Until both sides of a review have sealed, one side's report could
+// reach the other, so every query on these tables reads a copy without it. This holds for every page, the raw tables included.
+const seals = `(SELECT COUNT(s.commitment) FROM (SELECT draft,revision,commitment FROM main.referee_assignments
+  UNION ALL SELECT draft,revision,commitment FROM main.referee_companions) s WHERE s.draft=t.draft AND s.revision=`;
+const report = `CASE WHEN t.body IS NULL OR ${seals}t.revision)=2 THEN t.body ELSE '"Sealed. Shown once both sides have sealed."' END AS body,NULL AS salt,t.commitment`;
+const blind = {
+  referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t`,
+  referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t`,
+  assessments: `SELECT * FROM main.assessments t WHERE ${seals}t.proposal_sha)<>1`,
+  control_scores: `SELECT * FROM main.control_scores t WHERE ${seals}t.revision)<>1`,
+};
+function sealedStore(DB) {
+  return {prepare(query) {
+    const used = Object.keys(blind).filter((name) => new RegExp("\\b" + name + "\\b").test(query));
+    if (!used.length) return DB.prepare(query);
+    insist(/^\s*SELECT\b/i.test(query), "Reading only", 403);
+    return DB.prepare("WITH " + used.map((name) => name + " AS (" + blind[name] + ")").join(",") + " " + query);
+  }};
+}
+async function show(req, env, u, p) {
   const q = u.searchParams;
   if (p === "/admin") return view("Everything happening in Atlas", await overview(env), p);
   if (p === "/admin/researchers") return view("Researchers", await researchers(env), p);
@@ -604,7 +634,7 @@ async function correspondence(env, q) {
 export {logMail} from "./mail.mjs";
 
 // Keep only request categories. Even a caller-supplied tool name can contain private text.
-const connectorTools=new Set(["atlas_connection","whoami","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
+const connectorTools=new Set(["atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
 export async function logConnector(env, researcher, req) {
   try {
     const body = await req.json().catch(() => null);
@@ -826,7 +856,8 @@ async function tableRows(env, name, q) {
   const offset = Math.max(0, Number(q.get("offset")) || 0), limit = 100;
   const list = await all(env, 'SELECT * FROM "' + name.replace(/"/g, "") + '" LIMIT ? OFFSET ?', limit, offset);
   const total = (await first(env, 'SELECT COUNT(*) c FROM "' + name.replace(/"/g, "") + '"')).c;
-  const cols = list.length ? Object.keys(list[0]) : [];
+  // Sign-in digests and the salts that keep a sealed verdict sealed are of no use to a reader.
+  const cols = list.length ? Object.keys(list[0]).filter((c) => !/^(key_hash|salt)$/.test(c)) : [];
   const nav = (offset > 0 ? a("?offset=" + Math.max(0, offset - limit), "previous 100") + " " : "") + (offset + limit < total ? a("?offset=" + (offset + limit), "next 100") : "");
   return "<p>Rows " + (total ? offset + 1 : 0) + " to " + Math.min(total, offset + limit) + " of " + total + ". " + nav + "</p>" +
     table(cols.map((c) => [c, (r) => text(r[c])]), list) + "<p>" + nav + "</p>";

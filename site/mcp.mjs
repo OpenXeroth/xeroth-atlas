@@ -40,6 +40,7 @@ import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
 import {auditPermission} from "./paired-review.mjs";
+import {ownerAssistant} from "./owner-tools.mjs";
 import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 // Collect names at registration so discovery follows this connection's actual grants.
 class AtlasServer extends McpServer {
@@ -58,6 +59,7 @@ export async function mcp(req, env, researcher, via) {
   const endpoint = origin + "/mcp";
   const title = "Xeroth Atlas";
   if(via.review && await auditPermission(env,researcher))via={...via,audit:true};
+  if(await ownerAssistant(env,researcher,via))via={...via,owner:true};
   const server = new AtlasServer({
     name: "xeroth-atlas", title, version: "1.1.0", websiteUrl: origin,
     description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
@@ -72,7 +74,7 @@ export async function mcp(req, env, researcher, via) {
     const value = {service:title, endpoint, public_name:researcher.credit,
       connection_reference:connectionReference(researcher.agentKey),
       software_commit:env.SOFTWARE_COMMIT || null, tools:server.toolNames,
-      permissions:{submission:via.submit === true, review:via.review === true,...(via.audit?{public_audits:true}:{})}};
+      permissions:{submission:via.submit === true, review:via.review === true,...(via.owner?{owner:true}:{}),...(via.audit?{public_audits:true}:{})}};
     return {content:[{type:"text", text:JSON.stringify(value)}], structuredContent:value};
   });
   const id = z.string().min(1).max(128),
@@ -136,22 +138,37 @@ export async function mcp(req, env, researcher, via) {
       "records/:id/relations",
     ],
     get_changes: [{before:position,limit:size}, "changes"],
-    find_work: [{ q, disposition: q, ...cataloguePage }, "questions"],
-    get_task_brief: [{ id }, "questions/:id/brief"],
-    search_catalogue: [{ q, ...cataloguePage }, "records"],
   };
   reads.find_investigations = [{ q, ...cataloguePage }, "investigations"];
   reads.find_missions = [{ q, disposition: q, ...cataloguePage }, "missions"];
   reads.get_mission = [{ id }, "missions/:id"];
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
+  const about={
+    search_collections:"List the paper collections Atlas has read, by topic or family.",
+    read_collection:"Read one paper's collection: its claims, results and checks. Send record for a single file.",
+    find_proof_returns:"List theorem targets with their proof status, by topic, paper or status.",
+    get_latest_exported_theorem:"Read one theorem from the newest Formalpedia export by its full name.",
+    search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
+    search_formalpedia:"Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions.",
+    search_atlas:"Search every Atlas record by words, kind or field. Also suggests matching collections and formal results.",
+    find_questions:"List research questions by topic and disposition. Use next_milestone for work you can start.",
+    get_record:"Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version.",
+    list_confirmed_error_impacts:"List the results that depend on a record with a confirmed error.",
+    list_scientific_corrections:"List accepted corrections to an exact record revision.",
+    get_historical_submission:"Read a proof submission from before Atlas, by its id.",
+    get_question_brief:"Read a question as a short text overview.",
+    get_dependencies:"List what a record uses (out) or what uses it (in).",
+    get_changes:"List recent publications, newest first.",
+    find_investigations:"List accepted findings, by topic.",
+    find_missions:"List research missions with their milestone progress, by topic and disposition.",
+    get_mission:"Read a mission: its question, known results, sources and every milestone with its state.",
+    get_mission_brief:"Read a mission as a short text overview.",
+  };
   for (const [name, [schema, path]] of Object.entries(reads))
     server.registerTool(
       name,
       {
-        description: name==="search_formalpedia" ? "Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions." :
-          name==="find_work" ? "Search public questions by topic and disposition. Use next_milestone for an actionable task." :
-          name==="get_task_brief" ? "Read a question overview by id. Use get_task with the revision and milestone for submission instructions." :
-          name==="get_record" ? "Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version." : "Read public Atlas " + path,
+        description: about[name],
         inputSchema: schema,
         annotations: {
           readOnlyHint: true,
@@ -209,7 +226,7 @@ export async function mcp(req, env, researcher, via) {
                     );
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
-        if (["search_atlas", "search_catalogue"].includes(name) && !args.after) {
+        if (name==="search_atlas" && !args.after) {
           const terms=new URLSearchParams({q:args.q || ""});
           value.collections=await corpus(env,terms);
           if(!args.field && (!args.kind || ["statement","definition"].includes(args.kind))){
@@ -223,21 +240,26 @@ export async function mcp(req, env, researcher, via) {
       },
     );
   server.registerTool("get_claim_checks",{
-    description:"Read individual public claims and reviewed checks on the exact record revision. Compare one with the original passage. Give the researcher the submit_url for their separate investigation.",
+    description:"Read individual public claims and reviewed checks on the exact record revision. Compare one with the original passage. Submit a check with contribute, kind claim_check, or give the researcher its submit_url.",
     inputSchema:{id,revision:fingerprint},annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},
     async({id,revision})=>{
       const item=await query(env,"records/"+encodeURIComponent(id)+"/revisions/"+revision,new URLSearchParams());
       const value={id,revision,claims:await checkList(env,item.record)};
       return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
     });
-  server.registerTool("whoami",{description:"Say which signed-in Atlas researcher this assistant is acting for.",inputSchema:{},
-    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
-    const value={credit:researcher.credit};return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
   researcherTools(server,env,researcher,via);
-  server.registerTool("get_reading_gap_pack",{description:"Read the fixed task for a figure-only value or undefined symbol in a published paper.",inputSchema:{},
-    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
-    const value=await readingGapPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
+  // One tool for every rule set. Twenty-six separate tools each returned one short fixed document.
+  const rules={reading_gap:readingGapPack,scientific_correction:scientificCorrectionPack,senior_review:seniorReviewPack,blind_reading:blindContributorPack,
+    author_response:responsePack,metadata_correction:metadataPack,calculator:calculatorPack,proof_port:portPack,target_disproof:disproofPack,formal_statement:statementPack,
+    fidelity_review:()=>missionReviewPack(7),proposal_review:()=>missionReviewPack(24),milestone_review:()=>missionReviewPack(26),prior_work:priorWorkPack,
+    calculation_review:calculationReviewPack,error_review:errorReviewPack,merged_document:documentPack,random_audit:()=>auditPack(env),accepted_challenge:challengePack,
+    error_report:errorReportPack,first_reading_review:()=>readingReviewPack(3),second_reading_review:()=>readingReviewPack(4),replication:replicationPack,
+    measurement:measurementPack,explanation:explanationPack,printed_number:printedNumberPack,source_claim:sourceClaimPack,
+    mission_proposal:args=>readMissionProposalPack(env,args)};
+  server.registerTool("get_rules",{description:"Read the acceptance rules for one kind of contribution or review. For mission_proposal, name the starting record and revision, or a public source and locator.",
+    inputSchema:{kind:z.enum(Object.keys(rules)),record:id.optional(),revision:fingerprint.optional(),source:z.string().url().optional(),locator:z.string().max(500).optional()},
+    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async({kind,...args})=>{
+    const value=await rules[kind](args);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("list_recorded_reading_gaps",{description:"List accepted reading gaps for an exact paper version.",
     inputSchema:{paper:z.string().max(64),before:z.string().regex(/^[1-9][0-9]{0,13}$/).optional()},
@@ -249,65 +271,8 @@ export async function mcp(req, env, researcher, via) {
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async args=>{
     const value=await listSourceClaims(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
-  server.registerTool("get_mission_proposal_pack",{description:"Get mission proposal requirements. Bind the pack to a current Atlas record and revision, or to a public source URL and its version locator.",inputSchema:{record:id.optional(),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),source:z.string().url().optional(),locator:z.string().max(500).optional()},annotations:{readOnlyHint:true,idempotentHint:true}},async args=>{
-    const value=await readMissionProposalPack(env,args);
-    return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_scientific_correction_pack",{description:"Get the fixed requirements for submitting and reviewing a corrected scientific statement beside its original revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await scientificCorrectionPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_senior_review_pack",{description:"Get task 27 for independently resolving a split scientific review.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await seniorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_blind_reading_pack",{description:"Read task 6 instructions for translating an anonymous Lean declaration.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await blindContributorPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_author_response_pack",{description:"Requirements for recording an authorised reply to a confirmed error.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await responsePack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_metadata_correction_pack",{description:"Get the requirements for correcting attribution and record metadata.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await metadataPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_calculator_pack",{description:"Read the contract and hidden qualification policy for a submitted calculator.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await calculatorPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_proof_port_pack",{description:"Read the accepted-proof port requirements and supported environment.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await portPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_target_disproof_pack",{description:"Get the requirements for disproving an accepted arithmetic statement.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await disproofPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_formal_statement_pack",{description:"Get task 5 requirements for stating an accepted claim in Lean.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await statementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  for(const [task,name] of [[7,"fidelity"],[24,"proposal"],[26,"milestone"]])
-    server.registerTool("get_"+name+"_review_pack",{description:"Read the fixed "+name+" referee instructions (task "+task+").",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-      const value=await missionReviewPack(task);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-    });
-  server.registerTool("get_prior_work_pack",{description:"Read task 23 for reproducible prior-work searches.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await priorWorkPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
   server.registerTool("search_prior_work",{description:"Repeat a literature search of Atlas titles and record bodies at an archived publication. The first twenty matches are in record ID order.",inputSchema:{q:z.string().min(1).max(120),checkpoint:z.string().regex(/^[a-f0-9]{64}$/).optional(),kind:z.enum(["source","question","statement","investigation","proof"]).optional()},annotations:{readOnlyHint:true,idempotentHint:true}},async args=>{
     const value=await priorWorkSearch(env,new URLSearchParams(args));return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_calculation_review_pack",{description:"Read task 15 on checking calculation code for copied answers.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await calculationReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_error_review_pack",{description:"Get task 19 for independently confirming or refuting a scientific error report.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReviewPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_merged_document_pack",{description:"Read the requirements for contributor credit on merged Atlas documentation.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await documentPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_random_audit_pack",{description:"Read how a referee audits a randomly selected accepted contribution.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await auditPack(env);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_accepted_challenge_pack",{description:"Read the requirements for challenging a previously accepted result.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{
-    const value=await challengePack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
-  });
-  server.registerTool("get_error_report_pack",{description:"Get the fixed requirements for submitting and reviewing an evidence-backed error in a fixed Atlas revision.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await errorReportPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_reading_review_pack",{description:"Get the fixed independent reading referee pack for the first or second assigned seat.",inputSchema:{task_type:z.union([z.literal(3),z.literal(4)])},annotations:{readOnlyHint:true,idempotentHint:true}},async({task_type})=>{const value=await readingReviewPack(task_type);return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_replication_pack",{description:"Read the requirements for independently replicating an accepted scalar comparison using released observations.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await replicationPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_measurement_pack",{description:"Read the fixed requirements for comparing a prediction with independently measured data and a reported interval.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await measurementPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_explanation_pack",{description:"Get the fixed requirements for submitting and reviewing a plain-English explanation of a fixed Atlas record.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await explanationPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_printed_number_pack",{description:"Get the fixed requirements for reproducing a printed scalar from an accepted source claim.",inputSchema:{},annotations:{readOnlyHint:true,idempotentHint:true}},async()=>{const value=await printedNumberPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};});
-  server.registerTool("get_source_claim_pack",{description:"Get the fixed inputs, evidence and review requirements for recording one scientific claim.",inputSchema:{},
-    annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async()=>{
-    const value=await sourceClaimPack();return {content:[{type:"text",text:JSON.stringify(value)}],structuredContent:value};
   });
   server.registerTool("list_source_passage_files",{
     description:"List the exact paper revisions, original file hashes and source roots admitted for passage verification.",inputSchema:{},

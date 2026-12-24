@@ -1,3 +1,4 @@
+import {founderActive} from "./founding-review.mjs";
 import {priorOmission} from "./prior-work-search.mjs";
 import pack from "../schemas/error-report-pack-v1.json" with {type:"json"};
 import {bytes,canonical,first,insist,sha,sql,words} from "./record.mjs";
@@ -32,7 +33,7 @@ export async function prepareErrorReport(env,form,target,fields,owner,challenge=
   const table=challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
   await sql(env,refusalTable(table)).run();
   const previous=await first(env,`SELECT COUNT(*) AS n FROM ${table} WHERE owner=?`,owner);
-  insist(previous.n<2,challenge ? "Two distinct challenges were refuted. Further challenges are closed for this account." : "Two distinct reports were independently refuted. Further error reports are closed for this account.",403);
+  insist(previous.n<2 || await founderActive(env,owner),challenge ? "Two distinct challenges were refuted. Further challenges are closed for this account." : "Two distinct reports were independently refuted. Further error reports are closed for this account.",403);
   await errorAward(env,body);
   return {...body,sha256:await sha(canonical(body))};
 }

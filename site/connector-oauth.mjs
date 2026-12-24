@@ -4,13 +4,14 @@ import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResource
 import {agentAccount,agentAction} from "./agent-keys.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {mcp} from "./mcp.mjs";
+import {workingAssistant} from "./paired-review.mjs";
 import {browserSession} from "./passkeys.mjs";
 import {emailLinks,loginPage} from "./account-email.mjs";
 import {insist,sha} from "./record.mjs";
 import {esc,heading,link,page} from "./views.mjs";
 
 // Atlas is its own authorization server and the only resource it protects is the connector.
-function oauth(origin){
+function oauth(origin,site){
   const resource=origin+"/mcp";
   const server=new OAuthAuthorizationServer({issuer:origin,resources:[resource],scopesSupported:["offline_access"],clientRegistrationEndpoint:"/oauth/register"});
   const metadata=origin+"/.well-known/oauth-protected-resource/mcp";
@@ -29,6 +30,9 @@ function oauth(origin){
       const via={request:new Request(origin,{headers:{authorization:"Bearer "+key}}),ctx,origin,
         submit:researcher?.agentTarget==="*" && ctx.props.submit===true,
         review:ctx.props.review===true};
+      via.page=site;
+      // Consent given before 23 December 2026 named milestone work only. Naming a working assistant covers the rest.
+      via.contribute=via.submit && !!site && (ctx.props.contribute===true || await workingAssistant(env,researcher));
       if(researcher) await logConnector(env,researcher,req.clone());
       return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
@@ -70,7 +74,7 @@ async function approvalPage(req,env,api){
     '<input type="hidden" name="session" value="'+await sessionProof(req,consent.handle)+'">'+
     '<fieldset><legend>Optional permissions</legend>'+
     '<p>Any permission you select lets the assistant act under your name without asking you again. You remain responsible for the work. You can share a private referee assessment separately from the review desk.</p>'+
-    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit mission milestone evidence and revise my own milestone submissions. '+esc(licenceConsent)+'</label></p>'+
+    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit research contributions of every kind, including mission proposals and error reports, and revise my own submissions. '+esc(licenceConsent)+'</label></p>'+
     '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label></p></fieldset>'+
     '<p><button name="decision" value="approve">Connect assistant</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form>',
     200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
@@ -105,19 +109,19 @@ async function decide(req,env,api){
       earlier.push(...grants.items.filter(g=>g.clientId===approved.request.clientId && g.metadata?.key).map(g=>g.metadata.key));
       if(!(page=grants.cursor))break;
     }
-    const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope,props:{connectorKey:key.agent_key,id:key.id,submit,review}});
+    const {redirectTo}=await api.completeAuthorization({request:approved.request,userId:researcher.id,metadata:{key:key.id},scope,props:{connectorKey:key.agent_key,id:key.id,submit,review,contribute:submit}});
     for(const agent_id of earlier)await agentAction(env,{id:researcher.id,credit:researcher.credit,role:"contributor"},"revoke-agent",{agent_id});
     approved.headers.set("location",redirectTo);
     return new Response(null,{status:302,headers:approved.headers});
   }catch(e){return failure(e);}
 }
 // Returns a Response for connector routes and null for any other path.
-export async function connector(req,env,ctx){
+export async function connector(req,env,ctx,site){
   const u=new URL(req.url),p=u.pathname;
   const isOauth=p==="/authorize" || p.startsWith("/oauth/") || p.startsWith("/.well-known/oauth-");
   if(p!=="/mcp" && !isOauth)return null;
   insist(env.OAUTH_KV,"Connector sign-in is not enabled on this installation",404);
-  const {server,resourceServer,challenge}=oauth(u.origin);
+  const {server,resourceServer,challenge}=oauth(u.origin,site);
   if(p==="/mcp"){
     // Every request needs a token. Without one the 401 points the assistant to sign-in.
     if (req.headers.get("authorization")?.startsWith("Bearer ")) return resourceServer.fetch(req,env,ctx);

@@ -148,8 +148,9 @@ async function archive(req, env, key) {
     },
   });
 }
-async function site(req, env, ctx) {
-  checkAgentRoute(req);
+async function site(req, env, ctx, viaConnector = false) {
+  // The connector reads two forms for a researcher who allowed it to submit. Keys open no other page.
+  if (!viaConnector || !["/contribute", "/missions/propose"].includes(new URL(req.url).pathname)) checkAgentRoute(req);
   const u = new URL(req.url),
     p = u.pathname,
     sp = u.searchParams,
@@ -239,7 +240,7 @@ async function site(req, env, ctx) {
       { "retry-after": "60" },
     );
   env = bindings(env);
-  const signIn = await connector(req, env, ctx);
+  const signIn = await connector(req, env, ctx, (r) => site(r, env, ctx, true));
   if (signIn) return signIn;
   if (
     ["/internal/flush", "/internal/observe", "/internal/publication"].includes(

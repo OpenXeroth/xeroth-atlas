@@ -1,4 +1,4 @@
-import {foundership} from "./founding-review.mjs";
+import {founderActive,foundership} from "./founding-review.mjs";
 import pack from "../schemas/prior-work-pack-v1.json" with {type:"json"};
 import {canonical,first,hex,insist,keyOrder,sha,sql,words} from "./record.mjs";
 import {query} from "./api.mjs";
@@ -36,18 +36,21 @@ const misses=`CREATE TABLE IF NOT EXISTS prior_work_misses(
 async function prepareTables(env) {
   await env.DB.batch([sql(env,searches),sql(env,misses),sql(env,replays)]);
 }
+// One person cannot be locked out by their own pair's decisions while they are the only referee.
+export const omissionLimit=async(env,owner)=>await founderActive(env,owner) ? 1e9 : 2;
 export async function eligibleSearcher(env,owner) {
   await prepareTables(env);
   const count=await first(env,"SELECT count(*) AS n FROM prior_work_misses m JOIN prior_work_searches s ON m.search=s.identity WHERE s.owner=?",owner);
-  insist(count.n<2,"Two confirmed omissions suspended this account's prior-work searches",403);
+  insist(count.n<await omissionLimit(env,owner),"Two confirmed omissions suspended this account's prior-work searches",403);
 }
 export async function searchAward(env,s,owner) {
   if(!s)return null;
   await eligibleSearcher(env,owner);
   insist(!await first(env,"SELECT 1 FROM prior_work_searches WHERE identity=?",s.identity),"This search is already accepted",409);
+  const limit=await omissionLimit(env,owner);
   return publication=>sql(env,`INSERT INTO prior_work_searches(identity,owner,publication)
-    VALUES(?,CASE WHEN (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches w ON w.identity=m.search WHERE w.owner=?)<2 THEN ? END,?)`,
-    s.identity,owner,owner,publication);
+    VALUES(?,CASE WHEN (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches w ON w.identity=m.search WHERE w.owner=?)<? THEN ? END,?)`,
+    s.identity,owner,limit,owner,publication);
 }
 export async function preparePriorWork(env,d,target,owner) {
   insist(d.target!=="new" && !d.milestone && d.mode!=="correction","Choose the published research question or finding");
