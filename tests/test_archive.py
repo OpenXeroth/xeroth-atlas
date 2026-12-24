@@ -1,10 +1,13 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from atlas import archive
+from atlas.__main__ import PublicArchive
 from atlas.records import (
     ROOT,
     bundle,
@@ -111,6 +114,35 @@ class ArchiveTests(unittest.TestCase):
         for disguised in (b'{"observations":[1,2,3]}', b"1,2,3\n"):
             with self.subTest(disguised=disguised), self.assertRaises(ValueError):
                 verify_artifact(dict(bytes=len(disguised), sha256=digest(disguised), purpose="output"), disguised)
+
+    def test_a_dropped_connection_does_not_end_a_restore(self):
+        requests = []
+
+        class Flaky(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                if len(requests) == 1:
+                    self.connection.close()
+                    return
+                self.send_response(200)
+                self.send_header("content-length", "5")
+                self.end_headers()
+                # The second answer stops part way through. Only the third is complete.
+                self.wfile.write(b"whole" if len(requests) > 2 else b"wh")
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Flaky)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            source = PublicArchive(f"http://127.0.0.1:{server.server_port}")
+            with patch("atlas.__main__.time.sleep"):
+                self.assertEqual(source.get("channels/stable.json"), b"whole")
+            self.assertEqual(len(requests), 3)
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_dataset_disguises(self):
         for text in [
