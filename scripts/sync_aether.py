@@ -39,6 +39,11 @@ RESTRICTED_TOPIC = re.compile(
 SOURCE_FOLDERS = {"tex", "sources", "upstream", "papers", "pdf", "inputs"}
 PUBLISHED_FILES = {".py", ".lean", ".check", ".out", ".log"}
 FILE_LIMIT = 1_000_000
+# Programs and logs name folders of the machine that ran them. The published copy keeps the path inside the
+# repository, and the record gives the digest of the file as it ran. A proof is published byte for byte.
+MACHINE_FOLDER = re.compile(
+    r"/mnt/data/work/(?:(?:aether|atlas|[\w-]+/harness)/(?=aether))?"
+)
 
 
 def withheld(path, text=None, subject=""):
@@ -523,7 +528,8 @@ def project(root, commit, paper_index, store, previous_titles=None):
                 if path in result_files and public:
                     row["results"] = sorted(result_files[path])
                 if p.suffix in PUBLISHED_FILES and public:
-                    text = blob(oid)
+                    ran = blob(oid)
+                    text = ran if p.suffix == ".lean" else MACHINE_FOLDER.sub("", ran)
                     subject = titles.get(versions.get(slug), {}).get(
                         "title", groups[slug]["title"]
                     )
@@ -540,6 +546,8 @@ def project(root, commit, paper_index, store, previous_titles=None):
                             bytes=len(text.encode()),
                             license="Apache-2.0",
                         )
+                        if text != ran:
+                            row["file"]["original_sha256"] = digest(ran.encode())
                         texts[slug][key] = text
                 elif not row["fields"]:
                     row["withheld"] = withheld(path)
