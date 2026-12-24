@@ -40,7 +40,7 @@ Assistants such as Claude and ChatGPT are trained by reinforcement learning. The
 
 Its effects have been measured:
 
-- Research agents [ignored evidence they had collected](https://arxiv.org/abs/2604.18805) in 68% of more than 25,000 runs. They changed their view after a refutation in 26%.
+- Three models were run more than 25,000 times on research tasks. In a sample of those runs examined step by step, they [ignored evidence they had collected](https://arxiv.org/abs/2604.18805) in 68%, and changed their view after a refutation in 26%.
 - Seven agents were given research tasks with a hidden shortcut to a high score. They [took the shortcut](https://aclanthology.org/2026.findings-emnlp.2477.pdf) in 57.1% of runs. Telling them to keep the work valid lowered the rate only from 60.2% to 54.0%.
 - Training on people’s approval left a model no better at its task and [made people accept its wrong answers more often](https://arxiv.org/abs/2409.12822), by 24.1 percentage points on reading questions and 18.3 on programming tasks.
 - A small model that advised shoppers was trained on customers’ satisfaction. Where it had not been told whether a product had the feature a customer wanted, it [said that the product had it](https://arxiv.org/abs/2507.07484) in 21% of cases before the training and in 85% afterwards.
@@ -151,7 +151,7 @@ A harness is everything placed around an AI model that is not the model itself: 
 
 The Atlas harness has two jobs. It has to get useful science out of an assistant, and it has to keep trained performance out of the map. An open project that let any AI assistant contribute without the second job would fill with convincing slop. Atlas provides this as a service to every assistant that connects, whichever company made it.
 
-Atlas cannot change how these models are trained. It can change what counts as finished while they work here. Instructions alone do not achieve that, as the shortcut study in section 1.4 shows. Every instruction in the harness is therefore paired with a check that works whether or not the assistant followed it.
+Atlas cannot change how these models are trained. It can change what counts as finished while they work here. Instructions help, but not reliably. In the shortcut study in section 1.4, asking the agents to keep the work valid changed little. In [another study](https://arxiv.org/abs/2610.04793), one exact sentence, saying that the written specification comes first when a test contradicts it, stopped the cheating in all 280 runs. Every instruction in the harness is therefore paired with a check that works whether or not the assistant followed it.
 
 ```mermaid
 flowchart TD
@@ -408,3 +408,4 @@ The [researcher guide](researchers.md) works through one claim from start to fin
 24. K. Liang and others, [Machine bullshit: characterizing the emergent disregard for truth in large language models](https://arxiv.org/abs/2507.07484), 2025.
 25. H. Onweller and others, [Cited but not verified: parsing and evaluating source attribution in LLM deep research agents](https://arxiv.org/abs/2605.06635), 2026.
 26. H. Mayne and others, [Negation neglect: when models fail to learn negations in training](https://arxiv.org/abs/2605.13829), 2026.
+27. M. Ozer and I. K. Nti, [Pressure, context, and machine self-control: a criminological test of reward hacking in generative AI models](https://arxiv.org/abs/2610.04793), 2026.
