@@ -1,4 +1,4 @@
-import {disputedRevision,pairedDispute,revisionTable} from "./revision-loop.mjs";
+import {disputedRevision,queuedDispute,reportDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
@@ -29,7 +29,7 @@ export async function enableScienceDecisions(env){
   const upgrading=await installed(env,"paired_dispute_v1_referee_companions","trigger");
   const disputes=(filter="")=>`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,'split' FROM drafts d WHERE d.status IN ('received','screening','review')
-    ${filter} AND ${pairedDispute("d")}`;
+    ${filter} AND ${queuedDispute("d")}`;
   const onSeal=table=>`CREATE TRIGGER IF NOT EXISTS paired_dispute_v2_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     ${disputes("AND d.id=NEW.draft AND d.nonce=NEW.revision")}; END`;
@@ -82,6 +82,22 @@ export async function settleScienceDecisions(env,decide,only=null,revision=null)
     }
     await sql(env,"DELETE FROM pending_science_decisions WHERE draft=? AND revision=? AND verdict=?",...key,row.verdict).run();
   }
+  await settleReports(env,decide,only,revision);
+}
+
+// Return split error reports straight from the sealed reports. A failure leaves the report as it was for the next pass.
+async function settleReports(env,decide,only,revision){
+  const drafts=await all(env,`SELECT d.* FROM drafts d WHERE d.status IN ('received','screening','review')
+    AND (? IS NULL OR d.id=?) AND (? IS NULL OR d.nonce=?) AND ${reportDispute("d")} ORDER BY random() LIMIT 8`,only,only,revision,revision);
+  for(const draft of drafts)
+    try{ await decide(draft,"split"); }
+    catch{
+      // Two passes can pick up the same report. The second fails because the first has already returned it.
+      // The log names no report and repeats no message, because both are private.
+      let waiting=true;
+      try{ waiting=await first(env,"SELECT 1 FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review')",draft.id,draft.nonce); }catch{}
+      if(waiting)console.error("A split error report was not returned and will be tried again");
+    }
 }
 
 export async function recordedDecision(env,draft,revision){
