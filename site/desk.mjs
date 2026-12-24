@@ -61,6 +61,7 @@ import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
 import { missionReader } from "./review-queue.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { fieldLimits } from "./assisted-milestone.mjs";
+import {withResult} from "./open-question.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -274,7 +275,9 @@ async function prepared(env, d, a) {
     ...(passage ? {source_passage:JSON.parse(d.source_passage),source_passage_sha256:passage.meta.sha256} : {}),
     ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
     title: words(d.title, "title", fieldLimits.title),
-    body: words(d.finding, "conclusion", fieldLimits.finding, "finding"),
+    body: d.milestone && d.learned?.trim()
+      ? withResult(words(d.learned,"what is now known",fieldLimits.learned,"learned"),words(d.finding,"conclusion",fieldLimits.finding,"finding"))
+      : words(d.finding, "conclusion", fieldLimits.finding, "finding"),
     method: words(d.method, "method and assumptions", fieldLimits.method, "method"),
     limits: words(d.limits, "limitations", fieldLimits.limits, "limits"),
     next_inference: words(d.next, "next action", fieldLimits.next, "next"),
