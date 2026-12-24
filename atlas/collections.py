@@ -47,6 +47,7 @@ def restore(upstream, disk):
             if manifest["version"] != 1:
                 raise ValueError("Unknown corpus manifest version")
             parts = {}
+            texts = {}
             total = empty = 0
             for group in manifest["groups"]:
                 if sum(part[2] for part in group["parts"]) != group["count"]:
@@ -68,7 +69,11 @@ def restore(upstream, disk):
                         raise ValueError("Invalid research record chunk " + identifier)
                     for row in obj:
                         retained = row.get("file")
-                        if (
+                        if retained and "object" in retained:
+                            texts.setdefault(retained["object"], {})[row["key"]] = (
+                                retained["sha256"]
+                            )
+                        elif (
                             retained
                             and digest(retained["text"].encode()) != retained["sha256"]
                         ):
@@ -85,9 +90,20 @@ def restore(upstream, disk):
                     )
                 return 0
 
+            def validate_texts(identifier):
+                held = read_object(identifier)
+                for key, expected in texts[identifier].items():
+                    if digest(held[key].encode()) != expected:
+                        raise ValueError("Retained research file digest mismatch")
+
             objects = set(parts) | set(manifest["index"].values())
             objects.update(g["search"] for g in manifest["groups"] if g.get("search"))
             empty = sum(pool.map(validate, sorted(objects - verified)))
+            files = {f for g in manifest["groups"] for f in g.get("files", [])}
+            if not files.issuperset(texts):
+                raise ValueError("Research file object missing from the inventory")
+            list(pool.map(validate_texts, sorted(texts)))
+            objects |= files
             verified.update(objects)
             if snapshot == head["snapshot"]:
                 if (

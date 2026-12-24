@@ -3,7 +3,6 @@
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import gzip
-import ast
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +13,7 @@ from urllib.request import Request, urlopen
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
 RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
-# Source quotations, executable inputs, numerical arrays and external proof bodies stay at source.
+# Source quotations, paper sources and datasets stay at source.
 FIELDS = set(
     """statement applies location paper premises regime supersedes reason claim type theorem proposal
 title correspondence note source definition quantity units depends_on range compiled replay_digest receipt_digest
@@ -31,61 +30,46 @@ SENSITIVE = re.compile(
 )
 
 
-# Publish original calculator programs from numerical research areas. Scripts with
-# external I/O, embedded datasets or unclear attribution retain their private source.
-NUMERICAL_SUBJECT = re.compile(
-    r"astronom|cosmolog|galax|interferomet|black hole|gravit|quantum|optical|optics|"
-    r"thermodynamic|conductivity|dielectric|mathematical|super.resolution|benford|"
-    r"stochastic|integral equation|radiative transfer|spectral|exoplanet|glaci|sea ice|"
-    r"calibration|snow|crystal|gibbs|scattering|polariz|sampling theorem",
-    re.I,
-)
-CHECK_LINE = re.compile(
-    r"^(?:shared dataset:|paper's own data:|independence unverified:|declared independent:|NO PRINTED NUMERICAL TARGET|[\w.() -]+: (?:REPRODUCED|NOT REPRODUCED|NOT_REPRODUCED)\b)"
-)
+# Words with an ordinary meaning in physics or statistics are left out: ballistic light, an attack on a test.
 RESTRICTED_TOPIC = re.compile(
-    r"\b(?:military|ballistic|attack|targeting|firearm|explosive|munitions?|pathogens?|virus|viruses|viral|vaccine|viral vector|bacteria|bacterial|genome|biological agent|missiles?|tactical|combat|malware|vulnerabilit\w*|intrusion|shellcode|exploit\w*|synthesis screening|radiological dispersal)\b",
+    r"\b(?:firearm|explosive|munitions?|pathogens?|virus|viruses|viral|bacteria|bacterial|biological agent|missiles?|malware|shellcode|synthesis screening|radiological dispersal)\b",
     re.I,
 )
-NUMERICAL_MODULES = set(
-    "math cmath statistics fractions decimal itertools functools collections operator typing dataclasses numpy scipy sympy mpmath random __future__".split()
-)
+# A paper's own source, a dataset or another project's file is recorded by place and digest only.
+SOURCE_FOLDERS = {"tex", "sources", "upstream", "papers", "pdf", "inputs"}
+PUBLISHED_FILES = {".py", ".lean", ".check", ".out", ".log"}
+FILE_LIMIT = 1_000_000
 
 
-def original_calculator(text, subject):
-    if (
-        not NUMERICAL_SUBJECT.search(subject)
-        or SENSITIVE.search(subject + " " + text)
-        or RESTRICTED_TOPIC.search(subject + " " + text)
+def withheld(path, text=None, subject=""):
+    """Why a file's text is not published, or None when it is."""
+    p = Path(path)
+    if SOURCE_FOLDERS.intersection(p.parts[3:-1]) or p.suffix in (
+        ".tex",
+        ".csv",
+        ".tsv",
+        ".pdf",
     ):
-        return False
-    if len(text) > 32000 or "\ufffd" in text:
-        return False
-    if re.search(
-        r"https?://|copyright|SPDX|license|/home/|/Users/|/mnt/|\b(?:open|exec|eval|compile|__import__|getattr|load|save|tofile|fromfile|ctypeslib|f2py)\s*\(|(?:[+-]?[\d.]+\s*,\s*){16}",
-        text,
-        re.I,
+        return "It comes from the paper's own source or from a dataset. Atlas records where it is and its digest."
+    if p.suffix not in PUBLISHED_FILES:
+        return "It is a working file. Atlas records where it is and its digest."
+    if text is None:
+        return None
+    if not text.strip():
+        return "The file is empty."
+    if "\ufffd" in text or len(text.encode()) > FILE_LIMIT:
+        return "It is not a text file that Atlas can show."
+    if SENSITIVE.search(subject + " " + text) or RESTRICTED_TOPIC.search(
+        subject + " " + text
     ):
-        return False
-    try:
-        nodes = list(ast.walk(ast.parse(text)))
-    except (SyntaxError, ValueError, RecursionError):
-        return False
-    for node in nodes:
-        if isinstance(node, ast.Import):
-            if any(a.name.split(".")[0] not in NUMERICAL_MODULES for a in node.names):
-                return False
-        if isinstance(node, ast.ImportFrom) and (
-            node.level or (node.module or "").split(".")[0] not in NUMERICAL_MODULES
-        ):
-            return False
-        if (
-            isinstance(node, ast.Constant)
-            and isinstance(node.value, (str, bytes))
-            and len(node.value) > 800
-        ):
-            return False
-    return True
+        return "It mentions a subject that Atlas keeps private."
+    return None
+
+
+def quotes_paper(text):
+    return clean(text) != text.strip() or bool(
+        re.search(r'https?://[^\s]*@|--- quote|BEGIN .*KEY|[“"][^”"\n]{160}', text)
+    )
 
 
 def digest(b):
@@ -299,13 +283,14 @@ def project(root, commit, paper_index, store, previous_titles=None):
             pid = textof(path).strip().removeprefix("arXiv:").replace("/", "_")
             if re.fullmatch(r"[a-zA-Z0-9_.-]+", pid):
                 missions[m[1]] = re.sub(r"v[0-9]+$", "", pid)
+    # Folder names write an old arXiv name with an underscore, as in cond-mat_0408414.
     versions = {
         pid: next(
             (
-                r["paper"].removeprefix("arXiv:")
+                r["paper"].removeprefix("arXiv:").replace("_", "/")
                 for r in paper["claims"] + paper["results"]
                 if re.fullmatch(
-                    r"(?:arXiv:)?(?:[a-z.-]+/)?[0-9.]+v[0-9]+", r.get("paper", "")
+                    r"(?:arXiv:)?(?:[a-z.-]+[/_])?[0-9.]+v[0-9]+", r.get("paper", "")
                 )
             ),
             None,
@@ -411,13 +396,7 @@ def project(root, commit, paper_index, store, previous_titles=None):
         proc.stdout.read(1)
         return b.decode(errors="replace")
 
-    # Exact first-party implementations accompanying the null-cone calculation and local proof.
-    retained_code = {
-        "daeea5bd09f7463f7b478212c2dc8f086ac7aa43",
-        "9017118abb3500f51f93e3e9b80367db18048575",
-        "afe3b112719fbd49fcad280b18eebd1eb28c0301",
-    }
-
+    texts = defaultdict(dict)
     try:
         for historical, tree in ((False, files),):
             for path, oid in tree.items():
@@ -526,65 +505,44 @@ def project(root, commit, paper_index, store, previous_titles=None):
                         title = rec.get("theorem") or title
                         kind = "proof receipt"
                 elif (
-                    (p.suffix.lower() == ".md" or p.name in ("FIX.txt", "VERIFY.txt"))
-                    and kind
-                    not in ("paper artifact", "paper review", "research report")
-                    and "/rb/" not in path
-                ):
+                    p.suffix.lower() == ".md" or p.name in ("FIX.txt", "VERIFY.txt")
+                ) and kind not in ("paper artifact", "paper review", "research report"):
                     body = clean(blob(oid))
                     title = heading(body, path)
+                    if "/rb/" in path:
+                        # A reader given only the Lean statement says in words what it states.
+                        kind = "blind reading"
+                        title = "Blind reading of " + (
+                            "the definitions" if p.stem == "DEF" else p.stem
+                        )
                     if body:
                         f["account"] = body
                 add(slug, key, path, oid, kind, title, f)
                 row = rows[slug][key]
-                if (
-                    not historical
-                    and path in result_files
-                    and "availability" not in row["fields"]
-                ):
+                public = "availability" not in row["fields"]
+                if path in result_files and public:
                     row["results"] = sorted(result_files[path])
-                    subject = titles.get(versions.get(slug), {}).get("title", groups[slug]["title"])
-                    if p.suffix in (".check", ".py"):
-                        text = blob(oid)
-                        if (
-                            p.suffix == ".check"
-                            and len(text) <= 32000
-                            and not SENSITIVE.search(subject + " " + text)
-                            and not RESTRICTED_TOPIC.search(subject + " " + text)
-                            and clean(text) == text.strip()
-                            and not re.search(
-                                r'https?://[^\s]*@|--- quote|BEGIN .*KEY|[“"][^”"\n]{160}',
-                                text,
-                            )
-                            and all(
-                                CHECK_LINE.match(line)
-                                for line in text.strip().splitlines()
-                            )
-                        ):
-                            row["check_output"] = text.strip()
-                        elif p.suffix == ".py" and original_calculator(text, subject):
-                            row["file"] = dict(
-                                text=text,
-                                sha256=digest(text.encode()),
-                                license="Apache-2.0",
-                            )
-                original_math = (
-                    part[0] in ("reference", "cards") and p.suffix == ".py"
-                ) or (
-                    part[0] == "formal"
-                    and (
-                        p.suffix == ".lean"
-                        or p.name in ("lean-toolchain", "lakefile.toml")
+                if p.suffix in PUBLISHED_FILES and public:
+                    text = blob(oid)
+                    subject = titles.get(versions.get(slug), {}).get(
+                        "title", groups[slug]["title"]
                     )
-                )
-                if original_math and "availability" not in row["fields"]:
-                    code = blob(oid)
-                    if len(code.encode()) < 256000 and not SENSITIVE.search(code):
+                    reason = withheld(path, text, subject)
+                    if not reason and p.suffix == ".check" and quotes_paper(text):
+                        reason = "It quotes the paper at length."
+                    if reason:
+                        row["withheld"] = reason
+                    elif p.suffix == ".check":
+                        row["check_output"] = text.strip()
+                    else:
                         row["file"] = dict(
-                            text=code,
-                            sha256=digest(code.encode()),
+                            sha256=digest(text.encode()),
+                            bytes=len(text.encode()),
                             license="Apache-2.0",
                         )
+                        texts[slug][key] = text
+                elif not row["fields"]:
+                    row["withheld"] = withheld(path)
                 if p.name == "artifacts.json" and (part[0] == "research" or historical):
                     value = json.loads(blob(oid))
 
@@ -615,11 +573,6 @@ def project(root, commit, paper_index, store, previous_titles=None):
                     pins = list(locations(value))
                     if pins and "availability" not in row["fields"]:
                         row["external_artifacts"] = pins
-                if oid in retained_code:
-                    text = blob(oid)
-                    row["file"] = dict(
-                        text=text, sha256=digest(text.encode()), license="Apache-2.0"
-                    )
                 if not historical and p.name == "Solution.lean":
                     refs = []
                     inputs = files.get(str(p.with_name("inputs.json")))
@@ -638,6 +591,12 @@ def project(root, commit, paper_index, store, previous_titles=None):
                             refs.append(
                                 (v.get("submission_id"), v.get("solution_sha256"))
                             )
+                            if (
+                                v.get("contributor")
+                                and row.get("file", {}).get("sha256")
+                                == v.get("solution_sha256")
+                            ):
+                                row["file"]["author"] = v["contributor"]
                     for submission, sha256 in refs:
                         if (
                             re.fullmatch(
@@ -688,6 +647,19 @@ def project(root, commit, paper_index, store, previous_titles=None):
             for r in group_rows
         )
 
+        # File texts have their own objects, so that a page listing the records stays small.
+        meta["files"] = []
+        pack, size = {}, 0
+        for key, text in [*sorted(texts[slug].items()), (None, "")]:
+            if pack and (key is None or size + len(text) > FILE_LIMIT):
+                obj = store(pack)
+                meta["files"].append(obj)
+                for k in pack:
+                    rows[slug][k]["file"]["object"] = obj
+                pack, size = {}, 0
+            if key is not None:
+                pack[key] = text
+                size += len(text)
         meta["parts"] = []
         vocab = words(slug + " " + meta["title"] + " " + meta["family"])
         page_index = defaultdict(list)

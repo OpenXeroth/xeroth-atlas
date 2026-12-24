@@ -31,7 +31,7 @@ import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
-import { corpus } from "./aether.mjs";
+import { corpus, filePart } from "./aether.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -101,6 +101,7 @@ export async function mcp(req, env, researcher, via) {
         kind: q,
         state: q,
         record: z.string().max(600).optional(),
+        offset: z.number().int().nonnegative().optional().describe("For a long program or proof, the next_offset of the previous reply"),
         after: q,
         snapshot: q,
       },
@@ -145,7 +146,7 @@ export async function mcp(req, env, researcher, via) {
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
   const about={
     search_collections:"List the paper collections Atlas has read, by topic or family.",
-    read_collection:"Read one paper's collection: its claims, results and checks. Send record for a single file.",
+    read_collection:"Read one paper's collection: its claims, results, programs and proofs. Send record for a single file with its text.",
     find_proof_returns:"List theorem targets with their proof status, by topic, paper or status.",
     get_latest_exported_theorem:"Read one theorem from the newest Formalpedia export by its full name.",
     search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
@@ -224,6 +225,7 @@ export async function mcp(req, env, researcher, via) {
                       path.replace(":id", encodeURIComponent(args.id || ""))+(name==="get_record" && args.revision ? "/revisions/"+args.revision : ""),
                       new URLSearchParams(args),
                     );
+        if (value.record?.file) value.record.file = filePart(value.record.file, args.offset);
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
         if (name==="search_atlas" && !args.after) {

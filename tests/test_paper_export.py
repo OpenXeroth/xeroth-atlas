@@ -1,0 +1,127 @@
+"""The paper collections publish the programs, proofs and outputs behind each result."""
+
+import gzip
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import sync_aether as corpus  # noqa: E402
+
+PROOF = "theorem t : 1 + 1 = 2 := rfl\n"
+SUBMISSION = "b58ea9a9-be66-476d-bfb4-bd4e6a752043"
+
+
+class PaperExport(unittest.TestCase):
+    def project(self, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            base = root / "aether2/records/cond-mat_0408414"
+            claim, result = base / "claims/c001.txt", base / "results/o001.txt"
+            files = {
+                claim: "A claim",
+                result: "A result",
+                **{base / name: text for name, text in files.items()},
+            }
+            for path, text in files.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t"]
+                    + list(args),
+                    text=True,
+                ).strip()
+
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-q", "-m", "records")
+            objects = {}
+
+            def store(value):
+                data = gzip.compress(corpus.encode(value), mtime=0)
+                objects[corpus.digest(data)] = value
+                return corpus.digest(data)
+
+            index = {
+                "cond-mat_0408414": {
+                    "claims": [
+                        {"id": "c001", "file": claim, "paper": "cond-mat_0408414v2"}
+                    ],
+                    "results": [
+                        {
+                            "id": "o001",
+                            "file": result,
+                            "claim": "c001",
+                            "code": "o001.py",
+                        }
+                    ],
+                }
+            }
+            manifest = corpus.project(root, git("rev-parse", "HEAD"), index, store)
+        group = manifest["groups"][0]
+        rows = {r["key"]: r for _, part, _ in group["parts"] for r in objects[part]}
+
+        def text(key):
+            held = rows[key]["file"]
+            self.assertIn(held["object"], group["files"])
+            return objects[held["object"]][key]
+
+        return group, rows, text
+
+    def test_programs_proofs_and_outputs_are_readable(self):
+        receipt = {
+            "submission_id": SUBMISSION,
+            "contributor": "Secousses",
+            "solution_sha256": corpus.digest(PROOF.encode()),
+        }
+        program = "import csv, pathlib\n# ballistic light, 'attack' on a test\nprint(open('t.csv').read())\n"
+        group, rows, text = self.project(
+            {
+                "results/o001.py": program,
+                "results/o001.check": "ratio 1.02\nr: NOT REPRODUCED",
+                "lean/Def_Basic.lean": "def a := 1\n",
+                "replay/p001/x/Solution.lean": PROOF,
+                "replay/p001/x/receipt.json": json.dumps(receipt),
+            }
+        )
+        self.assertEqual(group["paper_version"], "cond-mat/0408414v2")
+        self.assertEqual(text("results/o001.py"), program)
+        self.assertEqual(rows["results/o001.py"]["results"], ["results/o001"])
+        self.assertEqual(
+            rows["results/o001.check"]["check_output"], "ratio 1.02\nr: NOT REPRODUCED"
+        )
+        self.assertEqual(text("lean/Def_Basic.lean"), "def a := 1\n")
+        self.assertNotIn("author", rows["lean/Def_Basic.lean"]["file"])
+        proof = rows["replay/p001/x/Solution.lean"]
+        self.assertEqual(text("replay/p001/x/Solution.lean"), PROOF)
+        self.assertEqual(proof["file"]["author"], "Secousses")
+        self.assertEqual(
+            proof["upstream"]["url"], "https://prove2.me/submissions/" + SUBMISSION
+        )
+
+    def test_what_is_not_published_says_why(self):
+        _, rows, _ = self.project(
+            {
+                "results/sources/paper.tex": "The authors' text",
+                "results/inputs/table.py": "third_party = 1",
+                "results/a.py": "name = 'pathogen culture'",
+                "results/b.check": "",
+            }
+        )
+        for key, reason in {
+            "results/sources/paper.tex": "paper's own source",
+            "results/inputs/table.py": "paper's own source",
+            "results/a.py": "keeps private",
+            "results/b.check": "empty",
+        }.items():
+            self.assertIn(reason, rows[key]["withheld"])
+            self.assertFalse({"file", "check_output"} & rows[key].keys(), key)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,12 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import { corpus, aetherRecord, replacementClaim, syncCorpus } from "./aether.mjs";
+import { corpus, aetherRecord, filePart, replacementClaim, syncCorpus } from "./aether.mjs";
 import { paperPage } from "./public.mjs";
 import { publicSources, sourceNotices } from "./missions.mjs";
 import { sha } from "./record.mjs";
 
-async function fixture(sourceProject, replacements=[]) {
+async function fixture(sourceProject, replacements=[], files=null, listed=true) {
   const objects = new Map();
   const env = {
     PROOF_FEED_KEY: "test",
@@ -80,6 +80,13 @@ async function fixture(sourceProject, replacements=[]) {
   const rows=[row];
   for(const [key,withdrawal] of replacements)
     rows.push({...row,key,suffix:(await sha(key)).slice(0,8),fields:{withdrawal}});
+  const texts=files && await pack(Object.fromEntries(Object.entries(files).map(([key,f])=>[key,f.text])));
+  for(const [key,{text,...file}] of Object.entries(files || {}))
+    rows.push({key,suffix:(await sha(key)).slice(0,8),path:"aether2/records/1234.56789/"+key,kind:"paper artifact",blob:"b".repeat(40),
+      title:key,fields:{},file:{...file,license:"Apache-2.0",sha256:await sha(text),object:texts}});
+  if(files)rows.push({key:"tex/main.tex",suffix:(await sha("tex/main.tex")).slice(0,8),path:"aether2/records/1234.56789/tex/main.tex",
+    kind:"paper artifact",blob:"b".repeat(40),title:"tex/main.tex",fields:{},withheld:"It comes from the paper's own source."});
+  rows.sort((a,b)=>a.suffix<b.suffix?-1:1);
   const group = {
     slug: "1234.56789",
     identity: (await sha("1234.56789")).slice(0, 24),
@@ -89,6 +96,7 @@ async function fixture(sourceProject, replacements=[]) {
     count: 1,
     withdrawn: 1,
     parts: [[rows.map(r=>r.suffix).sort().at(-1), await pack(rows), rows.length]],
+    ...(texts && listed ? {files:[texts]} : {}),
   };
   const index = {
     [(await sha("intensity")).slice(0, 2)]: await pack({ intensity: [0] }),
@@ -416,4 +424,29 @@ test("withdrawn support is caught even without a URL and historical criticism st
   const missing=await sourceNotices(env,{body:"arXiv:2011.03506v2 and https://arxiv.org/abs/1234.56789"});
   assert.match(missing.join(" "),/outside the indexed versions.*Unversioned/);
   db.close();
+});
+
+test("a program or proof opens with its whole text, its author and its licence",async()=>{
+  const long="𝕜 ".repeat(30000),proof="theorem t : 1 + 1 = 2 := rfl\n";
+  const {env}=await fixture("atlas",[],{"replay/p001/Solution.lean":{text:proof,author:"Secousses"},"lean/Long.lean":{text:long}});
+  const open=async p=>paperPage(env,"1234.56789",new URLSearchParams(p));
+  const html=await (await open({record:"replay/p001/Solution.lean"})).text();
+  assert.ok(html.includes("theorem t : 1 + 1 = 2 := rfl") && html.includes("Written by Secousses") && html.includes("Apache-2.0"));
+  assert.equal(await (await open({record:"replay/p001/Solution.lean",download:"1"})).text(),proof);
+  assert.match(await (await open({record:"tex/main.tex"})).text(),/does not publish the text of this file. It comes from the paper&#39;s own source/);
+  await assert.rejects(open({record:"tex/main.tex",download:"1"}),{status:404});
+  const {record}=await corpus(env,new URLSearchParams({record:"lean/Long.lean"}),"1234.56789");
+  assert.equal(record.file.text,long);
+  assert.equal(record.file.object,undefined);
+  // A long proof reaches an assistant in parts that join up exactly.
+  let joined="",at=0;
+  while(at!==null){
+    const part=filePart(record.file,at);
+    assert.ok(part.text.length<=40000 && part.text.isWellFormed());
+    joined+=part.text;at=part.next_offset;
+  }
+  assert.equal(joined,long);
+});
+test("a release that leaves out a file object is refused",async()=>{
+  await assert.rejects(fixture("atlas",[],{"lean/A.lean":{text:"def a := 1"}},false),/inventory mismatch/);
 });

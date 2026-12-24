@@ -4,7 +4,7 @@ import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
 // Every page is built from the records Atlas already keeps; nothing here is hand-written per paper.
 import { esc, link, mathText, page, url } from "./views.mjs";
-import { paperGroups, paperRows, sourceView } from "./aether.mjs";
+import { paperGroups, paperRows, recordFile, sourceView } from "./aether.mjs";
 import { proofFeed } from "./proof-returns.mjs";
 import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
@@ -358,9 +358,18 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"]];
 const KINDS = { claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
   "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
-  "Captain mission": "Proof work", "Captain review": "Proof review", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
+  "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
 const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
 const prose = (t) => String(t || "").split(/\n{2,}/).map((p) => "<p>" + mathText(p.trim()) + "</p>").join("");
+
+// The whole text of a program or proof, its author and its licence.
+const shown = 200000;
+function sourceFile(r, file, download) {
+  const by = file.author && file.author !== "Xeroth" ? esc(file.author) + (r.upstream ? ", on " + link(r.upstream.url, "Prove2Me") : "") : "Atlas";
+  return "<h2>" + esc(r.path.split("/").pop()) + "</h2><p>Written by " + by + ". Licence: " + esc(file.license) + ". " +
+    link(download, "Download") + "</p><pre>" + esc(file.text.slice(0, shown).toWellFormed()) + "</pre>" +
+    (file.text.length > shown ? "<p>This page shows the first " + shown.toLocaleString("en-GB") + " characters. The download has the rest.</p>" : "");
+}
 
 // One record of a paper, in plain words, with the evidence it carries.
 export async function paperRecordPage(env, slug, sp) {
@@ -388,9 +397,10 @@ export async function paperRecordPage(env, slug, sp) {
   const key = sp.get("record") || "";
   const r = rows.find((x) => x.key === key);
   insist(r, "This paper has no such record", 404);
+  const file = await recordFile(env, r);
   if (sp.has("download")) {
-    insist(r.file?.text, "No file is kept for this record", 404);
-    return new Response(r.file.text, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff",
+    insist(file?.text, "No file is kept for this record", 404);
+    return new Response(file.text, { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff",
       "content-disposition": 'attachment; filename="' + r.path.split("/").pop().replace(/[^a-z0-9_.-]/gi, "_") + '"' } });
   }
   const feed = await proofFeed(env);
@@ -429,7 +439,8 @@ export async function paperRecordPage(env, slug, sp) {
       "</li>").join("") + "</ul><p>" + link(root + "?view=files" + suffix, "Browse this paper’s records") + "</p>" : "") +
     (r.check_output ? "<h2>Calculation output</h2><pre>" + esc(r.check_output) + "</pre>" : "") +
     (f.account ? "<section class=report>" + prose(f.account) + "</section>" : "") +
-    (r.file ? "<p>" + link(recordUrl(r.key) + "&download=1", "Download " + r.path.split("/").pop()) + " (" + esc(r.file.license) + ")</p>" : "") +
+    (file ? sourceFile(r, file, recordUrl(r.key) + "&download=1") : "") +
+    (r.withheld ? "<p>Atlas does not publish the text of this file. " + esc(r.withheld) + "</p>" : "") +
     (source ? "<section id=report class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(source.id) + "&revision=" + source.revision, "Report an error in this record") +
       ". Sign in or create an account first; a referee assesses the report and the decision is published with this record.</p></section>" : "") +
     "<p>" + link(root, pinned ? "Open the current paper" : "Back to the paper") + "</p>", 200, r.kind === "claim" && !pinned ? guideHeaders : {},recordUrl(key));
