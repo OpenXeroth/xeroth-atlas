@@ -2824,9 +2824,30 @@ test("the owner's working assistant reads the admin section, settles a split and
 
   // A split that does not go back to its author waits for the owner's ruling.
   await seal(claude);
+  // One sealed side shows nothing of itself to the named assistant, on any page, on the original or on a recovered copy.
+  const first="Checked the substitution, accept",{adminRead}=await import("./admin.mjs");
+  const pages=["","/submissions/"+id,"/submissions","/reviews","/researchers","/researchers/b","/correspondence","/missions","/certificates","/problems","/data",
+    ...db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>"/data/table/"+r.name)];
+  const showing=async()=>{
+    const found=[];
+    for(const p of pages)if((await bea("admin",{path:"/admin"+p})).content[0].text.includes(first))found.push(p);
+    return found;
+  };
+  assert.ok(db.prepare("SELECT body FROM referee_assignments WHERE draft=?").get(id).body.includes(first));
+  assert.deepEqual(await showing(),[]);
+  assert.match((await bea("admin",{path:"/admin/reviews"})).content[0].text,/Shown once both sides have sealed/);
+  for(const name of ["my_work","review_activity","get_submission"])
+    assert.ok(!JSON.stringify(await bea(name,{submission_id:id})).includes(first),name);
+  const copy=await recovered();
+  for(const p of ["/admin/reviews","/admin/data/table/referee_assignments","/admin/submissions/"+id])
+    assert.ok(!(await (await adminRead(copy,new URL(origin+p))).text()).includes(first),p);
+  assert.match(JSON.stringify(await bea("admin",{path:"/admin/data/file?bucket=STAGING&key=backups%2Fnative%2Fwriter%2Fx.json"})),/Backups stay with the owner/);
   stallSplit(db);
   assert.ok((await bea("next_review",{id,...model})).isError,"no ruling before both sides seal");
   await seal(codex,"reject");
+  const both=await showing();
+  for(const p of ["/submissions/"+id,"/reviews","/researchers/b","/correspondence","/data/table/referee_assignments","/data/table/assessments"])
+    assert.ok(both.includes(p),p+" shows the reports once both are sealed: "+both);
   db.exec("DROP TRIGGER legacy_cap");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
   for(const side of [claude,codex])assert.ok((await side("next_review",{id,...model})).isError,"a reviewer never settles its own split");

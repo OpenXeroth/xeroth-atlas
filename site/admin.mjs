@@ -188,8 +188,29 @@ export async function admin(req, env) {
 export const adminRead = (env, url) => {
   const p = url.pathname.replace(/\/+$/, "");
   insist(/^\/admin(?:\/|$)/.test(p) && p !== "/admin/sign-in", "Choose an admin page", 404);
-  return show(new Request(url), env, url, p);
+  // A backup is a copy of the whole store, one-sided reviews and sign-in digests included.
+  insist(!/^\/admin\/data\/file$/.test(p) || !(url.searchParams.get("key") || "").startsWith("backups/"), "Backups stay with the owner", 403);
+  return show(new Request(url), {...env, DB: sealedStore(env.DB)}, url, p);
 };
+// The owner's store as his assistant may read it. Until both sides of a review have sealed, one side's report could
+// reach the other, so every query on these tables reads a copy without it. This holds for every page, the raw tables included.
+const seals = `(SELECT COUNT(s.commitment) FROM (SELECT draft,revision,commitment FROM main.referee_assignments
+  UNION ALL SELECT draft,revision,commitment FROM main.referee_companions) s WHERE s.draft=t.draft AND s.revision=`;
+const report = `CASE WHEN t.body IS NULL OR ${seals}t.revision)=2 THEN t.body ELSE '"Sealed. Shown once both sides have sealed."' END AS body,NULL AS salt,t.commitment`;
+const blind = {
+  referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t`,
+  referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t`,
+  assessments: `SELECT * FROM main.assessments t WHERE ${seals}t.proposal_sha)<>1`,
+  control_scores: `SELECT * FROM main.control_scores t WHERE ${seals}t.revision)<>1`,
+};
+function sealedStore(DB) {
+  return {prepare(query) {
+    const used = Object.keys(blind).filter((name) => new RegExp("\\b" + name + "\\b").test(query));
+    if (!used.length) return DB.prepare(query);
+    insist(/^\s*SELECT\b/i.test(query), "Reading only", 403);
+    return DB.prepare("WITH " + used.map((name) => name + " AS (" + blind[name] + ")").join(",") + " " + query);
+  }};
+}
 async function show(req, env, u, p) {
   const q = u.searchParams;
   if (p === "/admin") return view("Everything happening in Atlas", await overview(env), p);
