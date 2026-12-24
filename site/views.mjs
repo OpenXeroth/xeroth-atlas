@@ -1,5 +1,5 @@
 import {statements,checkURL,isClaim} from "./claim-check.mjs";
-import { atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
+import { decisionLabel, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
 export const esc = (x) =>
@@ -312,6 +312,8 @@ export function showRecord(v) {
     (v.question_review
       ? "<h2>Question review</h2><p>" +
         esc(v.status.question_disposition.replaceAll("_", " ")) +
+        " · " +
+        esc(decisionLabel(v.status.question_disposition, v.question_review)) +
         " · " +
         esc(v.question_review.reason) +
         "</p>" +

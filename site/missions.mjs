@@ -3,7 +3,7 @@ import { legacyChallenge } from "./proof-admission.mjs";
 import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {missionPrograms} from "./mission-programs.mjs";
-import { paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
+import { basisLabel, decisionLabel, paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { completionsSQL } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
@@ -643,7 +643,7 @@ export async function missionView(env, view) {
   const decided = view.question_review
     ? await first(
         env,
-        "SELECT json_extract(body,'$.content.basis') AS basis,json_extract(body,'$.content.referee_round.founding_review.author_pair') AS author_pair,json_extract(body,'$.content.referee_round.founding_review.owner_ruling') AS owner_ruling,json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
+        "SELECT json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
         view.question_review.id,
         view.question_review.revision,
       )
@@ -686,7 +686,6 @@ export async function missionView(env, view) {
     decision: view.question_review
       ? {
           ...view.question_review,
-          basis: decided?.basis,author_pair:decided?.author_pair,owner_ruling:decided?.owner_ruling,
           reviewer: decided?.reviewer,
         }
       : null,
@@ -734,7 +733,7 @@ export function missionBrief(m) {
       ". Status: " +
       m.disposition.replaceAll("_", " ") +
       ".",
-    ...(m.decision ? ["Question decision " + basisLabel(m.decision.basis,m.decision) +
+    ...(m.decision ? ["Question decision " + decisionLabel(m.disposition,m.decision).replace(/\.$/,"") +
       ". https://atlas.xeroth.ai/records/" + url(m.decision.id) + "/revisions/" + m.decision.revision] : []),
     evidenceSummary(m),
     m.statement,
@@ -809,6 +808,9 @@ export async function missionList(env, results) {
       field: q.content.field,
       disposition: r.status?.question_disposition || "candidate",
       decision_basis: r.decision_basis || null,
+      decision_referee_verdict: r.decision_referee_verdict ?? null,
+      decision_author_pair: r.decision_author_pair,
+      decision_owner_ruling: r.decision_owner_ruling,
       opportunity_class: q.content.opportunity.opportunity_class,
       proposed_by: q.content.mission?.proposed_by?.name || null,
       milestones: ms.length,
@@ -819,16 +821,6 @@ export async function missionList(env, results) {
   });
 }
 
-const basisLabel = (b,decision) =>
-  decision?.author_pair ? "Checked by the author’s own assistants. Not independently reviewed." :
-  decision?.owner_ruling ? "The referee settled their own assistants’ split. Not independently adjudicated." :
-  ({
-    self: "self-review, see the decision for participants",
-    operator: "checked by an operator",
-    second_model: "checked by a second model",
-    independent_person: "checked by an independent person",
-    unknown: "review basis unknown",
-  })[b] || "review basis unknown";
 // Early scout missions named a position on Atlas's internal research ladder ("rung 2, Sharpen"); that label means nothing to a reader, so the sentence carrying it is left out.
 export const withoutLadder = (t) => String(t || "").split(/(?<=\.)\s+/).filter((x) => !/\brung \d\b/i.test(x)).join(" ");
 const dispositionLabel = (d) => (d || "candidate").replaceAll("_", " ");
@@ -885,7 +877,10 @@ export function missionsPage(list, sp, next, signedIn) {
                   [
                     m.field,
                     dispositionLabel(m.disposition),
-                    m.decision_basis ? basisLabel(m.decision_basis) : "",
+                    m.decision_basis || m.decision_referee_verdict ? decisionLabel(m.disposition, {
+                      basis: m.decision_basis, referee_verdict: m.decision_referee_verdict,
+                      author_pair: m.decision_author_pair, owner_ruling: m.decision_owner_ruling,
+                    }) : "",
                     m.milestones_with_evidence +
                       " of " +
                       m.milestones +
@@ -990,7 +985,7 @@ export function missionPage(m, a) {
           ) +
           " <span class=dim>(" +
           esc(
-            [m.decision.reviewer, basisLabel(m.decision.basis,m.decision)]
+            [m.decision.reviewer, decisionLabel(m.disposition,m.decision)]
               .filter(Boolean)
               .join(", "),
           ) +
