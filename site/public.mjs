@@ -9,6 +9,7 @@ import { proofFeed } from "./proof-returns.mjs";
 import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
 import { insist } from "./record.mjs";
+import { submissionPublicity } from "./information.mjs";
 
 const LEDGER = "admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json";
 const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
@@ -331,7 +332,7 @@ export function takePartPage() {
     "<li><strong>Pick a milestone.</strong> "+link("/missions","Browse open missions")+" and choose a step you can check, such as a calculation or a literature search.</li>" +
     "<li><strong>Gather evidence.</strong> Work independently or "+link("/assistants","try a task with your assistant")+". Check the sources and record any limits.</li>" +
     "<li><strong>Submit for review.</strong> "+link("/account/email","Sign in or create an account")+". Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
-    "<li><strong>Follow the decision.</strong> Two sealed reviews check milestone evidence. A sole referee can take responsibility for separate Claude and Codex verdicts. When the assistants disagree, Atlas can ask for a correction or rebuttal and review the new version. Accepted work appears under your public name.</li></ol></section>" +
+    "<li><strong>Follow the decision.</strong> Two reports, each sealed until both are in, decide every submission. They come from two referees, or from two separate chats with one referee’s assistants. If they disagree, you are asked to correct the work or answer the objection. "+esc(submissionPublicity)+"</li></ol></section>" +
     "<p>You can contribute without a wallet. "+link("/certificates","Read about certificates")+".</p>" +
     "<section><h2>Other ways to contribute</h2><ul><li><a href=/review-desk>Become a referee</a> to check evidence independently. Apply for free and take the private assessment in your field.</li><li>Report an error in a claim or finding: open it from its paper page and choose Report an error.</li><li>" + link("/missions/propose", "Propose a mission") + " from a paper or an open question.</li><li>" + link("/review-desk", "Become a referee") + ".</li></ul></section>" +
     "<p>" + link("/account", "Sign in to your account") + " · " + link("/certificates", "About certificates") + "</p>");

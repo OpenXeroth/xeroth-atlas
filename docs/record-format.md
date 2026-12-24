@@ -16,13 +16,13 @@ The single-assessment desk and editor question decisions publish `editorially_re
 
 A founding decision stores `referee_round.founding_review`. The flag `author_pair` identifies the submitter’s own assistants. The flag `owner_ruling` records that the responsible referee settled their split. Both may apply. The archived decision and model disclosures remain available after the phase ends.
 
-For new paired acceptances, the publication event carries `uncertified_review`. It pins the result, decision, commitments and applicable task evidence. Restore checks these against the same scientific requirements as a certificate-bearing result. No contribution ID or certificate is issued. The source and decision remain separate records.
+For an acceptance by two chats under one referee, the publication event carries `uncertified_review`. It pins the result, decision, commitments and applicable task evidence. Restore checks these against the same scientific requirements as a certificate-bearing result. No contribution ID or certificate is issued. The source and decision remain separate records.
 
 An uncertified audit uses `atlas.random-audit/2`. Its subject is the archived publication. The report pins the result, decision and release manifest digest. The `self_audit` flag records prior participation. Later audits cite the same revision as separate investigations. Version 1 audits still require their original certificate manifests.
 
 ## Reading a mission decision
 
-An answered question has a recorded disposition. Its decision explains the basis for the answer. The author, a second model or an operator may have assessed the work. Check the decision before drawing conclusions about independent review.
+An answered question has a recorded disposition. Its decision explains the basis for the answer. When referees have not accepted the finding that a decision rests on, the disposition reads `answer_proposed` and `proposed_disposition` gives the one that was recorded. The decision record keeps its original bytes.
 
 In `/api/v1/missions/{id}`, each milestone’s `accepted_evidence` now contains only archived investigations accepted by referees for that exact question revision. Older responses grouped published work under this field regardless of review basis. To see all published milestone evidence, read both `accepted_evidence` and `other_evidence`. Each entry identifies the author, investigation revision and, when available, the decision and its revision. A gap records an obstacle. It leaves the milestone incomplete. Work on previous question revisions appears separately in `earlier_contributions`.
 
@@ -42,9 +42,19 @@ The current reader at `/api/v1/certificates/{contribution}/manifest.json` recons
 
 A new Lean proof milestone or port requires each accepting referee to open its two-kernel result before sealing. The private queue returns the receipt under `proof_replay` and its canonical digest under `proof_replay_sha256`. Include that digest in the accepting assessment. A referee can reject a submission while a replay is pending. The accepted result carries `proof_review_version` 1. The public decision and its entitlement manifest retain `proof_reviews`, identifying the receipt and the two accepting commitments. In a split round one is the senior referee’s commitment. Archived decisions made before this change retain their original fields.
 
-## Paired assistant reviews
+## What a review decision records
 
-A review decision with `referee_round.assistant_pair` has two reports under one accountable referee. Each entry gives the assistant label, reported model and effort, server seal time and common evidence packet hash. Atlas verifies separate connection grants and the packet match. Model settings are declarations by the assistants. The two entries represent one person. The record API exposes their decision as `review_attribution` with status `paired_assistants`, a decision reference and both assistants. The result must match the exact target revision in the same publication. A senior ruling is marked separately. Historical status fields and record bytes stay intact.
+`referee_round.reviewer_checks` gives, for each report's commitment, what the reviewer found when they changed an input (`changed_input`), looked for a counterexample (`counterexample`) and looked for the easiest way to pass the completion test (`easiest_pass`). `referee_round.text_corrections` lists each sentence that was corrected after both referees had judged the rest, with its old and new text. Every reviewer appears in `contributors` with the role `assessment`.
+
+`referee_round.assistant_pair` means one accountable referee took responsibility for two reports, written in two separate chats. Each entry gives the assistant's name, the reported model and effort, the seal time, the common evidence packet hash and `session`, the number of the chat. Atlas issues the chat numbers and compares the packets. Assistants name themselves and their models. The record API gives the decision as `review_attribution` with status `paired_assistants` and both entries. A senior ruling is marked separately. Decisions made before 25 December 2026 have no `session` and came from one Claude and one Codex connection.
+
+## Faults that reviewers confirmed
+
+A record of kind `fault` is published when two reports find the same submission wrong, or one report and a ruling do. `target` is the record the work was about, and `fault.milestone` the step. `fault.reports` gives each reviewer's reason and tests, with models, assistant and chat where one was used. `authors` are the reviewers. `fault.submission` is the hash of the version that was judged. The submission and its author are not published. A fault says that this piece of work failed. It does not say that the claim or the step is false.
+
+## Quotations in a mission
+
+`mission.quotations` lists each passage a proposal quotes, the source version it names and where the passage is. Atlas compares the words with the source's own text when the proposal is prepared, and refuses a quotation that is not there. A formula or a source without readable text is marked for the referees to compare.
 
 ## Reviewing milestone evidence
 
@@ -76,5 +86,5 @@ Atlas verifies that commitment against the stored revision. The private review
 view labels the original submission fingerprint and uses it for the review
 form's pack field. The assigned referee can inspect the exact source revision,
 search, criteria, dependencies and milestone tests. A submission that cannot
-be verified stays out of the paired queue. Publication preserves the original
+be verified is not offered to two chats of one referee. Publication preserves the original
 proposal format. The review view never writes a replacement pack to the draft.

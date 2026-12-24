@@ -177,7 +177,7 @@ export function checkSummary(d){
 export function stateOf(d,a){
   if(a.role==="editor" && d.feedback?.startsWith("Editor decision needed."))return {group:"assessed",text:"Editor decision needed"};
   if(!isReferee(a))return {group:d.assessment?"assessed":"open",text:d.round?.outcome||d.status.replaceAll("_"," ")};
-  if(d.paired)return {group:"paired",text:d.round?.outcome||"Paired review"};
+  if(d.paired)return {group:"paired",text:d.round?.outcome||"With your assistants"};
   if(d.round?.founding_ruling)return {group:"open",text:"Resolve your assistants’ split"};
   if(!d.assessment)return {group:"open",text:d.round?.senior_assignment?"Your ruling on a split":"Needs your verdict"};
   return {group:"sealed",text:({"awaiting verdicts":"Waiting for the other referee","senior review required":"Split. A senior referee decides"})[d.round?.outcome]||
@@ -221,11 +221,11 @@ export async function deskPage(env,a,sp){
     '<p class=desk-nav>'+[link("/review-desk/activity","Activity log"),...(referee?[link("/scientific-audits","Random audit"),...(reviewMode(env)==="human"?[link(teamRoute,"Reviews by your assistants")]:[])]:[]),
       ...(a.role==="editor"?[link("/review-desk/draws","Referee assignments")]:[]),link("/author-correspondence","Author correspondence")].join(" · ")+"</p>"+
     '<p class=desk-summary><strong>'+groups.open.length+"</strong> "+(referee?"need your verdict":"to assess")+(blocked?" ("+blocked+" blocked by a failed check)":"")+
-      (groups.paired.length?" · <strong>"+groups.paired.length+"</strong> with your paired assistants":"")+
+      (groups.paired.length?" · <strong>"+groups.paired.length+"</strong> with your assistants":"")+
       " · <strong>"+(groups.sealed.length+groups.assessed.length)+"</strong> "+(referee?"sealed":"assessed")+(next?" on this page":"")+"</p>"+
     (referee&&groups.open.length?"<p>Open one to review it here, or tell a connected assistant <strong>review</strong>.</p>":"")+
     section(referee?"Needs your verdict":"To assess",groups.open,"Nothing is waiting for you.")+
-    section("With your paired assistants",groups.paired)+section(referee?"Sealed by you, not yet decided":"Assessed",[...groups.sealed,...groups.assessed])+more+
+    section("With your assistants",groups.paired)+section(referee?"Sealed by you, not yet decided":"Assessed",[...groups.sealed,...groups.assessed])+more+
     (referee?'<details class=desk-more><summary>Your referee appointment</summary>'+await enrolment(env,a)+"</details>":await enrolment(env,a))+
     (questions?questionSection(questions,sp):"")+"</div>",200,privately);
 }
@@ -299,7 +299,7 @@ export async function submissionPage(env,a,id){
     "<h2>"+(body?referee?"Your sealed review":"Recorded assessment":"Your review")+"</h2>"+
     (body?'<p>'+verdictMark(body.verdict,body)+" "+esc([modelText(body),time&&shortTime(time)].filter(Boolean).join(" · "))+"</p>"+prose("Reason",body.reason)+
       "<details><summary>Everything recorded with this review</summary>"+dl(body)+"</details>":"")+
-    (referee&&d.paired?"<p>"+link(teamRoute,"View paired review status")+"</p>":referee&&body?"<p>Your assessment is final for this revision.</p>":
+    (referee&&d.paired?"<p>"+link(teamRoute,"See both reports’ progress")+"</p>":referee&&body?"<p>Your assessment is final for this revision.</p>":
       (seat&&p.prior_work?.review_method?form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query"):"")+
       form("assess",assessmentForm(d,a,await missionReviewPack(7)),d.round?.senior_assignment?"Resolve the disputed review":referee?"Submit final assessment for this revision":"Retain assessment")+
       (seat?"<details><summary>Decline this review</summary>"+form("recuse",hidden("draft",d.id)+hidden("proposal_sha",d.nonce)+field("reason","Private reason for stepping aside",true),"Decline this review")+"</details>":""))+

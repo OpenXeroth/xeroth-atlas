@@ -22,10 +22,14 @@ export function privacy() {
 <p>For access, correction, objection or deletion requests write to the data controller, Xeroth AI Limited, at its <a href="https://find-and-update.company-information.service.gov.uk/company/15994337">registered office</a>. Identify the account and the request. Do not post private details on GitHub. You can also <a href="https://ico.org.uk/make-a-complaint/">contact the UK Information Commissioner</a>.</p>
 <p><a href="/terms">Participation and licensing</a></p>`);
 }
+// What submitting and reviewing make public. Shown wherever someone is about to do either.
+export const submissionPublicity="If reviewers accept your work, Atlas publishes it with your public name and your files. If they confirm a fault, Atlas publishes the fault and their reasons, so that the next person at the same step can see them. Your name and files are left out.";
+export const reviewPublicity="When a submission is settled, Atlas publishes your public name, your verdict and what you tested, and lists the review on your public page. If a fault was confirmed, your reasons are published too.";
 export function participation() {
   return page("Participation and licensing",`<h1>Participation and licensing</h1>
 <p>Keep your account private. Check the credit name, evidence and limits before submitting. Disclose AI assistance and conflicts. Share only material you have authority to publish. Contributions use CC BY 4.0 for prose and Apache-2.0 for code and proofs where the submission asks you to confirm those licences. Other sources retain their own licences.</p>
-<p>Appointment requires independent verification and the private assessment. You may delegate the assessment and reviews to your assistant. When you enable paired reviews, two assistants can decide an assigned milestone under your responsibility. Atlas identifies both in the published review. You remain responsible for all work under your name. Share private items only with a provider you trust to protect them. Keep them unpublished and decline conflicts. Scientific decisions and contributor attribution are separate from optional certificates. Participation carries no promise of payment.</p>
+<p>${submissionPublicity}</p>
+<p>Appointment requires independent verification and the private assessment. You may delegate the assessment and reviews to your assistant. When you allow it, two separate chats with your assistants can write both reports on a submission under your responsibility. Atlas publishes which assistant and model wrote each one. You remain responsible for all work under your name. ${reviewPublicity} Share private items only with a provider you trust to protect them. Keep them unpublished and decline conflicts. Scientific decisions and contributor attribution are separate from optional certificates. Participation carries no promise of payment.</p>
 <p>Use a record’s error report to challenge its contents. <a href="/privacy">Read about data use and automated checks</a>.</p>`);
 }
 export async function discovery(env,path) {

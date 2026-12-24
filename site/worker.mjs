@@ -384,7 +384,7 @@ async function site(req, env, ctx, viaConnector = false) {
   }
   if(p===teamRoute){
     const a=await account(req,env);
-    if(!a && req.method==="GET")return page("Paired reviews",login(env,"next=/review-desk",true));
+    if(!a && req.method==="GET")return page("Reviews by your assistants",login(env,"next=/review-desk",true));
     return teamPage(req,env,a);
   }
   if (p === "/review-desk/qualification") {
