@@ -20,6 +20,7 @@ async function prepare(env){
 // Two matching rejections settle the work, or one rejection and a ruling.
 const rejecting=`(SELECT draft,revision,seat,reviewer,commitment,body FROM ${reviewSeats} WHERE commitment IS NOT NULL AND json_extract(body,'$.verdict')='reject'
   UNION ALL SELECT draft,revision,2,reviewer,commitment,body FROM senior_reviews WHERE commitment IS NOT NULL AND json_extract(body,'$.verdict')='reject')`;
+const foundIn="published result in which the fault was found";
 const text=r=>[r.reason,...Object.values(r.probes||{})].join("\n");
 
 export async function publishFaults(env,resolveTarget){
@@ -63,7 +64,8 @@ async function faultRecord(env,row,resolveTarget){
     created_at:now(),title:"Fault found in work on “"+(step?.title || target.content.title)+"”",
     body:found.map((r,i)=>"Objection "+(i+1)+"\n"+r.reason.trim()).join("\n\n"),
     authors:names.map(name=>({name,role:"reviewer"})),contributors:[],sources:[],artifacts:[],supersedes:[],
-    relations:[edge(target,"cites","record the faulty work was about")],
+    relations:[edge(target,"cites","record the faulty work was about"),
+      ...(p.republishes ? [{type:"cites",id:p.republishes.id,revision:p.republishes.revision,role:foundIn}] : [])],
     provenance:{origin:"native_atlas",snapshot:row.nonce,locator:"Sealed reviews of one submission that was not accepted",tool_version:"xeroth-atlas/0.1",
       assistance:"The reviewers’ own words. The submission and its author are not published."},
     field:p.field || target.content.field,licensing:"CC-BY-4.0",target:pin(target),
@@ -84,6 +86,11 @@ async function reopened(env,question,fault,found){
     reason:"Two reports found a fault in the evidence behind the proposed answer. The reports are in “"+fault.content.title+"”, record "+fault.id+".",
     basis:found[0].basis,disclosure:"Recorded automatically from two sealed reports.",reviewers:fault.content.authors.map(a=>a.name)})];
 }
+
+// The faults that reviewers confirmed in this revision of a published result.
+export const resultFaults=(env,id,revision,archived)=>all(env,`SELECT DISTINCT v.id,v.revision,v.title,json_extract(v.body,'$.content.created_at') AS found
+  FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1
+  WHERE e.target=? AND e.consumed=? AND e.role='${foundIn}' AND v.kind='fault' AND v.seq<=? ORDER BY v.seq DESC LIMIT 10`,id,revision,archived);
 
 // The faults found at each step of a mission, newest first.
 export async function missionFaults(env,mission){

@@ -1,17 +1,22 @@
-// Some evidence was published before two referees had read it. It goes through the ordinary review, one step of a mission
-// at a time and in the order the steps need each other. Acceptance publishes a new revision of the same record with the
-// decision beside it. A confirmed fault reopens the question.
+// Some results were published before two referees had read them. They go through the ordinary review: first the evidence
+// for missions, one step at a time and in the order the steps need each other, then results about a source on its own.
+// Acceptance publishes a new revision of the same record with the decision beside it. A confirmed fault is shown on the
+// result and reopens the question it answered.
 import {completionsSQL} from "./completions.mjs";
 import {milestonesOf} from "./missions.mjs";
 import {splitResult} from "./open-question.mjs";
 import {attachmentLimits} from "./assisted-milestone.mjs";
 import {stage} from "./attachments.mjs";
+import {extraKinds,founder,preparePhase} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
   record TEXT NOT NULL, revision TEXT NOT NULL, mission TEXT NOT NULL, milestone TEXT NOT NULL,
   draft TEXT, problem TEXT, offered TEXT NOT NULL, PRIMARY KEY(record,revision))`;
+
+// A result about a source that is none of the kinds of contribution with a review of their own.
+const plain=["milestone","gap",...extraKinds];
 
 export async function offerPublishedEvidence(env,prepared){
   if(reviewMode(env)!=="human")return;
@@ -33,14 +38,27 @@ export async function offerPublishedEvidence(env,prepared){
     // One at a time. The next pass offers the next one.
     return offer(env,row,step,prepared);
   }
+  const alone=await first(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,'' AS step,e.type
+    FROM revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
+      JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type='explores' AND e.role='revision investigated'
+      JOIN revisions s ON s.id=e.target AND s.revision=e.consumed AND s.kind='source'
+    WHERE r.kind='investigation' AND ${plain.map(k=>"json_type(r.body,'$.content."+k+"') IS NULL").join(" AND ")}
+      AND NOT EXISTS(SELECT 1 FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision)
+      AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone='' AND d.status IN ('received','screening','review'))
+      AND NOT EXISTS(SELECT 1 FROM revisions v WHERE v.seq=r.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.referee_round.verdict')='accept')
+    ORDER BY r.seq,r.id LIMIT 1`);
+  if(alone)return offer(env,alone,null,prepared);
 }
 async function offer(env,row,step,prepared){
   const keep=(draft,problem)=>sql(env,"INSERT OR IGNORE INTO offered_evidence VALUES(?,?,?,?,?,?,?)",row.id,row.revision,row.mission,row.step,draft,problem,now());
   try{
     const c=JSON.parse(row.body).content;
     const sent=await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
-    const named=sent ? [] : await all(env,"SELECT id FROM desk_accounts WHERE credit=? AND disabled=0 LIMIT 2",c.authors[0]?.name);
-    insist(sent || named.length===1,"No single account holds this contributor's name");
+    await preparePhase(env);
+    // The founder may hold more than one account in the same name. The one appointed as a referee is theirs to contribute from.
+    const named=sent ? [] : await all(env,`SELECT id,id=${founder} AS founding FROM desk_accounts WHERE credit=? AND disabled=0 AND role='contributor'
+      ORDER BY id=${founder} DESC LIMIT 2`,c.authors[0]?.name);
+    insist(sent || named.length===1 || named[0]?.founding,"No single account holds this contributor's name");
     const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",sent?.owner || named[0].id),was=sent && JSON.parse(sent.proposal);
     const {learned,finding}=splitResult(c.body),files={};
     for(const [i,x] of c.artifacts.filter(x=>attachmentLimits.purposes.includes(x.purpose)).entries()){
@@ -49,9 +67,9 @@ async function offer(env,row,step,prepared){
       files["attachment"+(i+1)+"_purpose"]=x.purpose;
       files["attachment"+(i+1)+"_text"]=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await stored.arrayBuffer());
     }
-    const kind=c.milestone.evidence_kind;
-    const {fields,files:held}=await prepared(env,{target:row.mission,revision:row.mission_revision,milestone:row.step,
-      evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0],title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
+    const kind=c.milestone?.evidence_kind;
+    const {fields,files:held}=await prepared(env,{target:row.mission,revision:row.mission_revision,
+      ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance:c.provenance.assistance,...files},a);
     for(const k of ["reported_ai","author_models"])if(was?.[k])fields[k]=was[k];
     fields.republishes={id:row.id,revision:row.revision,type:row.type};

@@ -69,7 +69,7 @@ export async function foundDraw(env,draft){
   await sql(env,`INSERT INTO referee_draw_input(draft,revision,owner,field,mode,members,picks,previous_seat)
     SELECT d.id,d.nonce,d.owner,${phaseField},'human',json_array(d.owner),json_array(d.owner),NULL
     FROM drafts d WHERE ${delegated("d.owner")} AND (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
-    AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission'
+    AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.republishes')='object'
       OR ${extraKinds.map(k=>"json_type(d.proposal,'$."+k+"')='object'").join(" OR ")})
     AND ${activeFounder("d.owner")}
     AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce)

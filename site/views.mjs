@@ -289,6 +289,7 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
+    (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
     (c.fault ? "" : recordBody(c.body)) +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":

@@ -1,6 +1,7 @@
 import {metadataFor} from "./metadata-correction.mjs";
 import { broadSQL } from "./referee-fields.mjs";
 import { fromResearchRegister } from "./record.mjs";
+import { resultFaults } from "./confirmed-faults.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames, searchableExport } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
@@ -253,6 +254,10 @@ export async function query(env, path, params) {
         AND json_extract(v.body,'$.content.author_response.report.id')=? ORDER BY v.seq DESC LIMIT 30`,r.record.id,r.record.revision,cp.archived,r.record.id);
       if(r.recorded_publication)r.metadata_corrections=await metadataFor(env,r.record,cp.archived);
       r.scientific_corrections=await correctionsFor(env,r.record.id,r.record.revision,cp.archived);
+      if(r.record.kind==="investigation"){
+        const faults=await resultFaults(env,r.record.id,r.record.revision,cp.archived);
+        if(faults.length)r.confirmed_faults=faults;
+      }
       if(r.record.content.formal_statement)r.accepted_disproof=await first(env,`SELECT v.id,v.revision,v.title
         FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
         JOIN publications p ON p.seq=v.seq AND p.archived=1

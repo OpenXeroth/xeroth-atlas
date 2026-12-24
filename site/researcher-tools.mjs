@@ -388,7 +388,7 @@ async function appointedReferee(env,researcher){
 // fields of the website form, and submit_review takes the answers in fields.
 const needsFields=p=>extraKinds.some(k=>p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge)) ||
   Boolean(p.milestone?.pack?.body.approved_plan && p.milestone.pack.body.plan_root===p.milestone.id);
-const sealable=p=>extraKinds.some(k=>p[k]) || (
+const sealable=p=>extraKinds.some(k=>p[k]) || Boolean(p.republishes && !p.milestone) || (
   p.milestone ? Boolean(p.milestone.pack?.body?.completion_test?.trim()) :
   missionTask(p)===24 && p.opportunity?.review_criteria?.trim() &&
     p.opportunity.prior_work_search?.sources?.length && p.opportunity.prior_work_search.queries?.length &&
@@ -447,6 +447,7 @@ async function reviewPack(env,row,p,notices=[],before=false){
       "COMPLETION TEST",step.pack?.body.completion_test||given?.done_when||"",
       "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p));
   }
+  if(p.republishes && !step)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
     "Send your observations in gap_test. Acceptance confirms the obstacle and leaves the milestone open.");
@@ -479,7 +480,7 @@ async function reviewPack(env,row,p,notices=[],before=false){
     "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
 }
-const pairable=p=>Boolean(p.milestone || missionTask(p)===24 || extraKinds.some(k=>p[k]));
+const pairable=p=>Boolean(p.milestone || p.republishes || missionTask(p)===24 || extraKinds.some(k=>p[k]));
 // The same fields as the website form for this exact submission. Fixed values pin the evidence
 // the assistant has just read, and their digest must come back with the answers.
 async function reviewForm(env,referee,row){

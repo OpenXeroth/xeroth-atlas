@@ -8,6 +8,8 @@ import {emailLinks} from "./account-email.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {sha} from "./record.mjs";
 import {action} from "./desk.mjs";
+import {query} from "./api.mjs";
+import {showRecord} from "./views.mjs";
 
 // Inside a Worker the runtime supplies `cloudflare:workers` and the bundler reads JSON imports. Give Node stand-ins for both.
 register("data:text/javascript,"+encodeURIComponent(`import {readFileSync} from "node:fs";
@@ -827,6 +829,8 @@ async function answeredSession(){
     authors:[{name:"Alice Researcher",role:"investigation"}],contributors:[],sources:[{url:"https://example.org/paper",version:"Section 2",locator:"Section 2",correspondence:"as submitted"}],
     relations:[edge(question,"explores","revision investigated")],artifacts:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
     field:"Mathematics",licensing:"CC-BY-4.0",supersedes:[],method:"Substitute and compare.",outcome:title,limits:"Only what is stated.",next_inference:"Go on to the next step.",milestone:{id:step,evidence_kind:kind}});
+  // An editor's account in the same name does not leave Atlas unsure whose work it is.
+  db.exec("INSERT INTO desk_accounts VALUES('editor','Alice Researcher','editor','ke',0)");
   const base=await evidence("m1","lean_proof","The base case"),general=await evidence("m2","argument","The general case");
   const answer=await questionReview(env,question,{id:"checker",credit:"Atlas mission checker"},{disposition:"answered",previous:"",reason:"All cases are covered.",basis:"second_model"},general);
   await publish(env,[base,general].map(r=>({r,base:null,status})).concat(answer),[],"a".repeat(64));
@@ -872,7 +876,7 @@ test("evidence published without referees is reviewed one step at a time, and on
 });
 
 test("a fault in published evidence reopens the question and keeps the earlier decision readable",async()=>{
-  const {db,base,disposition,open,pass,decide,archived}=await answeredSession();
+  const {env,db,base,disposition,open,pass,decide,archived}=await answeredSession();
   await pass();
   await decide("reject",{reason:"The substitution uses n=2, so the base case is not shown."});
   await pass();archived();
@@ -883,6 +887,39 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   assert.equal(db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='fault'").get().n,1);
   assert.equal(open().length,0,"the next step is not offered while this one is unproved");
   assert.equal(db.prepare("SELECT revision FROM heads WHERE id=?").get(base.id).revision,base.revision,"the published evidence stays as it was");
+  const shown=await query(env,"records/"+encodeURIComponent(base.id),new URLSearchParams()),fault=db.prepare("SELECT id,revision FROM revisions WHERE kind='fault'").get();
+  assert.deepEqual(shown.confirmed_faults.map(f=>[f.id,f.revision]),[[fault.id,fault.revision]]);
+  assert.match(showRecord(shown),/Reviewers found a fault in this result\.<\/strong> <a href="\/records\/urn%3Axeroth-atlas%3Afault%3A/);
+});
+
+test("a published result about a source on its own goes through the same review",async()=>{
+  const {env,db,claude,codex,pack}=await pairedSession();
+  const {make,edge}=await import("./record.mjs"),{publish}=await import("./publication.mjs"),{processScienceDecisions}=await import("./desk.mjs");
+  db.exec("DELETE FROM drafts");
+  const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"self_reviewed",novelty:"not_assessed"};
+  const common={contributors:[],artifacts:[],supersedes:[],field:"Mathematics",licensing:"CC-BY-4.0",created_at:"2026-11-29T10:00:00Z"};
+  const source=await make("source","urn:xeroth-atlas:source:"+crypto.randomUUID(),{...common,title:"A preprint, Theorem 2",body:"https://example.org/paper",authors:[{name:"An Author",role:"author"}],
+    citation:"An Author, A preprint, v1.",version:"v1",sources:[{url:"https://example.org/paper",version:"v1",locator:"Theorem 2",correspondence:"as submitted"}],relations:[],provenance:{origin:"native_atlas",snapshot:"s",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"None."}});
+  const result=await make("investigation","urn:xeroth-atlas:investigation:"+crypto.randomUUID(),{...common,title:"The bound needs a uniform estimate",body:"Two worked cases meet the printed premises and the sums still grow without bound.",
+    authors:[{name:"Alice Researcher",role:"investigation"}],sources:[{url:"https://example.org/paper",version:"v1",locator:"Theorem 2",correspondence:"as submitted"}],relations:[edge(source,"explores","revision investigated")],
+    provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
+    method:"Compute both cases.",outcome:"exploratory",limits:"Two cases.",next_inference:"State the missing premise."});
+  await publish(env,[source,result].map(r=>({r,base:null,status})),[],"b".repeat(64));
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  await pass();await pass();
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status='received'").get().n,1);
+  for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]]){
+    const text=await pack(tool);
+    assert.match(text,/no referee has accepted it[^]*COMPLETION TEST\nThe finding holds as stated for the exact source version it names/);
+    const [,id,revision]=/PIN FOR submit_review: id (\S+), revision ([0-9a-f]{64}), pack_sha256 none/.exec(text);
+    const sealed=await tool("submit_review",verdict({id,revision},{pack_sha256:undefined,models:model,review_digest:/review_digest ([0-9a-f]{64})/.exec(text)[1]}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  await pass();await pass();
+  const now=await query(env,"records/"+encodeURIComponent(result.id),new URLSearchParams());
+  assert.notEqual(now.record.revision,result.revision);
+  assert.deepEqual([now.record.content.body,now.record.content.supersedes[0].revision,now.review_attribution?.status],[result.content.body,result.revision,"paired_assistants"]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status IN ('received','screening','review')").get().n,0,"it is not offered twice");
 });
 
 test("a proposal's quotations are compared with the paper before a referee sees them",async()=>{
