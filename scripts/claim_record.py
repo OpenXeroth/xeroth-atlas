@@ -116,6 +116,40 @@ def readable(tex):
     return re.sub(r"\s*\n\s*(?:\n\s*)*", "\n", t).strip(" \n{}")
 
 
+def plain_source(text):
+    """LaTeX without comments, with every run of spaces the same."""
+    return re.sub(r"\s+", " ", re.sub(r"(?<!\\)%.*", "", text)).strip()
+
+
+def source_text(data, limit=60_000_000):
+    """All LaTeX files of an arXiv source download as one text. None when the authors sent only a PDF."""
+    import gzip
+    import io
+    import tarfile
+
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
+            files = [m for m in archive if m.isfile() and m.name.lower().endswith((".tex", ".ltx")) and m.size < limit]
+            return plain_source("\n".join(archive.extractfile(m).read().decode(errors="replace") for m in files)) or None
+    except tarfile.TarError:
+        pass
+    try:
+        text = gzip.decompress(data)[:limit].decode(errors="replace")
+    except OSError:
+        return None
+    return plain_source(text) if "\\begin" in text else None
+
+
+def unchanged_passages(claims, text):
+    """The claims whose first quoted passage stands word for word in another version of the paper."""
+    kept = []
+    for c in claims:
+        quotes = QUOTE.findall(Path(c["file"]).read_text(encoding="utf-8", errors="replace"))
+        if quotes and plain_source(quotes[0][1]) in text:
+            kept.append(c["id"])
+    return kept
+
+
 def likeness(a, b):
     a, b = (set(re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", s.lower())) for s in (a, b))
     return len(a & b) / (len(a) ** 0.5 + 1) if a else 0

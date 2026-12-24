@@ -193,6 +193,27 @@ def licences(found, today, seconds):
     return found
 
 
+# What the collections keep about a paper besides its title, so that a later run need not ask again.
+DETAILS = ("authors", "published", "category", "licence", "latest", "latest_date", "source_checked", "compared", "unchanged")
+
+
+def compare_versions(found, claims_of):
+    """Where arXiv holds a newer version than Atlas read, which recorded passages stand in it word for word."""
+    import time
+
+    for k, v in found.items():
+        if v.get("latest", k) == k or v.get("compared") == v["latest"] or k not in claims_of:
+            continue
+        try:
+            text = claim_record.source_text(arxiv("e-print/" + v["latest"]))
+        except OSError as e:
+            print("Newer version unavailable:", v["latest"], type(e).__name__, flush=True)
+            continue
+        found[k] = {**v, "compared": v["latest"], "unchanged": claim_record.unchanged_passages(claims_of[k], text) if text else None}
+        time.sleep(3)
+    return found
+
+
 def paper_metadata(ids, previous, refresh=None):
     """Title, authors, first-version date and primary arXiv category, resolved once per exact arXiv version.
 
@@ -343,6 +364,9 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     # A claim stays the paper's claim when only the record of something it rests on was replaced.
     record = claim_record.Record(paper_index)
     record.restore()
+    if refresh:
+        titles = compare_versions(titles, {
+            versions[pid]: [c for c in p["claims"] if c["id"].startswith("c") and not c.get("withdrawal")] for pid, p in paper_index.items() if versions[pid]})
     missions = {}
     for path in sorted(files):
         m = re.fullmatch(r"lean-agent/captain/missions/([^/]+)/paper.txt", path)
@@ -686,7 +710,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         meta = titles.get(g.get("paper_version"))
         if meta and meta.get("title"):
             g["title"] = g["bibliographic_title"] = meta["title"]
-            for k in ("authors", "published", "category", "licence", "latest", "latest_date", "source_checked"):
+            for k in DETAILS:
                 if meta.get(k):
                     g[k] = meta[k]
     dates = claim_record.dated(root, commit, "aether2/records")

@@ -83,7 +83,7 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
         (c?.m.groups || [])
           .filter((g) => g.bibliographic_title)
           .map((g) => [g.paper_version, { title: g.bibliographic_title, authors: g.authors, published: g.published, category: g.category,
-            licence: g.licence, latest: g.latest, latest_date: g.latest_date, source_checked: g.source_checked }]),
+            licence: g.licence, latest: g.latest, latest_date: g.latest_date, source_checked: g.source_checked, compared: g.compared, unchanged: g.unchanged }]),
       ),
     );
   }

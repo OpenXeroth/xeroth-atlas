@@ -30,7 +30,7 @@ function published() {
       { claims: [{ key: "claims/c075", basis: "read" }], detail: { fails_at: "Equation (41).", corrected_by: "claims/c072 results/p003", corrected_statement: "Add the dropped term.", correction_quality: "Neither part can be smaller.", relied_on: "Theorem 4.2 (claims/c076)." } }),
     row("errors/M-2", "error", { result: "Theorem 4.2", severity: "misprint", headline: "A wrong index.", checks: [] }, { claims: [{ key: "claims/c076", basis: "number" }] }),
   ].sort((a, b) => (a.suffix < b.suffix ? -1 : 1));
-  const group = { slug: "2606.27014", family: "Papers", title: "A theory of planning", authors: ["Ann Author", "Bo Author", "Cy Author"], paper_version: "2606.27014v2", latest: "2606.27014v3", latest_date: "2026-12-20",
+  const group = { slug: "2606.27014", family: "Papers", title: "A theory of planning", authors: ["Ann Author", "Bo Author", "Cy Author"], paper_version: "2606.27014v2", latest: "2606.27014v3", latest_date: "2026-12-20", compared: "2606.27014v3", unchanged: ["c075"],
     identity: "a".repeat(24), counts: { claim: 7, error: 2, operator: 1, proof: 1 }, values: 2, withdrawn_claims: 0, count: rows.length, parts: [[rows.at(-1).suffix, put(rows), rows.length]] };
   const entries = rows.filter((r) => r.key !== "results/p003").map((r) => [0, r.key, r.kind, r.fields.location || r.fields.result || "", r.title]);
   const shards = {};
@@ -56,7 +56,8 @@ test("a claim's page holds the ten parts of its record in one order", async (t) 
   assert.match(html, /A main result is wrong as printed.*The bound fails.*Both found 0\.4.*A reader matched this error to this claim/s);
   assert.match(html, /record=claims%2Fc072">c072<\/a>: Regret is at most B \+ D.*record=results%2Fp003/s);
   assert.match(html, /First recorded as <a[^>]*>c004<\/a> · 2 November 2026/);
-  assert.match(html, /Atlas read version 2.*version 3<\/a> on 20 December 2026/s);
+  assert.match(html, /Atlas read version 2.*version 3<\/a> on 20 December 2026\. The passage behind this claim stands there word for word/s);
+  assert.match(await read(paperPage(published(), "2606.27014", new URLSearchParams({ record: "claims/c076" }))), /has changed there or is gone/);
 });
 
 test("an assistant, the data address and the page read the same record of a claim", async (t) => {

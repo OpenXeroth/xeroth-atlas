@@ -17,7 +17,6 @@ ORIGIN = "https://atlas.xeroth.ai"
 PUBLIC = "https://archive.atlas.xeroth.ai/"
 PREFIX = PUBLIC + "collections/aether/"
 GIT = "git@github.com:OpenXeroth/xeroth-atlas-research.git"
-DETAILS = ("authors", "published", "category", "licence", "latest", "latest_date", "source_checked")
 HEADERS = {"User-Agent": "Xeroth-Atlas-Collections/1", "Cache-Control": "no-cache"}
 
 
@@ -34,7 +33,7 @@ def identity(endpoint):
 
 def verify(root, head):
     manifest = json.loads(gzip.decompress(read(PREFIX + head["snapshot"] + ".gz")))
-    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in DETAILS if g.get(k)}}
+    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in corpus.DETAILS if g.get(k)}}
               for g in manifest["groups"] if g.get("bibliographic_title")}
     errors = corpus.published_errors(head)
     hashes = set()

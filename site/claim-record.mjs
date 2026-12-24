@@ -19,11 +19,15 @@ export function newerVersion(g) {
   const read = versionOf(g.paper_version), latest = versionOf(g.latest);
   return read && latest && Number(latest) > Number(read) ? { version: g.latest, date: g.latest_date } : null;
 }
-export const newerNotice = (g) => {
-  const n = newerVersion(g);
+// Whether the passage behind a claim stands unchanged in the newer version. Undefined when Atlas has not compared them.
+const kept = (g, key) => g.compared === g.latest && g.unchanged && /^claims\/c\d+$/.test(key) ? g.unchanged.includes(key.split("/")[1]) : undefined;
+export const newerNotice = (g, key) => {
+  const n = newerVersion(g), same = n && key ? kept(g, key) : undefined;
   return n ? "<p class=notice>Atlas read version " + versionOf(g.paper_version) + ". The authors published " +
-    link("https://arxiv.org/abs/" + n.version, "version " + versionOf(n.version)) + (n.date ? " on " + esc(day(n.date)) : "") +
-    ". What this page says may not hold for it.</p>" : "";
+    link("https://arxiv.org/abs/" + n.version, "version " + versionOf(n.version)) + (n.date ? " on " + esc(day(n.date)) : "") + ". " +
+    (same === true ? "The passage behind this claim stands there word for word." : same === false ? "The passage behind this claim has changed there or is gone." :
+      !key && g.compared === g.latest && g.unchanged ? "Word for word, " + g.unchanged.length + " of the recorded passages stand there too. Each claim says whether its own does." :
+      "What this page says may not hold for it.") + "</p>" : "";
 };
 
 // Everything the record holds about one claim. address(key, paper) gives the address of another record.
@@ -40,7 +44,7 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
   const named = [...new Set((detail("corrected_by") || "").match(/\b(?:claims|results)\/[a-z]\d+\b/g) || [])];
   const parts = {
     source: { title: g.title, authors: g.authors, version: g.paper_version, location: f.location, url: sourceLink(g)?.[0],
-      licence: r.words?.licence || undefined, newer_version: newerVersion(g) || undefined },
+      licence: r.words?.licence || undefined, newer_version: newerVersion(g) ? { ...newerVersion(g), same_passage: kept(g, key) } : undefined },
     says: f.statement, own_words: r.words, comment: f.comment,
     conditions: { premises: f.premises, applies_in: f.regime, quantity: f.quantity, definition: f.definition, units: f.units },
     values: r.cells?.map((k) => {

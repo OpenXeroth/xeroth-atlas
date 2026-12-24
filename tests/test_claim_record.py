@@ -35,6 +35,26 @@ class Text(unittest.TestCase):
         one = record.own_words(source, "Regret is at most 2x", record.reuse("http://arxiv.org/licenses/nonexclusive-distrib/1.0/"))
         self.assertEqual((one["text"], one["whole"], one["licence"]), ("Then regret is at most $2x$.", False, None))
 
+    def test_a_newer_version_is_searched_for_each_recorded_passage(self):
+        import io
+        import tarfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            held = []
+            for n, quote in ((1, THEOREM), (2, "A sentence the authors removed.")):
+                path = Path(tmp) / f"c{n:03d}.txt"
+                path.write_text(f"id: c{n:03d}\n--- quote tex/a.tex\n{quote}\n--- end quote\n")
+                held.append(dict(id=f"c{n:03d}", file=str(path)))
+            packed = io.BytesIO()
+            with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+                data = ("New text.\n" + THEOREM.replace("  Let", "\tLet").replace("$2x$.", "$2x$. % checked")).encode()
+                info = tarfile.TarInfo("main.tex")
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+            text = record.source_text(packed.getvalue())
+            self.assertEqual(record.unchanged_passages(held, text), ["c001"])
+        self.assertIsNone(record.source_text(b"%PDF-1.7 only a PDF"))
+
     def test_numbered_results(self):
         self.assertEqual(record.numbered("Theorems 4.1 and 4.2, eqs. (3.8)–(3.10), Table II"),
                          {("theorem", "4.1"), ("theorem", "4.2"), ("equation", "3.8"), ("equation", "3.9"), ("equation", "3.10"), ("table", "II")})

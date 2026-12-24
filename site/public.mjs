@@ -175,7 +175,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     return page(g.title, '<p class=crumb>' + link("/papers/" + url(g.slug), "Back to the paper") +
       '</p><h1 class=paper-title>' + mathText(g.title) + '</h1><p>' +
       original(g) +
-      '</p>' + newerNotice(g) + findingCard(selected, null, g, true, names) + guideScript, 200, guideHeaders, "/papers/"+url(g.slug)+"?finding="+url(selected.id));
+      '</p>' + newerNotice(g, selected.claims?.[0]?.key) + findingCard(selected, null, g, true, names) + guideScript, 200, guideHeaders, "/papers/"+url(g.slug)+"?finding="+url(selected.id));
   }
   const proofs = proofStates(feed, g);
   const byId = (a, b) => a.key.localeCompare(b.key, "en", { numeric: true });
@@ -447,7 +447,7 @@ export async function paperRecordPage(env, slug, sp) {
     (evidenceKind(r) === "gap" ? "<p>Atlas could not complete this check. The method describes the missing evidence.</p>" : "") +
     (r.kind === "claim" && !pinned ? paperTask(g,recordUrl(key),key) + guideScript : "") +
     (r.kind==="claim" && source ? "<p>"+link("#report","Report an error")+"</p>" : "")+
-    (claim ? newerNotice(g) + claimHtml(claim, { root: recordUrl(key) }) : related + (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "")) +
+    (claim ? newerNotice(g, key) + claimHtml(claim, { root: recordUrl(key) }) : related + (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "")) +
     "<p>" + (pinned ? link(root + "?record=" + url(key), "Check the current record before reporting an error") :
       link(saved, "Link to this exact record")) + " · " + link("/api/v1/collections/" + url(g.slug) + "?record=" + url(key) + "&snapshot=" + snapshot, "Record data") + "</p>" +
     (proofs.length ? "<h2>Historical proof register</h2><p>These are separate checks of formal statements under their own assumptions. Compare each with the paper before citing it.</p><ul>" + proofs.map((t) => "<li>" + link("/proof-returns/" + url(t.id), t.title || t.theorem || "Lean statement") + " · <strong>" +
