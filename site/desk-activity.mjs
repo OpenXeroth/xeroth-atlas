@@ -10,20 +10,27 @@ export const deskActivitySchema=`CREATE TABLE IF NOT EXISTS desk_activity(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   actor TEXT NOT NULL, connection TEXT, action TEXT NOT NULL, draft TEXT, revision TEXT, models TEXT, effort TEXT,
   outcome TEXT NOT NULL CHECK(outcome IN ('done','refused','failed')), code TEXT, message TEXT, verdict TEXT, reason TEXT,
-  receipt TEXT, software TEXT, instructions TEXT, ms INTEGER)`;
+  receipt TEXT, software TEXT, instructions TEXT, ms INTEGER, conversation TEXT)`;
 const index="CREATE INDEX IF NOT EXISTS desk_activity_draft ON desk_activity(draft,actor)";
 const cut=(v,n)=>v==null||v===""?null:String(v).slice(0,n);
 export const shortTime=t=>String(t).slice(0,16).replace("T"," ")+" UTC";
 
+// The log is older than chat numbers.
+async function prepareLog(env){
+  await env.DB.batch([sql(env,deskActivitySchema),sql(env,index)]);
+  const {results}=await sql(env,"PRAGMA table_info(desk_activity)").all();
+  if(!results.some(c=>c.name==="conversation"))await sql(env,"ALTER TABLE desk_activity ADD COLUMN conversation TEXT").run();
+}
 export async function logged(env,who,action,args,run){
   const began=Date.now();
   const save=async(outcome,more={})=>{
     // A log that cannot be written must not undo or block the review itself.
     try{
-      await env.DB.batch([sql(env,deskActivitySchema),sql(env,index),sql(env,`INSERT INTO desk_activity(actor,connection,action,draft,revision,models,effort,outcome,code,message,verdict,reason,receipt,software,instructions,ms)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,who.id,who.agentKey||null,action,cut(more.draft||args.id||args.draft,64),cut(more.revision||args.revision||args.proposal_sha,64),
+      await prepareLog(env);
+      await sql(env,`INSERT INTO desk_activity(conversation,actor,connection,action,draft,revision,models,effort,outcome,code,message,verdict,reason,receipt,software,instructions,ms)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,who.chat?.id||null,who.id,who.agentKey||null,action,cut(more.draft||args.id||args.draft,64),cut(more.revision||args.revision||args.proposal_sha,64),
         cut(args.models||args.reviewer_models,720),cut(args.effort,720),outcome,cut(more.code,80),cut(more.message,600),outcome==="done"?cut(args.verdict||args.outcome,40):null,outcome==="done"?cut(args.reason||args.audit_finding,3000):null,
-        cut(more.receipt,64),cut(env.SOFTWARE_COMMIT,64),cut(who.instructions,64),Date.now()-began)]);
+        cut(more.receipt,64),cut(env.SOFTWARE_COMMIT,64),cut(who.instructions,64),Date.now()-began).run();
     }catch(error){console.error("Review desk activity was not recorded",error?.name);}
   };
   try{
@@ -39,16 +46,17 @@ export async function logged(env,who,action,args,run){
 }
 
 const has=(env,name)=>first(env,"SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name=?",name);
-async function prepare(env){await env.DB.batch([deskActivitySchema,index,agentSchema,assignmentsTable,companions].map(q=>sql(env,q)));}
+async function prepare(env){await prepareLog(env);await env.DB.batch([agentSchema,assignmentsTable,companions].map(q=>sql(env,q)));}
 // While one side of a pair is unsealed, neither side may learn the other's verdict from this log.
 // An editor sees another person's verdict only after both referees have sealed.
 const pairOpen=`EXISTS(SELECT 1 FROM referee_companions c JOIN referee_assignments r ON r.draft=c.draft AND r.revision=c.revision AND r.reviewer=c.reviewer
   WHERE c.draft=l.draft AND c.revision=l.revision AND (c.commitment IS NULL OR r.commitment IS NULL))`;
 const bothSealed=`(SELECT COUNT(commitment) FROM ${reviewSeats} s WHERE s.draft=l.draft AND s.revision=l.revision)=2`;
-const visible=`((l.actor=? AND (NOT ${pairOpen} OR l.connection=?)) OR (l.actor<>? AND ${bothSealed}))`;
-async function events(env,a,{draft=null,model="",outcome="",before=0,limit=100,connection=null}={}){
+// One connection serves both chats of a pair, so only the chat itself may read back what it sent.
+const visible=`((l.actor=? AND (NOT ${pairOpen} OR l.conversation=?)) OR (l.actor<>? AND ${bothSealed}))`;
+async function events(env,a,{draft=null,model="",outcome="",before=0,limit=100,connection=null,conversation=null}={}){
   await prepare(env);
-  const mine=isReferee(a)||a.role!=="editor",own=connection||"";
+  const mine=isReferee(a)||a.role!=="editor",own=conversation||"";
   const rows=await all(env,`SELECT l.seq,l.at,l.action,l.draft,l.revision,l.models,l.effort,l.outcome,l.code,l.software,l.instructions,l.ms,l.receipt,l.connection,k.label,
       CASE WHEN ${visible} THEN l.message END AS message,CASE WHEN ${visible} THEN l.verdict END AS verdict,CASE WHEN ${visible} THEN l.reason END AS reason,
       CASE WHEN NOT ${visible} THEN 1 ELSE 0 END AS hidden,json_extract(d.proposal,'$.title') AS title
@@ -75,7 +83,7 @@ export async function activityFor(env,a,draft){
 // What an assistant may read back: its own connection only, so a paired assistant learns nothing.
 export async function assistantActivity(env,who,before){
   insist(who.agentKey,"Use a connected assistant",403);
-  const {results,next}=await events(env,{id:who.id,role:"contributor",referee:true},{connection:who.agentKey,before:Number(before)||0,limit:50});
+  const {results,next}=await events(env,{id:who.id,role:"contributor",referee:true},{connection:who.agentKey,conversation:who.chat?.id,before:Number(before)||0,limit:50});
   return {results:results.map(({hidden,label,connection,...r})=>r),next};
 }
 

@@ -293,7 +293,7 @@ export function showRecord(v) {
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
         founding?.owner_ruling?"The referee settled the split between their own assistants. Not independently adjudicated. ":
         "One person takes responsibility for both verdicts. ")+"Model and effort are self-reported. Atlas records UTC times.</p><ul>"+
-      pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
+      pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+(r.session?" · chat "+esc(r.session):"")+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
     workedConclusions(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
     prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +

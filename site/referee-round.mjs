@@ -1,5 +1,5 @@
 import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
-import {pauseIndex,assignmentsTable,reviewSeats,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
+import {pauseIndex,assignmentsTable,boundSide,delegated,prepareDelegations,reviewSeats,sideTable,teamRules,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
 import {pairedDispute,answerRequired} from "./revision-loop.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
@@ -47,7 +47,9 @@ export async function prepareRounds(env) {
   await prepareExchanges(env);
   await sql(env,recusals).run();
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
-  await env.DB.batch([...teamSchema.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,answerRequired),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v7"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v6"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await prepareDelegations(env);
+  await env.DB.batch(teamSchema.map(q=>sql(env,q)));
+  await env.DB.batch([...teamRules.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,answerRequired),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v7"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v6"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await sql(env,pauseIndex).run();
   await prepareCertificates(env);
   await preparePhase(env);
@@ -62,10 +64,10 @@ export async function drawRounds(env, draft = null) {
   const mode = reviewMode(env);
   if (!mode) return;
   // An idle self-assignment must not freeze the ordinary draw once the exception ends.
-  // The existing companion trigger protects even a single sealed Codex report.
+  // The existing companion trigger protects even a single sealed second report.
   if(mode==="human")await sql(env,`DELETE FROM referee_assignments AS r WHERE r.commitment IS NULL
     AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=r.draft AND d.nonce=r.revision AND d.owner=r.reviewer
-      AND (NOT coalesce((${activeFounder("d.owner")}),0) OR NOT EXISTS(SELECT 1 FROM referee_teams t WHERE t.reviewer=d.owner)))`).run();
+      AND (NOT coalesce((${activeFounder("d.owner")}),0) OR NOT ${delegated("d.owner")}))`).run();
   await sql(env, `WITH vacancies AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.proposal,${broadSQL(`COALESCE(NULLIF(json_extract(d.proposal,'$.field'),''),
       (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
@@ -123,17 +125,8 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
   const body = canonical({...fields, verdict});
   const salt = crypto.randomUUID();
   const commitment = await sha(canonical([draft.id, draft.nonce, salt, JSON.parse(body)]));
-  const side=account.paired;
-  const table=side?.provider==="Codex"?"referee_companions":"referee_assignments";
-  const provider=side?.provider==="Codex"?"codex":"claude";
-  const bound=side ? `EXISTS(SELECT 1 FROM referee_companions c JOIN referee_teams t ON t.reviewer=c.reviewer
-    JOIN contributor_agent_keys k ON k.id=t.${provider} AND k.owner=c.reviewer AND k.revoked_at IS NULL
-    WHERE c.draft=${table}.draft AND c.revision=${table}.revision AND c.reviewer=${table}.reviewer
-      AND c.${provider}=k.id AND k.id=? AND c.packet=?
-      AND NOT EXISTS(SELECT 1 FROM referee_pair_pauses b WHERE b.draft=c.draft AND b.revision=c.revision
-        AND b.reviewer=c.reviewer AND b.provider='${provider==="claude"?"Claude":"Codex"}' AND b.resumed IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM drafts dr JOIN referee_pair_holds h
-        ON h.first=min(dr.owner,c.reviewer) AND h.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))` : account.guardPair ? `${pairedGuard} AND ${unreservedSeat}` : pairedGuard;
+  const side=account.paired,table=sideTable(side);
+  const bound=side ? boundSide(side) : account.guardPair ? `${pairedGuard} AND ${unreservedSeat}` : pairedGuard;
   const live = `EXISTS (SELECT 1 FROM drafts d JOIN desk_accounts a ON a.id=${table}.reviewer
     WHERE d.id=${table}.draft AND d.nonce=${table}.revision AND (d.owner<>a.id OR (${side && reviewMode(env)==="human"?activeFounder("a.id"):"0"}))
     AND d.status IN ('received','screening','review') AND a.role IN ('contributor','reviewer') AND a.disabled=0)`;
@@ -143,7 +136,7 @@ export async function sealReview(env, draft, account, fields, verdict, source=nu
   if(errorReport)await prepareErrorReviewCredits(env);
   const results = await env.DB.batch([
     sql(env, `UPDATE ${table} SET body=?,salt=?,commitment=?
-      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live} AND ${bound} AND NOT (${suspendedSeat(table)})`, body, salt, commitment, ...key,...(side?[side.key,side.packet]:[])),
+      WHERE draft=? AND revision=? AND reviewer=? AND commitment IS NULL AND ${live} AND ${bound} AND NOT (${suspendedSeat(table)})`, body, salt, commitment, ...key,...(side?[side.key,side.packet,side.conversation]:[])),
     sql(env, `UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')
       AND EXISTS (SELECT 1 FROM ${table} WHERE draft=drafts.id AND revision=drafts.nonce AND commitment=?)`, draft.id,draft.nonce,commitment),
     ...(fields.reported_ai ? stamp(env,table,draft.id,commitment) : []),

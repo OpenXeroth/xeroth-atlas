@@ -3,7 +3,7 @@ import {founder,offerRulings,activeFounder,foundingRuling} from "./founding-revi
 import {reviewView} from "./mission-review.mjs";
 import {legacyReports,outputNotice} from "./saved-output.mjs";
 import {companions} from "./evidence-context.mjs";
-import {workingAssistant,reviewSeats} from "./paired-review.mjs";
+import {delegated,workingAssistant,reviewSeats} from "./paired-review.mjs";
 import {contributedReadings} from "./blind-contributor.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { all, first, insist } from "./record.mjs";
@@ -41,13 +41,13 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
   if(role==="reviewer" && desk)await offerRulings(env,account);
   const phase=role==="reviewer" && desk && (!account.agentKey || await workingAssistant(env,account)) && reviewMode(env)==="human" && !!await first(env,`SELECT 1 WHERE ?=${founder}`,account.id);
   // The connector needs the same form pins as the desk. Restrict this path to
-  // one open, selected seat. A paired connection never becomes the adjudicator.
+  // one open report. A chat that writes a report never becomes the adjudicator.
   const ownForm=role==="reviewer" && desk && only && account.agentKey && reviewMode(env)==="human" &&
     await first(env,`SELECT 1 FROM drafts d JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce AND r.reviewer=d.owner
-      JOIN referee_teams t ON t.reviewer=d.owner LEFT JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
-      WHERE d.id=? AND d.owner=? AND ${activeFounder("d.owner")} AND
-      ((?=t.claude AND r.commitment IS NULL) OR (?=t.codex AND c.commitment IS NULL))
-      AND NOT EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)`,only,account.id,account.agentKey,account.agentKey);
+      LEFT JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
+      WHERE d.id=? AND d.owner=? AND ${activeFounder("d.owner")} AND ${delegated("d.owner")}
+      AND (r.commitment IS NULL OR c.commitment IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)`,only,account.id);
   const proofs=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_proof_receipts'");
   const proofReceipt=proofs ? "(SELECT json_object('digest',digest,'body',json(body)) FROM milestone_proof_receipts WHERE draft=d.id AND revision=d.nonce)" : "NULL";
   const calc=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='milestone_calculation_receipts'");

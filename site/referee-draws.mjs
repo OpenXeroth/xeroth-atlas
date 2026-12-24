@@ -82,7 +82,7 @@ export async function pairHistory(env,author,reviewer,month){
         AND a.reviewer=? AND a.assigned_at=d.drawn_at) END AS verdict,
     CASE WHEN (SELECT COUNT(commitment) FROM ${reviewSeats} WHERE draft=d.draft AND revision=d.revision)=2
       THEN (SELECT json_extract(peer.body,'$.verdict') FROM ${reviewSeats} peer WHERE peer.draft=d.draft AND peer.revision=d.revision
-        AND (peer.reviewer<>? OR json_extract(peer.body,'$.assistant_review.assistant')='Codex') LIMIT 1) END AS peer_verdict
+        AND peer.commitment IS NOT (SELECT own.commitment FROM referee_assignments own WHERE own.draft=d.draft AND own.revision=d.revision AND own.reviewer=?) LIMIT 1) END AS peer_verdict
     FROM referee_draws d JOIN referee_draw_rosters roster ON roster.id=d.roster
     WHERE d.owner=? AND d.drawn_at>=? AND d.drawn_at<strftime('%Y-%m-%d',?,'+1 month')
       AND EXISTS(SELECT 1 FROM json_each(roster.members) WHERE value=?)

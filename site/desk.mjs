@@ -2,7 +2,7 @@ import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
 import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
-import {workingAssistant,reviewSeats,pairReport} from "./paired-review.mjs";
+import {workingAssistant,reviewSeats,pairReport,soundPair} from "./paired-review.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -1154,8 +1154,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   if(reports[0].reviewer===reports[1].reviewer){
     const pair=evidenceReports.slice(0,2).map(r=>r.assistant_review);
-    insist(pair[0]?.assistant==="Claude" && pair[1]?.assistant==="Codex" && pair[0].packet_sha256===pair[1].packet_sha256 &&
-      pair[0].model!==pair[1].model && reviewMode(env)==="human","Incomplete paired review",409);
+    insist(soundPair(pair) && reviewMode(env)==="human","Incomplete paired review",409);
     round.assistant_pair=pair;
   }
   const f = JSON.parse(draft.proposal);

@@ -75,7 +75,7 @@ export async function contributionAward(env,draft,record,round) {
         AND f.appointed_at<=r.assigned_at AND i.verified_at<=r.assigned_at
         AND (json_extract(r.body,'$.basis')='independent_person' OR (
           json_extract(r.body,'$.basis')='${founding?.author_pair?"self":"second_model"}' AND json_extract(r.body,'$.independence.basis')='second_model'
-          AND ${paired?"json_extract(r.body,'$.assistant_review.assistant')=CASE r.seat WHEN 0 THEN 'Claude' ELSE 'Codex' END":"json_type(r.body,'$.independence.author_models')='array'"}
+          AND ${paired?"json_type(r.body,'$.assistant_review')='object'":"json_type(r.body,'$.independence.author_models')='array'"}
           AND json_array_length(r.body,'$.independence.reviewer_models')>0)))=2
     AND (NOT EXISTS (SELECT 1 FROM senior_reviews s WHERE s.draft=d.id AND s.revision=d.nonce)
       OR EXISTS (SELECT 1 FROM senior_reviews s JOIN reviewer_fields f ON f.reviewer=s.reviewer AND f.field=? AND f.mode=?

@@ -210,6 +210,18 @@ function seedMission(db){
   db.prepare("INSERT INTO revisions VALUES(?,?,'question','A sample mission',?,?,1)").run(missionId,missionRevision,JSON.stringify({id:missionId,revision:missionRevision,kind:"question",title:"A sample mission",content}),JSON.stringify({question_disposition:"available"}));
   db.prepare("INSERT INTO heads VALUES(?,?)").run(missionId,missionRevision);
 }
+// One chat of an app that keeps its session with Atlas, as Claude Code and the Codex command line do.
+// fresh opens another chat on the same connection. bare is an app that opens a new session for every call.
+async function chatOn(env,token){
+  const params={protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"test",version:"1"}};
+  const open=async()=>(await call(env,token,{method:"initialize",params})).headers.get("mcp-session-id");
+  const using=async(session,name,args)=>(await (await call(env,token,{method:"tools/call",params:{name,arguments:args}},{"mcp-session-id":session})).json()).result;
+  const session=await open();
+  const tool=(name,args={})=>using(session,name,args);
+  tool.fresh=()=>chatOn(env,token);
+  tool.bare=async(name,args={})=>using(await open(),name,args);
+  return tool;
+}
 async function researcherSession(){
   const objects=new Map();
   const env={...(await setup()),STAGING:{put:async(k,v)=>{if(objects.has(k))return null;objects.set(k,v);return {};},get:async k=>objects.has(k)?{arrayBuffer:async()=>new Uint8Array(objects.get(k)).slice().buffer}:null}};
@@ -217,8 +229,7 @@ async function researcherSession(){
   const client=await register_client(env);
   const code=new URL((await approve(env,client,{submit:true,review:true})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
-  const tool=async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
-  return {env,tool,token:issued.access_token};
+  return {env,tool:await chatOn(env,issued.access_token),token:issued.access_token};
 }
 const work=pin=>({target:pin.record,revision:pin.revision,milestone:pin.milestone,evidence_kind:"argument",learned:"The claim holds in the base case n=1.",title:"The base case",finding:"The claim holds for n=1 by direct substitution.",method:"Substitute n=1 into both sides and compare.",
   limits:"Only n=1 is covered.",next:"Extend the argument to all n.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An AI assistant drafted this and I checked it.",author_models:"Claude Sonnet 5.5",effort:"high"});
@@ -505,7 +516,7 @@ async function assistantFor(env,account,permissions={submit:true,review:true}){
   const client=await register_client(env,permissions.client_name);
   const code=new URL((await approve(env,client,{...permissions,account})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
-  return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
+  return chatOn(env,issued.access_token);
 }
 async function refereeSession(extra={}){
   const {env,tool}=await researcherSession();
@@ -556,11 +567,11 @@ test("milestone work says what is now known, and the open question follows only 
   // Starting a review ends the reminder on shared tools too, and reading the milestone does not bring it back.
   await bea("get_task",pin);
   assert.match(shown(await bea("my_work")),/OPEN QUESTION/);
-  for(const event of ["DELETE","UPDATE"])db.exec("CREATE TRIGGER fail"+event+" BEFORE "+event+" ON open_questions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
+  for(const event of ["DELETE","UPDATE","INSERT"])db.exec("CREATE TRIGGER fail"+event+" BEFORE "+event+" ON open_questions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
   const unopened=await bea("next_review");
   assert.equal(unopened.structuredContent.code,"review_not_opened");
   assert.doesNotMatch(shown(unopened),/synthetic|REVIEW OF SUBMISSION/);
-  db.exec("DROP TRIGGER failUPDATE");
+  db.exec("DROP TRIGGER failUPDATE; DROP TRIGGER failINSERT");
   const pack=shown(await bea("next_review"));
   db.exec("DROP TRIGGER failDELETE");
   assert.match(pack,/Text: What is now known: The claim holds in the base case n=1\.\n\nThe claim holds for n=1/);
@@ -746,8 +757,10 @@ test("a client that cannot invoke prompts gets the same start and review text fr
   assert.match(init.instructions,/says review.*call the review tool/);
   for(const name of ["start","review"]){
     const prompt=(await (await call(env,token,{method:"prompts/get",params:{name}})).json()).result.messages[0].content.text;
-    const result=await tool(name);
-    assert.equal(result.content[0].text,prompt);
+    const result=(await tool(name)).content[0].text,number=t=>/^This chat's number is (C-[0-9A-Z]{8})\. Send it as conversation/.exec(t)[1];
+    assert.equal(result.replace(number(result),""),prompt.replace(number(prompt),""));
+    assert.notEqual(number(result),number(prompt),"another chat has another number");
+    assert.equal(number((await tool(name)).content[0].text),number(result),"one chat keeps its number");
   }
 });
 
@@ -1664,15 +1677,13 @@ async function pairedSession(){
   db.exec("INSERT INTO reviewer_fields VALUES('b','Mathematics','human','fixture','2002')");
   const claude=await assistantFor(env,"b",{review:true,client_name:"Claude Code"});
   const codex=await assistantFor(env,"b",{review:true,client_name:"Codex CLI"});
-  const key=name=>db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='b' AND label LIKE ?").get("%"+name+"%").id;
   const {teamPage}=await import("./paired-review.mjs");
   const configure=data=>teamPage(new Request(origin+"/review-desk/assistants",data?
     {method:"POST",headers:{origin},body:new URLSearchParams(data)}:{}),env,{id:"b",role:"contributor",credit:"Bea Referee",referee:true});
-  const grant={Claude:key("Claude"),Codex:key("Codex"),accept:"yes"};
-  await assert.rejects(configure({...grant,Codex:grant.Claude}),{status:422});
-  await assert.rejects(configure({...grant,accept:"no"}),{status:422});
+  const grant={accept:"yes"};
+  await assert.rejects(configure({accept:"no"}),{status:422});
   assert.equal((await configure(grant)).status,303);
-  assert.match(await (await configure()).text(),/Paired reviews are on/);
+  assert.match(await (await configure()).text(),/This is on/);
   const pack=async tool=>(await tool("next_review")).content[0].text;
   const input=(text,models,change={})=>verdict(pinOf(text),{models,review_digest:/review_digest ([0-9a-f]{64})/.exec(text)[1],...change});
   return {env,db,id,claude,codex,bea,author,pack,input,configure,grant};
@@ -1681,11 +1692,11 @@ async function pairedSession(){
 test("a lone appointed referee can publish through two separately sealed assistant reviews of one revision",async()=>{
   const {env,db,id,claude,codex,bea,author,pack,input}=await pairedSession();
   const a=await pack(claude);
-  assert.match(a,/Paired assistant Bea Referee Claude/);
+  assert.match(a,/One of two reports, each from its own chat/);
   assert.ok((await author("next_review")).isError);
   const left=input(a,"claude-opus-4-6",{reason:"Private first comparison. Substitution verifies the base case."});
   assert.ok((await bea("submit_review",left)).isError);
-  for(const bad of [{models:"GPT-5.4"},{models:"unavailable"},{review_digest:"0".repeat(64)},{models:"Claude 4\nGPT-5",effort:"low\nhigh"}])
+  for(const bad of [{models:"unavailable"},{review_digest:"0".repeat(64)},{models:"Claude 4\nGPT-5",effort:"low\nhigh"}])
     assert.ok((await claude("submit_review",{...left,...bad})).isError);
   const one=await claude("submit_review",left);
   assert.ok(one.structuredContent?.sealed,JSON.stringify(one));
@@ -1693,10 +1704,8 @@ test("a lone appointed referee can publish through two separately sealed assista
   assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0);
   assert.ok((await claude("next_review")).isError);
   const b=await pack(codex);
-  assert.match(b,/Paired assistant Bea Referee Codex/);
   assert.doesNotMatch(b,/Private first comparison/);
   assert.equal(a.slice(a.indexOf("REVIEW OF SUBMISSION")),b.slice(b.indexOf("REVIEW OF SUBMISSION")));
-  assert.ok((await codex("submit_review",left)).isError);
   const right=input(b,"GPT-5.4");
   const two=await codex("submit_review",right);
   assert.ok(two.structuredContent?.sealed,JSON.stringify(two));
@@ -1707,7 +1716,7 @@ test("a lone appointed referee can publish through two separately sealed assista
   const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
   assert.equal(draft.status,"accepted",draft.feedback);
   const pair=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round.assistant_pair;
-  assert.deepEqual(pair.map(r=>r.label),["Bea Referee Claude","Bea Referee Codex"]);
+  assert.deepEqual(pair.map(r=>r.label),["Bea Referee Claude Code","Bea Referee Codex CLI"]);
   assert.equal(pair[0].packet_sha256,pair[1].packet_sha256);
   const result=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation' ORDER BY rowid DESC LIMIT 1").get().body);
   const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
@@ -1778,7 +1787,8 @@ test("owner assistant answers a paired proposal split and both fresh reviewers s
   assert.deepEqual((await author("revise",args)).structuredContent,reply.structuredContent);
   assert.equal(db.prepare("SELECT count(*) n FROM draft_versions WHERE draft=?").get(id).n,1);
   assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n,1);
-  for(const [assistant,models] of [[claude,"Claude Opus 4.6"],[codex,"GPT-5.4"]]){
+  assert.equal((await claude("next_review")).structuredContent.code,"new_chat_needed","a chat that reported on the first version does not see the second");
+  for(const [assistant,models] of [[await claude.fresh(),"Claude Opus 4.6"],[await codex.fresh(),"GPT-5.4"]]){
     const fresh=await pack(assistant);
     assert.ok(fresh.includes(args.revision_response),fresh.slice(0,500));
     assert.ok(fresh.includes(args.proposal_changes.milestone1_done));
@@ -1838,7 +1848,7 @@ test("paired-only clients leave a two-person draw intact",async()=>{
 
 test("a changed packet cannot be quietly delivered to the second assistant",async()=>{
   const {db,id,claude,codex}=await pairedSession();
-  assert.match((await claude("next_review",{paired_only:true})).content[0].text,/Paired assistant/);
+  assert.match((await claude("next_review",{paired_only:true})).content[0].text,/One of two reports/);
   db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title','changed') WHERE id=?").run(id);
   assert.equal((await codex("next_review")).structuredContent.code,"review_evidence_changed");
 });
@@ -2172,37 +2182,73 @@ test("a revised proposal gives both clients the saved source without changing a 
   }
 });
 
-test("an outside review connection never gets a pair's evidence or a chance to seal first",async()=>{
-  const {env,db,id,claude,codex,bea,pack,input}=await pairedSession();
-  const model={models:"claude-opus-5-6",effort:"4"};
-  const refuse=async(name,args={})=>{
-    const answer=await bea(name,{...model,...args});
-    assert.equal(answer.structuredContent?.code,"use_selected_review_connection");
-    assert.match(answer.structuredContent.message,/Claude.*Codex.*\/review-desk\/assistants/);
-    assert.doesNotMatch(JSON.stringify(answer),/REVIEW OF SUBMISSION|pack_sha256|review_digest/);
-  };
-  await refuse("next_review");
-  await refuse("next_review",{id});
-  const revision=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
-  await refuse("submit_review",{id,revision,verdict:"accept",reason:"Stale assignment"});
-  await refuse("decline_review",{id,revision,reason:"No longer assigned"});
-  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions").get().n,0);
-  const left=input(await pack(claude),"claude-opus-4-6");
-  await refuse("next_review");
-  await refuse("submit_review",left);
-  const missing=await claude("submit_review",{...left,review_digest:undefined});
-  assert.match(missing.structuredContent.message,/review_digest.*reconnect/i);
-  const bad=await bea("submit_review",{id,revision,verdict:"unknown",...model});
-  assert.equal(bad.structuredContent.code,"verdict_invalid");
-  const log=(await bea("review_activity")).structuredContent.results;
-  const html=await (await deskPageFor(env,"b","/review-desk/activity")).text();
-  for(const code of ["verdict_invalid","use_selected_review_connection"]){
-    assert.ok(log.some(e=>e.code===code && e.models===model.models && e.effort==="4" && e.software===env.SOFTWARE_COMMIT && e.at));
-    assert.ok(html.includes(code));
+test("two reports always come from two chats, whichever assistant writes them",async()=>{
+  const {env,db,id,claude,codex,pack,input}=await pairedSession();
+  const said=r=>r.structuredContent?.code,first=await pack(claude);
+  assert.equal(await pack(claude),first,"the same chat gets the same report again, never the second one");
+  // One connection serves every chat. A chat Atlas has not met has to ask for its number before it can be the second.
+  const second=claude.fresh();
+  const other=await second;
+  const met=await other("next_review");
+  assert.equal(said(met),"conversation_required");
+  assert.match(met.structuredContent.message,/call review once/);
+  assert.doesNotMatch(JSON.stringify(met),/REVIEW OF SUBMISSION|review_digest [0-9a-f]/);
+  await other("review");
+  const text=await pack(other);
+  assert.equal(text.slice(text.indexOf("REVIEW OF SUBMISSION")),first.slice(first.indexOf("REVIEW OF SUBMISSION")),"both chats read the same text");
+  assert.equal(said(await codex("next_review",{id})),"both_reports_taken");
+  assert.equal(said(await codex("submit_review",input(first,"GPT-5.4"))),"open_review_first");
+  // The same model may write both. What counts is that neither chat knows what the other found.
+  for(const [tool,words] of [[claude,first],[other,text]]){
+    const missing=await tool("submit_review",{...input(words,"claude-opus-5-6"),review_digest:undefined});
+    assert.match(missing.structuredContent.message,/review_digest.*reconnect/i);
+    const sealed=(await tool("submit_review",input(words,"claude-opus-5-6",{reason:"Private to this chat."}))).structuredContent;
+    assert.ok(sealed.sealed && sealed.conversation,JSON.stringify(sealed));
+    if(tool===claude)assert.doesNotMatch(JSON.stringify(await other("review_activity")),/Private to this chat|accept/);
+    assert.equal(said(await tool("next_review")),"no_review_waiting","a chat that has reported is not offered the other report");
   }
-  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
-  const right=input(await pack(codex),"GPT-5.4");
-  assert.ok((await codex("submit_review",right)).structuredContent.sealed);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+  const pair=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round.assistant_pair;
+  assert.deepEqual(pair.map(r=>[r.assistant,r.model]),Array(2).fill(["Claude Code","claude-opus-5-6"]));
+  assert.ok(pair.every(r=>/^C-/.test(r.session)) && pair[0].session!==pair[1].session);
+});
+
+test("a reviewer is not told whose work it is, and a pair opened earlier keeps its text",async()=>{
+  const {db,claude,codex,pack,input}=await pairedSession();
+  const now=await pack(claude);
+  assert.doesNotMatch(now,/Assistance the author declared|I checked it|Models the author declared|Claude Sonnet 5\.5/);
+  // The first report on this pair was sealed when the note was still part of the text.
+  assert.ok((await claude("submit_review",input(now,"claude-opus-4-6"))).structuredContent.sealed);
+  const text=now.slice(now.indexOf("REVIEW OF SUBMISSION"),now.indexOf("\n\nsubmit_review limits"));
+  assert.equal(await sha(text),/review_digest (\w+)/.exec(now)[1]);
+  const before=text.replace(/\nLocator: .*\n/,m=>m+"Assistance the author declared: An AI assistant drafted this and I checked it.\nModels the author declared: Claude Sonnet 5.5\n");
+  db.prepare("UPDATE referee_companions SET packet=?").run(await sha(before));
+  db.exec("DELETE FROM seat_conversations");
+  const kept=await pack(codex);
+  assert.ok(kept.includes(before));
+  assert.ok((await codex("submit_review",input(kept,"GPT-5.4"))).structuredContent.sealed);
+});
+
+test("an app that opens a new session for every call identifies its chat by number",async()=>{
+  const {claude,codex,pack,input}=await pairedSession();
+  const chat=async tool=>{
+    const conversation=/number is (C-\w{8})/.exec((await tool.bare("review")).content[0].text)[1];
+    const text=(await tool.bare("next_review",{conversation})).content[0].text;
+    const args=input(text,"claude-opus-5-6");
+    assert.equal((await tool.bare("submit_review",args)).structuredContent.code,"conversation_required");
+    assert.equal((await tool.bare("submit_review",{...args,conversation:"C-00000000"})).structuredContent.code,"conversation_unknown");
+    assert.ok((await tool.bare("submit_review",{...args,conversation:conversation.toLowerCase()})).structuredContent.sealed);
+    return conversation;
+  };
+  const one=await chat(claude);
+  // Asking again without the number looks like a new chat, and a new chat on the same connection has to say so.
+  assert.equal((await claude.bare("next_review")).structuredContent.code,"conversation_required");
+  assert.equal((await claude.bare("next_review",{conversation:one})).structuredContent.code,"no_review_waiting");
+  assert.notEqual(await chat(claude),one);
+  assert.equal((await codex("next_review")).structuredContent.code,"no_review_waiting");
 });
 
 test("a third connection can still review a separate two-person draw",async()=>{
@@ -2214,18 +2260,35 @@ test("a third connection can still review a separate two-person draw",async()=>{
 });
 
 
-test("changing a selected connection preserves the sealed side and retires an old pack",async()=>{
-  const {env,db,claude,codex,configure,grant,pack,input}=await pairedSession();
+test("a chat that goes quiet can be replaced, and a sealed report stays",async()=>{
+  const {db,claude,codex,pack,input}=await pairedSession();
   const previous=input(await pack(claude),"claude-opus-4-6");
   const sealed=(await codex("submit_review",input(await pack(codex),"gpt-5.4"))).structuredContent;
-  const replacement=await assistantFor(env,"b",{review:true,client_name:"Claude Desktop"});
-  const key=db.prepare("SELECT id FROM contributor_agent_keys WHERE label LIKE '%Claude Desktop%'").get().id;
-  assert.equal((await configure({...grant,Claude:key})).status,303);
-  assert.equal((await claude("submit_review",previous)).structuredContent.code,"use_selected_review_connection");
-  const next=input(await pack(replacement),"claude-opus-4-6");
+  const later=await claude.fresh();
+  await later("review");
+  assert.equal((await later("next_review")).structuredContent.code,"both_reports_taken");
+  db.exec("UPDATE seat_conversations SET taken='2000' WHERE side=0");
+  const next=input(await pack(later),"claude-opus-4-6");
   assert.equal(next.review_digest,previous.review_digest);
-  assert.ok((await replacement("submit_review",next)).structuredContent.sealed);
+  assert.equal((await claude("submit_review",previous)).structuredContent.code,"open_review_first");
+  assert.ok((await later("submit_review",next)).structuredContent.sealed);
   assert.equal(db.prepare("SELECT commitment FROM referee_companions").get().commitment,sealed.assessment);
+});
+
+test("switching reviews off keeps both sides closed until they are switched on again",async()=>{
+  const {db,claude,configure,grant,pack,input}=await pairedSession();
+  const left=input(await pack(claude),"claude-opus-4-6");
+  await configure({disable:"yes"});
+  assert.match(await (await configure()).text(),/Two separate chats with your assistants can write both reports/);
+  assert.equal((await claude("submit_review",left)).structuredContent.code,"reviews_switched_off");
+  assert.equal((await claude("next_review")).structuredContent.code,"reviews_switched_off");
+  await configure(grant);
+  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
+  // A choice made before chats had numbers carries over once, and switching off afterwards still holds.
+  db.exec("DELETE FROM review_delegations; INSERT INTO referee_teams VALUES('b','x','y','Bea Referee','2026-12-01')");
+  assert.match(await (await configure()).text(),/This is on/);
+  await configure({disable:"yes"});
+  assert.match(await (await configure()).text(),/can write both reports/);
 });
 
 async function foundingSession(){
@@ -2258,7 +2321,7 @@ test("founding pair can check its author's revision without a certificate and on
   const {env,id,db,claude,codex,bea,phase,seal,open,finish}=await foundingSession();
   assert.ok((await open(claude)).isError);
   await phase("on");
-  assert.equal((await open(bea)).structuredContent.code,"use_selected_review_connection");
+  assert.equal((await open(bea)).structuredContent.code,"new_chat_needed","the chat that wrote the work cannot review it");
   const left=await seal(claude);
   assert.doesNotMatch(JSON.stringify(await open(codex)),/Checked the substitution/);
   await phase("off");
@@ -2397,7 +2460,7 @@ test("founding self-audit and subsequent independent audit preserve the archived
   await assert.rejects(submitAudit(env,owner,report(r)),{status:409});
   await phase("on");
   await assert.rejects(submitAudit(env,owner,{...report(r),licence:""}),{status:422});
-  const permission={audit:grant.Claude,licence:"yes"};
+  const permission={audit:db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='b' AND label LIKE '%Claude Code%'").get().id,licence:"yes"};
   const model={models:"claude-opus-4-6",effort:"high"};
   await assert.rejects(configure({...permission,licence:"no"}),{status:422});
   assert.equal((await configure(permission)).status,303);
@@ -2571,8 +2634,8 @@ test("a split error report goes back to its author with both reasons and is chec
   const {data:next}=await action(req,env,"preview",answered,ctx);
   await action(req,env,"submit",{...answered,preview:next.preview,attest:"yes"},ctx);
   assert.equal(row().status,"received");
-  await seal(claude,"claude-opus-4-6","accept","The step is missing and item 5 now holds.");
-  await seal(codex,"GPT-5.4","accept","The added condition makes the moment finite.");
+  await seal(await claude.fresh(),"claude-opus-4-6","accept","The step is missing and item 5 now holds.");
+  await seal(await codex.fresh(),"GPT-5.4","accept","The added condition makes the moment finite.");
   await settle();
   assert.equal(row().status,"accepted",row().feedback);
 });
@@ -2667,7 +2730,7 @@ test("founding decline pauses one side only, preserves a seal and allows a signe
   const drop={id,revision,reason:"Outside this assistant’s competence",models:"claude-opus-4-6",effort:"high"};
   const declined=await claude("decline_review",drop);
   assert.equal(declined.structuredContent?.status,"paused",JSON.stringify(declined));
-  assert.equal((await open(claude)).structuredContent.code,"review_paused");
+  assert.equal((await open(claude)).structuredContent.code,"stepped_aside");
   assert.ok((await claude("submit_review",input(packet,drop.models))).isError);
   await seal(codex);
   assert.ok((await codex("decline_review",{...drop,models:"GPT-5.4"})).isError);
@@ -2881,17 +2944,13 @@ test("the owner's working assistant reads the admin section, settles a split and
   for(const other of [bea,spare])for(const name of ["admin","reopen_review","next_audit"])
     assert.ok(!await has(other,name) && (await other(name,{id})).isError,"no connection inherits this from the account");
   const own=async tool=>env.db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get((await tool("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase()+"%").id;
-  const beaKey=await own(bea),team=db.prepare("SELECT claude FROM referee_teams WHERE reviewer='b'").get();
-  for(const bad of [team.claude,"unknown"])await assert.rejects(configure({working:bad}),/outside the pair/);
+  const beaKey=await own(bea);
+  await assert.rejects(configure({working:"unknown"}),/submission and review permission/);
+  await assert.rejects(configure({working:await own(claude)}),/submission and review permission/,"a connection that only reviews cannot act for the owner");
   assert.equal((await configure({working:beaKey})).status,303);
   assert.ok(await has(bea,"admin") && !await has(spare,"admin"),"only the named connection");
   assert.equal((await configure({working:"off"})).status,303);
   assert.ok(!await has(bea,"admin"),"taken away at once");
-  await configure({working:beaKey});
-  db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(beaKey);
-  assert.ok(!await has(bea,"admin"),"a named connection that joins the pair loses it");
-  db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(team.claude);
-  assert.ok(!await has(bea,"admin"),"and leaving the pair does not bring it back");
   await configure({working:beaKey});
   delete env.ADMIN_ACCOUNTS;
   for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
@@ -2910,7 +2969,7 @@ test("the owner's working assistant reads the admin section, settles a split and
   const model={models:"claude-opus-5-6",effort:"4"};
   assert.ok(!(await claude("next_review",{id,...model})).isError);
   assert.equal((await claude("decline_review",{id,revision,reason:"Possible conflict",...model})).structuredContent.status,"paused");
-  assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"review_paused");
+  assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"stepped_aside");
   assert.equal((await bea("reopen_review",{id})).structuredContent.reopened,1);
   assert.equal((await bea("reopen_review",{id})).structuredContent.code,"nothing_paused");
   // Audits follow from being named and from nothing else.
@@ -2972,12 +3031,6 @@ test("the owner's working assistant reads the admin section, settles a split and
     assert.deepEqual(await rights(on),[false,false],"returning to the phase revives nothing");
   }
   await configure({working:beaKey});
-  const pair={...db.prepare("SELECT * FROM referee_teams WHERE reviewer='b'").get()};
-  const place=claude=>db.prepare("INSERT OR REPLACE INTO referee_teams VALUES(?,?,?,?,?)").run("b",claude,pair.codex,pair.credit,pair.consent);
-  place(beaKey);place(pair.claude);
-  assert.deepEqual(await rights(env),[false,false],"nor does leaving the pair");
-  await configure({working:beaKey});
-
   // A split that does not go back to its author waits for the owner's ruling.
   await seal(claude);
   // One sealed side shows nothing of itself to the named assistant, on any page, on the original or on a recovered copy.
@@ -3007,10 +3060,15 @@ test("the owner's working assistant reads the admin section, settles a split and
   db.exec("DROP TRIGGER legacy_cap");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
   for(const side of [claude,codex])assert.ok((await side("next_review",{id,...model})).isError,"a reviewer never settles its own split");
-  const packet=(await bea("next_review",{id,...model})).content[0].text;
+  assert.equal((await bea("next_review",{id,...model})).structuredContent.code,"new_chat_needed","nor does the chat that wrote the work");
+  const wrote=bea;
+  const judge=await bea.fresh();
+  const packet=(await judge("next_review",{id,...model})).content[0].text;
   assert.match(packet,/YOU ARE THE SENIOR REFEREE/);
   assert.match(packet,/Checked the substitution, reject/);
-  const ruled=await bea("submit_review",{...formPin(packet),...model,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}});
+  const ruling={...formPin(packet),...model,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}};
+  assert.equal((await wrote("submit_review",ruling)).structuredContent.code,"new_chat_needed");
+  const ruled=await judge("submit_review",ruling);
   assert.ok(ruled.structuredContent?.sealed,JSON.stringify(ruled));
   const done=await finish();
   assert.equal(done.status,"accepted",done.feedback);
