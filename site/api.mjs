@@ -73,6 +73,11 @@ export async function checkpoint(env) {
   );
   return { publication: row.publication ?? 0, archived: row.archived ?? 0 };
 }
+// Keep the disposition tied to its own decision, never to an unrelated milestone review.
+const decisionSQL = `json_extract(qr.body,'$.content.basis') AS decision_basis,
+  json_extract(qr.body,'$.content.referee_round.verdict') AS decision_referee_verdict,
+  json_extract(qr.body,'$.content.referee_round.founding_review.author_pair') AS decision_author_pair,
+  json_extract(qr.body,'$.content.referee_round.founding_review.owner_ruling') AS decision_owner_ruling`;
 const exact = (name, ...values) => values.includes(name);
 export async function query(env, path, params) {
   const cp = await checkpoint(env);
@@ -97,7 +102,7 @@ export async function query(env, path, params) {
   const current = async (id, revision) => {
     const r = await first(
       env,
-      `SELECT r.*, ${statusSQL} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
+      `SELECT r.*, ${statusSQL} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
       cp.publication,
       id,
       ...(revision ? [revision] : []),
@@ -147,6 +152,10 @@ export async function query(env, path, params) {
               id: r.decision_id,
               revision: r.decision_revision,
               reason: r.decision_reason,
+              basis: r.decision_basis,
+              referee_verdict: r.decision_referee_verdict,
+              author_pair: r.decision_author_pair,
+              owner_ruling: r.decision_owner_ruling,
             },
           }
         : {}),
@@ -572,7 +581,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision,json_extract(qr.body,'$.content.basis') AS decision_basis FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,

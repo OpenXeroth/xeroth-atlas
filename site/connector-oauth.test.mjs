@@ -751,6 +751,47 @@ test("a client that cannot invoke prompts gets the same start and review text fr
   }
 });
 
+test("the question decision stays distinct from referee evidence in records, briefs and mission search",async()=>{
+  const {env,tool}=await researcherSession(),db=env.db;
+  const {showRecord}=await import("./views.mjs"),{missionsPage}=await import("./missions.mjs");
+  const read=async(name,args={})=>(await tool(name,args)).structuredContent;
+  const record=()=>read("get_record",{id:missionId,revision:missionRevision});
+  assert.equal((await record()).question_review,undefined);
+  db.prepare(`UPDATE revisions SET body=json_patch(body,?) WHERE id=?`).run(JSON.stringify({content:{
+    authors:[],contributors:[],relations:[],artifacts:[],opportunity:{prerequisites:[],prior_work_search:{queries:[]}}
+  }}),missionId);
+  function decide(seq,basis,round){
+    const revision=String(seq).repeat(64);
+    db.prepare("INSERT INTO publications VALUES(?,?,?,1)").run(seq,"p"+seq,JSON.stringify({parent:"p"+(seq-1)}));
+    db.prepare("INSERT INTO revisions VALUES('decision',?,'review_decision','Question decision',?,?,?)").run(revision,
+      JSON.stringify({content:{target:{id:missionId,revision:missionRevision},reasons:"The argument covers all cases.",basis,referee_round:round}}),
+      JSON.stringify({question_disposition:"answered"}),seq);
+    db.prepare("INSERT INTO relations VALUES('decision',?,'interprets',?,?,'question disposition')").run(revision,missionId,missionRevision);
+  }
+  decide(2,"second_model");
+  const {query}=await import("./api.mjs");
+  const first=await record(),brief=await query(env,"questions/"+encodeURIComponent(missionId)+"/brief",new URLSearchParams());
+  assert.equal(first.status.question_disposition,"answered");
+  assert.equal(first.question_review.basis,"second_model");
+  assert.equal(first.question_review.referee_verdict,null);
+  const list=async(args)=> (await read("find_missions",args)).results;
+  const rows=await list();
+  assert.equal(rows[0].decision_referee_verdict,null);
+  const missionBrief=await read("get_mission_brief",{id:missionId});
+  for(const text of [showRecord(first),brief.markdown,missionBrief.markdown,await missionsPage(rows,new URLSearchParams()).text()]){
+    assert.match(text,/checked by a second model/i);
+    assert.match(text,/No referee verdict recorded for this decision/);
+  }
+  decide(3,"self",{verdict:"accept",founding_review:{author_pair:true}});
+  assert.equal((await list())[0].decision_referee_verdict,"accept");
+  assert.equal((await list({snapshot:"2"}))[0].decision_referee_verdict,null);
+  assert.match(await missionsPage(await list(),new URLSearchParams()).text(),/Not independently reviewed/);
+  const later=showRecord(await record());
+  assert.match(later,/Not independently reviewed/);
+  assert.match(later,/Recorded referee verdict for this decision: accept/);
+  assert.doesNotMatch(later,/second model|No referee verdict/);
+});
+
 test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
   const {env,tool}=await researcherSession();
   const {query}=await import("./api.mjs"),{missionView}=await import("./missions.mjs");
