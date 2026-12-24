@@ -2387,8 +2387,19 @@ test("a split error report goes back to its author with both reasons and is chec
   await seal(claude,"claude-opus-4-6","accept","The step is missing.");
   await settle();
   assert.doesNotMatch(JSON.stringify([row(),(await bea("get_submission",{submission_id:id})).structuredContent]),/The step is missing/,"one sealed side shows nothing");
-  await seal(codex,"GPT-5.4","reject","Item 5 needs a moment condition.");
-  await settle();
+  const logged=[],log=console.error;
+  console.error=(...words)=>logged.push(words.join(" "));
+  try{
+    db.exec("CREATE TRIGGER fail_once BEFORE UPDATE OF status ON drafts WHEN NEW.status='revision requested' BEGIN SELECT RAISE(ABORT,'synthetic-private-error-detail'); END");
+    await seal(codex,"GPT-5.4","reject","Item 5 needs a moment condition.");
+    await settle();
+    assert.equal(row().status,"review");
+    assert.ok(logged.length && logged.every(x=>x==="A split error report was not returned and will be tried again"),logged.join("|"));
+    db.exec("DROP TRIGGER fail_once");
+    logged.length=0;
+    await Promise.all([settle(),settle()]);
+    assert.deepEqual(logged,[],"a report another pass has returned is not a failure");
+  }finally{console.error=log;}
   const first=row();
   assert.equal(first.status,"revision requested",first.feedback);
   for(const seen of [first.feedback,JSON.stringify((await bea("get_submission",{submission_id:id})).structuredContent)])

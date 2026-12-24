@@ -91,7 +91,13 @@ async function settleReports(env,decide,only,revision){
     AND (? IS NULL OR d.id=?) AND (? IS NULL OR d.nonce=?) AND ${reportDispute("d")} ORDER BY random() LIMIT 8`,only,only,revision,revision);
   for(const draft of drafts)
     try{ await decide(draft,"split"); }
-    catch(error){ console.error("split error report not returned",draft.id,String(error.message).slice(0,200)); }
+    catch{
+      // Two passes can pick up the same report. The second fails because the first has already returned it.
+      // The log names no report and repeats no message, because both are private.
+      let waiting=true;
+      try{ waiting=await first(env,"SELECT 1 FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review')",draft.id,draft.nonce); }catch{}
+      if(waiting)console.error("A split error report was not returned and will be tried again");
+    }
 }
 
 export async function recordedDecision(env,draft,revision){
