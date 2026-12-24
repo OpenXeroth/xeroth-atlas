@@ -4,6 +4,7 @@ import {reviewSeats} from "./paired-review.mjs";
 import {allowedText} from "./import-publication.mjs";
 import {all,edge,first,make,now,pin,sha,sql} from "./record.mjs";
 import {publish} from "./publication.mjs";
+import {dispositionSQL,questionReview,reviewJoin} from "./question-review.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS confirmed_faults(
   draft TEXT NOT NULL, revision TEXT NOT NULL, publication TEXT, note TEXT, PRIMARY KEY(draft,revision))`;
@@ -22,9 +23,10 @@ const rejecting=`(SELECT draft,revision,seat,reviewer,commitment,body FROM ${rev
 const text=r=>[r.reason,...Object.values(r.probes||{})].join("\n");
 
 export async function publishFaults(env,resolveTarget){
-  const ready=await all(env,"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('referee_companions','senior_reviews','review_controls')");
-  if(ready.length<3)return;
+  const tables=new Set((await all(env,"SELECT name FROM sqlite_master WHERE type='table'")).map(t=>t.name));
+  if(!["drafts","draft_versions"].every(t=>tables.has(t)))return;
   await prepare(env);
+  if(!["referee_companions","senior_reviews","review_controls"].every(t=>tables.has(t)))return;
   const settled=await all(env,`SELECT x.id,x.nonce,x.proposal FROM (
       SELECT id,owner,nonce,proposal FROM drafts WHERE status IN ('revision requested','closed')
       UNION ALL SELECT v.draft,d.owner,v.nonce,v.proposal FROM draft_versions v JOIN drafts d ON d.id=v.draft) x
@@ -69,8 +71,18 @@ async function faultRecord(env,row,resolveTarget){
       reports:found.map(r=>({commitment:r.commitment,reason:r.reason.trim(),...r.probes,models:(r.reported_ai||[]).map(({model,effort})=>({model,effort})),
         ...(r.assistant_review?{assistant:r.assistant_review.label,session:r.assistant_review.session,sealed_at:r.assistant_review.sealed_at}:{})}))},
   });
-  return {changes:[...imports,{r:fault,base:null,status:{origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",
-    source_correspondence:"not_reviewed",review:"editorially_reviewed",novelty:"not_assessed"}}]};
+  const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",
+    source_correspondence:"not_reviewed",review:"editorially_reviewed",novelty:"not_assessed"};
+  return {changes:[...imports,{r:fault,base:null,status},...(p.republishes ? await reopened(env,target,fault,found) : [])]};
+}
+// The evidence was already published, and an answer may rest on it. The question opens again, and the earlier decision stays in its history.
+async function reopened(env,question,fault,found){
+  const now=await first(env,`SELECT qr.revision AS decision,${dispositionSQL} AS disposition FROM revisions r JOIN heads USING(id,revision) ${reviewJoin} WHERE r.id=? AND r.revision=?`,
+    Number.MAX_SAFE_INTEGER,question.id,question.revision);
+  if(now?.disposition!=="answer_proposed" || !now.decision)return [];
+  return [await questionReview(env,question,{id:"atlas:sealed-review",credit:"Atlas review desk"},{disposition:"available",previous:now.decision,
+    reason:"Two reports found a fault in the evidence behind the proposed answer. The reports are in “"+fault.content.title+"”, record "+fault.id+".",
+    basis:found[0].basis,disclosure:"Recorded automatically from two sealed reports.",reviewers:fault.content.authors.map(a=>a.name)})];
 }
 
 // The faults found at each step of a mission, newest first.

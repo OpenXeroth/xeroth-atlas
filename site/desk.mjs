@@ -4,6 +4,7 @@ import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
 import {publishFaults} from "./confirmed-faults.mjs";
+import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -479,6 +480,9 @@ export async function action(req, env, path, d, ctx) {
         )
       : null;
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
+    // Published evidence stays tied to its record when its author corrects it.
+    const republishes=prior && JSON.parse(prior.proposal).republishes;
+    if(republishes)fields.republishes=republishes;
     // When only quoted sentences stood in the way, the new version may change those and nothing else.
     const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
     if(asked.length){
@@ -1084,6 +1088,7 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
   await publishFaults(env,resolveTarget);
+  if(!only)await offerPublishedEvidence(env,prepared);
 }
 
 async function decideDraft(env,draft,d,actor,ctx){
@@ -1399,7 +1404,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     relations: [
       edge(
         t,
-        d.disposition === "answered" ? "answers" : "explores",
+        f.republishes?.type || (d.disposition === "answered" ? "answers" : "explores"),
         "revision investigated",
       ),
       ...(f.author_response ? [edge(t,"cites","confirmed report discussed in the exchange"),{...f.author_response.original,type:"cites",role:"work of the responding author"}] : []),
@@ -1432,9 +1437,10 @@ async function writeDecision(env,draft,d,actor,ctx){
   await admit(env, draft.owner, f.artifacts || []);
   let investigation = await make(
     "investigation",
-    "urn:xeroth-atlas:investigation:" + id(),
+    f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,
@@ -1464,7 +1470,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.gap_resolution ? {gap_resolution:f.gap_resolution} : {}),
     },
   );
-  let base = null;
+  let base = f.republishes?.revision || null;
   if (f.mode === "correction") {
     if (t.kind === "interpretation") {
       base = t.revision;

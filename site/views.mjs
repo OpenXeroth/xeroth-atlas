@@ -1,5 +1,5 @@
 import {statements,checkURL,isClaim} from "./claim-check.mjs";
-import { decisionLabel, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
+import { decisionLabel, dispositionText, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
 import {reportLabels} from "./report-parts.mjs";
@@ -125,7 +125,7 @@ export const listing = (rows) =>
             esc(
               [
                 r.kind,
-                r.status?.question_disposition,
+                r.status?.question_disposition && dispositionText(r.status.question_disposition),
                 r.status?.review,
                 r.environment,
               ]
@@ -312,7 +312,7 @@ export function showRecord(v) {
       : "") +
     (v.question_review
       ? "<h2>Question review</h2><p>" +
-        esc(v.status.question_disposition.replaceAll("_", " ")) +
+        esc(dispositionText(v.status.question_disposition)) +
         " · " +
         esc(decisionLabel(v.status.question_disposition, v.question_review)) +
         " · " +

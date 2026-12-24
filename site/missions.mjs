@@ -4,7 +4,7 @@ import { legacyChallenge } from "./proof-admission.mjs";
 import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {missionPrograms} from "./mission-programs.mjs";
-import { basisLabel, decisionLabel, paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
+import { basisLabel, decisionLabel, dispositionText as dispositionLabel, paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { completionsSQL } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
@@ -736,7 +736,7 @@ export function missionBrief(m) {
       " at revision " +
       m.revision +
       ". Status: " +
-      m.disposition.replaceAll("_", " ") +
+      dispositionLabel(m.disposition) +
       ".",
     ...(m.decision ? ["Question decision " + decisionLabel(m.disposition,m.decision).replace(/\.$/,"") +
       ". https://atlas.xeroth.ai/records/" + url(m.decision.id) + "/revisions/" + m.decision.revision] : []),
@@ -830,14 +830,13 @@ export async function missionList(env, results) {
 
 // Early scout missions named a position on Atlas's internal research ladder ("rung 2, Sharpen"); that label means nothing to a reader, so the sentence carrying it is left out.
 export const withoutLadder = (t) => String(t || "").split(/(?<=\.)\s+/).filter((x) => !/\brung \d\b/i.test(x)).join(" ");
-const dispositionLabel = (d) => (d || "candidate").replaceAll("_", " ");
 
 export function missionsPage(list, sp, next, signedIn) {
   return page(
     "Missions",
     heading("Missions") +
       "<p>Choose an available research question and work on one milestone. You can contribute a proof, calculation, counterexample, literature search or experiment. Published work carries your credit.</p>" +
-      "<p>“Answered” records a decision about the question. The milestone count includes only evidence accepted by referees and archived for this exact version. Open the mission to see how the decision was made.</p>" +
+      "<p>“Answer proposed” means that an answer is published and referees have not accepted the evidence for it. “Answered” means that they have. The milestone count includes only evidence accepted by referees and archived for this exact version.</p>" +
       "<p>" +
       link("/missions/propose", "Propose a mission") +
       " · " +
@@ -853,6 +852,7 @@ export function missionsPage(list, sp, next, signedIn) {
       [
         "available",
         "being_investigated",
+        "answer_proposed",
         "answered",
         "narrowed",
         "already_known",
@@ -1009,7 +1009,8 @@ export function missionPage(m, a) {
           ")</span></p>"
         : "") +
       "<p>" + evidenceSummary(m) + (m.disposition === "answered"
-        ? " “Answered” describes the question as a whole." : "") + "</p>" +
+        ? " “Answered” describes the question as a whole." : m.disposition === "answer_proposed"
+        ? " An answer has been published. Its evidence is waiting for referees, one step at a time. Check it yourself before you rely on it." : "") + "</p>" +
       "<h2>Why it matters</h2><p>" +
       richText(withoutLadder(o.importance)) +
       "</p><h2>What is already known</h2>" +

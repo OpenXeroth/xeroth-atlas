@@ -11,9 +11,10 @@ export const basisLabel = (b,decision) =>
     independent_person: "checked by an independent person",
     unknown: "review basis unknown",
   })[b] || "review basis unknown";
+export const dispositionText = d => d === "answer_proposed" ? "answer proposed, not yet refereed" : (d || "candidate").replaceAll("_", " ");
 export function decisionLabel(disposition, decision) {
   const basis = basisLabel(decision.basis, decision);
-  if (!["answered", "narrowed"].includes(disposition)) return basis;
+  if (!["answered", "answer_proposed", "narrowed"].includes(disposition)) return basis;
   const verdict = decision.referee_verdict;
   const note = verdict === null ? "No referee verdict recorded for this decision."
     : verdict === "accept" || verdict === "reject" ? "Recorded referee verdict for this decision: " + verdict + "."

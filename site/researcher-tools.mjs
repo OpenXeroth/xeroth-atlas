@@ -408,6 +408,7 @@ function milestoneDetails(m){
 async function reviewPack(env,row,p,notices=[],before=false){
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
+  if(p.republishes)lines.push("This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
   for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],...(before?[["Assistance the author declared","assistance"],["Models the author declared","author_models"]]:[])])
