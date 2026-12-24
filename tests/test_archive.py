@@ -99,6 +99,19 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Lean source"):
                 verify_artifact({**meta, "purpose": "proof"}, text)
 
+    def test_saved_output_restores_and_still_has_to_match_its_digest(self):
+        # A printed table is refused in an explanation and belongs in a saved output.
+        text = b"Units: nats\r\nsite, loss, gap\r\nA, 351.6, none\r\nB, 351.7, none\r\nC, 351.8, none\r\n"
+        with self.assertRaisesRegex(ValueError, "Structured"):
+            verify_artifact(dict(bytes=len(text), sha256=digest(text), purpose="explanation"), text)
+        meta = dict(bytes=len(text), sha256=digest(text), purpose="output")
+        verify_artifact(meta, text)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            verify_artifact(meta, text.replace(b"351.6", b"351.9"))
+        for disguised in (b'{"observations":[1,2,3]}', b"1,2,3\n"):
+            with self.subTest(disguised=disguised), self.assertRaises(ValueError):
+                verify_artifact(dict(bytes=len(disguised), sha256=digest(disguised), purpose="output"), disguised)
+
     def test_dataset_disguises(self):
         for text in [
             b"1,2,3\n",
