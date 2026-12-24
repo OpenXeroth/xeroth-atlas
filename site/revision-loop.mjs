@@ -11,11 +11,7 @@ export const graceSeconds=7*86400;
 // reversible request for evidence, never a final decision. Recheck at write.
 // A legacy offer to the pair's own reviewer is not a third opinion. Preserve
 // it on file. An independent appointment or any sealed ruling still takes priority.
-export const pairedDispute=d=>`(
-  (json_extract(${d}.proposal,'$.mode')='mission' OR
-   (json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone')='object'))
-  AND json_type(${d}.proposal,'$.error_report') IS NULL
-  AND json_type(${d}.proposal,'$.scientific_challenge') IS NULL
+const sealedSplit=d=>`json_type(${d}.proposal,'$.scientific_challenge') IS NULL
   AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=${d}.owner AND c.revision=${d}.nonce)
   AND EXISTS (SELECT 1 FROM referee_assignments a JOIN referee_companions b
     ON a.draft=b.draft AND a.revision=b.revision AND a.reviewer=b.reviewer
@@ -24,7 +20,21 @@ export const pairedDispute=d=>`(
       AND (s.commitment IS NOT NULL OR s.reviewer<>a.reviewer))
     AND json_extract(a.body,'$.verdict') IN ('reject','accept')
     AND json_extract(b.body,'$.verdict') IN ('reject','accept')
-    AND json_extract(a.body,'$.verdict')<>json_extract(b.body,'$.verdict')))`;
+    AND json_extract(a.body,'$.verdict')<>json_extract(b.body,'$.verdict'))`;
+// The stored triggers queue only this first kind. An earlier release reads the same queue and
+// skips what it does not know, so a split error report must never wait there.
+export const queuedDispute=d=>`(
+  (json_extract(${d}.proposal,'$.mode')='mission' OR
+   (json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone')='object'))
+  AND json_type(${d}.proposal,'$.error_report') IS NULL AND ${sealedSplit(d)})`;
+export const reportDispute=d=>`(json_extract(${d}.proposal,'$.mode')='investigation'
+  AND json_type(${d}.proposal,'$.error_report')='object' AND ${sealedSplit(d)})`;
+export const pairedDispute=d=>`(${queuedDispute(d)} OR ${reportDispute(d)})`;
+// The rule that a returned split needs an answer is kept in the database, so it also holds under an earlier release.
+export const answerRequired=`CREATE TRIGGER IF NOT EXISTS split_answer_required_v1 BEFORE UPDATE OF nonce ON drafts
+  WHEN NEW.nonce<>OLD.nonce AND OLD.status='revision requested'
+  AND trim(COALESCE(json_extract(NEW.proposal,'$.revision_response'),''))='' AND COALESCE(${pairedDispute("OLD")},0)
+  BEGIN SELECT RAISE(ABORT,'revision_response_required'); END`;
 
 export const disputedRevision=(env,draft)=>first(env,
   `SELECT 1 FROM drafts d WHERE d.id=? AND d.nonce=? AND ${pairedDispute("d")}`,draft.id,draft.nonce);

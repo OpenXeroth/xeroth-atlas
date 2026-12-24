@@ -42,7 +42,8 @@ export function errorAssessment(report,form) {
   insist(form.error_sha256===report.sha256,"Inspect this exact error report",409);
   const outcome=form.error_outcome;
   insist(["confirmed","refuted","unresolved","duplicate"].includes(outcome) &&
-    ((outcome==="confirmed") === (form.verdict==="accept")),"Choose a conclusion consistent with the sealed verdict");
+    ((outcome==="confirmed") === (form.verdict==="accept")),"Accept needs the conclusion confirmed. Reject needs refuted, unresolved or duplicate. Nothing has been sealed.",
+    422,{code:"error_outcome_mismatch",field:"error_outcome",limit:null});
   return {sha256:report.sha256,outcome,check:words(form.error_check,"independent test of the contested statement",4000),
     alternative:words(form.error_alternative,"strongest alternative explanation and its outcome",2500),
     prior:words(form.error_prior,"earlier reports considered",2000)};
