@@ -885,6 +885,37 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   assert.equal(db.prepare("SELECT revision FROM heads WHERE id=?").get(base.id).revision,base.revision,"the published evidence stays as it was");
 });
 
+test("a proposal's quotations are compared with the paper before a referee sees them",async()=>{
+  const {db,env,claude,pack}=await pairedSession(),network=globalThis.fetch;
+  db.exec("DELETE FROM drafts");
+  const owner=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const known='Ma and Yang assume “independent random vectors with i.i.d. entries” (https://arxiv.org/abs/2102.03297v1).';
+  const send=(quotations,text=known)=>action(owner,env,"mission-preview",{...proposalForm,known:text,quotations},ctx);
+  const line=words=>words+" | https://arxiv.org/abs/2102.03297v1 | Section 1";
+  try{
+    globalThis.fetch=async()=>new Response("\\documentclass{article}\\begin{document}Let them be \\emph{independent random vectors} with i.i.d.\\ entries.\\end{document}");
+    await assert.rejects(send(""),{code:"quotation_without_source"});
+    await assert.rejects(send(line("independent vectors with i.i.d. entries"),known.replace("random ","")),{code:"quotation_not_found"});
+    const {data:preview}=await send(line("independent random vectors with i.i.d. entries"));
+    await action(owner,env,"mission-submit",{...proposalForm,known,quotations:line("independent random vectors with i.i.d. entries"),preview:preview.preview,attest:"yes"},ctx);
+  }finally{globalThis.fetch=network;}
+  const text=await pack(claude);
+  assert.match(text,/QUOTATIONS \(Atlas compared the words with the source[^]*“independent random vectors with i\.i\.d\. entries”\n   https:\/\/arxiv\.org\/abs\/2102\.03297v1, Section 1: found in the source/);
+});
+
+test("a mission lists the files Atlas serves for it, and a proposer hears about a hash nobody can open",async()=>{
+  const {env,tool}=await researcherSession(),{db}=env,register="dbe8be919c507a7a558904ce96f0282c02867ee482209a6325456aefea41422e",other="c".repeat(63)+"1";
+  const {sha}=await import("./record.mjs"),{readFileSync}=await import("node:fs");
+  assert.equal(await sha(readFileSync(new URL("./assets/mission-files/"+register+".md",import.meta.url))),register,"the file is the one the mission names");
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].done_when',?) WHERE id=?").run("The program reads the register with SHA-256 "+register+" and prints the hash "+other+".",missionId);
+  const task=(await tool("get_task",{record:missionId,revision:missionRevision,milestone:"m1"})).content[0].text;
+  assert.match(task,new RegExp("not_reproduced\\.md https://atlas\\.xeroth\\.ai/mission-files/"+register+"\\.md SHA-256 "+register));
+  const owner=new Request(origin,{headers:{cookie:await signedIn(env)}});
+  const {data}=await action(owner,env,"mission-preview",{...proposalForm,milestone1_done:"Reads "+register+" and prints "+other+"."},ctx);
+  assert.ok(data.source_notices.some(n=>n.includes(register) && n.includes("Atlas serves it")),JSON.stringify(data.source_notices));
+  assert.ok(data.source_notices.some(n=>n.includes(other) && n.includes("Atlas holds no file with it")));
+});
+
 test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
   const {env,tool}=await researcherSession();
   const {query}=await import("./api.mjs"),{missionView}=await import("./missions.mjs");

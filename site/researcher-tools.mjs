@@ -18,6 +18,7 @@ import {workingAssistant,pauseSide,lane,reservePair,pairCandidate,pairStates,pen
 import {recordWork,reviewer,startConversation,workedOn} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
+import {quotationReport} from "./quotations.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
@@ -129,7 +130,7 @@ async function taskText(env,{record,revision,milestone},canSubmit,researcher,cho
     "Pending submissions for this step and revision: "+step.pending_submissions+". Independent replication is welcome.",
     "To join the public crew under your credit name, choose Take on this mission at "+m.mission_url+". This is optional.",
     "PREREQUISITES",...(m.opportunity?.prerequisites||[]),
-    "RESOURCES",m.opportunity?.resources,...m.programs.map(p=>p.name+" "+p.url+" SHA-256 "+p.sha256),
+    "RESOURCES",m.opportunity?.resources,...[...m.programs,...m.files||[]].map(p=>p.name+" "+p.url+" SHA-256 "+p.sha256),
     "REVIEW CRITERIA",m.opportunity?.review_criteria,"LIMITS",m.opportunity?.limits,
     "KNOWN RESULTS","To check one claim separately, use get_claim_checks with the mission id and revision. Submit a check with contribute, kind claim_check.",...m.source_notices,...(m.opportunity?.known_results||[]).map(x=>"- "+x),"",
     "SOURCES (open each one you rely on and record that you opened it)",...m.sources.map(s=>"- "+sourceLine(s)),"",
@@ -408,6 +409,7 @@ function milestoneDetails(m){
 async function reviewPack(env,row,p,notices=[],before=false){
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
+  if(p.quotations)lines.push(...quotationReport(p.quotations));
   if(p.republishes)lines.push("This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
