@@ -703,7 +703,7 @@ async function proposalSession(){
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
-  const {env,author,bea}=await refereeSession();
+  const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
   const known=revision=>"https://atlas.xeroth.ai/records/"+encodeURIComponent(id)+"/revisions/"+revision;
   env.ARCHIVE={head:async()=>null};
@@ -715,10 +715,19 @@ test("the task and referee pack distinguish unavailable and superseded exact sou
   assert.ok((await action(request,env,"mission-preview",{...proposalForm,known:links[0]},ctx)).data.preview);
   env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.known_results',json(?)) WHERE id=?")
     .run(JSON.stringify(links.map(url=>"[Claim]("+url+")")),missionId);
+  // The submitted work still relies on this revision after the mission moves on.
+  const newer="e".repeat(64);
+  env.db.prepare("INSERT INTO publications VALUES(2,'p2',?,1)")
+    .run(JSON.stringify({parent:"p1",changes:[{id:missionId,base:missionRevision,record:newer}]}));
+  env.db.prepare("INSERT INTO revisions SELECT id,?,'question','Later mission',json_set(body,'$.revision',?,'$.content.opportunity.known_results',json_array(?)),status,2 FROM revisions WHERE id=? AND revision=?")
+    .run(newer,newer,known(newer),missionId,missionRevision);
+  env.db.prepare("UPDATE heads SET revision=? WHERE id=?").run(newer,missionId);
   const task=await author("get_task",{record:missionId,revision:missionRevision,milestone:"m1"});
   const review=await bea("next_review");
-  for(const result of [task,review]){
-    const text=result.content[0].text;
+  const page=await deskPageFor(env,"b","/review-desk/submissions/"+draft);
+  assert.equal(page.status,200);
+  for(const text of [task.content[0].text,review.content[0].text,await page.text()]){
+    assert.ok(!text.includes(known(newer)));
     assert.ok(text.includes("Superseded source: "+links[0]),text.slice(0,200));
     assert.ok(text.includes("Source revision unavailable: "+links[1]));
   }
