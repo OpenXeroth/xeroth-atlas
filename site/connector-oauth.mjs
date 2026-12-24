@@ -1,5 +1,6 @@
 import {processing} from "./information.mjs";
-import {logConnector} from "./admin.mjs";
+import {admins,logConnector} from "./admin.mjs";
+import {founderActive} from "./founding-review.mjs";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResourceServer} from "@cloudflare/workers-oauth-provider";
 import {agentAccount,agentAction} from "./agent-keys.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
@@ -30,9 +31,9 @@ function oauth(origin,site){
         submit:researcher?.agentTarget==="*" && ctx.props.submit===true,
         review:ctx.props.review===true};
       via.page=site;
-      // The consent to submit covers research of every kind (licenceConsent), so it covers every contribution, whenever it was given.
-      // Being named the owner's working assistant adds the admin section and settling splits, not this.
-      via.contribute=via.submit && !!site;
+      // Consent given before the release of 24 December 2026 named milestone research only. The owner asked that day for his own
+      // connections with that consent to make every kind of contribution (#282). Anyone else is asked again by connecting again.
+      via.contribute=via.submit && !!site && (ctx.props.contribute===true || !!researcher && (admins(env).includes(researcher.id) || await founderActive(env,researcher.id)));
       if(researcher) await logConnector(env,researcher,req.clone());
       return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
