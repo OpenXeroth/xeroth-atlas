@@ -104,6 +104,29 @@ class PaperExport(unittest.TestCase):
             proof["upstream"]["url"], "https://prove2.me/submissions/" + SUBMISSION
         )
 
+    def test_folders_of_the_machine_are_left_out(self):
+        program = "T = open('/mnt/data/work/aether/aether2/queue/1/main.tex').read()\n"
+        _, rows, text = self.project(
+            {
+                "results/o001.py": program,
+                "results/o001.check": "read /mnt/data/work/aether-b2/harness/aether/queue/1: found",
+                "lean/Def_Basic.lean": "-- /mnt/data/work/lean\ndef a := 1\n",
+            }
+        )
+        self.assertEqual(
+            text("results/o001.py"), "T = open('aether2/queue/1/main.tex').read()\n"
+        )
+        held = rows["results/o001.py"]["file"]
+        self.assertEqual(held["original_sha256"], corpus.digest(program.encode()))
+        self.assertEqual(
+            held["sha256"], corpus.digest(text("results/o001.py").encode())
+        )
+        self.assertEqual(
+            rows["results/o001.check"]["check_output"], "read aether/queue/1: found"
+        )
+        self.assertIn("/mnt/data/work/lean", text("lean/Def_Basic.lean"))
+        self.assertNotIn("original_sha256", rows["lean/Def_Basic.lean"]["file"])
+
     def test_what_is_not_published_says_why(self):
         _, rows, _ = self.project(
             {

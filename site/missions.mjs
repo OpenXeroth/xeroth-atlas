@@ -732,6 +732,14 @@ export async function missionView(env, view) {
   };
 }
 
+// What still stands between a published answer and a settled one.
+function proposedAnswer(m) {
+  const own = m.milestones.some(x => x.accepted_evidence.some(e => e.author_pair)) || m.decision?.author_pair;
+  const waiting = m.pending_submissions || m.milestones.some(x => x.other_evidence.length);
+  return "An answer has been published. " + (waiting || !own ? "Its evidence is waiting for referees, one step at a time." :
+    "Only its author’s own assistants have reviewed the evidence. It stands once a referee other than the author accepts it.") + " Check it yourself before you rely on it.";
+}
+
 function evidenceSummary(m) {
   const count = m.milestones.filter(x => x.state === "evidence accepted").length;
   return "For this revision, Atlas has archived evidence accepted by referees for " +
@@ -1023,7 +1031,7 @@ export function missionPage(m, a) {
         : "") +
       "<p>" + evidenceSummary(m) + (m.disposition === "answered"
         ? " “Answered” describes the question as a whole." : m.disposition === "answer_proposed"
-        ? " An answer has been published. Its evidence is waiting for referees, one step at a time. Check it yourself before you rely on it." : "") + "</p>" +
+        ? " " + proposedAnswer(m) : "") + "</p>" +
       "<h2>Why it matters</h2><p>" +
       richText(withoutLadder(o.importance)) +
       "</p><h2>What is already known</h2>" +

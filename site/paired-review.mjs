@@ -165,7 +165,7 @@ export async function teamPage(req,env,a){
   await preparePhase(env);
   await prepareDelegations(env);
   await env.DB.batch([assignmentsTable,grants,pauses,agentSchema,companions,...conversationSchema,holders,aside,...workingSchema,pauseIndex].map(q=>sql(env,q)));
-  const connections=await all(env,`SELECT id,label FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
+  const connections=await all(env,`SELECT id,label,issued_at FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
     AND label LIKE 'Connector (% + reviews): %' ORDER BY issued_at DESC`,a.id);
   const candidates=connections.filter(k=>k.label.startsWith("Connector (submissions + reviews): "));
   const url=new URL(req.url);
@@ -206,7 +206,9 @@ export async function teamPage(req,env,a){
   const acting=await first(env,"SELECT connection FROM working_assistants WHERE account=?",a.id);
   const named=candidates.find(k=>k.id===acting?.connection);
   const grant=await first(env,"SELECT connection FROM audit_permissions WHERE reviewer=? AND credit=?",a.id,a.credit);
-  const label=k=>esc(appName(k.label))+" · "+connectionReference(k.id);
+  const label=k=>esc(appName(k.label))+" · "+connectionReference(k.id)+(k.issued_at?" · connected "+esc(String(k.issued_at).slice(0,10)):"");
+  // Two connections of one app look alike. The reference is what tells them apart, so nothing is chosen in advance.
+  const choose=(name,list)=>'<select name='+name+' required><option value="" selected disabled>Choose a connection</option>'+list.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+'</select>';
   const selected=connections.find(k=>k.id===grant?.connection);
   const pending=await all(env,`SELECT json_extract(d.proposal,'$.title') AS title,a.commitment IS NOT NULL AS sealed0,c.commitment IS NOT NULL AS sealed1,
       (SELECT assistant FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.side=0) AS assistant0,
@@ -223,6 +225,10 @@ export async function teamPage(req,env,a){
       '<p class=lead>Two separate chats with your assistants can write both reports on a submission when no second referee is available.</p>')+
     '<p>Every chat has its own number. A chat that wrote the work, or that has already reported on it, cannot write a report. Neither chat can read the other’s report until both are sealed. If the two disagree, the author is asked to correct the work or answer the objection. Where two referees are available, each takes one seat as usual.</p>'+
     '<p>Atlas publishes which assistant and model wrote each report, with the chat number and the time. Assistants name themselves and their models.</p>'+
+    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>The connection you name here can do what you do on this website. It reads the whole admin section. It can submit every kind of contribution, reopen a declined review, settle a remaining split and publish audits under your name and CC BY 4.0. It sees a report only when both are sealed, and a chat that wrote one of them cannot settle the split. You take responsibility for what it does. This ends when you take it away, name another connection or end the founding phase.</p>'+
+      (named?'<p><strong>Named: '+label(named)+'</strong></p><form method=post><button name=working value=off>Take this away</button></form>':
+      candidates.length?'<form method=post><label>Connection'+choose("working",candidates)+'</label><p>Not sure which one you are working with? Ask that assistant for its Atlas connection reference. It reads it with atlas_connection.</p><button>Let it act for me</button></form>':
+      '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+
     (connections.length?'<h2>Connected assistants</h2><ul>'+connections.map(k=>"<li>"+label(k)+"</li>").join("")+"</ul>":"")+
     "<p>"+link("/assistants","Connect an assistant")+" and allow confidential reviews.</p>"+
     (on?'<form method=post><button name=disable value=yes>Switch off</button></form><p>Sealed reports are kept.</p>':
@@ -231,14 +237,10 @@ export async function teamPage(req,env,a){
     (paused.length?"<h2>Waiting for you</h2><p>An assistant stopped here and said why. Reopen the report once the reason is resolved.</p>"+
       paused.map(b=>'<form method=post><p>'+esc(b.title)+" · "+esc(b.reason)+'</p><button name=resume value="'+esc(b.id)+'">Reopen this report</button></form>').join(""):"")+
     await phaseControl(env,a.id)+
-    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>One connection can do what you do on this website. It reads the whole admin section. It can submit every kind of contribution, reopen a declined review, settle a remaining split and publish audits under your name and CC BY 4.0. It sees a report only when both are sealed, and a chat that wrote one of them cannot settle the split. You take responsibility for what it submits. All of this ends when you take it away, name another connection or end the founding phase. The audit permission below is separate.</p>'+
-      (named?'<p>Named: '+label(named)+'</p><form method=post><button name=working value=off>Take this away</button></form>':
-      candidates.length?'<form method=post><label>Connection<select name=working>'+candidates.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+'</select></label><button>Let it act for me</button></form>':
-      '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+
     '<h2>Public audits</h2><p>One connection can draw and publish scientific audits until you revoke access, even while reviews by assistants are off.</p>'+
     (selected?'<p>Enabled for '+label(selected)+'</p><form method=post><button name=audit value=off>Revoke audit permission</button></form>':
-    connections.length?'<form method=post><label>Audit connection<select name=audit>'+connections.map(k=>'<option value="'+esc(k.id)+'">'+label(k)+'</option>').join("")+
-    '</select></label><label><input type=checkbox name=licence value=yes required> I authorise this connection to publish audits under my name under CC BY 4.0. I take responsibility for the reports.</label><button>Allow public audits</button></form>':"")+
+    connections.length?'<form method=post><label>Audit connection'+choose("audit",connections)+
+    '</label><label><input type=checkbox name=licence value=yes required> I authorise this connection to publish audits under my name under CC BY 4.0. I take responsibility for the reports.</label><button>Allow public audits</button></form>':"")+
     link("/review-desk","Return to review desk"),200,{"cache-control":"private,no-store"});
 }
 
