@@ -2,6 +2,7 @@ import {phaseControl,preparePhase,activeFounder,founderActive,founder} from "./f
 import {all,first,sql,insist,demand,sha} from "./record.mjs";
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
+import {recuse} from "./review-recusal.mjs";
 import {conversationIndex,conversationSchema,workedOn} from "./conversations.mjs";
 import {esc,link,page} from "./views.mjs";
 import {isReferee} from "./referee-fields.mjs";
@@ -81,7 +82,8 @@ const aside=`CREATE TABLE IF NOT EXISTS stepped_aside(
  conversation TEXT NOT NULL,cause TEXT NOT NULL,step TEXT NOT NULL,detail TEXT NOT NULL,models TEXT NOT NULL,at TEXT NOT NULL,
  PRIMARY KEY(draft,revision,conversation))`;
 const stepAside=(env,draft,a,chat,cause,step,detail,models)=>sql(env,`INSERT OR IGNORE INTO stepped_aside
-  VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,draft.id,draft.nonce,a.id,chat,cause,step,detail,models);
+  SELECT id,nonce,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM drafts
+  WHERE id=? AND nonce=? AND status IN ('received','screening','review')`,a.id,chat,cause,step,detail,models,draft.id,draft.nonce);
 // Keep a decline scoped to its side and revision. The owner reopens it on the desk or
 // through their working assistant. Both the reason and any seal survive.
 const pauses=`CREATE TABLE IF NOT EXISTS referee_pair_pauses(
@@ -113,6 +115,16 @@ export async function leaveUnsettled(env,draft,a,side,{step,cause,detail},models
   if(side && steps.length>=3)await sql(env,"INSERT OR IGNORE INTO referee_pair_pauses VALUES(?,?,?,?,?,?,datetime('now'),NULL)",crypto.randomUUID(),
     draft.id,draft.nonce,a.id,sideName[side.side],"Three reviewers could not settle it. "+steps.map(s=>s.step+": "+s.detail).join(" / ").slice(0,3000)).run();
   return {status:"unsettled",step,next:side?"Another chat can take this report.":"The seat goes to another referee."};
+}
+const stepLimit=300,detailLimit=3000;
+export async function cannotJudge(env,draft,a,d){
+  demand(typeof d.step==="string" && d.step.trim().length>=10 && d.step.length<=stepLimit,"step_required","step",stepLimit);
+  demand(Object.hasOwn(causes,d.cause),"cause_required","cause",null);
+  demand(typeof d.reason==="string" && d.reason.trim().length>=20 && d.reason.length<=detailLimit,"reason_required","reason",detailLimit);
+  const unsettled={step:d.step.trim(),cause:d.cause,detail:d.reason.trim()},models=String(d.reviewer_models||"");
+  demand(["received","screening","review"].includes(draft.status),"already_decided","id",null,409);
+  if(!a.paired)await recuse(env,draft,a,"Could not settle one step. "+unsettled.step+": "+unsettled.detail.slice(0,1100));
+  return leaveUnsettled(env,draft,a,a.paired,unsettled,models);
 }
 export const teamSchema=[companions,agentSchema,pauses,...conversationSchema,holders,aside];
 export const teamRules=[conversationIndex,

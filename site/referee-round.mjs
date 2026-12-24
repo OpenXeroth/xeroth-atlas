@@ -1,6 +1,7 @@
 import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
 import {pauseIndex,assignmentsTable,boundSide,delegated,prepareDelegations,reviewSeats,sideTable,teamRules,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
 import {pairedDispute,answerRequired} from "./revision-loop.mjs";
+import {correctionGate,textReturn} from "./review-report.mjs";
 import {stamp} from "./ai-disclosure.mjs";
 import {independentChallengerReview} from "./scientific-challenge.mjs";
 import {prepareExchanges} from "./author-response.mjs";
@@ -24,10 +25,10 @@ import { seniorTable } from "./senior-review.mjs";
 
 export {assignmentsTable};
 // Protect the final transaction even if the roster changes during publication.
-const decisionGate = `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v8
+const decisionGate = () => `CREATE TRIGGER IF NOT EXISTS referee_decision_gate_v9
   BEFORE UPDATE OF status ON drafts
   WHEN NEW.status IN ('accepted','closed','revision requested') AND OLD.status<>NEW.status
-  AND NOT (NEW.status='revision requested' AND COALESCE(${pairedDispute("OLD")},0))
+  AND NOT (NEW.status='revision requested' AND (COALESCE(${pairedDispute("OLD")},0) OR ${textReturn("OLD")}))
   AND NOT (NEW.status IN ('closed','revision requested') AND EXISTS (SELECT 1 FROM technical_returns t WHERE t.draft=OLD.id AND t.revision=OLD.nonce))
   AND (EXISTS (SELECT 1 FROM ${reviewSeats} WHERE draft=OLD.id AND revision=OLD.nonce)
     OR EXISTS (SELECT 1 FROM review_recusals WHERE draft=OLD.id AND revision=OLD.nonce))
@@ -49,7 +50,7 @@ export async function prepareRounds(env) {
   await env.DB.batch([sql(env, assignmentsTable), sql(env, seniorTable), sql(env,returnGateTable), sql(env,partiesTable)]);
   await prepareDelegations(env);
   await env.DB.batch(teamSchema.map(q=>sql(env,q)));
-  await env.DB.batch([...teamRules.map(q=>sql(env,q)), sql(env, decisionGate),sql(env,answerRequired),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v7"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v6"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
+  await env.DB.batch([...teamRules.map(q=>sql(env,q)), sql(env, decisionGate()),sql(env,correctionGate()),sql(env,answerRequired),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v8"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v7"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v6"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v5"),sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v4"), sql(env,"DROP TRIGGER IF EXISTS referee_decision_gate_v3"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate"), sql(env, "DROP TRIGGER IF EXISTS referee_decision_gate_v2")]);
   await sql(env,pauseIndex).run();
   await prepareCertificates(env);
   await preparePhase(env);
@@ -58,6 +59,18 @@ export async function prepareRounds(env) {
   await installStandingRelease(env);
 }
 
+// A version that changes only sentences its referees quoted goes back to the same referees, who check the difference.
+// An ordinary draw fills the seat of anyone who can no longer take it.
+const returning=(env,mode,draft)=>sql(env,`INSERT OR IGNORE INTO referee_assignments(draft,revision,seat,reviewer,assigned_at)
+  SELECT d.id,d.nonce,p.seat,p.reviewer,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM drafts d
+    JOIN referee_assignments p ON p.draft=d.id AND p.revision=json_extract(d.proposal,'$.text_correction.previous') AND p.commitment IS NOT NULL
+    JOIN desk_accounts a ON a.id=p.reviewer AND a.role IN ('contributor','reviewer') AND a.disabled=0
+    JOIN ${reviewEligibility(mode)} i ON i.account=a.id AND i.mode=?
+  WHERE (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review') AND p.reviewer<>d.owner AND ${noPairHold("d.owner","p.reviewer")}
+    AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=p.reviewer AND h.cleared_score IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM review_recusals c WHERE c.draft=d.id AND c.reviewer=p.reviewer)
+    AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce)
+    AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce)`,mode,draft,draft);
 // The same draw serves the whole desk. A request never supplies the desired reviewer.
 export async function drawRounds(env, draft = null) {
   await prepareRounds(env);
@@ -68,6 +81,7 @@ export async function drawRounds(env, draft = null) {
   if(mode==="human")await sql(env,`DELETE FROM referee_assignments AS r WHERE r.commitment IS NULL
     AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=r.draft AND d.nonce=r.revision AND d.owner=r.reviewer
       AND (NOT coalesce((${activeFounder("d.owner")}),0) OR NOT ${delegated("d.owner")}))`).run();
+  await returning(env,mode,draft).run();
   await sql(env, `WITH vacancies AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.proposal,${broadSQL(`COALESCE(NULLIF(json_extract(d.proposal,'$.field'),''),
       (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')

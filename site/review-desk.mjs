@@ -1,7 +1,8 @@
 import {sourceNotices} from "./missions.mjs";
 import {reviewPage} from "./review-queue.mjs";
-import {teamRoute} from "./paired-review.mjs";
+import {causes,teamRoute} from "./paired-review.mjs";
 import {effortField} from "./ai-disclosure.mjs";
+import {correctionNote,probeLimit,probes} from "./review-report.mjs";
 import {missionTask,missionReviewPack,originalTerms} from "./mission-review.mjs";
 import {needsComparison} from "./blind-readback.mjs";
 import {replicationReviewForm} from "./independent-replication.mjs";
@@ -108,8 +109,11 @@ export function assessmentForm(d,a,fidelityPack){
     '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+(d.proof_opening.some(c=>c.fidelity_sha256)
     ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
     : "") +
-    (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option></select></label>' : "") +
-    field("reason", isReferee(a) ? "What you checked, what you found and why. Up to 8,000 characters on this form. Rejection reasons may go to the author. Omit personal and confidential details." : "Assessment", true).replace("<textarea",'<textarea maxlength="8000"') +
+    (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option><option value=correct_text>Accept once a quoted sentence is corrected</option><option value=cannot_judge>I cannot settle one step</option></select></label>'+
+      "<details><summary>If a sentence beside the finding is wrong</summary>"+field("wrong_sentence","The wrong sentence, copied exactly from the method, limits, next step or an attached explanation",true,"",false)+field("wrong_because","Why it is wrong",true,"",false)+"</details>"+
+      "<details><summary>If you cannot settle one step</summary>"+field("step","The exact step",false,"",false)+'<label>Why<select name=cause><option value="">Choose</option>'+Object.entries(causes).map(([k,v])=>'<option value="'+k+'">'+esc(v)+"</option>").join("")+"</select></label><p>Give the detail under your reasons below. This is not a vote. The seat goes to another referee.</p></details>"+
+      Object.entries(probes).map(([k,v])=>field(k,v,true,"",false).replace("<textarea",'<textarea maxlength="'+probeLimit+'"')).join("") : "") +
+    field("reason", isReferee(a) ? "What you checked, what you found and why. Up to 8,000 characters on this form. If both referees reject the work, the reasons go to the author and are published without the author’s name. Leave out personal details." : "Assessment", true).replace("<textarea",'<textarea maxlength="8000"') +
     (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
     (isReferee(a) ?
     field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) + effortField + "<p>You take responsibility for the verdict submitted under your name.</p>" :
@@ -178,7 +182,7 @@ export function stateOf(d,a){
   return {group:"sealed",text:({"awaiting verdicts":"Waiting for the other referee","senior review required":"Split. A senior referee decides"})[d.round?.outcome]||
     (d.round?.outcome?"Both referees sealed: "+d.round.outcome:"Sealed")};
 }
-const verdictMark=v=>v?'<span class="verdict '+(v==="accept"?"yes":"no")+'">'+(v==="accept"?"Accept":"Reject")+"</span>":"";
+const verdictMark=(v,body)=>v?'<span class="verdict '+(v==="accept"?"yes":"no")+'">'+(v!=="accept"?"Reject":body?.corrections?"Accept after a correction":"Accept")+"</span>":"";
 const modelText=body=>(body?.reported_ai||[]).map(x=>x.model+" · "+x.effort).join(", ");
 const submissionUrl=id=>"/review-desk/submissions/"+url(id);
 
@@ -199,7 +203,7 @@ function queueTable(drafts,a,titles,times){
       const p=d.proposal,check=checkSummary(d),body=d.assessment?.body,when=times.get(d.assessment?.id);
       return "<tr><td>"+link(submissionUrl(d.id),p.title||"Untitled")+(titles.get(p.target.id)&&p.milestone?"<div class=dim>"+esc(titles.get(p.target.id))+"</div>":"")+
         "<td class=nowrap>"+esc(kindOf(p))+'<td class="'+(check.ok===false?"desk-bad":"nowrap")+'">'+esc(check.text)+
-        "<td>"+(verdictMark(body?.verdict)||(body?"Recorded":"—"))+(when?'<div class="dim nowrap">'+esc(shortTime(when))+"</div>":"")+
+        "<td>"+(verdictMark(body?.verdict,body)||(body?"Recorded":"—"))+(when?'<div class="dim nowrap">'+esc(shortTime(when))+"</div>":"")+
         '<td class=nowrap>'+(esc(modelText(body))||"—")+"<td>"+esc(stateOf(d,a).text)+"</tr>";
     }).join("")+"</tbody></table></div>";
 }
@@ -213,7 +217,7 @@ export async function deskPage(env,a,sp){
   const more=next?"<p>"+link("/review-desk?draft_after="+url(next)+(sp.has("after")?"&after="+url(sp.get("after")):""),"More submissions")+"</p>":"";
   const questions=a.role==="editor"?await query(env,"questions",new URLSearchParams({limit:"24",after:sp.get("after")||""})):null;
   return page("Review desk",'<div class=desk>'+heading("Review desk")+
-    '<p class=desk-nav>'+[link("/review-desk/activity","Activity log"),...(referee?[link("/scientific-audits","Random audit"),...(reviewMode(env)==="human"?[link(teamRoute,"Review with Claude and Codex")]:[])]:[]),
+    '<p class=desk-nav>'+[link("/review-desk/activity","Activity log"),...(referee?[link("/scientific-audits","Random audit"),...(reviewMode(env)==="human"?[link(teamRoute,"Reviews by your assistants")]:[])]:[]),
       ...(a.role==="editor"?[link("/review-desk/draws","Referee assignments")]:[]),link("/author-correspondence","Author correspondence")].join(" · ")+"</p>"+
     '<p class=desk-summary><strong>'+groups.open.length+"</strong> "+(referee?"need your verdict":"to assess")+(blocked?" ("+blocked+" blocked by a failed check)":"")+
       (groups.paired.length?" · <strong>"+groups.paired.length+"</strong> with your paired assistants":"")+
@@ -273,14 +277,15 @@ export async function submissionPage(env,a,id){
   return page(p.title||"Submission",'<div class=desk><p class=desk-nav>'+link("/review-desk","Review desk")+"</p>"+heading(p.title||"Untitled submission")+
     '<dl class=desk-facts>'+[["Type",esc(kindOf(p))],["Mission",title&&p.milestone?link("/missions/"+url(p.target.id),title):null],["State",esc(stateOf(d,a).text)],
       ["Atlas check",'<span class="'+(check.ok===false?"desk-bad":"")+'">'+esc(check.text)+"</span>"],
-      ["Author's models",esc((p.reported_ai||[]).map(x=>x.model+" · "+x.effort).join(", ")||(Array.isArray(p.author_models)?p.author_models.join(", "):p.author_models)||"Not stated")],
+      a.role!=="editor"?[]:["Author's models",esc((p.reported_ai||[]).map(x=>x.model+" · "+x.effort).join(", ")||(Array.isArray(p.author_models)?p.author_models.join(", "):p.author_models)||"Not stated")],
       ["Files",files.map((x,i)=>link("/draft-files/"+d.id+"/"+x.sha256,(i+1)+". "+x.purpose)+" <span class=dim>"+Math.ceil(x.bytes/1024)+" KB</span>").join(" · ")||null],
       ["Research record",link(record,"Open the exact revision")]].filter(([,v])=>v).map(([k,v])=>"<div><dt>"+k+"</dt><dd>"+v+"</dd></div>").join("")+"</dl>"+
     (test?'<section class=desk-test><h2>Test it must meet</h2><div class=line>'+richText(test)+"</div></section>":"")+
     (a.role==="editor" && d.feedback?prose("Decision feedback",d.feedback):"")+
     (p.revision_response?prose("Response to review",p.revision_response):"")+
     "<h2>What it says</h2>"+prose("Finding",p.body||p.finding||p.question||p.statement)+proposalDetail(p)+prose("Method",p.method)+prose("Limits",p.limits)+prose("Next step",p.next_inference)+
-      prose("Source",[p.source,p.locator].filter(Boolean).join("\n"))+prose("Assistance declared",p.assistance)+
+      prose("Source",[p.source,p.locator].filter(Boolean).join("\n"))+(a.role==="editor"?prose("Assistance declared",p.assistance):"")+
+    (p.text_correction?prose("What was corrected",correctionNote(p.text_correction)):"")+
     (p.reading_gap?"<p>"+link("/api/v1/reading-gaps?paper="+url(p.reading_gap.paper),"Inspect earlier reading gaps for this paper")+"</p>":"")+
     (p.source_claim?"<p>"+link("/api/v1/source-claims?paper="+url(p.source_claim.paper),"Inspect previously accepted claims from this paper version")+"</p>":"")+
     KINDS.filter(([k])=>p[k]&&typeof p[k]==="object").map(([k,label])=>"<h3>"+esc(label)+"</h3>"+dl(p[k])).join("")+
@@ -288,9 +293,9 @@ export async function submissionPage(env,a,id){
 (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +
     [...new Set(notices)].map(note=>"<p>"+richText(note)+"</p>").join("")+
     (checks(d)?"<h2>Atlas's own checks</h2>"+checks(d):"")+
-    (d.round?.reports?.some(r=>r.body)?"<h2>The two sealed reports</h2>"+d.round.reports.map(r=>"<h3>"+verdictMark(r.verdict)+"</h3>"+dl(r.body||{})).join(""):"")+
+    (d.round?.reports?.some(r=>r.body)?"<h2>The two sealed reports</h2>"+d.round.reports.map(r=>"<h3>"+verdictMark(r.verdict,r.body)+"</h3>"+dl(r.body||{})).join(""):"")+
     "<h2>"+(body?referee?"Your sealed review":"Recorded assessment":"Your review")+"</h2>"+
-    (body?'<p>'+verdictMark(body.verdict)+" "+esc([modelText(body),time&&shortTime(time)].filter(Boolean).join(" · "))+"</p>"+prose("Reason",body.reason)+
+    (body?'<p>'+verdictMark(body.verdict,body)+" "+esc([modelText(body),time&&shortTime(time)].filter(Boolean).join(" · "))+"</p>"+prose("Reason",body.reason)+
       "<details><summary>Everything recorded with this review</summary>"+dl(body)+"</details>":"")+
     (referee&&d.paired?"<p>"+link(teamRoute,"View paired review status")+"</p>":referee&&body?"<p>Your assessment is final for this revision.</p>":
       (seat&&p.prior_work?.review_method?form("rerun-prior-work",hidden("draft",d.id)+hidden("proposal_sha",d.nonce),"Rerun my assigned query"):"")+

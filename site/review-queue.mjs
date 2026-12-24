@@ -108,6 +108,9 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
     if (!editor) {
       delete proposal.credit;
       delete proposal.proposed_by;
+      delete proposal.assistance;
+      delete proposal.author_models;
+      delete proposal.reported_ai;
       delete row.owner_credit;
       delete row.owner_role;
       delete row.feedback;

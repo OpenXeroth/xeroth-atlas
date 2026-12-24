@@ -212,10 +212,12 @@ function seedMission(db){
 }
 // One chat of an app that keeps its session with Atlas, as Claude Code and the Codex command line do.
 // fresh opens another chat on the same connection. bare is an app that opens a new session for every call.
+// Every report says what the reviewer changed, looked for and tried. A test that is not about this sends these.
+const tested={changed_input:"Set n to 2: the formula should then give 4, and it gives 4.",counterexample:"Tried n from 0 to 12 by hand and found none.",easiest_pass:"Copying the printed value would pass. The work derives it."};
 async function chatOn(env,token){
   const params={protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"test",version:"1"}};
   const open=async()=>(await call(env,token,{method:"initialize",params})).headers.get("mcp-session-id");
-  const using=async(session,name,args)=>(await (await call(env,token,{method:"tools/call",params:{name,arguments:args}},{"mcp-session-id":session})).json()).result;
+  const using=async(session,name,args)=>(await (await call(env,token,{method:"tools/call",params:{name,arguments:name==="submit_review"?{...tested,...args}:args}},{"mcp-session-id":session})).json()).result;
   const session=await open();
   const tool=(name,args={})=>using(session,name,args);
   tool.fresh=()=>chatOn(env,token);
@@ -2222,7 +2224,7 @@ test("a reviewer is not told whose work it is, and a pair opened earlier keeps i
   assert.doesNotMatch(now,/Assistance the author declared|I checked it|Models the author declared|Claude Sonnet 5\.5/);
   // The first report on this pair was sealed when the note was still part of the text.
   assert.ok((await claude("submit_review",input(now,"claude-opus-4-6"))).structuredContent.sealed);
-  const text=now.slice(now.indexOf("REVIEW OF SUBMISSION"),now.indexOf("\n\nsubmit_review limits"));
+  const text=now.slice(now.indexOf("REVIEW OF SUBMISSION"),now.indexOf("\n\nTWO MORE OUTCOMES"));
   assert.equal(await sha(text),/review_digest (\w+)/.exec(now)[1]);
   const before=text.replace(/\nLocator: .*\n/,m=>m+"Assistance the author declared: An AI assistant drafted this and I checked it.\nModels the author declared: Claude Sonnet 5.5\n");
   db.prepare("UPDATE referee_companions SET packet=?").run(await sha(before));
@@ -2230,6 +2232,139 @@ test("a reviewer is not told whose work it is, and a pair opened earlier keeps i
   const kept=await pack(codex);
   assert.ok(kept.includes(before));
   assert.ok((await codex("submit_review",input(kept,"GPT-5.4"))).structuredContent.sealed);
+});
+
+test("a right result with one wrong sentence is published once that sentence, and nothing else, is changed",async()=>{
+  const {env,db,id,author,claude,codex,pack,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const status=()=>db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status;
+  const wrong={sentence:"Only n=1 is covered.",because:"The same substitution also settles n=0."};
+  const a=await pack(claude),asks=(corrections,change={})=>input(a,"claude-opus-4-6",{verdict:"correct_text",corrections,...change});
+  for(const [corrections,code] of [[[],"corrections_required"],[[{...wrong,because:""}],"because_required"],
+    [[{...wrong,sentence:"Only n=2 is covered."}],"sentence_not_found_once"],[[{...wrong,sentence:"The claim holds for n=1 by direct substitution."}],"sentence_is_the_finding"]])
+    assert.equal((await claude("submit_review",asks(corrections))).structuredContent.code,code);
+  const sealed=await claude("submit_review",asks([wrong]));
+  assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  assert.deepEqual((await claude("submit_review",asks([wrong]))).structuredContent,sealed.structuredContent);
+  assert.equal((await claude("submit_review",input(a,"claude-opus-4-6"))).structuredContent.code,"verdict_already_sealed","asking for a correction is not the same as accepting");
+  const b=await pack(codex);
+  assert.doesNotMatch(b,/also settles n=0/);
+  assert.ok((await codex("submit_review",input(b,"GPT-5.4"))).structuredContent?.sealed);
+  assert.throws(()=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(id),/sentence to be corrected first/);
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(status(),"revision requested");
+  const {status:told,note}=(await author("get_submission",{id})).structuredContent.referees;
+  assert.equal(told,"correction");
+  assert.ok(note.includes(wrong.sentence) && note.includes(wrong.because),note);
+  assert.doesNotMatch(note,/Objection 1/);
+
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const revised={...work(pin),submission_id:id,limits:"Only n=0 and n=1 are covered."};
+  for(const [change,field] of [[{finding:"The claim holds for every n."},"finding"],[{method:"Trust the source."},"method"],[{limits:wrong.sentence},"limits"]])
+    assert.deepEqual(Object.values((await author("revise",{...revised,...change})).structuredContent).slice(0,2),["only_quoted_sentences_may_change",field]);
+  const receipt=await author("revise",revised);
+  assert.ok(!receipt.isError,JSON.stringify(receipt));
+  assert.deepEqual((await author("revise",revised)).structuredContent,receipt.structuredContent,"sending it again returns the same receipt");
+
+  // The two chats that reported may check the change, and their report need not repeat the tests of the work.
+  for(const [tool,model] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+    const text=await pack(tool);
+    assert.match(text,/TEXT CORRECTION\n\nTwo reports accepted the previous version/);
+    assert.ok(text.includes("Was: Only n=1 is covered.\nObjection: The same substitution also settles n=0.\nNow: Only n=0 and n=1 are covered."),text);
+    const report=await tool("submit_review",input(text,model,{changed_input:undefined,counterexample:undefined,easiest_pass:undefined}));
+    assert.ok(report.structuredContent?.sealed,JSON.stringify(report));
+  }
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(status(),"accepted");
+  const round=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round;
+  assert.deepEqual(round.text_corrections,[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}]);
+});
+
+test("an author who wants to change more than the quoted sentence asks for two full reviews",async()=>{
+  const {env,db,id,author,claude,codex,pack,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const wrong=[{sentence:"Extend the argument to all n.",because:"The argument does not extend: it fails at n=5."}];
+  assert.ok((await claude("submit_review",input(await pack(claude),"claude-opus-4-6"))).structuredContent.sealed);
+  assert.ok((await codex("submit_review",input(await pack(codex),"GPT-5.4",{verdict:"correct_text",corrections:wrong}))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx,id);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const receipt=await author("revise",{...work(pin),submission_id:id,full_review:"yes",method:"Substitute n=1 and expand both sides.",next:"Check n=5 directly."});
+  assert.ok(!receipt.isError,JSON.stringify(receipt));
+  assert.equal(JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).text_correction,undefined);
+  assert.equal((await claude("next_review")).structuredContent.code,"new_chat_needed");
+  const text=await pack(await claude.fresh());
+  assert.doesNotMatch(text,/TEXT CORRECTION/);
+  assert.equal((await (await claude.fresh())("submit_review",{...input(text,"claude-opus-4-6"),easiest_pass:""})).isError,true);
+});
+
+test("a chat that cannot settle a step names it, does not vote, and makes room for another",async()=>{
+  const {env,db,id,claude,codex,pack,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const a=await pack(claude),stop=(change={})=>input(a,"claude-opus-4-6",{verdict:"cannot_judge",step:"The bound in line 3 of section 2",cause:"expertise",reason:"Line 3 uses a theorem on lattices that I cannot check.",...change});
+  for(const [change,code] of [[{step:"Not sure"},"step_required"],[{cause:"other"},"cause_required"],[{reason:"Unsure."},"reason_required"]])
+    assert.equal((await claude("submit_review",stop(change))).structuredContent.code,code);
+  assert.equal((await claude("submit_review",stop())).structuredContent.status,"unsettled");
+  assert.equal(db.prepare("SELECT COUNT(commitment) n FROM referee_assignments").get().n,0,"it is not a vote");
+  assert.ok((await claude("next_review")).isError,"the same chat is not asked again");
+  // The next reviewer learns of the open step only after sealing.
+  const second=await claude.fresh();
+  for(const [tool,model] of [[codex,"GPT-5.4"],[second,"claude-opus-4-6"]]){
+    const text=await pack(tool);
+    assert.doesNotMatch(text,/theorem on lattices/);
+    const report=(await tool("submit_review",input(text,model))).structuredContent;
+    assert.deepEqual(report.steps_others_could_not_settle,[{step:"The bound in line 3 of section 2",cause:"expertise",detail:"Line 3 uses a theorem on lattices that I cannot check."}]);
+  }
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+});
+
+test("three chats that stop at the same submission leave it for the referee",async()=>{
+  const {db,claude,configure,pack,input}=await pairedSession();
+  for(let i=0;i<3;i++){
+    const tool=i?await claude.fresh():claude,text=await pack(tool);
+    assert.equal((await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"cannot_judge",step:"The bound in line 3",cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM referee_pair_pauses").get().n,1);
+  assert.match(await (await configure()).text(),/Three reviewers could not settle it/);
+});
+
+test("a report says what the reviewer changed, looked for and tried, and the decision publishes it",async()=>{
+  const {env,db,id,bea,cal}=await refereeSession();
+  const pin=pinOf((await bea("next_review")).content[0].text);
+  await cal("next_review");
+  for(const field of Object.keys(tested))
+    assert.deepEqual([(await bea("submit_review",verdict(pin,{[field]:" "}))).structuredContent.code],[field+"_required"]);
+  assert.ok((await bea("submit_review",verdict(pin))).structuredContent.sealed);
+  assert.ok((await cal("submit_review",verdict(pin,{easiest_pass:"Restating the claim would pass a careless reader. This work shows both sides."}))).structuredContent.sealed);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const round=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round;
+  assert.equal(round.reviewer_checks.length,2);
+  assert.deepEqual(new Set(round.reviewer_checks.map(r=>r.easiest_pass)),new Set([tested.easiest_pass,"Restating the claim would pass a careless reader. This work shows both sides."]));
+  assert.deepEqual(new Set(round.reviewer_checks.map(r=>r.commitment)),new Set(env.db.prepare("SELECT commitment FROM referee_assignments").all().map(r=>r.commitment)));
+});
+
+test("a corrected sentence goes back to the two people who read the work, and a named open step to someone else",async()=>{
+  const {env,id,author,bea,cal,dee}=await refereeSession();
+  const {db}=env,{processScienceDecisions}=await import("./desk.mjs");
+  const text=(await bea("next_review")).content[0].text;await cal("next_review");
+  db.exec("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('d','test','d','2000-01-01T00:00:00.000Z'); INSERT INTO reviewer_fields VALUES('d','Mathematics','test','fixture','2000-01-01T00:00:00.000Z')");
+  const wrong=[{sentence:"Only n=1 is covered.",because:"The same substitution also settles n=0."}];
+  assert.ok((await bea("submit_review",verdict(pinOf(text),{verdict:"correct_text",corrections:wrong}))).structuredContent.sealed);
+  assert.ok((await cal("submit_review",verdict(pinOf(text)))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx,id);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  assert.ok(!(await author("revise",{...work(pin),submission_id:id,limits:"Only n=0 and n=1 are covered."})).isError);
+  const {drawRounds}=await import("./referee-round.mjs");
+  await drawRounds(env);
+  const now=()=>db.prepare("SELECT r.reviewer FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision ORDER BY 1").all().map(r=>r.reviewer);
+  assert.deepEqual(now(),["b","c"]);
+  const again=pinOf((await bea("next_review")).content[0].text);
+  const stopped=await bea("submit_review",verdict(again,{verdict:"cannot_judge",step:"The case n=0 in the new sentence",cause:"computation",reason:"The value at n=0 is given by a program I cannot run."}));
+  assert.equal(stopped.structuredContent.status,"unsettled",JSON.stringify(stopped));
+  await drawRounds(env);
+  assert.deepEqual(now(),["c","d"]);
+  assert.match((await dee("next_review")).content[0].text,/TEXT CORRECTION/);
 });
 
 test("an app that opens a new session for every call identifies its chat by number",async()=>{

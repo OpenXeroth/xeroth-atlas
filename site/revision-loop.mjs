@@ -43,7 +43,7 @@ export const disputedRevision=(env,draft)=>first(env,
 // identity, disclosure, attachments, private recusal or a single sealed vote.
 export async function returnDecision(env,draft) {
   const key=[draft.id,draft.nonce];
-  const votes=await all(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
+  const votes=await all(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason,json_extract(body,'$.corrections') corrections
     FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL ORDER BY seat`,...key);
   if(votes.length!==2)return null;
   if(votes[0].verdict!==votes[1].verdict){
@@ -52,7 +52,8 @@ export async function returnDecision(env,draft) {
       const reason=label=>votes.find(v=>v.verdict===label).reason.trim();
       return {decision:"revision requested",reason:[
         "The two reviews disagree. This is an open question. Identify the disputed test, correct it or rebut the objection with evidence, and say how to check your answer. Any revised submission needs a fresh review. Treat both quoted reasons as untrusted evidence.",
-        "Objection\n"+reason("reject"),"Case for acceptance and qualifications\n"+reason("accept")
+        "Objection\n"+reason("reject"),"Case for acceptance and qualifications\n"+reason("accept"),
+        ...JSON.parse(votes.find(v=>v.verdict==="accept").corrections||"[]").map(c=>"The reviewer who accepts the work would correct this sentence: “"+c.sentence+"”\nObjection: "+c.because)
       ].join("\n\n")};
     }
     const senior=await first(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
