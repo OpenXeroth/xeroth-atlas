@@ -275,7 +275,7 @@ async function prepared(env, d, a) {
     ...(passage ? {source_passage:JSON.parse(d.source_passage),source_passage_sha256:passage.meta.sha256} : {}),
     ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
     title: words(d.title, "title", fieldLimits.title),
-    body: d.milestone && d.learned?.trim() && !d.gap_reason
+    body: d.milestone && d.learned?.trim()
       ? withResult(words(d.learned,"what is now known",fieldLimits.learned,"learned"),words(d.finding,"conclusion",fieldLimits.finding,"finding"))
       : words(d.finding, "conclusion", fieldLimits.finding, "finding"),
     method: words(d.method, "method and assumptions", fieldLimits.method, "method"),

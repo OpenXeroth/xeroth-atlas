@@ -1044,7 +1044,7 @@ async function site(req, env, ctx) {
               "finding",
               "Scientific finding or suggested correction",
               true,
-              splitResult(old.body).finding,
+              (selectedStep || old.milestone ? splitResult(old.body).finding : old.body || ""),
             ) +
             field("method", "Method and assumptions", true, old.method || "") +
             field(

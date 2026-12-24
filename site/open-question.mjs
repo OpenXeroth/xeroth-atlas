@@ -1,17 +1,18 @@
 // Keep the assistant on the scientific question it opened. Every later tool result ends with the question,
 // and nothing here reports progress, because only a submitted result is progress.
 // The row is a prompt, not a record. It is deleted on submission or after a day. Starting a review replaces it with a
-// marker, so a referee reading papers, records or the milestone itself is not prompted with the author's question.
+// marker that only next_milestone removes. One connection can hold several reviews, and a sealed, refused or declined
+// one says nothing about the others, so no review call ends the marker.
 // If a restore loses it, get_task opens it again.
-import {first,sql} from "./record.mjs";
+import {demand,first,sql} from "./record.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS open_questions(connection TEXT PRIMARY KEY, step TEXT NOT NULL,
   question TEXT NOT NULL, task TEXT NOT NULL, done_when TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, opened_at TEXT NOT NULL)`;
 export const prompting=12;
 // These either open the question themselves or belong to a referee, who must judge only the pack in front of them.
-const reviewing=new Set(["review","next_review","get_assessment","next_audit"]),ending=new Set(["submit_review","decline_review","submit_audit"]);
-const silent=new Set(["atlas_connection","whoami","start","next_milestone","get_task",
-  "rerun_prior_work","draft_assessment","review_activity"]);
+const reviewing=new Set(["review","next_review","get_assessment","next_audit"]);
+const silent=new Set(["atlas_connection","whoami","start","next_milestone","get_task","submit_review","decline_review",
+  "rerun_prior_work","draft_assessment","submit_audit","review_activity"]);
 export const rule="Only a result that changes the answer to this question counts. If your next action cannot change it, do not take it.";
 export const learnedHelp="What is now known about the mission's question that was not known before? State the result in one or two sentences, not the work you did.";
 
@@ -21,14 +22,17 @@ export const splitResult=body=>{
   const cut=body?.startsWith(lead) ? body.indexOf("\n\n") : -1;
   return cut<0 ? {finding:body||""} : {learned:body.slice(lead.length,cut),finding:body.slice(cut+2)};
 };
-export const withResult=(learned,finding)=>lead+learned.replace(/\s*\n\s*/g," ")+"\n\n"+splitResult(finding).finding;
+// The author's words are stored as sent. Splitting and joining the stored text again gives the same text.
+export const withResult=(learned,finding)=>{
+  demand(!/\n\s*\n/.test(learned),"learned_one_paragraph","learned",null);
+  return lead+learned+"\n\n"+finding;
+};
 
-const dayAgo=()=>new Date(Date.now()-864e5).toISOString();
 // Reading a task during a review does not turn the referee into its author. Choosing a milestone does.
 export async function openQuestion(env,connection,m,step,chosen){
   if(!connection)return;
   await sql(env,table).run();
-  if(!chosen && await first(env,"SELECT 1 FROM open_questions WHERE connection=? AND step='review' AND opened_at>?",connection,dayAgo()))return;
+  if(!chosen && await first(env,"SELECT 1 FROM open_questions WHERE connection=? AND step='review'",connection))return;
   await sql(env,`INSERT INTO open_questions(connection,step,question,task,done_when,opened_at) VALUES(?,?,?,?,?,?)
     ON CONFLICT(connection) DO UPDATE SET calls=CASE WHEN step=excluded.step THEN calls ELSE 0 END,
     step=excluded.step,question=excluded.question,task=excluded.task,done_when=excluded.done_when,opened_at=excluded.opened_at`,
@@ -38,13 +42,13 @@ export async function openQuestion(env,connection,m,step,chosen){
 export async function closeQuestion(env,connection,{target,revision,milestone}){
   try{
     await sql(env,table).run();
-    await sql(env,"DELETE FROM open_questions WHERE connection=? AND step=?",connection,[target,revision,milestone].filter(Boolean).join(" ")).run();
+    await sql(env,"DELETE FROM open_questions WHERE connection=? AND step=?",connection,[target,revision,milestone].join(" ")).run();
   }catch{console.error("An open question was not cleared");}
 }
 async function reminder(env,connection){
   await sql(env,table).run();
   // A step left for a day is no longer what this conversation is about.
-  await sql(env,"DELETE FROM open_questions WHERE opened_at<=?",dayAgo()).run();
+  await sql(env,"DELETE FROM open_questions WHERE opened_at<=? AND step<>'review'",new Date(Date.now()-864e5).toISOString()).run();
   await sql(env,"UPDATE open_questions SET calls=calls+1 WHERE connection=?",connection).run();
   const q=await first(env,"SELECT * FROM open_questions WHERE connection=? AND step<>'review'",connection);
   return q && ["OPEN QUESTION: "+q.question,"THIS STEP: "+q.task,...(q.done_when?["DONE WHEN: "+q.done_when]:[]),rule,
@@ -63,14 +67,7 @@ export function reminding(env,connection,name,run){
       const refused={code:"review_not_opened",message:"Atlas could not open this review. Nothing was assigned or sealed. Try again."};
       return {content:[{type:"text",text:JSON.stringify(refused)}],structuredContent:refused,isError:true};
     }
-    const result=await run(...args);
-    if(result?.isError)await closeQuestion(env,connection,{target:"review"});
-    return result;
-  };
-  if(ending.has(name))return async(...args)=>{
-    const result=await run(...args);
-    if(!result?.isError)await closeQuestion(env,connection,{target:"review"});
-    return result;
+    return run(...args);
   };
   if(silent.has(name))return run;
   return async(...args)=>{

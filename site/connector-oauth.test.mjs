@@ -564,11 +564,19 @@ test("milestone work says what is now known, and the open question follows only 
   const pack=shown(await bea("next_review"));
   db.exec("DROP TRIGGER failDELETE");
   assert.match(pack,/Text: What is now known: The claim holds in the base case n=1\.\n\nThe claim holds for n=1/);
-  await bea("get_task",pin);
-  assert.doesNotMatch(shown(await bea("get_record",{id:missionId})),/OPEN QUESTION/);
+  const isolated=async why=>{
+    await bea("get_task",pin);
+    for(const read of ["get_record","my_work"])assert.doesNotMatch(shown(await bea(read,{id:missionId})),/OPEN QUESTION/,why);
+  };
+  await isolated("reading the milestone");
+  assert.equal((await bea("next_review",{id:"11111111-1111-4111-8111-111111111111"})).structuredContent.code,"assignment_unknown");
+  await isolated("an unrelated refused draw");
+  assert.ok((await bea("submit_review",verdict(pinOf(pack),{revision:"0".repeat(64)}))).isError);
+  await isolated("a refused verdict");
   assert.ok((await bea("submit_review",verdict(pinOf(pack)))).structuredContent.sealed);
-  await bea("get_task",pin);
-  assert.match(shown(await bea("my_work")),/OPEN QUESTION/,"a finished review lets research prompt again");
+  assert.doesNotMatch(shown(await bea("my_work")),/OPEN QUESTION/,"another review may still be open");
+  await bea("next_milestone");
+  assert.match(shown(await bea("my_work")),/OPEN QUESTION/,"choosing a milestone returns the connection to research");
   assert.ok((await cal("submit_review",verdict(pinOf(shown(await cal("next_review")))))).structuredContent.sealed);
   const mine=(await author("get_submission",{submission_id:id})).structuredContent.submitted;
   assert.equal(mine.learned,"The claim holds in the base case n=1.");
@@ -577,6 +585,27 @@ test("milestone work says what is now known, and the open question follows only 
   await processScienceDecisions(env,ctx,id);
   const row=db.prepare("SELECT body FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.body') LIKE 'What is now known: %'").get();
   assert.ok(row,"the published finding opens with the result");
+});
+
+test("the stated result never replaces or merges the author's own words",async()=>{
+  const {env,tool}=await researcherSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  const send=(finding,extra={})=>tool("submit",{...work(pin),pack_sha256:digest,learned:"The base case holds.",finding,...extra});
+  const body=id=>JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).body;
+  const ids=[];
+  for(const verb of ["fails","holds"]){
+    const finding="What is now known: The equality "+verb+" at n=2.\n\nIt holds at n=1.",sent=await send(finding);
+    const id=sent.structuredContent.submission_id;ids.push(id);
+    assert.equal(body(id),"What is now known: The base case holds.\n\n"+finding);
+    const mine=(await tool("get_submission",{submission_id:id})).structuredContent.submitted;
+    assert.deepEqual([mine.learned,mine.finding],["The base case holds.",finding]);
+    const again=await send(mine.finding,{learned:mine.learned});
+    assert.equal(again.structuredContent.submission_id,id,"what Atlas returns can be sent back unchanged");
+  }
+  assert.notEqual(ids[0],ids[1]);
+  assert.equal((await send("It holds.",{learned:"One.\r\n\r\nTwo."})).structuredContent.code,"learned_one_paragraph");
+  const gap=await send("The lemma needs a premise.",{gap_reason:"missing_premise",gap_passage:"Apply the lemma for every n.",gap_missing:"The lemma assumes n is positive.",gap_searches:"Section 2."});
+  assert.equal(body(gap.structuredContent.submission_id),"What is now known: The base case holds.\n\nThe lemma needs a premise.");
 });
 
 test("a failed reminder never hides a stored submission's receipt",async()=>{
