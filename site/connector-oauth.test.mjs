@@ -1876,21 +1876,32 @@ test("a line-ending notice requires complete stdout and no conflicting rerun",as
 test("only a settled rejection ends pending review for the author",async()=>{
   const {env,id,author,bea,cal,dee}=await refereeSession();
   const status=async()=> (await author("get_submission",{id})).structuredContent.referees;
-  for(const referee of [bea,cal]){
+  const listed=async tool=>(await tool("my_work")).structuredContent.submissions.find(s=>s.id===id);
+  const reasons=["The base case assumes the equality it must prove.","The substitution omits the boundary term on the right."];
+  for(const [i,referee] of [bea,cal].entries()){
     const pack=pinOf((await referee("next_review")).content[0].text);
-    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject"}));
+    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject",reason:reasons[i]}));
     assert.equal(sealed.structuredContent.sealed,true,JSON.stringify(sealed));
-    if(referee===bea)assert.equal((await status()).outcome,null);
+    if(referee===bea){
+      assert.equal((await status()).outcome,null);
+      assert.equal((await listed(author)).referees.note,undefined);
+    }
   }
   const {processScienceDecisions}=await import("./desk.mjs");
   await processScienceDecisions(env,ctx,id);
   assert.equal((await status()).outcome,"reject");
-  const mine=(await author("my_work")).structuredContent.submissions.find(s=>s.id===id);
+  const mine=await listed(author);
   assert.equal(mine.referees.state,"settled");
   assert.equal(mine.referees.verdict,"reject");
+  assert.equal(mine.referees.note,(await status()).note);
+  for(const reason of reasons)assert.ok(mine.referees.note.includes(reason));
+  assert.doesNotMatch(mine.referees.note,/Bea Referee|Cal Referee|Gemini 3 Pro/);
+  assert.equal(await listed(dee),undefined);
   const cookie=await signedIn(env);
   const page=await worker.fetch(new Request(origin+"/account",{headers:{cookie}}),env,ctx);
-  assert.match(await page.text(),/Settled: reject/);
+  const html=await page.text();
+  assert.match(html,/Settled: reject/);
+  for(const reason of reasons)assert.ok(html.includes(reason));
   assert.equal((await dee("get_submission",{id})).structuredContent.code,"submission_unknown");
 });
 
