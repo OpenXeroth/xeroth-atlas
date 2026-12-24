@@ -587,6 +587,32 @@ test("milestone work says what is now known, and the open question follows only 
   assert.ok(row,"the published finding opens with the result");
 });
 
+test("a request that overlaps the start of a review cannot bring the research prompt back",async()=>{
+  const {env,bea}=await refereeSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"},DB=env.DB;
+  const prompted=async()=>/OPEN QUESTION/.test(JSON.stringify(await bea("get_record",{id:missionId})));
+  for(const [name,args] of [["get_task",pin],["next_milestone",{}]]){
+    // Hold this request just before it stores its question, open a review, then let it finish.
+    let arrived,release;
+    const waiting=new Promise(r=>arrived=r),gate=new Promise(r=>release=r);
+    env.DB={...DB,prepare:q=>{
+      const s=DB.prepare(q);
+      return !/INSERT INTO open_questions/.test(q) || /'review',''/.test(q) ? s :
+        {...s,bind:(...a)=>{const b=s.bind(...a);return {...b,run:async()=>{arrived();await gate;return b.run();}};}};
+    }};
+    const late=bea(name,args);
+    await waiting;
+    env.DB=DB;
+    const packet=(await bea("next_review")).content[0].text;
+    release();
+    assert.ok(!(await late).isError);
+    assert.equal(await prompted(),false,name);
+    if(name==="next_milestone")assert.ok((await bea("submit_review",verdict(pinOf(packet)))).structuredContent.sealed);
+  }
+  await new Promise(r=>setTimeout(r,2));
+  await bea("next_milestone");
+  assert.equal(await prompted(),true,"a later choice returns the connection to research");
+});
+
 test("the stated result never replaces or merges the author's own words",async()=>{
   const {env,tool}=await researcherSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"};
   const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];

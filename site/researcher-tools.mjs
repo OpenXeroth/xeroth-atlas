@@ -89,7 +89,7 @@ function refusal(e){
 }
 const guarded=run=>async(...args)=>{try{return await run(...args);}catch(e){return refusal(e);}};
 
-async function taskText(env,{record,revision,milestone},canSubmit,researcher,chosen=false){
+async function taskText(env,{record,revision,milestone},canSubmit,researcher,chosen){
   demand(typeof milestone==="string" && milestone,"milestone_required","milestone",null);
   const m=await openedMission(env,record,revision);
   const step=m.milestones.find(m=>m.id===milestone);
@@ -712,7 +712,10 @@ export function researcherTools(server,env,researcher,via){
     [["attachment"+(i+1)+"_purpose",z.string().optional()],["attachment"+(i+1)+"_text",z.string().optional()]]).flat());
   const pin={record:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional()};
   server.registerTool("next_milestone",{description:"Choose an open milestone whose earlier milestones are accepted. Prefers a step without pending work. With submission access, a private 30-minute suggestion reduces overlap. Independent replication is welcome.",inputSchema:{},annotations:{...readOnly,readOnlyHint:!via.submit}},
-    guarded(async()=>text(await taskText(env,await nextMilestone(env,via.submit?researcher:null),via.submit,researcher,true))));
+    guarded(async()=>{
+      const chosen=new Date().toISOString();
+      return text(await taskText(env,await nextMilestone(env,via.submit?researcher:null),via.submit,researcher,chosen));
+    }));
   server.registerTool("get_task",{description:"Read one milestone's whole task as plain text: mission, known results, inputs, reference values, tolerance, sources, completion test, evidence kinds and every field limit.",inputSchema:pin,annotations:readOnly},
     guarded(async args=>text(await taskText(env,args,via.submit,researcher))));
   if(via.submit || via.review)server.registerTool("read_paper",{description:"Read the author's original TeX of an exact arXiv version. Send paper alone for its files, find to search them, or file and offset to read a section. Use it to check what a cited paper says.",

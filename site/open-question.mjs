@@ -28,15 +28,16 @@ export const withResult=(learned,finding)=>{
   return lead+learned+"\n\n"+finding;
 };
 
-// Reading a task during a review does not turn the referee into its author. Choosing a milestone does.
+// Reading a task during a review does not turn the referee into its author. Choosing a milestone does, if the choice was
+// made after the review opened. The write itself decides, so requests that overlap cannot undo a marker.
 export async function openQuestion(env,connection,m,step,chosen){
   if(!connection)return;
   await sql(env,table).run();
-  if(!chosen && await first(env,"SELECT 1 FROM open_questions WHERE connection=? AND step='review'",connection))return;
   await sql(env,`INSERT INTO open_questions(connection,step,question,task,done_when,opened_at) VALUES(?,?,?,?,?,?)
     ON CONFLICT(connection) DO UPDATE SET calls=CASE WHEN step=excluded.step THEN calls ELSE 0 END,
-    step=excluded.step,question=excluded.question,task=excluded.task,done_when=excluded.done_when,opened_at=excluded.opened_at`,
-    connection,[m.id,m.revision,step.id].join(" "),m.title,step.title,step.done_when||"",new Date().toISOString()).run();
+    step=excluded.step,question=excluded.question,task=excluded.task,done_when=excluded.done_when,opened_at=excluded.opened_at
+    WHERE open_questions.step<>'review' OR open_questions.opened_at<?`,
+    connection,[m.id,m.revision,step.id].join(" "),m.title,step.title,step.done_when||"",new Date().toISOString(),chosen||"").run();
 }
 // The submission is already stored when this runs, so a failure here must not hide its receipt.
 export async function closeQuestion(env,connection,{target,revision,milestone}){
