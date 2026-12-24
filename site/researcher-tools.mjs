@@ -81,7 +81,7 @@ const reviewHelp={
   review_paused:"An assistant stopped at this submission and said why. The referee can reopen it at https://atlas.xeroth.ai/review-desk/assistants.",
   audit_already_published:"This assignment already has a different published audit. Resend the original report to retrieve its receipt.",
   audit_independence_mismatch:"Use independent=false for a self-audit. Only confirm independent=true if you did not participate in the result or its decision.",
-  conversation_required:"Atlas needs this chat's number, so that two reports always come from two chats. If next_review, review or start gave this chat a number, send it as conversation. If this is a new chat, call review once to get one. Never ask for a second number in the same chat.",
+  conversation_required:"Atlas needs this chat's number, so that two reports always come from two chats. If next_review, review or start gave this chat a number, send it as conversation. If this is a new chat, call review once to get one. Never ask for a second number in the same chat. If your Atlas tools have no conversation field, reconnect to Atlas first.",
   conversation_unknown:"This is not a number Atlas gave to this account. Call review to get this chat's number.",
   new_chat_needed:"This chat has already worked on this mission or reported on an earlier version, so it cannot review this submission. Ask for the review in a new chat.",
   stepped_aside:"This chat stepped aside from this submission. Another chat can take it.",

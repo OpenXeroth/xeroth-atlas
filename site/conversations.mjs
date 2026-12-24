@@ -64,7 +64,7 @@ export async function author(env,a){
   if(!a?.agentKey || a.chat?.known)return;
   throw new Failure(422,"conversation_required",{code:"conversation_required",field:"conversation",limit:null,
     explanation:"Atlas keeps work with the chat that sent it, so that no chat reviews its own work. If Atlas already gave this chat a number, send that one as conversation. If not, this chat's number is "+
-      (a.chat?.id || await startConversation(env,a))+". Nothing was stored. Send the same call again with the number."});
+      (a.chat?.id || await startConversation(env,a))+". Nothing was stored. Send the same call again with the number. If your Atlas tools have no conversation field, reconnect to Atlas first."});
 }
 
 export async function recordWork(env,a,draft){
