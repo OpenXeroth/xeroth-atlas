@@ -2577,7 +2577,7 @@ test("an assistant proposes a mission and reports an error through the website's
   for(const n of ["title","finding","error_quote","error_statement","error_argument","error_kind"])assert.ok(names.includes(n),n);
   for(const n of ["error_pack","contact","author_models","claim_units","search_scope","milestone"])assert.ok(!names.includes(n),n+" is not asked for");
   assert.deepEqual(form.fields.find(f=>f.name==="error_kind").options,["reasoned_argument","numerical_recheck"]);
-  const {milestone,evidence_kind,target,revision,author_models,effort,...base}=work({...pin,milestone:"m1"});
+  const {milestone,evidence_kind,target,revision,author_models,effort,learned,...base}=work({...pin,milestone:"m1"});
   const report={...base,error_field:"body",error_quote:"sample claim",error_kind:"reasoned_argument",
     error_statement:"The base case implies the general case.",error_argument:"The induction step is absent."};
   const refused=(await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,error_quote:"words that are not there"}}));
