@@ -257,7 +257,12 @@ export async function submissionPage(env,a,id){
   const d=(await reviewPage(env,a,true,"",1,id)).results[0];
   insist(d,"This submission is not on your review desk",404);
   const p=d.proposal,referee=isReferee(a),check=checkSummary(d),body=d.assessment?.body,seat=referee&&!d.assessment&&!d.paired;
-  const time=(await sealTimes(env,[d])).get(d.assessment?.id),title=(await missionTitles(env,[d])).get(p.target.id);
+  const time=(await sealTimes(env,[d])).get(d.assessment?.id);
+  const mission=p.milestone && await first(env,
+    "SELECT title,body FROM revisions WHERE id=? AND revision=? AND kind='question'",p.target.id,p.target.revision);
+  const title=mission?.title;
+  const notices=await sourceNotices(env,p);
+  if(mission)notices.push(...await sourceNotices(env,JSON.parse(mission.body).content));
   const record="/records/"+url(p.target.id)+"/revisions/"+p.target.revision;
   let questionRevision;
   if(a.role==="editor"&&p.target.id.startsWith("urn:xeroth-atlas:question:"))
@@ -281,7 +286,7 @@ export async function submissionPage(env,a,id){
     KINDS.filter(([k])=>p[k]&&typeof p[k]==="object").map(([k,label])=>"<h3>"+esc(label)+"</h3>"+dl(p[k])).join("")+
     (fixedTerms(d.proposal)?"<h3>Scope of this review</h3><pre>"+esc(fixedTerms(d.proposal))+"</pre>":"")+
 (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +
-    (await sourceNotices(env,p)).map(note=>"<p>"+esc(note)+"</p>").join("")+
+    [...new Set(notices)].map(note=>"<p>"+richText(note)+"</p>").join("")+
     (checks(d)?"<h2>Atlas's own checks</h2>"+checks(d):"")+
     (d.round?.reports?.some(r=>r.body)?"<h2>The two sealed reports</h2>"+d.round.reports.map(r=>"<h3>"+verdictMark(r.verdict)+"</h3>"+dl(r.body||{})).join(""):"")+
     "<h2>"+(body?referee?"Your sealed review":"Recorded assessment":"Your review")+"</h2>"+
