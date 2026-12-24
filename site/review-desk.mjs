@@ -274,7 +274,7 @@ export async function submissionPage(env,a,id){
     (test?'<section class=desk-test><h2>Test it must meet</h2><div class=line>'+richText(test)+"</div></section>":"")+
     (a.role==="editor" && d.feedback?prose("Decision feedback",d.feedback):"")+
     (p.revision_response?prose("Response to review",p.revision_response):"")+
-    "<h2>What it says</h2>"+prose("Finding",p.body||p.finding||p.question||p.statement)+proposalDetail(p)+prose("Method",p.method)+prose("Limits",p.limits)+prose("Next step",p.next_inference)+
+    "<h2>What it says</h2>"+prose("What is now known",p.learned)+prose("Finding",p.body||p.finding||p.question||p.statement)+proposalDetail(p)+prose("Method",p.method)+prose("Limits",p.limits)+prose("Next step",p.next_inference)+
       prose("Source",[p.source,p.locator].filter(Boolean).join("\n"))+prose("Assistance declared",p.assistance)+
     (p.reading_gap?"<p>"+link("/api/v1/reading-gaps?paper="+url(p.reading_gap.paper),"Inspect earlier reading gaps for this paper")+"</p>":"")+
     (p.source_claim?"<p>"+link("/api/v1/source-claims?paper="+url(p.source_claim.paper),"Inspect previously accepted claims from this paper version")+"</p>":"")+

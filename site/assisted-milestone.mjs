@@ -1,10 +1,11 @@
 import { gapReasons } from "./gap-return.mjs";
-import { demand } from "./record.mjs";
+import { demand, Failure } from "./record.mjs";
 import { page } from "./views.mjs";
 
 export const licenceConsent="I authorize my assistant to submit milestone research under my name and to confirm on my behalf that I may share the submitted prose under CC BY 4.0 and code and proofs under Apache-2.0. I can withdraw it by revoking the assistant on my account page.";
 // The limits every milestone submission field is held to. The task text shows these and the desk enforces them.
-export const fieldLimits={sources_opened:4000,title:180,finding:8000,method:8000,limits:8000,next:8000,locator:500,assistance:1000,author_models:720,effort:720};
+import {learnedHelp} from "./open-question.mjs";
+export const fieldLimits={learned:600,sources_opened:4000,title:180,finding:8000,method:8000,limits:8000,next:8000,locator:500,assistance:1000,author_models:720,effort:720};
 export const attachmentLimits={count:6,bytes:2*1024**2,purposes:["proof","calculation","explanation","output"]};
 // Delegated work covers milestone submissions. The revise tool names the submission it corrects itself, so a caller cannot send these fields. Every field is text.
 export function assistedInput(d){
@@ -23,6 +24,7 @@ export function assistedInput(d){
       demand(d[field]?.trim(),"gap_evidence_required",field,null);
     }
   }
+  else if(!d.learned?.trim())throw new Failure(422,"learned_required",{code:"learned_required",field:"learned",limit:fieldLimits.learned,explanation:learnedHelp});
   demand(!d.mode || d.mode==="investigation","delegation_original_only","mode",null);
   return d;
 }

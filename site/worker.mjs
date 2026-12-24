@@ -99,6 +99,8 @@ import { agentPage, checkAgentRoute } from "./agent-keys.mjs";
 import { account, action, processScienceDecisions } from "./desk.mjs";
 import { flush } from "./publication.mjs";
 import { connector } from "./connector-oauth.mjs";
+import {fieldLimits} from "./assisted-milestone.mjs";
+import {learnedHelp} from "./open-question.mjs";
 import { publicSources, missionView, missionBrief, missionList, missionsPage, missionPage, assistantMilestonePage, proposePage, howPage, milestonesOf, evidenceKinds } from "./missions.mjs";
 import { Failure, all, first, insist, fields, markdown, sha } from "./record.mjs";
 import { esc, url, link, entry, pre, dl, page, heading, listing, field, hidden, form, showRecord } from "./views.mjs";
@@ -1143,6 +1145,7 @@ async function site(req, env, ctx) {
             '<label for="builds_on">Earlier Atlas results this builds on <span class=dim>one record ID per line, for example an accepted proof</span></label><textarea id="builds_on" name="builds_on">' +
             esc((old.builds_on || []).map((x) => x.id).join("\n") || sp.get("builds_on") || "") +
             "</textarea>" +
+            (selectedStep || old.milestone ? '<label>'+esc(learnedHelp)+'<textarea name="learned" maxlength='+fieldLimits.learned+'>'+esc(old.learned||"")+'</textarea></label>' : "")+
             (selectedStep || old.milestone ? '<label>Sources you opened (optional, up to 4,000 characters)<textarea name="sources_opened" maxlength=4000>'+esc(old.sources_opened||"")+'</textarea></label>' : "")+
             '<label>Material assistance and prior exposure (1–1,000 characters)<textarea required maxlength="1000" name="assistance">'+esc(old.assistance||"")+'</textarea></label>'  + field("author_models","Models used to produce the work (one identifier per line, or none)",true,old.author_models?.join("\n") || (old.author_models ? "none" : ""),false) + effortField +
             Array.from(

@@ -288,7 +288,9 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
+    (c.learned ? "<h2>What is now known</h2><p>"+esc(c.learned)+"</p>" : "")+
     recordBody(c.body) +
+    ((v.review_corrections || c.referee_round?.corrections)?.length ? "<h2>Corrections found in review</h2><p>These change no conclusion.</p><ul>"+(v.review_corrections || c.referee_round.corrections).map(x=>"<li>"+esc(x.text)+"</li>").join("")+"</ul>" : "")+
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
         founding?.owner_ruling?"The referee settled the split between their own assistants. Not independently adjudicated. ":

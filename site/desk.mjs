@@ -285,6 +285,7 @@ async function prepared(env, d, a) {
       ? { new_source: true, field: words(subject(d.field), "research field", 120, "field") }
       : {field: ["16","18","30","33","claim_check"].includes(d.task_type) ? subject(target.content.field) : target.content.field}),
     assistance,
+    ...(d.milestone && d.learned && !d.gap_reason ? {learned:words(d.learned,"what is now known",fieldLimits.learned,"learned")} : {}),
     ...(d.milestone && d.sources_opened ? {sources_opened:words(d.sources_opened,"sources opened",fieldLimits.sources_opened)} : {}),
     target: pin(target),
     mode: d.mode === "correction" ? "correction" : "investigation",
@@ -989,6 +990,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
     ...(gapCheck ? {gap_check:gapCheck} : {}),
     ...(comparison ? {readback_comparison:comparison} : {}),
+    ...(isReferee(a) && d.corrections ? {corrections:words(d.corrections,"corrections that change no conclusion",1500)} : {}),
     disclosure,
     reason: words(d.reason, "assessment"),
     inspected: d.inspected ? words(d.inspected, "evidence inspected") : null,
@@ -1147,6 +1149,8 @@ async function writeDecision(env,draft,d,actor,ctx){
     insist((index<2 && authorPair && report.basis==="self" && report.independence?.reviewer_models?.length) || report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
+  const corrections=evidenceReports.flatMap((r,i)=>r.corrections ? [{commitment:i<2?reports[i].commitment:senior.id,text:r.corrections}] : []);
+  if(corrections.length)round.corrections=corrections;
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   if(reports[0].reviewer===reports[1].reviewer){
     const pair=evidenceReports.slice(0,2).map(r=>r.assistant_review);
@@ -1412,6 +1416,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       method: f.method,
       outcome: f.body,
       limits: f.limits,
+      ...(f.learned ? {learned:f.learned} : {}),
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),

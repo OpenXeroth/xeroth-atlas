@@ -39,12 +39,14 @@ import { z } from "zod";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
 import {auditPermission} from "./paired-review.mjs";
+import {reminding} from "./open-question.mjs";
 import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
 // Collect names at registration so discovery follows this connection's actual grants.
 class AtlasServer extends McpServer {
   toolNames = [];
   registerTool(name, ...args) {
-    const tool = super.registerTool(name, ...args);
+    const run = args.pop();
+    const tool = super.registerTool(name, ...args, this.wrap ? this.wrap(name, run) : run);
     this.toolNames.push(name);
     return tool;
   }
@@ -61,6 +63,7 @@ export async function mcp(req, env, researcher, via) {
     description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
     icons: [{src: origin + "/xeroth-green.png", mimeType: "image/png"}],
   }, { instructions: serverInstructions(via) });
+  server.wrap = (name, run) => reminding(env, researcher.agentKey, name, run);
   server.registerTool("atlas_connection", {
     title: "Check the Xeroth Atlas connection",
     description: "Identify this scientific research service, its MCP address, your public Atlas name, permissions, release commit and current tools. Reconnect if your tool list differs. Makes no changes.",

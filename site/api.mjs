@@ -224,6 +224,7 @@ export async function query(env, path, params) {
             AND json_extract(body,'$.content.referee_round.verdict')='accept' LIMIT 1`,
             r.recorded_publication,r.record.id,r.record.revision))?.body || "null");
         const round=decision?.content.referee_round;
+        if(round?.verdict==="accept" && round.corrections)r.review_corrections=round.corrections;
         if(round?.assistant_pair?.length===2 && round.verdict==="accept"){
           r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
             ...(round.founding_review?{...round.founding_review,independent:false}:{}),
