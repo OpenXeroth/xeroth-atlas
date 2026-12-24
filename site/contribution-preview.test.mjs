@@ -19,7 +19,7 @@ test("a private preview survives multipart upload, repeated reads and distinct l
  }
 });
 test("delegated work must pin an original mission milestone and pack",()=>{
- const d={target:"urn:xeroth-atlas:question:"+crypto.randomUUID(),revision:"a".repeat(64),milestone:"m1",evidence_kind:"argument",pack_sha256:"b".repeat(64)};
+ const d={target:"urn:xeroth-atlas:question:"+crypto.randomUUID(),revision:"a".repeat(64),milestone:"m1",evidence_kind:"argument",learned:"The bound holds.",pack_sha256:"b".repeat(64)};
  assert.deepEqual(assistedInput(d),d);
  for(const change of [{target:"new"},{gap_reason:"x"},{revise:"x"},{pack_sha256:"x"},{task_type:"23"}])assert.throws(()=>assistedInput({...d,...change}),{code:/./});
 });
