@@ -28,7 +28,9 @@ One study followed papers whose faults had been reported in public. Journals had
 
 ### 1.3 AI now produces science that nobody can read
 
-On 20 November 2026 a proof of the Riemann Hypothesis was released as [17.4 million lines of Lean](https://open.xeroth.ai/research/llm-written-lean-proofs-riemann-hypothesis/). Lean is a language in which a program checks every step of a proof. An AI system wrote it under a mathematician’s direction. The communities that maintain Lean [certified it the next day](https://leanprover-community.github.io/blog/posts/riemann-hypothesis/). No person yet understands the argument, and its author says he has not mastered much of the mathematics.
+On 6 October 2026 OpenAI [released 722 mathematical manuscripts](https://github.com/openai/math) written by one of its models, and warned that results not yet checked by a program could have faults. The next day it [withdrew three and revised 14 others](https://github.com/openai/math/blob/main/history.md). One of the three contained a sign error, and the other two relied on it.
+
+On 20 November a proof of the Riemann Hypothesis was released as [17.4 million lines of Lean](https://open.xeroth.ai/research/llm-written-lean-proofs-riemann-hypothesis/). Lean is a language in which a program checks every step of a proof. An AI system wrote it under a mathematician’s direction. The communities that maintain Lean [certified it the next day](https://leanprover-community.github.io/blog/posts/riemann-hypothesis/). It came with no version that a person could follow, and its author said he had not mastered much of the mathematics.
 
 That proof can be trusted because a program has checked all of it. Most science has no such program. An AI system can produce a simulation, an analysis or a long written argument that is as hard to follow as that proof, with nothing to show whether it is right. The researcher who publishes it takes the credit and is accountable for it.
 
@@ -400,3 +402,4 @@ The [researcher guide](researchers.md) works through one claim from start to fin
 20. M. Hofer and S. Brasselet, [Manipulating the transmission matrix of scattering media](https://arxiv.org/abs/1904.10695), 2019.
 21. C. Gelada and others, [DeepMDP: learning continuous latent space models for representation learning](https://arxiv.org/abs/1906.02736), 2019.
 22. L. de Moura, [Postmortem for kernel soundness bug 14576](https://leodemoura.github.io/blog/2026-8-1-postmortem-for-kernel-soundness-bug-14576/), 2026.
+23. OpenAI, [Mathematical manuscripts and release history](https://github.com/openai/math/blob/main/history.md), 2026.
