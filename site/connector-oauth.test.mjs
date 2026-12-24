@@ -2344,6 +2344,59 @@ test("a report says what the reviewer changed, looked for and tried, and the dec
   assert.deepEqual(new Set(round.reviewer_checks.map(r=>r.commitment)),new Set(env.db.prepare("SELECT commitment FROM referee_assignments").all().map(r=>r.commitment)));
 });
 
+test("a fault both reviewers confirm is published without its author, and reaches the next person at that step",async()=>{
+  const {env,id,author,bea,cal,dee}=await refereeSession(),{db}=env;
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const faults=()=>db.prepare("SELECT body FROM revisions WHERE kind='fault'").all().map(r=>JSON.parse(r.body));
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const reject=async(reasons)=>{
+    const text=(await bea("next_review")).content[0].text;await cal("next_review");
+    for(const [i,tool] of [bea,cal].entries()){
+      const sealed=await tool("submit_review",verdict(pinOf(text),{verdict:"reject",reason:reasons[i]}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await processScienceDecisions(env,ctx);
+  };
+  // This version was sent when authors were told that work not accepted stays private.
+  await processScienceDecisions(env,ctx);
+  await reject(["The left side is evaluated at n=0.","The two sides differ by 2 at n=1."]);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"revision requested");
+  assert.equal(faults().length,0);
+
+  assert.ok(!(await author("revise",{...work(pin),submission_id:id,method:"Substitute n=1 on both sides again.",revision_response:"Recomputed."})).isError);
+  await reject(["At n=1 the left side is 3 and the right side is 5.","The right side drops the factor 2 from equation 4."]);
+  await processScienceDecisions(env,ctx);
+  const [fault,...rest]=faults();
+  assert.ok(fault,JSON.stringify(db.prepare("SELECT * FROM confirmed_faults").all()));
+  assert.equal(rest.length,0,"it is published once");
+  assert.equal(fault.content.title,"Fault found in work on “Base case”");
+  // Which of the two sits first is drawn at random.
+  assert.deepEqual(fault.content.authors.toSorted((a,b)=>a.name<b.name?-1:1),[{name:"Bea Referee",role:"reviewer"},{name:"Cal Referee",role:"reviewer"}]);
+  assert.deepEqual(fault.content.fault.reports.map(r=>[r.reason,r.counterexample]).sort(),[["At n=1 the left side is 3 and the right side is 5.",tested.counterexample],["The right side drops the factor 2 from equation 4.",tested.counterexample]]);
+  assert.doesNotMatch(JSON.stringify(fault),/Alice|by direct substitution|Recomputed/);
+
+  db.exec("UPDATE publications SET archived=1");
+  const task=(await dee("get_task",pin)).content[0].text;
+  const shown=task.slice(task.indexOf("FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP"));
+  assert.ok(shown.includes("the left side is 3 and the right side is 5.") && shown.includes("The right side drops the factor 2 from equation 4."),shown);
+  const open=async path=>(await worker.fetch(new Request(origin+path),env,ctx)).text();
+  db.prepare(`UPDATE revisions SET body=json_set(body,'$.content.opportunity.prerequisites',json('[]'),'$.content.opportunity.prior_work_search.queries',json('[]'),'$.content.relations',json('[]')) WHERE id=?`).run(missionId);
+  assert.match(await open("/missions/"+encodeURIComponent(missionId)),/Faults found in earlier work on this step[^]*(the left side is 3|drops the factor 2)/);
+  const page=await open("/records/"+encodeURIComponent(fault.id)+"/revisions/"+fault.revision);
+  assert.match(page,/Confirmed fault[^]*Its author and its text are not published[^]*Easiest way to pass the test/);
+  assert.match(await open("/contributors/"+encodeURIComponent("Cal Referee")),/Completed reviews[^]*Fault found in work on “Base case”[^]*Fault confirmed/);
+});
+
+test("accepting and rejecting give a reviewer the same entry",async()=>{
+  const {env,id,bea,cal}=await refereeSession(),{db}=env;
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const text=(await bea("next_review")).content[0].text;await cal("next_review");
+  for(const tool of [bea,cal])assert.ok((await tool("submit_review",verdict(pinOf(text)))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx,id);
+  for(const name of ["Bea Referee","Cal Referee"])
+    assert.match(await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent(name)),env,ctx)).text(),/Completed reviews[^]*Review of The base case[^]*Accepted/);
+});
+
 test("a corrected sentence goes back to the two people who read the work, and a named open step to someone else",async()=>{
   const {env,id,author,bea,cal,dee}=await refereeSession();
   const {db}=env,{processScienceDecisions}=await import("./desk.mjs");

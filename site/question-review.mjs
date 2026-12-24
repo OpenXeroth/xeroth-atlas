@@ -85,7 +85,7 @@ export async function questionReview(
     title: "Question review: " + question.content.title,
     body: reason,
     authors: [{ name: actor.credit, role: "editor" }],
-    contributors: [],
+    contributors: (fields.reviewers || []).map(name => ({ name, role: "assessment" })),
     field: question.content.field,
     sources: result?.content.sources || question.content.sources,
     relations: [

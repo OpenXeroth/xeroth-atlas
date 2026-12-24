@@ -16,7 +16,8 @@ import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
 import {workingAssistant,pauseSide,lane,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {recordWork,reviewer,startConversation,workedOn} from "./conversations.mjs";
-import {correctionNote,probeLimit,probes,readProbes} from "./review-report.mjs";
+import {correctionNote,readProbes} from "./review-report.mjs";
+import {probeLimit,probes} from "./report-parts.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
@@ -35,7 +36,7 @@ import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
-import { evidenceKinds, missionView, publicSources, sourceNotices } from "./missions.mjs";
+import { evidenceKinds, faultLines, missionView, publicSources, sourceNotices } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, insist, sha, sql } from "./record.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
@@ -134,6 +135,7 @@ async function taskText(env,{record,revision,milestone},canSubmit,researcher,cho
     "SOURCES (open each one you rely on and record that you opened it)",...m.sources.map(s=>"- "+sourceLine(s)),"",
     "MILESTONE "+step.id+": "+step.title,step.task,"",
     "DONE WHEN",step.done_when,"",rule,"",
+    ...faultLines(step.faults),...(step.faults?.length?[""]:[]),
   ];
   if(!packs.length)return lines.concat("Submission locked until a fixed Lean statement is published.").join("\n");
   if(step.depends_on?.length)lines.push("EARLIER MILESTONES NEEDED: "+step.depends_on.join(", "),"");

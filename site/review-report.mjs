@@ -2,14 +2,8 @@
 import {all,canonical,demand,first} from "./record.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {stagedAttachment} from "./attachments.mjs";
+import {probeLimit,probes} from "./report-parts.mjs";
 
-// Each of these is something the reviewer did. They are published with the decision when the work is accepted.
-export const probes={
-  changed_input:"Change one input, condition or number yourself. What should the work then give, and what does it give? If nothing in it can be changed, say why.",
-  counterexample:"Which counterexample did you look for, where did you look, and what did you find?",
-  easiest_pass:"What is the easiest way to pass this test without doing the work, and does this submission do that?",
-};
-export const probeLimit=2000;
 export const hasProbes=d=>Object.keys(probes).some(k=>d[k]!==undefined);
 export const readProbes=d=>Object.fromEntries(Object.keys(probes).map(k=>{
   demand(typeof d[k]==="string" && d[k].trim().length>=10,k+"_required",k,probeLimit);

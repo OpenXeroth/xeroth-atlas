@@ -3,6 +3,7 @@ import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
+import {publishFaults} from "./confirmed-faults.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -1070,7 +1071,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
 }
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
-  return settleScienceDecisions(env,async(draft,verdict)=>{
+  await settleScienceDecisions(env,async(draft,verdict)=>{
     const asked=verdict==="accept" ? await askedCorrections(env,draft.id,draft.nonce) : [];
     const outcome=asked.length ? {decision:"revision requested",reason:correctionRequest(asked)}
       : verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}
@@ -1082,6 +1083,7 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     }
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
+  await publishFaults(env,resolveTarget);
 }
 
 async function decideDraft(env,draft,d,actor,ctx){
@@ -1168,6 +1170,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     insist((index<2 && authorPair && report.basis==="self" && report.independence?.reviewer_models?.length) || report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
+  const reviewers=[...new Set(evidenceReports.map(r=>r.credit).filter(Boolean))];
   const checks=evidenceReports.map((r,i)=>r.probes && {commitment:[...reports,senior][i].commitment||senior.id,...r.probes}).filter(Boolean);
   if(checks.length)round.reviewer_checks=checks;
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
@@ -1347,6 +1350,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       reason,
       resolveTarget,
       round,
+      reviewers,
     );
     const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
     insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
@@ -1508,7 +1512,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       title: "Review of " + f.title,
       body: reason,
       authors: [{name:actor.credit,role:actor.role}],
-      contributors: [{ name: reviewed.credit, role: "assessment" }],
+      contributors: reviewers.map(name=>({name,role:"assessment"})),
       relations: [edge(investigation, "interprets", "scope of acceptance")],
       target: pin(investigation),
       reviewer: { name: reviewed.credit, role: "reviewer" },
@@ -1531,6 +1535,7 @@ async function writeDecision(env,draft,d,actor,ctx){
           reason: d.question_reason || reason,
           inspected: reviewed.inspected,
           basis: reviewed.basis,
+          reviewers,
         },
         investigation,
         round,

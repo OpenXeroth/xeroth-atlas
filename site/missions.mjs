@@ -1,4 +1,5 @@
 import {checkList} from "./claim-check.mjs";
+import {missionFaults} from "./confirmed-faults.mjs";
 import { legacyChallenge } from "./proof-admission.mjs";
 import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
@@ -326,6 +327,7 @@ export async function acceptedMission(
   reason,
   resolveTarget,
   round = null,
+  reviewers = [],
 ) {
 
   // A supporting source can be withdrawn while the proposal is under review.
@@ -422,6 +424,7 @@ export async function acceptedMission(
       .filter(Boolean)
       .join(" ")
       .slice(0, 1500),
+    reviewers,
   }, null, round);
   return [
     ...imports,
@@ -649,6 +652,7 @@ export async function missionView(env, view) {
       )
     : null;
   const completed = new Set(current.filter(x => x.completed).map(x => x.milestone));
+  const faults = await missionFaults(env,q.id);
   const milestones = [];
   for (const m of milestonesOf(q)) {
     const items = current.filter(x => x.milestone === m.id);
@@ -674,6 +678,7 @@ export async function missionView(env, view) {
       accepted_evidence: items.filter(x => x.completed),
       other_evidence: evidence,
       gaps,
+      faults: faults.filter(x => x.milestone === m.id),
     });
   }
   return {
@@ -764,6 +769,8 @@ export function missionBrief(m) {
         "\n\nDone when: " +
         x.done_when +
         (x.calculation_interface?"\n\nFor calculation submissions only\n"+interfaceText(x.calculation_interface):"") +
+        (x.faults?.length ? "\n\nFaults reviewers found in earlier work on this step. Check yours against each.\n" +
+          x.faults.slice(0,5).map(f => "- " + shortened(f.objections.join(" / "), 600) + " https://atlas.xeroth.ai/records/" + url(f.id)).join("\n") : "") +
         (x.evidence.length ? "\n\nYou can prepare " +
         x.evidence.map(kind => kind.replaceAll("_"," ")).join(" or ") + "." : "\n\nAwaiting a fixed Lean statement.") +
         (x.depends_on?.length
@@ -900,6 +907,10 @@ export function missionsPage(list, sp, next, signedIn) {
   );
 }
 
+// The same lines for every assistant that takes this step.
+export const faultLines = faults => faults?.length ? ["FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP (check yours against each)",
+  ...faults.slice(0, 5).map(f => "- " + shortened(f.objections.join(" / "), 900) + " Full reports: https://atlas.xeroth.ai/records/" + url(f.id))] : [];
+
 export function assistantMilestonePage(m, id, contracts=[]) {
   const step = m.milestones.find(item => item.id === id);
   insist(step, "Choose a milestone on the mission page", 404);
@@ -915,6 +926,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     m.title, m.statement, "Review criteria", m.opportunity.review_criteria, "Limits",m.opportunity.limits,"Prerequisites",...(m.opportunity.prerequisites||[]),"Resources",m.opportunity.resources,"What is already known:", ...(m.source_notices||[]), ...m.opportunity.known_results, "My milestone: " + step.title, step.task, "It is complete when: " + step.done_when,
     "You can prepare one of these evidence types.\n" + step.evidence.map(kind => "• " + (evidenceKinds[kind] || kind)).join("\n"),
     ...(step.depends_on?.length ? ["Earlier milestones needed: " + step.depends_on.join(", ")] : []),
+    ...faultLines(step.faults),
     "Mission: " + m.mission_url, "Revision: " + m.revision,
     "Sources to inspect:", ...m.sources.map(sourceLine),
     ...m.opportunity.prior_work_search.sources,
@@ -942,6 +954,11 @@ function reportList(title, items) {
       ? link("/records/" + url(e.decision) + "/revisions/" + e.decision_revision, basisLabel(e.basis,e))
       : esc(basisLabel(e.basis,e))) + "</li>").join("") + "</ul>";
 }
+
+// What reviewers found wrong in earlier work at this step. The work itself is not published.
+const faultList = faults => faults?.length ? "<p><strong>Faults found in earlier work on this step</strong></p><ul>" + faults.map(f =>
+  "<li>" + link("/records/" + url(f.id) + "/revisions/" + f.revision, f.found.slice(0, 10)) + " · " + richText(shortened(f.objections[0], 400)) + "</li>").join("") + "</ul>" : "";
+const shortened = (t, n) => t.length > n ? t.slice(0, n).replace(/\s+\S*$/, "") + " …" : t;
 
 export function missionPage(m, a) {
   const o = m.opportunity;
@@ -1028,6 +1045,7 @@ export function missionPage(m, a) {
                 esc(x.formal_challenge.toolchain_image) + "</code></p></details>"
               : "") +
             reportList("Reported obstacles", x.gaps) +
+            faultList(x.faults) +
             reportList("Archived evidence accepted by referees", x.accepted_evidence) +
             reportList("Other published work", x.other_evidence) +
             (x.state==="open" ? "<p>"+link("/missions/"+url(m.id)+"/assistant?"+new URLSearchParams({milestone:x.id}),"Use an AI assistant")+"</p>" : "") +

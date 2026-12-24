@@ -28,6 +28,7 @@ import { calculatorPack, receiveCalculator } from "./calculator-trial.mjs";
 import { portPack } from "./contributor-proof-port.mjs";
 import { disproofPack } from "./target-disproof.mjs";
 import { publishBlindReadings } from "./blind-reading-publication.mjs";
+import { contributorPage } from "./contributor-page.mjs";
 import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
 import { statementPack } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
@@ -1248,21 +1249,7 @@ async function site(req, env, ctx, viaConnector = false) {
     if (p !== "/review-desk") return submissionPage(env, a, p.split("/").at(-1));
     return deskPage(env, a, sp);
   }
-  if (p.startsWith("/contributors/")) {
-    const name = decodeURIComponent(p.slice(14));
-    const rows = await all(
-      env,
-      "SELECT DISTINCT r.id,r.title,r.kind FROM revisions r JOIN heads USING(id,revision) WHERE EXISTS(SELECT 1 FROM json_each(r.body,'$.content.authors') a WHERE json_extract(a.value,'$.name')=?) OR EXISTS(SELECT 1 FROM json_each(r.body,'$.content.contributors') c WHERE json_extract(c.value,'$.name')=?) LIMIT 100",
-      name,
-      name,
-    );
-    return page(
-      name,
-      heading(name) +
-        "<p>Public attribution by displayed name.</p>" +
-        listing(rows),
-    );
-  }
+  if (p.startsWith("/contributors/")) return contributorPage(env,decodeURIComponent(p.slice(14)));
   if (p === "/assistants") return assistantsPage(sp);
   if (env.ASSETS) {
     const asset = await env.ASSETS.fetch(req);

@@ -2,6 +2,7 @@ import {statements,checkURL,isClaim} from "./claim-check.mjs";
 import { decisionLabel, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
+import {reportLabels} from "./report-parts.mjs";
 export const esc = (x) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -208,7 +209,7 @@ export function prerequisiteChecks(items = []) {
 }
 
 const RECORD_KIND = { source: "Claim from a paper", statement: "Statement", definition: "Definition", interpretation: "Interpretation",
-  evidence: "Evidence", question: "Research question", investigation: "Investigation", contribution: "Contribution", review: "Review" };
+  evidence: "Evidence", question: "Research question", investigation: "Investigation", contribution: "Contribution", review_decision: "Review decision", fault: "Confirmed fault" };
 const BODY_LABELS = { applies: "Checks that apply", definition: "Detail", location: "Where in the paper", paper: "Paper", premises: "Premises",
   regime: "Where it applies", statement: "Statement", quote: "Quotation", note: "Note", conclusion: "Conclusion",
   quantity: "Quantity", units: "Units", supersedes: "Replaces the earlier reading", reported_value: "Value the paper reports", computed: "Value Atlas computed" };
@@ -288,7 +289,7 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
-    recordBody(c.body) +
+    (c.fault ? "" : recordBody(c.body)) +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
         founding?.owner_ruling?"The referee settled the split between their own assistants. Not independently adjudicated. ":
@@ -343,6 +344,13 @@ export function showRecord(v) {
       link("/records/"+url(c.gap_resolution.gap.id),"Original gap")+" · "+link(c.gap_resolution.source,"Resolution evidence") : "")+
     (v.gap_resolutions?.length ? "<h2>Subsequent decisions</h2><ul>"+v.gap_resolutions.map(x=>"<li>"+(x.outcome==="refuted"?"Refuted · ":"Resolved · ")+entry(x.id,x.title)+"</li>").join("")+"</ul>" : "")+
     (c.gap ? "<h2>Confirmed obstacle</h2><p>"+esc(c.gap.review_test)+"</p>"+dl(c.gap.evidence)+"<h3>Follow-up task</h3><p>"+esc(c.gap.follow_up)+"</p>"+(!v.gap_resolutions?.length && c.relations.find(e=>["explores","answers"].includes(e.type)) ? link("/contribute?"+new URLSearchParams({record:c.relations.find(e=>["explores","answers"].includes(e.type)).id,revision:c.milestone.pack.body.target.revision,milestone:c.milestone.id,builds_on:r.id,evidence_kind:c.milestone.evidence_kind}),"Submit follow-up evidence for this milestone") : "") : "")+
+    (c.fault ? "<p>The work was not accepted. Its author and its text are not published. "+link("/records/"+url(c.target.id)+"/revisions/"+c.target.revision,"Read the record it was about")+".</p>"+
+      c.fault.reports.map((r,i)=>"<h2>Report "+(i+1)+"</h2>"+(r.assistant || r.models.length?"<p class=dim>"+esc([r.assistant,...r.models.map(m=>m.model+", effort "+m.effort),r.session&&"chat "+r.session,r.sealed_at].filter(Boolean).join(" · "))+"</p>":"")+
+        Object.entries(reportLabels).map(([k,label])=>"<h3>"+esc(label)+"</h3><div class=line>"+richText(r[k])+"</div>").join("")).join("") : "")+
+    (c.referee_round?.reviewer_checks ? "<h2>What the reviewers tested</h2>"+c.referee_round.reviewer_checks.map((r,i)=>
+      "<details><summary>Report "+(i+1)+"</summary>"+Object.entries(reportLabels).filter(([k])=>r[k]).map(([k,label])=>"<h3>"+esc(label)+"</h3><div class=line>"+richText(r[k])+"</div>").join("")+"</details>").join("") : "")+
+    (c.referee_round?.text_corrections ? "<h2>Corrected before publication</h2>"+c.referee_round.text_corrections.map(x=>
+      "<blockquote>"+esc(x.before)+"</blockquote><p>"+esc(x.because)+"</p><p><strong>Now:</strong> "+esc(x.after.trim()||"removed")+"</p>").join("") : "")+
     (c.referee_round?.proof_award_status ? "<h2>Proof certificate</h2><p>" +
       (c.referee_round.proof_award_status==="closed_by_standard_automation"
         ? "Lean’s standard automation proved this target. The checked proof is recorded without a certificate."
