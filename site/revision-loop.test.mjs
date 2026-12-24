@@ -98,19 +98,22 @@ test("an upgrade recovers only an outstanding paired dispute, once, without disc
       .run(id,id,JSON.stringify({verdict:"reject",reason:"Counterexample",credit:"private"}),id+"2");
   };
   for(const id of ["open","control","appointed","stale","withdrawn"])add(id);
-  add("challenge",{mode:"investigation",milestone:{},error_report:{}});
+  add("challenge",{mode:"investigation",milestone:{},error_report:{},scientific_challenge:{}});
+  add("report",{mode:"investigation",error_report:{}});
   db.exec(`INSERT INTO review_controls VALUES('owner','control');
     INSERT INTO senior_reviews VALUES('appointed','appointed','b',NULL,NULL);
     UPDATE drafts SET nonce='new' WHERE id='stale';
     UPDATE drafts SET status='withdrawn' WHERE id='withdrawn';`);
   await enableScienceDecisions(env);
   const outcomes=[];
+  assert.deepEqual(db.prepare("SELECT draft FROM pending_science_decisions").all().map(r=>r.draft),["open"],"an earlier release must never find an error report in this queue");
   for(let i=0;i<2;i++)await settleScienceDecisions(env,async(d,v)=>{
     const ret=await returnDecision(env,d);
     outcomes.push([d.id,v,ret.decision]);
+    db.prepare("UPDATE drafts SET status=? WHERE id=?").run(ret.decision,d.id);
     assert.match(ret.reason,/Counterexample[\s\S]*Supports the result/);
     assert.doesNotMatch(ret.reason,/private|salt|packet/);
   });
-  assert.deepEqual(outcomes,[["open","split","revision requested"]]);
+  assert.deepEqual(outcomes,[["open","split","revision requested"],["report","split","revision requested"]]);
   db.close();
 });
