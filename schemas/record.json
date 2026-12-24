@@ -838,7 +838,6 @@
                   "packet_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}
                 }}
             },
-            "corrections": {"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["commitment","text"],"properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"text":{"type":"string","minLength":1,"maxLength":1500}}}},
             "review_methods": {
               "type":"array","minItems":2,"maxItems":3,
               "items":{"type":"object","additionalProperties":false,"required":["basis","author_models","reviewer_models"],

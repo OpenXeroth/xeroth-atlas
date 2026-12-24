@@ -990,7 +990,6 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
     ...(gapCheck ? {gap_check:gapCheck} : {}),
     ...(comparison ? {readback_comparison:comparison} : {}),
-    ...(isReferee(a) && d.corrections ? {corrections:words(d.corrections,"corrections that change no conclusion",1500)} : {}),
     disclosure,
     reason: words(d.reason, "assessment"),
     inspected: d.inspected ? words(d.inspected, "evidence inspected") : null,
@@ -1149,8 +1148,6 @@ async function writeDecision(env,draft,d,actor,ctx){
     insist((index<2 && authorPair && report.basis==="self" && report.independence?.reviewer_models?.length) || report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
-  const corrections=evidenceReports.flatMap((r,i)=>r.corrections ? [{commitment:i<2?reports[i].commitment:senior.id,text:r.corrections}] : []);
-  if(corrections.length)round.corrections=corrections;
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   if(reports[0].reviewer===reports[1].reviewer){
     const pair=evidenceReports.slice(0,2).map(r=>r.assistant_review);

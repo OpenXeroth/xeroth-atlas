@@ -528,46 +528,53 @@ const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:
   models:"Gemini 3 Pro",effort:"medium",...change});
 const pinOf=text=>({id:/id (\S+), revision/.exec(text)[1].replace(",",""),revision:/revision ([a-f0-9]{64}), pack_sha256/.exec(text)[1],digest:/pack_sha256 ([a-f0-9]{64})/.exec(text)[1]});
 
-test("milestone work must say what is now known, and only a changed conclusion can reject it",async()=>{
+test("milestone work says what is now known, and the open question follows only the researcher",async()=>{
   const {env,id,author,bea,cal,digest}=await refereeSession();
   const pin={record:missionId,revision:missionRevision,milestone:"m1"},shown=r=>r.content.map(c=>c.text).join("\n");
-  const bare=await author("submit",{...work(pin),pack_sha256:digest,learned:""});
-  assert.equal(bare.structuredContent.code,"learned_required");
-
+  assert.equal((await author("submit",{...work(pin),pack_sha256:digest,learned:""})).structuredContent.code,"learned_required");
   assert.doesNotMatch(shown(await author("my_work")),/OPEN QUESTION/,"submitting closes the question");
   await author("get_task",pin);
-  const next=await author("my_work");
-  assert.match(shown(next),/OPEN QUESTION: .+\nTHIS STEP: .+\nDONE WHEN: /);
-  assert.ok(next.structuredContent.open_question);
-  assert.doesNotMatch(shown(next),/You have made/);
+  assert.match(shown(await author("my_work")),/OPEN QUESTION: .+\nTHIS STEP: .+\nDONE WHEN: /);
   for(let n=0;n<12;n++)await author("my_work");
   assert.match(shown(await author("my_work")),/You have made 14 calls on this step/);
   assert.doesNotMatch(shown(await bea("my_work")),/OPEN QUESTION/,"another connection has its own question");
-  const fault=await author("report_problem",{title:"Search fails",actual:"search_atlas returned an error for a plain word."});
-  assert.ok(!fault.isError,JSON.stringify(fault));
+  assert.ok(!(await author("report_problem",{title:"Search fails",actual:"search_atlas returned an error."})).isError);
 
+  // A revision closes its own step and leaves another step alone.
+  const db=env.db,step=()=>db.prepare("SELECT step FROM open_questions").all().map(r=>r.step);
+  const revised=await author("revise",{...work(pin),submission_id:id,method:"Substitute n=1 and compare both sides directly."});
+  assert.ok(!revised.isError && !revised.structuredContent.open_question,JSON.stringify(revised));
+  assert.deepEqual(step(),[]);
+  await author("get_task",pin);
+  db.exec("UPDATE open_questions SET step=step||'0'");
+  assert.ok(!(await author("revise",{...work(pin),submission_id:id,method:"Substitute n=1 on both sides."})).isError);
+  assert.equal(step().length,1);
+  db.exec("UPDATE open_questions SET opened_at='2000'");
+  assert.doesNotMatch(shown(await author("my_work")),/OPEN QUESTION/);
+  assert.deepEqual(step(),[],"a stale question is deleted");
+
+  // Starting a review ends the reminder on shared tools too.
+  await bea("get_task",pin);
+  assert.match(shown(await bea("my_work")),/OPEN QUESTION/);
   const pack=shown(await bea("next_review"));
-  assert.match(pack,/What the author says is now known: The claim holds in the base case n=1\./);
-  assert.doesNotMatch(pack,/OPEN QUESTION/);
-  const refused=await bea("submit_review",verdict(pinOf(pack),{verdict:"reject",reason:"The locator says section 3."}));
-  assert.equal(refused.structuredContent.code,"conclusion_changed_required");
-  const typo="The locator should read section 2, not section 3.";
-  assert.ok((await bea("submit_review",verdict(pinOf(pack),{corrections:typo}))).structuredContent.sealed);
+  assert.match(pack,/NOW KNOWN\nThe claim holds in the base case n=1\./);
+  assert.doesNotMatch(shown(await bea("my_work")),/OPEN QUESTION/);
+  assert.ok((await bea("submit_review",verdict(pinOf(pack)))).structuredContent.sealed);
   assert.ok((await cal("submit_review",verdict(pinOf(shown(await cal("next_review")))))).structuredContent.sealed);
   const {processScienceDecisions}=await import("./desk.mjs");
   await processScienceDecisions(env,ctx,id);
-  const row=env.db.prepare("SELECT id,revision FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.learned') IS NOT NULL").get();
+  const row=db.prepare("SELECT id,revision FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.learned') IS NOT NULL").get();
   const html=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(row.id)+"/revisions/"+row.revision),env,ctx)).text();
-  assert.ok(html.includes("What is now known") && html.includes(typo),"the result carries its correction");
+  assert.ok(html.includes("What is now known"));
 });
 
-test("a submission from before the question was asked keeps its packet and its verdict rule",async()=>{
-  const {env,id,bea}=await refereeSession();
-  const {learned,...old}=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
-  env.db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(old),id);
-  const pack=(await bea("next_review")).content[0].text;
-  assert.match(pack,/- accept: the work meets the completion test and every claim in it holds\.\n- reject: it does not, or it misquotes/);
-  assert.ok((await bea("submit_review",verdict(pinOf(pack),{verdict:"reject",reason:"n=1 is not justified."}))).structuredContent.sealed);
+test("a failed reminder never hides a stored submission's receipt",async()=>{
+  const {env,tool}=await researcherSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
+  env.db.exec("CREATE TRIGGER breakclear BEFORE DELETE ON open_questions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
+  const sent=await tool("submit",{...work(pin),pack_sha256:digest});
+  assert.ok(!sent.isError && sent.structuredContent.submission_id,JSON.stringify(sent));
+  assert.equal(env.db.prepare("SELECT count(*) n FROM drafts").get().n,1);
 });
 
 test("a tested gap is reviewable without completing the milestone",async()=>{
@@ -1427,7 +1434,7 @@ test("an assistant can complete a review that asks for more than a verdict, with
   assert.match(text,/The claim fails at n=2/);
   for(const name of ["error_outcome","error_check","error_alternative","error_prior"])assert.ok(text.includes("- "+name),name+" is listed");
   assert.match(text,/Choose one of: confirmed \| refuted \| unresolved \| duplicate/);
-  const send={...formPin(text),verdict:"reject",conclusion_changed:"The base case is not established.",reason:"Substituted n=2. Both sides agree.",models:"claude-opus-5-6",effort:"high"};
+  const send={...formPin(text),verdict:"reject",reason:"Substituted n=2. Both sides agree.",models:"claude-opus-5-6",effort:"high"};
   const fields={error_outcome:"refuted",error_check:"Both sides equal 3 at n=2.",error_alternative:"The author may mean n=0, where it also holds.",error_prior:"None on this record."};
   assert.deepEqual((await bea("submit_review",{...send,fields,fields_sha256:"0".repeat(64)})).structuredContent,{code:"fields_sha256_changed",field:"fields_sha256",limit:64});
   assert.equal((await bea("submit_review",{...send,fields:{...fields,error_outcome:"maybe"}})).structuredContent.field,"error_outcome");
@@ -1508,7 +1515,7 @@ test("an assistant can decline an assignment with a reason, and the refusals nam
 
 test("a senior referee's assistant reads both reports and settles a split",async()=>{
   const {env,id,bea,cal,db=env.db}=await refereeSession();
-  for(const [who,change] of [[bea,{reason:"The step at n=1 holds."}],[cal,{verdict:"reject",conclusion_changed:"The base case is not established.",reason:"The step at n=1 is not justified."}]])
+  for(const [who,change] of [[bea,{reason:"The step at n=1 holds."}],[cal,{verdict:"reject",reason:"The step at n=1 is not justified."}]])
     assert.ok((await who("submit_review",verdict(pinOf((await who("next_review")).content[0].text),change))).structuredContent.sealed);
   db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('d','test','d','2000-01-01T00:00:00.000Z')").run();
   db.prepare("INSERT INTO reviewer_fields VALUES('d','Mathematics','test','fixture','2000-01-01T00:00:00.000Z')").run();
@@ -1611,7 +1618,7 @@ test("a lone appointed referee can publish through two separately sealed assista
 
 test("Codex can seal first. Pausing hides the pair, an unresolved split returns for evidence",async()=>{
   const {db,env,id,author,claude,codex,pack,input,configure,grant}=await pairedSession();
-  const right=input(await pack(codex),"GPT-5.4",{verdict:"reject",conclusion_changed:"The base case is not established.",reason:"The n=2 test is missing."});
+  const right=input(await pack(codex),"GPT-5.4",{verdict:"reject",reason:"The n=2 test is missing."});
   assert.ok((await codex("submit_review",right)).structuredContent.sealed);
   await configure({disable:"yes"});
   assert.ok((await claude("next_review")).isError);
@@ -1641,7 +1648,7 @@ test("owner assistant answers a paired proposal split and both fresh reviewers s
   const owner=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
   const {data:preview}=await action(owner,env,"mission-preview",proposalForm,ctx);
   const {data:{id}}=await action(owner,env,"mission-submit",{...proposalForm,preview:preview.preview,attest:"yes"},ctx);
-  const a=await pack(claude),first=input(a,"Claude Opus 4.6",proposalVerdict(pinOf(a),{models:"Claude Opus 4.6",verdict:"reject",conclusion_changed:"The base case is not established.",reason:"Missing n=1 check."}));
+  const a=await pack(claude),first=input(a,"Claude Opus 4.6",proposalVerdict(pinOf(a),{models:"Claude Opus 4.6",verdict:"reject",reason:"Missing n=1 check."}));
   const sealed=await claude("submit_review",first);
   assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
   const b=await pack(codex);
@@ -1690,7 +1697,7 @@ test("an independent appointment before settlement preserves the senior ruling",
   const {revisionTable}=await import("./revision-loop.mjs");
   db.exec(revisionTable);
   db.prepare("INSERT INTO revision_requests(draft,revision,automatic) VALUES(?,'old1',1),(?,'old2',1)").run(id,id);
-  const right=input(await pack(codex),"GPT-5.4",{verdict:"reject",conclusion_changed:"The base case is not established."});
+  const right=input(await pack(codex),"GPT-5.4",{verdict:"reject"});
   assert.ok((await codex("submit_review",right)).structuredContent.sealed);
   await configure({disable:"yes"});
   assert.ok((await claude("next_review")).isError);
@@ -1931,7 +1938,7 @@ test("only a settled rejection ends pending review for the author",async()=>{
   const reasons=["The base case assumes the equality it must prove.","The substitution omits the boundary term on the right."];
   for(const [i,referee] of [bea,cal].entries()){
     const pack=pinOf((await referee("next_review")).content[0].text);
-    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject",reason:reasons[i],conclusion_changed:"The base case is not established."}));
+    const sealed=await referee("submit_review",verdict(pack,{verdict:"reject",reason:reasons[i]}));
     assert.equal(sealed.structuredContent.sealed,true,JSON.stringify(sealed));
     if(referee===bea){
       assert.equal((await status()).outcome,null);
@@ -2127,7 +2134,7 @@ async function foundingSession(){
   const seal=async(tool,verdict="accept")=>{
     const result=await open(tool);
     assert.ok(!result.isError,JSON.stringify(result));
-    const args=x.input(result.content[0].text,tool===x.claude?"claude-opus-4-6":"gpt-5.4",{verdict,reason:"Checked the substitution, "+verdict,...(verdict==="reject"?{conclusion_changed:"The base case."}:{})});
+    const args=x.input(result.content[0].text,tool===x.claude?"claude-opus-4-6":"gpt-5.4",{verdict,reason:"Checked the substitution, "+verdict});
     const response=await tool("submit_review",args);
     assert.ok(response.structuredContent?.sealed,JSON.stringify(response));
     return args;
