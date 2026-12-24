@@ -1302,7 +1302,10 @@ test("connector permissions survive refresh and gate both discovery and direct c
       if(!rights.submit)assert.match(start,/Leave submission to the researcher/);
       const task=async(name,args)=>(await rpc("tools/call",{name,arguments:args})).result.content[0].text;
       const next=await task("next_milestone",{});
-      assert.equal(next,await task("get_task",{record:missionId,revision:missionRevision,milestone:"m1"}));
+      // This app keeps no session, so each call without a number looks like a new chat and gets its own.
+      const plain=t=>t.replace(/^This chat's number is C-\w{8}\..*\n\n/,"");
+      assert.equal(plain(next)!==next,!!rights.submit);
+      assert.equal(plain(next),plain(await task("get_task",{record:missionId,revision:missionRevision,milestone:"m1"})));
       assert.match(next,/pack_sha256: [a-f0-9]{64}/);
       if(rights.submit) {
         assert.match(next,/PIN FOR submit/);
@@ -3179,12 +3182,14 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.ok((await direct("contribute",{kind:"error_report"})).isError,"a connection without the website cannot offer its forms");
   const rpc=async(method,params={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+token},
     body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}),env,ctx)).json()).result;
-  const tool=(name,args)=>rpc("tools/call",{name,arguments:args});
   assert.ok((await rpc("tools/list")).tools.some(t=>t.name==="contribute"));
   const who={author_models:"claude-opus-5-6",effort:"high"},pin={record:missionId,revision:missionRevision};
 
-  const form=(await tool("contribute",{kind:"error_report",...pin})).structuredContent;
+  // This app keeps no session, so the first call gives the chat its number.
+  const form=(await rpc("tools/call",{name:"contribute",arguments:{kind:"error_report",...pin}})).structuredContent;
   assert.ok(form.fields,JSON.stringify(form));
+  const conversation=/number is (C-\w{8})/.exec(form.chat)[1];
+  const tool=(name,args)=>rpc("tools/call",{name,arguments:{conversation,...args}});
   const names=form.fields.map(f=>f.name);
   for(const n of ["title","finding","error_quote","error_statement","error_argument","error_kind"])assert.ok(names.includes(n),n);
   for(const n of ["error_pack","contact","author_models","claim_units","search_scope","milestone"])assert.ok(!names.includes(n),n+" is not asked for");
@@ -3197,8 +3202,11 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.match(refused.structuredContent.message,/quotation must identify one passage/,"the reason reaches the assistant");
   assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,reviewer:"x"}})).structuredContent.code,"field_unknown");
   assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,target:"new"}})).structuredContent.code,"field_unknown","the pinned record cannot be replaced");
+  assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:report,conversation:undefined})).structuredContent.code,"conversation_required");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts WHERE owner='b'").get().n,0,"nothing is stored without the chat's number");
   const sent=await tool("contribute",{kind:"error_report",...pin,...who,fields:report});
   assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.equal(env.db.prepare("SELECT conversation FROM conversation_work WHERE draft=?").get(sent.structuredContent.submission_id).conversation,conversation);
   assert.deepEqual((await tool("contribute",{kind:"error_report",...pin,...who,fields:report})).structuredContent,sent.structuredContent,"the same report returns the same receipt");
   const stored=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(sent.structuredContent.submission_id).proposal);
   assert.equal(stored.error_report.quote,"sample claim");
@@ -3409,4 +3417,88 @@ test("the owner's working assistant reads the admin section, settles a split and
   const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
   assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
   assert.match(JSON.stringify(decision),/owner's assistant, on the owner's authority/,"the public decision says an assistant settled it");
+});
+
+test("a confirmed fault says when both reports came from the author's own assistants",async()=>{
+  const {env,db,claude,codex,phase,seal,finish}=await foundingSession();
+  await phase("on");
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx);
+  db.exec("DELETE FROM confirmed_faults WHERE draft<>''");   // the fixture was sent before the first pass
+  await seal(claude,"reject");await seal(codex,"reject");await finish();
+  const {id,revision,body,status}=db.prepare("SELECT id,revision,body,status FROM revisions WHERE kind='fault'").get();
+  assert.equal(JSON.parse(status).review,"self_reviewed");
+  assert.equal(JSON.parse(body).content.fault.author_pair,true);
+  assert.match(JSON.parse(body).content.body,/^Both reports came from the author’s own assistants\. Nobody else has reviewed the work\./);
+  db.exec("UPDATE publications SET archived=1");
+  const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  assert.match(page,/Both reports came from the author’s own assistants/);
+  assert.doesNotMatch(page,/Reviewed by an editor/);
+});
+
+test("rejecting a mission proposal earns the same entry as accepting it, and tells nothing of the proposal",async()=>{
+  const {env,bea,cal}=await proposalSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx);
+  env.db.exec("DELETE FROM confirmed_faults WHERE draft<>''");
+  for(const tool of [bea,cal]){
+    const text=(await tool("next_review")).content[0].text;
+    assert.ok((await tool("submit_review",proposalVerdict(pinOf(text),{verdict:"reject",reason:"Restating the claim passes the first test."}))).structuredContent.sealed);
+  }
+  await processScienceDecisions(env,ctx);
+  env.db.exec("UPDATE publications SET archived=1");
+  const page=await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent("Bea Referee")),env,ctx)).text();
+  assert.match(page,/Completed reviews/);
+  assert.match(page,/Returned to its author/);
+  const {id,revision,body}=env.db.prepare("SELECT id,revision,body FROM revisions WHERE kind='fault'").get(),{content}=JSON.parse(body);
+  assert.deepEqual(content.authors.map(a=>a.name).sort(),["Bea Referee","Cal Referee"]);
+  assert.equal(content.fault.author_pair,undefined);
+  assert.equal(content.target,undefined);
+  for(const secret of ["Restating the claim",proposalForm.title,"Alice"])assert.ok(!body.includes(secret),"the public record does not hold: "+secret);
+  const record=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  assert.match(record,/Atlas does not publish a proposal that was not accepted/);
+  assert.match(record,/Report 2/);
+});
+
+test("a chat that sent work without its number cannot review that work",async()=>{
+  const x=await pairedSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const app=(await assistantFor(x.env,"b",{submit:true,review:true})).bare;   // an app that opens a new session for every call
+  await x.configure({phase:"on"});
+  const task=(await app("get_task",pin)).content[0].text;
+  const conversation=/^This chat's number is (C-\w{8})\. Send it as conversation/.exec(task)[1];
+  const sent={...work(pin),pack_sha256:/pack_sha256: ([a-f0-9]{64})/.exec(task)[1],title:"My own base case"};
+  const before=x.db.prepare("SELECT COUNT(*) n FROM drafts").get().n;
+  const refused=(await app("submit",sent)).structuredContent;
+  assert.equal(refused.code,"conversation_required");
+  assert.match(refused.message,/this chat's number is C-\w{8}/);
+  assert.equal(x.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,before,"nothing is stored");
+  const id=(await app("submit",{...sent,conversation})).structuredContent.submission_id;
+  assert.ok((await app("next_review",{id,conversation})).isError,"the chat that wrote the work is not given its review");
+  const another=/number is (C-\w{8})/.exec((await app("review")).content[0].text)[1];
+  assert.match((await app("next_review",{id,conversation:another})).content[0].text,/REVIEW OF SUBMISSION/);
+});
+
+test("the page on reviews by assistants puts the working assistant first and makes the owner choose a connection",async()=>{
+  const {env,phase,configure}=await foundingSession();
+  await phase("on");
+  await assistantFor(env,"b",{submit:true,review:true});
+  const html=await (await configure()).text(),at=text=>html.indexOf(text);
+  assert.ok(at("Your working assistant")>0,"shown while the founding phase is on");
+  assert.ok(at("Your working assistant")<at("Connected assistants") && at("Connected assistants")<at("Founding phase is on"),"away from the button that turns the phase off");
+  assert.match(html,/<select name=working required><option value="" selected disabled>Choose a connection<\/option>/);
+  assert.match(html,/ · AT-[0-9A-F]{8} · connected \d{4}-\d\d-\d\d/,"each entry carries its reference and the day it was connected");
+  assert.match(html,/atlas_connection/);
+});
+
+test("a mission whose evidence only its author's assistants accepted says who still has to review it",async()=>{
+  const x=await answeredSession(),{env,db}=x;
+  db.exec("UPDATE revisions SET body=replace(body,'Alice Researcher','Bea Referee') WHERE kind='investigation'");
+  const page=async()=>(await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx)).text()).replaceAll("&#39;","'");
+  assert.match(await page(),/Its evidence is waiting for referees, one step at a time/);
+  assert.equal((await x.configure({phase:"on"})).status,303);
+  await x.pass();await x.pass();
+  await x.decide("accept");await x.pass();await x.decide("accept");await x.pass();
+  assert.equal(x.open().length,0,"nothing is left to review");
+  assert.equal(await x.disposition(),"answer_proposed");
+  const html=await page();
+  assert.match(html,/Only its author’s own assistants have reviewed the evidence\. It stands once a referee other than the author accepts it/);
+  assert.doesNotMatch(html,/waiting for referees/);
 });
