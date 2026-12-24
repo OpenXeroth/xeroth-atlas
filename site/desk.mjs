@@ -61,6 +61,7 @@ import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
 import { missionReader } from "./review-queue.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { fieldLimits } from "./assisted-milestone.mjs";
+import {withResult} from "./open-question.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -274,7 +275,9 @@ async function prepared(env, d, a) {
     ...(passage ? {source_passage:JSON.parse(d.source_passage),source_passage_sha256:passage.meta.sha256} : {}),
     ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
     title: words(d.title, "title", fieldLimits.title),
-    body: words(d.finding, "conclusion", fieldLimits.finding, "finding"),
+    body: d.milestone && d.learned?.trim() && !d.gap_reason
+      ? withResult(words(d.learned,"what is now known",fieldLimits.learned,"learned"),words(d.finding,"conclusion",fieldLimits.finding,"finding"))
+      : words(d.finding, "conclusion", fieldLimits.finding, "finding"),
     method: words(d.method, "method and assumptions", fieldLimits.method, "method"),
     limits: words(d.limits, "limitations", fieldLimits.limits, "limits"),
     next_inference: words(d.next, "next action", fieldLimits.next, "next"),
@@ -285,7 +288,6 @@ async function prepared(env, d, a) {
       ? { new_source: true, field: words(subject(d.field), "research field", 120, "field") }
       : {field: ["16","18","30","33","claim_check"].includes(d.task_type) ? subject(target.content.field) : target.content.field}),
     assistance,
-    ...(d.milestone && d.learned && !d.gap_reason ? {learned:words(d.learned,"what is now known",fieldLimits.learned,"learned")} : {}),
     ...(d.milestone && d.sources_opened ? {sources_opened:words(d.sources_opened,"sources opened",fieldLimits.sources_opened)} : {}),
     target: pin(target),
     mode: d.mode === "correction" ? "correction" : "investigation",
@@ -1413,7 +1415,6 @@ async function writeDecision(env,draft,d,actor,ctx){
       method: f.method,
       outcome: f.body,
       limits: f.limits,
-      ...(f.learned ? {learned:f.learned} : {}),
       next_inference: f.next_inference,
       ...(f.milestone ? { milestone: f.milestone } : {}),
       ...(f.experiment ? {experiment:f.experiment,body:f.body+"\n\nRegistered experiment: "+calculation.receipt.experiment.outcome+" ("+calculation.receipt.experiment.rerun.value+" "+f.experiment.unit+").",outcome:calculation.receipt.experiment.outcome} : {}),

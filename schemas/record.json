@@ -761,11 +761,6 @@
             "classification_basis"
           ]
         },
-        "learned": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 600
-        },
         "next_inference": {
           "type": "string",
           "minLength": 1
@@ -2676,7 +2671,6 @@
                 "outcome",
                 "limits",
                 "next_inference",
-                "learned",
                 "formal",
                 "submission",
                 "historical_replay",

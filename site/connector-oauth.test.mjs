@@ -553,19 +553,30 @@ test("milestone work says what is now known, and the open question follows only 
   assert.doesNotMatch(shown(await author("my_work")),/OPEN QUESTION/);
   assert.deepEqual(step(),[],"a stale question is deleted");
 
-  // Starting a review ends the reminder on shared tools too.
+  // Starting a review ends the reminder on shared tools too, and reading the milestone does not bring it back.
   await bea("get_task",pin);
   assert.match(shown(await bea("my_work")),/OPEN QUESTION/);
+  for(const event of ["DELETE","UPDATE"])db.exec("CREATE TRIGGER fail"+event+" BEFORE "+event+" ON open_questions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
+  const unopened=await bea("next_review");
+  assert.equal(unopened.structuredContent.code,"review_not_opened");
+  assert.doesNotMatch(shown(unopened),/synthetic|REVIEW OF SUBMISSION/);
+  db.exec("DROP TRIGGER failUPDATE");
   const pack=shown(await bea("next_review"));
-  assert.match(pack,/NOW KNOWN\nThe claim holds in the base case n=1\./);
-  assert.doesNotMatch(shown(await bea("my_work")),/OPEN QUESTION/);
+  db.exec("DROP TRIGGER failDELETE");
+  assert.match(pack,/Text: What is now known: The claim holds in the base case n=1\.\n\nThe claim holds for n=1/);
+  await bea("get_task",pin);
+  assert.doesNotMatch(shown(await bea("get_record",{id:missionId})),/OPEN QUESTION/);
   assert.ok((await bea("submit_review",verdict(pinOf(pack)))).structuredContent.sealed);
+  await bea("get_task",pin);
+  assert.match(shown(await bea("my_work")),/OPEN QUESTION/,"a finished review lets research prompt again");
   assert.ok((await cal("submit_review",verdict(pinOf(shown(await cal("next_review")))))).structuredContent.sealed);
+  const mine=(await author("get_submission",{submission_id:id})).structuredContent.submitted;
+  assert.equal(mine.learned,"The claim holds in the base case n=1.");
+  assert.equal(mine.finding,"The claim holds for n=1 by direct substitution.");
   const {processScienceDecisions}=await import("./desk.mjs");
   await processScienceDecisions(env,ctx,id);
-  const row=db.prepare("SELECT id,revision FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.learned') IS NOT NULL").get();
-  const html=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(row.id)+"/revisions/"+row.revision),env,ctx)).text();
-  assert.ok(html.includes("What is now known"));
+  const row=db.prepare("SELECT body FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.body') LIKE 'What is now known: %'").get();
+  assert.ok(row,"the published finding opens with the result");
 });
 
 test("a failed reminder never hides a stored submission's receipt",async()=>{
@@ -1168,7 +1179,7 @@ test("only the researcher can confirm a preview and read the matching private re
   const rows = env.db.prepare("SELECT owner,nonce,proposal,contact FROM drafts").all();
   assert.equal(rows.length,1);
   const row=rows[0], proposal=JSON.parse(row.proposal);
-  assert.deepEqual([row.owner,row.nonce,proposal.credit,proposal.body],["a",preview,"Alice Researcher",submission.finding]);
+  assert.deepEqual([row.owner,row.nonce,proposal.credit,proposal.body],["a",preview,"Alice Researcher","What is now known: "+submission.learned+"\n\n"+submission.finding]);
   assert.equal(row.contact,"private@example.invalid");
   assert.ok(!row.proposal.includes(row.contact));
   assert.equal((await get(receipt_url,other)).status,404);

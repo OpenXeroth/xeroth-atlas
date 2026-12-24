@@ -288,7 +288,6 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
-    (c.learned ? "<h2>What is now known</h2><p>"+esc(c.learned)+"</p>" : "")+
     recordBody(c.body) +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
