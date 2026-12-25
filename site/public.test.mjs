@@ -229,6 +229,15 @@ test("each error says what happens to the result, and only a failure says that i
   assert.doesNotMatch(paper, /example\.edu/);
 });
 
+test("the home page leads with the most serious error of each paper, whoever checked it", async () => {
+  const e = listed([["2501.00001v1", "headline result", "fails", "two_ai_sessions"], ["2501.00001v1", "main result", "fails", "two_ai_sessions"],
+    ["2501.00002v1", "headline result", "condition", "lean_kernel"], ["2501.00003v1", "secondary result", "fails", "rerun_calculation"],
+    ["2501.00004v1", "main result", "proof", "two_ai_sessions"], ["2501.00005v1", "misprint", null, "lean_kernel"]].map(([paper, severity, outcome, kind], i) =>
+    ({ id: "M-" + i, kind: "error", paper, severity, outcome, outcome_note: "n", headline: "Error " + i, checks: [{ kind, detail: "d" }] })));
+  const home = await (await homePage(e)).text();
+  assert.deepEqual([...home.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["0", "3", "4", "2"]);
+});
+
 test("a result says what was known before it, and a finding shows that its paper has changed and what Atlas corrected", async () => {
   const e = listed([{ id: "M-1", kind: "discovery", paper: "2504.10143v8", paper_title: "Traced", headline: "New", checks: [], known_already: "Cai and co-authors printed the example first",
     published: "The proceedings still print the theorem", corrections: [{ file: "a.json", date: "2026-12-25", by: "x", why: "The card named no source", before: { truth: "secret" } }] }]);
