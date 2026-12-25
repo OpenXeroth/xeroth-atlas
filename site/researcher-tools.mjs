@@ -36,8 +36,8 @@ import { myCertificates, reviewMode } from "./contribution-certificates.mjs";
 import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
-import { milestonePack } from "./milestone-pack.mjs";
-import { evidenceKinds, faultLines, missionView, publicSources, sourceNotices } from "./missions.mjs";
+import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
+import { evidenceKinds, faultLines, locksTakenOff, missionView, publicSources, sourceNotices } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, insist, sha, sql } from "./record.mjs";
 import { requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
@@ -259,8 +259,10 @@ async function revise(env,researcher,{id:legacy,submission_id,...args},via){
   if(was.mode==="mission")return reviseProposal(env,via,row,args);
   demand(was.milestone,"submission_not_milestone","id",null);
   // The submission id pins the mission, revision, milestone and evidence kind, so a revision need not repeat them.
-  const pinned={target:was.target.id,revision:was.target.revision,milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind,
-    ...(was.milestone.pack?.sha256?{pack_sha256:was.milestone.pack.sha256}:{})};
+  // Its task is pinned too, unless that task names a lock which was taken off since. The correction then answers the step as it stands.
+  const {pack:task,id:step,evidence_kind}=was.milestone,pinned={target:was.target.id,revision:was.target.revision,milestone:step,evidence_kind};
+  if(task?.sha256)pinned.pack_sha256=locksTakenOff(was.target,step,task.body?.depends_on).length
+    ? (await readMilestonePack(env,{record:was.target.id,revision:was.target.revision,milestone:step,evidence_kind})).sha256 : task.sha256;
   const d=assistedInput({...pinned,...args});
   for(const [field,old] of [["target",was.target.id],["revision",was.target.revision],["milestone",was.milestone.id],["evidence_kind",was.milestone.evidence_kind]])
     demand(d[field]===old,"revision_pin_changed",field,null);

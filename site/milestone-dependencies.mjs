@@ -11,11 +11,15 @@ export async function milestoneCompletion(env,mission,id) {
 
 // Resolve each declared prerequisite against the public-format archive, including
 // older completions that predate per-milestone packs and contributor certificates.
-export async function milestoneDependencies(env,mission,milestone) {
+// `signed` names the earlier steps in a signed answer. One signed before Atlas took a
+// lock off still names the result it waited for, and that result is checked as well.
+export async function milestoneDependencies(env,mission,milestone,signed=[]) {
   const fixed=milestonesOf(mission).find(m=>m.id===milestone);
   demand(fixed,"milestone_unknown","milestone",null,409);
+  const held=fixed.depends_on || [];
+  const printed=mission.content.mission?.milestones.find(m=>m.id===milestone)?.depends_on || held;
   const result=[];
-  for(const id of fixed.depends_on || []) {
+  for(const id of printed.filter(id=>held.includes(id) || signed.includes(id))) {
     const completion=await milestoneCompletion(env,mission,id);
     demand(completion,"prerequisite_unmet","depends_on",id,409);
     result.push({milestone:id,...completion});

@@ -26,8 +26,10 @@ def verify_prerequisites(db, content):
     steps = json.loads(mission[0])["content"]["mission"]["milestones"]
     required = next((m.get("depends_on", []) for m in steps if m["id"] == step["id"]), None)
     freed = FREED.get((target["id"], target["revision"], step["id"]), [])
-    required = required and [name for name in required if name not in freed]
-    if not required or required != [r["milestone"] for r in signed] or required != task["depends_on"]:
+    named = [r["milestone"] for r in signed]
+    # An answer signed before Atlas took a lock off still names the result it waited for.
+    required = required and [name for name in required if name not in freed or name in named]
+    if not required or required != named or required != task["depends_on"]:
         raise ValueError("Prerequisites differ from the fixed mission")
     expected_edges = [{**{k:r[k] for k in ("id", "revision")}, "type":"requires",
                        "role":"accepted completion of prerequisite " + r["milestone"]} for r in signed]

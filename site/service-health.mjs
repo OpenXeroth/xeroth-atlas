@@ -1,6 +1,7 @@
 // What has stopped working, in names, times and counts that are safe to show anyone. The admin page and the scheduled
 // health check both read it, so a job that fails on its own at night is noticed by something that is awake.
 import {all,first} from "./record.mjs";
+import {notice} from "./outcomes.mjs";
 
 const hour=3600e3;
 // How often a schedule fires, from the plain cron forms Atlas uses.
@@ -43,14 +44,19 @@ async function deskProblems(env,now){
     n=>count(n,"published result","published results")+" could not be offered to referees.");
   return problems;
 }
-// A paper that Atlas has judged can be corrected by its authors. Merlin asks arXiv every day, and each finding made on
-// an earlier version stays listed here until someone has compared it with the new one.
-async function changedPapers(env){
+// A paper that Atlas has judged can be corrected by its authors. Merlin asks arXiv every day and Crossref every week, and
+// each finding stays listed here until someone has compared it with the new version or the publisher's notice. When the
+// questions to arXiv go unanswered the list stays as it was, so that is a problem of its own.
+async function changedPapers(env,now){
   const held=await env.STAGING?.get("admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json"),papers=new Map();
-  for(const [finding,newer] of Object.entries(held && JSON.parse(await held.text()).changed || {}))
-    for(const n of newer)papers.set(n.paper,{...n,findings:[...papers.get(n.paper)?.findings||[],finding]});
-  return [...papers.values()].map(p=>({what:"arXiv "+p.paper,since:p.date,detail:"Version "+p.version+" is newer than the one Atlas judged. "+
+  const state=held ? JSON.parse(await held.text()) : {},asked=Object.values(state.papers||{}).map(p=>p.arxiv_at).filter(Boolean).sort();
+  for(const [finding,newer] of Object.entries(state.changed||{}))
+    for(const n of newer){const key=n.paper+" "+(n.correction||n.version);papers.set(key,{...n,findings:[...papers.get(key)?.findings||[],finding]});}
+  const found=[...papers.values()].map(p=>({what:"paper "+p.paper,since:p.date||null,detail:(p.correction ? "The publisher has registered "+notice(p.kind)+", "+p.correction+". " : "Version "+p.version+" is newer than the one Atlas judged. ")+
     count(p.findings.length,"finding has","findings have")+" not been compared with it: "+p.findings.sort().join(", ")+"."}));
+  const late=asked.filter(at=>now-new Date(at).getTime()>72*hour);
+  if(late.length)found.push({what:"arXiv look-ups",since:late[0],detail:"arXiv has not answered for "+count(late.length,"paper","papers")+" that Atlas judges for more than three days."});
+  return found;
 }
 export async function serviceHealth(env,now=Date.now()){
   const held=await env.STAGING?.get("admin/feed/runs.json"),problems=[];
@@ -60,6 +66,6 @@ export async function serviceHealth(env,now=Date.now()){
     if(at && now-at>4*hour)problems.push({what:"job results",since:new Date(at).toISOString(),detail:"Results from the scheduled jobs have not been collected for more than four hours."});
     problems.push(...jobProblems(JSON.parse(await held.text()).jobs||[],now));
   }
-  problems.push(...await deskProblems(env,now),...await changedPapers(env));
+  problems.push(...await deskProblems(env,now),...await changedPapers(env,now));
   return {ok:!problems.length,checked_at:new Date(now).toISOString(),jobs_collected_at:at?new Date(at).toISOString():null,problems};
 }

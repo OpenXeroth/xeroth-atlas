@@ -1,5 +1,6 @@
 // What a reported error does to the result it concerns. The severity says which result, and the outcome says what
-// happens to it. A result that only needs a condition or a corrected symbol is never called wrong.
+// happens to it. A result that only needs a condition or a corrected symbol is never called wrong, and is not said to
+// hold either: another finding can concern the same result.
 const SUBJECT = {
   "headline result": "The paper’s main result",
   "main result": "A main result",
@@ -9,8 +10,8 @@ const SUBJECT = {
 const OUTCOME = {
   fails: (result) => result + " fails",
   proof: (result) => "The proof of " + lower(result) + " fails, and the result may still be true",
-  condition: (result) => result + " holds once a condition is added",
-  slip: (result) => result + " holds once a slip is corrected",
+  condition: (result) => result + " leaves out a condition that it needs",
+  slip: (result) => result + " contains a slip",
   empty: (result) => result + " says nothing as printed",
 };
 // Errors that concern a proof, a number or the print, and no result by name.
@@ -31,6 +32,11 @@ export function label(f) {
 }
 // The condition, the correction or what goes wrong, in the words of the record.
 export const note = (f) => outcomeOf(f) && f.note ? (LEAD[f.outcome] || "") + f.note : "";
+// What a publisher has registered about a paper, in its own word for it: a correction, an erratum, a retraction.
+export const notice = (kind) => {
+  const word = String(kind || "correction").replaceAll("_", " ").slice(0, 40);
+  return (/^[aeiou]/i.test(word) ? "an " : "a ") + word;
+};
 // Whether the printed result is false and nothing on record restores it.
 export const fails = (f) => outcomeOf(f) === "fails";
 

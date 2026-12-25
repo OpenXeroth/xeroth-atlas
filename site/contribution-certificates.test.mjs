@@ -27,7 +27,7 @@ test("only independently qualified work creates an entitlement for the submittin
     await assert.rejects(appointField({...env,STRIPE_IDENTITY_MODE:"live"},application),{status:409});
     await appointField(env,application);
   }
-  const draft={id:"draft",nonce:"draft-revision"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
+  const draft={id:"draft",nonce:"draft-revision",proposal:"{}"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
   const author={id:"author",role:"contributor"};
   async function publish(target=record,round={revision:draft.nonce}){await env.DB.batch((await contributionAward(env,draft,target,round)).write("publication"));}
   await publish({...record,content:{field:"Chemistry"}});
