@@ -24,6 +24,9 @@ AMBIGUOUS = _(r"\bambiguous\b|two (?:different )?(?:readings|interpretations)|ca
 FIGURE = _(
     r"(?:only|just|solely) (?:in|as|on|by|from) (?:a |the |an )?(?:\w+ ){0,3}(?:fig|image|plot|graph|curve|panel|legend|heat ?map|marker)|figure[- ]only|(?:supported|shown|given|printed|appears?|exists?) only (?:in|as|by|on) (?:a |the )?(?:\w+ ){0,2}(?:fig|image|plot|graph|curve|panel|bar)|"
     r"\bcurves? (?:(?:in|of) (?:the )?fig|only)|not read from (?:a |the )?fig|bar labels")
+# The paper prints the value, and only what lies behind it stands in a figure.
+GIVEN = _(r"(?<!not )\bprinted (?:with(?:out| only| no)\b|as rough)|\bha(?:s|ve) no printed uncertaint|\bprints [^.;]{0,80}\bvalues? [^.;]{0,20}with no uncertaint")
+UNREAD = _(r"\bprints no (?:number|value)|\bonly as (?:an image|plotted)")
 NOTHING = _(
     r"(?:claim|statement|passage|result|this|eq\.? ?\(?\w+\)?) (?:is|states|gives|concerns|expresses|asserts)[^.]{0,60}(?:theorem|identity|asymptotic|almost[- ]sure|definition|convention|proof|design choice|"
     r"modelling choice|symbolic|algebraic|general formula|closed[- ]form|qualitative|ordinal)\b|"
@@ -59,7 +62,8 @@ def reason(text, method="", why="", tabled=False):
     if method == "proof":
         order = [("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE), ("missing_material", MATERIAL)]
     else:
-        order = [*([] if tabled else [("figure_only", FIGURE)]), ("nothing_printed", NOTHING), ("missing_material", MATERIAL), ("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE)]
+        given = GIVEN.search(text) and not UNREAD.search(text)
+        order = [*([] if tabled or given else [("figure_only", FIGURE)]), *([] if given else [("nothing_printed", NOTHING)]), ("missing_material", MATERIAL), ("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE)]
     return next((name for name, pattern in order if pattern.search(text)), "open")
 
 
