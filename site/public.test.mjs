@@ -217,8 +217,8 @@ test("each error says what happens to the result, and only a failure says that i
   assert.equal(said["M-7"], "The paper’s main result fails. It is false.");
   assert.equal(said["M-5"], "An error is reported in the paper’s main result.");
   assert.equal(said["M-3"], "The proof of a main result fails, and the result may still be true. It covers one sample size.");
-  assert.equal(said["M-2"], "The paper’s main result holds once a condition is added. Condition: There are at least two classes.");
-  assert.equal(said["M-1"], "A supporting result holds once a slip is corrected. Correction: Reverse the sign.");
+  assert.equal(said["M-2"], "The paper’s main result leaves out a condition that it needs. Condition: There are at least two classes.");
+  assert.equal(said["M-1"], "A supporting result contains a slip. Correction: Reverse the sign.");
   assert.equal(said["M-8"], "A main result says nothing as printed. The bound is never below the largest possible loss.");
   assert.doesNotMatch(all, /wrong as printed/);
   assert.match(all, /Results that fail \(2\).*Results not graded yet \(1\).*Results that say nothing as printed \(1\).*Proofs that fail \(2\).*Results that need a condition \(1\).*Results with a slip to correct \(1\).*Misprints \(1\)/s);
