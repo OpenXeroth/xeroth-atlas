@@ -176,6 +176,7 @@ class OutsideCopy(unittest.TestCase):
         seed = self.root / "seed"
         seed.mkdir()
         (seed / "one.txt").write_text("one")
+        (seed / "not-read.txt").write_text("a file that no rebuild reads")
         packed = self.root / "public-archive.tar.gz"
         with tarfile.open(packed, "w:gz") as tar:
             tar.add(seed, arcname="objects")
@@ -183,13 +184,20 @@ class OutsideCopy(unittest.TestCase):
         blob.download_to_filename.side_effect = lambda path, **_: shutil.copyfile(packed, path)
         bucket = mock.MagicMock()
         bucket.get_blob.return_value = blob
+        sent = []
+        def uploaded(path, **_):
+            with tarfile.open(path) as tar:
+                sent.append(sorted(tar.getnames()))
+        bucket.blob.return_value.upload_from_filename.side_effect = uploaded
         def checked(output, objects):
             (output / "objects").mkdir(parents=True, exist_ok=True)
+            (output / "objects/one.txt").write_text("one")
             return dict(release="one", collections=3, records=7)
 
         with mock.patch.object(preserve_public, "verify", checked), mock.patch.object(preserve_public, "urlopen", lambda *_, **__: io.BytesIO(json.dumps({"software_commit": "a" * 40}).encode())):
             run = lambda *args: preserve_public.recover(bucket, False, *args).get("outside")
             self.assertIsNone(run("", TOKEN), "a token alone publishes nothing")
+            self.assertEqual(sent, [["objects", "objects/one.txt"]], "the new copy holds what the rebuild has read")
             with self.assertRaisesRegex(ValueError, "ZENODO_TOKEN"):
                 run("1", None)
             first = run("new", TOKEN)

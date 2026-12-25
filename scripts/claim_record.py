@@ -331,9 +331,13 @@ def quoted(source):
 def own_words(source, statement, licence, table_row=False, own=None):
     """The paper's own words for a claim: the whole passage where its licence allows, one sentence where it does not."""
     passages = [(name, readable(text, own)) for name, text in QUOTE.findall(source)]
-    # A passage with many column marks outside its formulas is a piece of a table, and so is a short one of three cells.
+    # A passage with many column marks outside its formulas is a piece of a table. So is a short one of three cells, and one of
+    # two cells whose second holds a number alone.
     def table(t):
-        marks = sum(p.count("&") for p, formula in pieces(t) if not formula)
+        said = "".join(p for p, formula in pieces(t) if not formula)
+        marks = said.count("&")
+        if marks == 1:
+            return table_row or not re.search(r"&.*[A-Za-z]", re.sub(r"\\[A-Za-z]+", "", said), re.S)
         return marks > (0 if table_row else 2) or marks == 2 and not re.search(r"[a-z]{2,} [a-z]{2,} [a-z]{2,}", t)
 
     passages = [(n, t) for n, t in passages if t and not table(t)]

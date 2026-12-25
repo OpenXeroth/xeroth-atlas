@@ -67,6 +67,8 @@ def recover(bucket, offline, number="", token=None):
         restored = verify(root / "reconstructed", objects)
         if restored != updated:
             raise ValueError("Independent reconstruction differs from the public record")
+        # The new copy holds what this reconstruction has read, and nothing that an earlier copy held besides.
+        objects = root / "reconstructed" / "objects"
         with tarfile.open(bundle, "w:gz", compresslevel=1) as tar:
             tar.add(objects, arcname="objects")
         # Write to the current object under a generation precondition. GCS retains the old version.

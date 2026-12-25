@@ -1,6 +1,6 @@
 # Atlas without Xeroth
 
-This is a complete copy of the public record of [Atlas](https://atlas.xeroth.ai), kept where Xeroth can't take it away. A new version is made when the software of the site changes, and at least once a week while the record grows. Each version is rebuilt from what arrived here before it counts.
+This is a complete copy of the public record of [Atlas](https://atlas.xeroth.ai), kept where Xeroth can't take it away. A new version is made when the software of the site changes, and at least once a week while the record grows. Each version is rebuilt from what arrived here before it counts. An address that names the state of a paper's record before 17 December 2026 doesn't open in a copy. The state of that day is in it, and so is every later one.
 
 | File | What it holds |
 | --- | --- |

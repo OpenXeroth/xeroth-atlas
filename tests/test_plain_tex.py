@@ -49,9 +49,10 @@ class Passages(unittest.TestCase):
         source = "--- quote a.tex\nWords that say nothing of it. The sum is $%s$.\n--- end quote\n" % formula
         self.assertEqual(claim_record.own_words(source, "The sum is E theta", None)["text"], f"The sum is ${formula}$.")
         quote = lambda *texts: "".join(f"--- quote a.tex\n{t}\n--- end quote\n" for t in texts)
-        for row in ("Mean & 0.1 & 0.2 & 0.3 \\\\ Other & 1 & 2 & 3", "\\emph{digit} & \\textbf{16.8} & 88.6 & 13.6\\\\", "\\texttt{full-scan} & 35.96 & 19.20 \\\\"):
+        for row in ("Mean & 0.1 & 0.2 & 0.3 \\\\ Other & 1 & 2 & 3", "\\emph{digit} & \\textbf{16.8} & 88.6 & 13.6\\\\", "\\texttt{full-scan} & 35.96 & 19.20 \\\\", "Joint, then decoupled & $0.922\\pm0.005$"):
             self.assertIsNone(claim_record.own_words(quote(row), "The mean is 0.1", None), row)
             self.assertEqual(claim_record.own_words(quote(row, "The digit encoder reaches 16.8 there."), "The digit encoder reaches 16.8", None)["text"], "The digit encoder reaches 16.8 there.")
+        self.assertEqual(claim_record.own_words(quote("The joint R\\&D cost $0.922$ in all."), "The cost is 0.922", None)["text"], "The joint R&D cost $0.922$ in all.")
 
     def test_the_sentence_that_shares_the_most_with_the_statement_is_printed(self):
         # Common words and the commands that only set a formula count for nothing.
