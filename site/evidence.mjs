@@ -21,7 +21,8 @@ export function artifactName(r) {
 }
 
 // How the recalculated numbers of one check compare with the printed ones. The checker accepts half a unit in the last
-// printed digit. A number within one whole unit differs by rounding, which is not a failure to reproduce it.
+// printed digit. A number within one whole unit differs by rounding, which is not a failure to reproduce it. A whole number
+// is not rounded: a count that is one too high or too low is a wrong count.
 export function outcome(text) {
   let reproduced = 0, rounding = 0, failed = 0;
   for (const [, not, rest] of (text || "").matchAll(/^[\w.() -]+: (NOT[ _])?REPRODUCED\b(.*)$/gm)) {
@@ -29,7 +30,7 @@ export function outcome(text) {
     // The tolerance is half a unit of the last printed digit. One whole unit means little when only one digit is printed.
     const allowed = shown && (shown[1].replace(/e.*$/i, "").replace(/\D/g, "").replace(/^0+/, "").length > 1 ? 2 : 1) * Number(shown[2]) * (1 + 1e-6);
     if (!not) reproduced++;
-    else if (shown && Math.abs(Number(shown[0]) - Number(shown[1])) <= allowed) rounding++;
+    else if (shown && !shown.slice(0, 2).every((x) => Number.isInteger(Number(x))) && Math.abs(Number(shown[0]) - Number(shown[1])) <= allowed) rounding++;
     else failed++;
   }
   return reproduced + rounding + failed ? {reproduced, last_digit: rounding, not_reproduced: failed} : null;
