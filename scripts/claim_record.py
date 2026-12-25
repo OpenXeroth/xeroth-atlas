@@ -15,6 +15,12 @@ ABBREVIATION = re.compile(
     r"(?:\b(?:[Ee]qs?|[Ee]qn|Sec|Secs|[Ff]igs?|Thm|Thms|Prop|Cor|Lem|Def|Tab|Alg|App|[Rr]efs?|No|Nos|Ch|cf|vs|al|resp|ca|"
     r"approx|p|pp|St|Dr|Prof|i\.e|e\.g|etc|w\.r\.t|i\.i\.d|a\.s|s\.t)|\b[A-Z])\.$"
 )
+# A capital letter ends a sentence when one of these words follows: "the statistics of S. The values ...", but not "K. Ball".
+SYMBOL_ENDS = re.compile(r"\b[A-Z]\.$")
+STARTS = re.compile(
+    r"(?:The|This|These|Those|It|In|For|If|On|At|With|When|Where|Here|Both|Each|All|Its|Their|They|We|Only|No|None|Values?|Curves?|Figures?|Fig|Tables?|Averages?|"
+    r"Under|Since|Because|Thus|Hence|So|But|As|By|Stated|Recorded|Notes?)\b(?! ?[&,])"
+)
 
 
 def open_brackets(text):
@@ -27,7 +33,7 @@ def sentences(text):
     out, start = [], 0
     for m in re.finditer(r"(?<=[.!?])[\"”’)\]]*\s+(?=[A-Z(\[“\"'‘0-9])", text):
         head = text[start : m.start()].rstrip("\"”’)] ")
-        if ABBREVIATION.search(head) or open_brackets(text[start : m.end()]) > 0:
+        if ABBREVIATION.search(head) and not (SYMBOL_ENDS.search(head) and STARTS.match(text, m.end())) or open_brackets(text[start : m.end()]) > 0:
             continue
         out.append(text[start : m.end()].strip())
         start = m.end()
@@ -51,7 +57,7 @@ REMARK = re.compile(
     r"definition|explicit|independent|raw) (?:\w+ ){0,6}(?:is|are|was|were)\b|Values? (?:only|read|exist)|(?:Equations?|Formulas?) read from|"
     r"(?:It|This) is (?:not|nowhere) (?:stated|proved|defined|derived|specified|said)|\(?Proof only in|The arithmetic (?:does|is)|"
     r"Arithmetic consequences|(?:Re)?(?:c|C)(?:heckable|omputable) (?:only )?(?:by|from)|No check of|That is why the (?:result|claim) is|"
-    r"The (?:comparison|values?|numbers?) can be (?:checked|recomputed)|This is an unproved|This is asserted|Asserted without|Stated without)",
+    r"The (?:comparison|values?|numbers?) can be (?:checked|recomputed)|This is an unproved|This is asserted|Asserted without|Stated without|Stated in (?:prose|passing|(?:an? |the )?\w+ with(?:out| no))\b|It (?:only )?states it\b)",
     re.I,
 )
 
@@ -66,12 +72,13 @@ MISSED = re.compile(r"^[(\[]?(?:No (?:uncertaint|error bar|significance|seed|spr
 UNSAID = re.compile(
     r"\b(?:is|are|was|were) not (?:(?:separately|directly|otherwise|formally) )?(?:stated|given|printed|reported|specified|shown|quantified|defined further|further defined|tested|proved|derived|"
     r"justified|explained(?! by)|described|named)\b|\bnot stated\b|\brecorded as (?:printed|stated)\b|\b(?:is|are|reads?) (?:\w+ )?ambiguous\b|\(typo\b|\binconsistent as printed\b|\bno uncertainty\b|"
-    r"\b(?:paper|text|caption|table) does not (?:say|state)\b|\b(?:is|are|exists?|appears?|given|shown|printed|plotted|values|evidence) only (?:in|as) (?:a |an |the )?(?:figures?|figs?\.|plots?|curves?)",
+    r"\b(?:paper|text|caption|table) does not (?:say|state)\b|\bonly described as\b|\b(?:is|are|exists?|appears?|given|shown|printed|plotted|values|evidence) only (?:in|as) (?:a |an |the )?(?:figures?|figs?\.|plots?|curves?)",
     re.I,
 )
 # A label of the reader before a colon: "Arithmetic check:", "Defects in the printed proof:", "Points for the checker:".
 LABEL = re.compile(
-    r"^[(\[]?(?!Claim|Authors|The (?:paper|authors)['’]|Qualification stated|(?:The )?Max(?:imum)? error)(?=[^:]{0,80}?\b(?:check(?:s|ers?|able|ed)?(?! marks?)|arithmetic|calculation|inconsisten\w+|discrepanc(?:y|ies)(?=:)|"
+    r"^[(\[]?(?!Claim|Authors|The (?:paper|authors?|caption|text|abstract)['’]|Qualification stated|(?:The )?Max(?:imum)? error|Caveats? (?:reported|stated|given|named)\b|"
+    r"[^:]{0,60}\b(?:paper|authors?|text|caption)['’]s? own (?:text|words|caveats?|remarks?|notes?|statement))(?=[^:]{0,80}?\b(?:check(?:s|ers?|able|ed)?(?! marks?)|arithmetic|calculation|inconsisten\w+|discrepanc(?:y|ies)(?=:)|"
     r"oddit(?:y|ies)|defects?|caveats?|caution|notes?|(?:recorded|scope) gaps?|gaps? for|remarks?|readings?|qualitative only|recount|recomputed|by the reader|ambiguit(?:y|ies) (?:for|as)|"
     r"counterexample|correct(?:ed|ion)|mismatch(?:es)?|unstated|unresolved|"
     r"ambiguous|rival|qualification|(?:sign error|errors?) in the printed|WRONG|issues?|conflict|interpretive|referee['’]s|problems with|points? to)\b[^:]*:\s)"
@@ -80,8 +87,14 @@ LABEL = re.compile(
 )
 # After a remark, words with which the reader reports the paper again.
 RESUMES = re.compile(r"^(?:Corollary stated|(?:Numerical|Experimental) set-?up|Also (?:asserted|claimed|stated)|The (?:authors|paper) attributes?|The authors report)\b")
-# A clause in which the reader tells what the paper says.
-REPORTS = re.compile(r"^(?:From this |Here )?the (?:paper|authors?) (?:also |then )?(?:adds?|attributes?|argues?|calls?|claims?|concludes?|describes?|explains?|interprets?|offers? this as|reports?|suggests?)\b", re.I)
+# A clause in which the reader tells what the paper says, or how its numbers were averaged.
+REPORTS = re.compile(
+    r"^(?:From this |Here )?the (?:paper|authors?|text|abstract) (?:also |then |further )?(?:adds?|attributes?|argues?|calls?|cites?|claims?|concludes?|describes?|explains?|interprets?|"
+    r"notes?|offers? this as|reports?|says?|states?|suggests?)\b(?! ?['\"‘“])|^[^;:]{0,80}\b(?:is|are) (?:said to|(?:those )?reported (?:by|in)(?! the Re(?:feree|ader)))\b|^(?:Averages?|Means?|Medians?) (?:over|of|across) \d",
+    re.I,
+)
+# Where such a report ends and the reader goes on: "The paper says the maps are rotations, while the others are not shown".
+TURNS = re.compile(r",? (?=(?:while|whereas|but|although|though|yet|so|which)\b)")
 # A judgement of the reader behind a dash: "It is 'not competitive' - a conclusion beyond the exclusion times".
 BEYOND = re.compile(r" [-–—] an? (?:conclusion|inference|claim|statement) (?:beyond|that goes beyond|that is not)\b")
 CONDITIONAL = re.compile(r"^[(\[]?(?:Under|For|If|Let|Suppose|Assume|With|When|In|On|At|Given|Then|Moreover|Hence|Thus)\b(?!-)")
@@ -93,10 +106,13 @@ MINE = re.compile(r"\b(?:my|mine)\b|\b(?:[Rr]eader|[Rr]eferee)['’]s\b|\b[Tt]he
 BRACKET = re.compile(r" ?\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
 PART = re.compile(r"^\(?([b-h]|ii|iii|iv|v|vi|[2-9])\)\s")
 BEFORE = dict(zip([*"bcdefgh", "ii", "iii", "iv", "v", "vi", *"23456789"], [*"abcdefg", "i", "ii", "iii", "iv", "v", *"12345678"]))
+# Words in which the reader judges, even where it tells what the paper says.
+OURS = (r"garbled|as printed|is meant|settle|can't say|odd|reads? (?:as|literally)|without (?:\w+ )?(?:proof|derivation|printing|restricting|saying|stating|giving|showing)|checker|on (?:this|that) reading|contrary to|checkable|arithmetic\w*|despite|not mentioned|the text names|"
+        r"mis(?:print|label|quot|cit|stat|spel|align)\w*|inconsisten\w+")
 JUDGES = re.compile(
-    r"\b(?:garbled|inconsisten\w+|violat\w+|fail(?:s|ed)?|breaks?|contradict\w*|as printed|is meant|not (?:tested|shown|obviously)|settle|can't say|agrees?|harmless|correct(?:ed)?|"
-    r"mis\w+|odd|read (?:as|literally)|trivial|rests on|does not (?:hold|follow|agree|match|present|depend)|holds?|still follows|passes|differs? from|checker|for example|bold|biconditional|without stated|not an?|while the (?:text|paper|caption|table|figure)|"
-    r"on (?:this|that) reading|contrary to|checkable|arithmetic\w*|despite|not affected|no (?:printed|number)|not mentioned|the text names)\b|\d, not \d|^The (?:proof|text|caption|paper|parenthetical)\b.*\bbut\b|"
+    r"\b(?:" + OURS + r"|violat\w+|fail(?:s|ed)?|breaks?|contradict\w*|not (?:tested|shown|obviously)|agrees?|harmless|correct(?:ed)?|"
+    r"mis\w+|trivial|rests on|does not (?:hold|follow|agree|match|present|depend)|holds?|still follows|passes|differs? from|for example|bold|biconditional|without stated|not an?|while the (?:text|paper|caption|table|figure)|"
+    r"not affected|no (?:printed|number))\b|\d, not \d|^The (?:proof|text|caption|paper|parenthetical)\b.*\bbut\b|"
     r"^(?:So|Also|Thus|Hence|Note|Remarks?|Provenance|On those|That is|With it)\b|= ?[\d.,]+ ?[x*+/] ?\d", re.I)
 
 
@@ -152,8 +168,34 @@ def spoken(sentence, passages):
 
 def alone(clause):
     """A clause of a longer sentence, written as a sentence of its own."""
-    clause = re.sub(r"^(?:the|th(?:os|es)e|this|that|it|which|an?|no|values?|only|each|all|both|for|in|at|with|under|neither)\b", lambda m: m[0].capitalize(), clause)
+    clause = re.sub(r"^which (is|are|was|were)\b", lambda m: ("It " if m[1] in ("is", "was") else "They ") + m[1], re.sub(r"^(?:while|whereas|but|although|though) ", "", clause))
+    clause = re.sub(r"^(?:the|th(?:os|es)e|this|that|it|which|whether|how|what|why|when|where|an?|no|by|its|values?|only|each|all|both|for|in|at|with|under|neither)\b", lambda m: m[0].capitalize(), clause)
     return clause[:-1] + "." if clause.endswith(";") else clause
+
+
+def labelled(sentence):
+    """Whether a sentence stands under a label of the reader's. "The paper gives a counterexample: ..." has none."""
+    return bool(LABEL.match(sentence)) and (not REPORTS.match(sentence) or judged(sentence.split(":")[0]))
+
+
+def reported(clause):
+    """What a clause says that the paper says, and what the reader adds to it. A verdict that the paper gives is the paper's."""
+    if not REPORTS.match(clause):
+        return "", clause
+    head, tail = clause, ""
+    for turn in reversed(list(TURNS.finditer(clause))):
+        rest = clause[turn.end() :]
+        if UNSAID.search(rest) and "typo" not in rest and not (rest.startswith("which") and "," in BRACKET.sub("", rest)):
+            head, tail = clause[: turn.start()] + ".", rest
+            break
+    own = REMARK.match(head) or MISSED.match(head) or UNSAID.search(head) or re.search(rf"\b(?:{OURS})\b|^The (?:text|paper)\b.*\bbut\b", BRACKET.sub("", head), re.I)
+    return ("", clause) if own or any(judged(head[t.end() :]) for t in TURNS.finditer(head)) else (head, tail)
+
+
+def divided(sentence, passages):
+    """The clauses of a sentence that say what the paper says, and the reader's: a clause is the paper's if it reports the paper, or if the quoted passages bear it out."""
+    parts = [(p, "") if spoken(p, passages) else reported(p) for p in clauses(sentence)]
+    return [told for told, _ in parts if told], [alone(added) for _, added in parts if added]
 
 
 def split_comment(statement, record=""):
@@ -174,11 +216,16 @@ def split_comment(statement, record=""):
             noting = any(before in r for r in remarks) or not any(before in k for k in kept)
         elif noting and RESUMES.match(s):
             noting = False
-        elif noting and not (OWN_WORK.match(s) or LABEL.match(s) or REMARKS.match(s)) and spoken(s, passages):
-            kept.append(s)
-            remarks += said
-            continue
-        aside = bool(kept) and bool(OWN_WORK.match(s) or LABEL.match(s))
+        elif noting and not (OWN_WORK.match(s) or labelled(s) or REMARKS.match(s)):
+            # The paper can be reported again inside a remark. Words in quotation marks are what the reader remarks on.
+            first = clauses(s)[0]
+            again = REPORTS.match(first) and not re.search(r"(?:^|[\s(])['\"‘“][\w(]", first)
+            told, added = ([s], []) if spoken(s, passages) else divided(s, passages) if again else ([], [])
+            if told:
+                kept.append(alone(" ".join(told)))
+                remarks += added + said
+                continue
+        aside = bool(kept) and bool(OWN_WORK.match(s) or labelled(s))
         noting = noting or bool(REMARKS.match(s)) or aside and not (s[0] in "([" and s.rstrip(".")[-1] in ")]")
         # "It exceeds the mean in every row (my arithmetic)" is the reader's sentence, unless the passages bear it out.
         own = bool(kept) and any(MINE.search(t) and not NOTED.search(t) for t in (s, *said)) and not spoken(s, passages)
@@ -190,11 +237,10 @@ def split_comment(statement, record=""):
             s, said = s[: beyond.start()] + ".", [alone(s[beyond.start() :].lstrip(" -–—")), *said]
         claimed = [s]
         if kept and len(s) < 600:
-            # Where a sentence says what the paper leaves out, it is the reader who speaks. A part of it is the paper's if the quoted passages bear it out.
-            parts = clauses(s)
-            if any(NOTED.match(p) or MISSED.match(p) or UNSAID.search(p) and not CONDITIONAL.match(p) for p in parts):
-                claimed = [p for p in parts if spoken(p, passages) or REPORTS.match(p) and not judged(p)]
-                said = [alone(p) for p in parts if p not in claimed] + said
+            # Where a sentence says what the paper leaves out, it is the reader who speaks.
+            if any(NOTED.match(p) or MISSED.match(p) or UNSAID.search(p) and not CONDITIONAL.match(p) for p in clauses(s)):
+                claimed, added = divided(s, passages)
+                said = added + said
         if claimed:
             kept.append(alone(" ".join(claimed)))
         remarks += said

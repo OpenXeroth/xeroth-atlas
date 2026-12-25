@@ -60,11 +60,14 @@ test("a file that nobody reads says nothing to people",()=>{
   const said=text=>speaks(codeOnly(text)),long="this_is_a_sentence_that_somebody_wrote_as_one_name";
   for(const text of ["def x := \"https://a.b\"","def x := \"example.org/buy-now\"","def x := \"write to me at example.org\"","def x := \"forty characters are enough, and these are more\"",
     "theorem "+long+" : True := trivial","theorem t ("+long+" : Nat) : True := trivial","example : True := by\n  have "+long+" : 1 = 1 := rfl\n  trivial","def f := fun "+long+" => 1","namespace A."+long,
-    "example (h : ∃ x, x = 1) : True := by\n  obtain ⟨a, "+long+"⟩ := h\n  trivial","example : ∀ "+long+" : Nat, True := fun _ => trivial","example (n : Nat) : True := by\n  cases n with\n  | zero => trivial\n  | succ "+long+" => trivial"])
+    "example (h : ∃ x, x = 1) : True := by\n  obtain ⟨a, "+long+"⟩ := h\n  trivial","example : ∀ "+long+" : Nat, True := fun _ => trivial","example (n : Nat) : True := by\n  cases n with\n  | zero => trivial\n  | succ "+long+" => trivial",
+    "structure Note where\n  "+long+" : Nat","structure Note where\n  a : Nat\n  "+long+" := 1","def f : Nat := g 1\nwhere\n  "+long+" (n : Nat) {m : Nat} : Nat := n\n  g (n : Nat) : Nat := n","opaque "+long+" : Nat",
+    "def f (n : Nat) : Nat :=\n  let rec "+long+" (k : Nat) : Nat := k\n  n","example : True := by\n  by_cases "+long+" : 1 = 1 <;> trivial"])
     assert.ok(said(text),text);
   // The library's own names can be long, and code holds dots and slashes.
   for(const text of ["theorem t (x : Nat) (h : x.val/2 = 1) : f x := MeasureTheory.lintegral_rpow_nnnorm_le_lintegral_mul_nnnorm_add_lintegral h","def a := \"3.5\"",
-    "example : P := by\n  have := norm_add_sq_eq_norm_sq_add_norm_sq_iff_real_inner_eq_zero x y\n  simp [Nat.succ_le_iff]","def s : String := \"rfl\""])
+    "example : P := by\n  have := norm_add_sq_eq_norm_sq_add_norm_sq_iff_real_inner_eq_zero x y\n  simp [Nat.succ_le_iff]","def s : String := \"rfl\"",
+    "example : P :=\n  norm_add_sq_eq_norm_sq_add_norm_sq_iff_real_inner_eq_zero (fun x : Nat => x) (y : Nat)","example : P := by\n  simp only [\n    norm_add_sq_eq_norm_sq_add_norm_sq_iff_real_inner_eq_zero, h]"])
     assert.ok(!said(text),text);
 });
 

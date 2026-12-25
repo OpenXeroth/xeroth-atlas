@@ -105,9 +105,11 @@ export function codeOnly(source){
 }
 
 // Whether a file that nobody reads says something to people: a web address, a long quoted text, or a sentence as a name of its own.
-const NAME=/[\p{L}_][\p{L}\p{N}_'!?]*/gu,STARTS=/(?<![\p{L}\p{N}_'!?.])(?:(?:theorem|lemma|def|abbrev|structure|class|inductive|instance|namespace|section|have|let|set|suffices|obtain|intros?|rintro|rename_i|next|case|with|fun|λ)(?![\p{L}\p{N}_'!?.])|\|)([^:=↦\n]*)|(?:∀|∃)([^:,\n]*)|[({⦃[]([^:=,(){}[\]⦃⦄\n]*):(?!=)/gu;
+// A name is the file's own after a word that introduces names, inside a bracket before its colon, and at the start of a line before a colon, as a field or an auxiliary definition.
+// This finds the plain cases. A sentence can also be written as many short names, and then only a report about the file helps.
+const NAME=/[\p{L}_][\p{L}\p{N}_'!?]*/gu,STARTS=/(?<![\p{L}\p{N}_'!?.])(?:(?:theorem|lemma|def|abbrev|opaque|structure|class|inductive|instance|namespace|section|alias|universe|have|let|rec|mut|set|replace|by_cases|generalize|suffices|obtain|intros?|rintro|rename_i|next|case|with|fun|λ)(?![\p{L}\p{N}_'!?.])|\|)([^:=↦\n]*)|(?:∀|∃)([^:,\n]*)|[({⦃[]([^:=,(){}[\]⦃⦄\n]*):(?!=)|(?<=^[ \t]*)([\p{L}_][\p{L}\p{N}_'!?.]*)(?=(?:\s*[({⦃[][^(){}[\]⦃⦄\n]*[)}⦄\]])*\s*:)/gmu;
 export function speaks({code,quoted}){
-  const own=[...code.matchAll(STARTS)].flatMap(m=>(m[1]??m[2]??m[3]).match(NAME)||[]);
+  const own=[...code.matchAll(STARTS)].flatMap(m=>(m[1]??m[2]??m[3]??m[4]).match(NAME)||[]);
   return /:\/\/|\bwww\./i.test(code) || quoted.some(q=>[...q].length>40 || /[\p{L}\p{N}-]\.\p{L}{2,}/u.test(q)) || own.some(name=>[...name].length>40);
 }
 
