@@ -533,7 +533,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const working=await workingAssistant(env,researcher);
   if(working)await offerRulings(env,researcher);
   if(!pairedOnly && await tableExists(env,"senior_reviews"))rows.unshift(...(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,1 AS senior,${workedOn("?","d")} AS own_work FROM senior_reviews s
-    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' AND ((? AND s.standing=?) OR NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=s.draft AND c.revision=s.revision AND c.reviewer=s.reviewer))
+    JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision WHERE s.reviewer=? AND s.commitment IS NULL AND d.status='review' AND ((? AND s.standing=? AND d.owner<>s.reviewer) OR NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=s.draft AND c.revision=s.revision AND c.reviewer=s.reviewer))
       AND NOT ${heldBy("s","?")} ORDER BY s.rowid`,chat.id,researcher.id,Number(working),foundingRuling,chat.id)));
   // An assignment without a task or a test to apply is not offered.
   const open=[];
