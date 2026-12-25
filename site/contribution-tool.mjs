@@ -2,7 +2,7 @@ import {z} from "zod";
 import {formFields} from "./review-desk.mjs";
 import {action} from "./desk.mjs";
 import {attachmentLimits,fieldLimits} from "./assisted-milestone.mjs";
-import {demand,Failure} from "./record.mjs";
+import {demand,insist} from "./record.mjs";
 import {ruleSets} from "./rule-sets.mjs";
 
 // Every kind of contribution the website accepts, apart from milestones (submit) and author
@@ -13,16 +13,16 @@ const kinds={
   source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_(conditions|definitions|units|regime|pack_sha256)$/},
   claim_check:{title:"Check one public claim",task:"claim_check",own:/^claim_(number|outcome|field)$/},
   reading_gap:{title:"Record a reading gap",task:"2",own:/^reading_/},
-  lean_statement:{title:"State an accepted claim or a mission step in Lean",task:"5",own:/^(lean_|statement_)/},
-  counterexample:{title:"Disprove a fixed statement",task:"11",own:/^(counterexample_|disproof)/},
-  proof_port:{title:"Port an accepted proof",task:"13",own:/^(original_proof|port_)/},
-  printed_number:{title:"Reproduce a printed number",task:"14",own:/^(printed_|reproduction_)/},
+  lean_statement:{title:"State an accepted claim or a mission step in Lean",task:"5",own:/^(lean_|statement_)/,needs:"a mission with a step that accepts a Lean proof and has no statement yet, or an accepted source_claim"},
+  counterexample:{title:"Disprove a fixed statement",task:"11",own:/^(counterexample_|disproof)/,needs:"an accepted lean_statement"},
+  proof_port:{title:"Port an accepted proof",task:"13",own:/^(original_proof|port_)/,needs:"an accepted proof of a mission step in standard Lean"},
+  printed_number:{title:"Reproduce a printed number",task:"14",own:/^(printed_|reproduction_)/,needs:"an accepted source_claim. For a number that a held paper prints, call next_task with kind number"},
   measurement:{title:"Compare a claim with measured data",task:"16",own:/^measure/},
   error_report:{title:"Report an error in a record",task:"18",own:/^(error_|search_missing_)/},
-  correction:{title:"Correct a confirmed error",task:"20",own:/^correction_/},
+  correction:{title:"Correct a confirmed error",task:"20",own:/^correction_/,needs:"a confirmed error report"},
   prior_work:{title:"Search prior work for a record",task:"23",own:/^search_(?!missing_)/},
   explanation:{title:"Explain a record in plain English",task:"30",own:/^explanation_/},
-  replication:{title:"Replicate an accepted result",task:"32",own:/^replication_/},
+  replication:{title:"Replicate an accepted result",task:"32",own:/^replication_/,needs:"an accepted comparison with measured data"},
   challenge:{title:"Challenge an accepted result",task:"33",own:/^(challenge|error_)/},
   metadata:{title:"Correct metadata or attribution",task:"35",own:/^metadata_/},
   calculator:{title:"Build a calculator",task:"40",own:/^calculator_/},
@@ -53,7 +53,8 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   demand(response.ok,"form_unavailable","record",null,response.status===404?404:409);
   const at=html.indexOf('action="/actions/'+(k.path||"")+'preview"');
   // The page offers a kind only where the record supports it.
-  demand(at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')),"kind_unavailable_for_record","kind",null,409);
+  const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
+  insist(offered,explanation,409,{code:"kind_unavailable_for_record",field:"kind",limit:null,explanation});
   const {pins,fields}=formFields(html.slice(at,html.indexOf("</form>",at)));
   const belongs=n=>!outside.test(n) && !/^attachment\d_/.test(n) && (k.page || shared.test(n) || k.own.test(n));
   const fixed=Object.fromEntries(Object.entries(pins).filter(([n])=>k.page || k.own.test(n) || ["target","revision","revise","previous"].includes(n)));

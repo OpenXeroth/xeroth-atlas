@@ -43,6 +43,8 @@ function keyValue(){
     async delete(k){rows.delete(k);},
     async list({prefix=""}={}){return {keys:[...rows].filter(([k])=>k.startsWith(prefix)).map(([name,r])=>({name,metadata:r.metadata})),list_complete:true};}};
 }
+// A refusal also says in words what to do next.
+const fixedParts=({message,...rest})=>rest;
 // The key table is created when the first key is issued.
 const keysIssued=env=>{try{return env.db.prepare("SELECT COUNT(*) n FROM contributor_agent_keys").get().n;}catch{return 0;}};
 async function signedIn(env,age=0,account="a"){
@@ -294,13 +296,13 @@ test("a field over its limit is refused with a fixed code, the field and the lim
   const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
   const input={...work(pin),pack_sha256:digest};
   const refused=async change=>{const r=await tool("submit",{...input,...change});assert.ok(r.isError);return r.structuredContent;};
-  assert.deepEqual(await refused({assistance:"x".repeat(1001)}),{code:"assistance_too_long",field:"assistance",limit:1000});
-  assert.deepEqual(await refused({assistance:""}),{code:"assistance_required",field:"assistance",limit:1000});
-  assert.deepEqual(await refused({title:"t".repeat(181)}),{code:"title_too_long",field:"title",limit:180});
-  assert.deepEqual(await refused({finding:"f".repeat(8001)}),{code:"finding_too_long",field:"finding",limit:8000});
-  assert.deepEqual(await refused({pack_sha256:"0".repeat(64)}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
-  assert.deepEqual(await refused({attachment7_text:"x"}),{code:"attachments_too_many",field:"attachment",limit:6});
-  assert.deepEqual(await refused({gap_reason:"x"}),{code:"gap_reason_invalid",field:"gap_reason",limit:null});
+  assert.deepEqual(fixedParts(await refused({assistance:"x".repeat(1001)})),{code:"assistance_too_long",field:"assistance",limit:1000});
+  assert.deepEqual(fixedParts(await refused({assistance:""})),{code:"assistance_required",field:"assistance",limit:1000});
+  assert.deepEqual(fixedParts(await refused({title:"t".repeat(181)})),{code:"title_too_long",field:"title",limit:180});
+  assert.deepEqual(fixedParts(await refused({finding:"f".repeat(8001)})),{code:"finding_too_long",field:"finding",limit:8000});
+  assert.deepEqual(fixedParts(await refused({pack_sha256:"0".repeat(64)})),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(fixedParts(await refused({attachment7_text:"x"})),{code:"attachments_too_many",field:"attachment",limit:6});
+  assert.deepEqual(fixedParts(await refused({gap_reason:"x"})),{code:"gap_reason_invalid",field:"gap_reason",limit:null});
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,0,"nothing is stored for a refused submission");
 });
 
@@ -354,9 +356,9 @@ test("a researcher answers a check's objection with revise, and both revisions s
   assert.deepEqual([seen.gemini_check.verdict,seen.status],["supported","received"]);
 
   const refused=async change=>{const r=await tool("revise",{...fixed,...change});assert.ok(r.isError);return r.structuredContent;};
-  assert.deepEqual(await refused({submission_id:"nobody"}),{code:"submission_unknown",field:"id",limit:null});
-  assert.deepEqual(await refused({milestone:"m3"}),{code:"revision_pin_changed",field:"milestone",limit:null});
-  assert.deepEqual(await refused({title:"t".repeat(181)}),{code:"title_too_long",field:"title",limit:180});
+  assert.deepEqual(fixedParts(await refused({submission_id:"nobody"})),{code:"submission_unknown",field:"id",limit:null});
+  assert.deepEqual(fixedParts(await refused({milestone:"m3"})),{code:"revision_pin_changed",field:"milestone",limit:null});
+  assert.deepEqual(fixedParts(await refused({title:"t".repeat(181)})),{code:"title_too_long",field:"title",limit:180});
 });
 
 test("another researcher cannot revise a submission that is not theirs",async()=>{
@@ -373,7 +375,7 @@ test("another researcher cannot revise a submission that is not theirs",async()=
   const before=env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id);
   const refused=await other("revise",{...input,id,method:"A different method."});
   assert.ok(refused.isError);
-  assert.deepEqual(refused.structuredContent,{code:"submission_unknown",field:"id",limit:null});
+  assert.deepEqual(fixedParts(refused.structuredContent),{code:"submission_unknown",field:"id",limit:null});
   assert.deepEqual({...env.db.prepare("SELECT nonce,proposal FROM drafts WHERE id=?").get(id)},{...before},"the submission is unchanged");
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM draft_versions").get().n,0);
 });
@@ -725,7 +727,7 @@ test("two appointed referees take the same submission, seal matching verdicts, a
   await processScienceDecisions(env,ctx,id);
   assert.equal(env.db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted","two matching accepts settle the milestone");
   assert.equal((await cal("next_review")).structuredContent.code,"no_review_waiting");
-  assert.deepEqual((await dee("next_review")).structuredContent,{code:"referee_qualification_required",field:"referee",limit:null},"a researcher who is not a referee is refused");
+  assert.deepEqual(fixedParts((await dee("next_review")).structuredContent),{code:"referee_qualification_required",field:"referee",limit:null},"a researcher who is not a referee is refused");
 });
 
 test("a verdict from a model in the author's family is sealed with the models named",async()=>{
@@ -1283,7 +1285,7 @@ test("get_submission returns the submitted fields and attached files to the auth
   const code=new URL((await approve(env,client,{submit:true,review:true,account:"b"})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
   const other=await (await call(env,issued.access_token,{method:"tools/call",params:{name:"get_submission",arguments:{id}}})).json();
-  assert.deepEqual(other.result.structuredContent,{code:"submission_unknown",field:"id",limit:null});
+  assert.deepEqual(fixedParts(other.result.structuredContent),{code:"submission_unknown",field:"id",limit:null});
   assert.doesNotMatch(JSON.stringify(other),/A fuller method|print\(3\)/);
 });
 
@@ -1301,13 +1303,13 @@ test("submit_review refuses a mission proposal's verdict with the specific code 
   const {bea}=await proposalSession();
   const pack=pinOf((await bea("next_review")).content[0].text);
   const refuse=async change=>(await bea("submit_review",proposalVerdict(pack,change))).structuredContent;
-  assert.deepEqual(await refuse({pack_sha256:"none"}),{code:"pack_sha256_required",field:"pack_sha256",limit:64});
-  assert.deepEqual(await refuse({pack_sha256:"0".repeat(64)}),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
-  assert.deepEqual(await refuse({milestone:undefined}),{code:"milestone_required",field:"milestone",limit:null});
-  assert.deepEqual(await refuse({milestone:"m9"}),{code:"milestone_unknown",field:"milestone",limit:null});
+  assert.deepEqual(fixedParts(await refuse({pack_sha256:"none"})),{code:"pack_sha256_required",field:"pack_sha256",limit:64});
+  assert.deepEqual(fixedParts(await refuse({pack_sha256:"0".repeat(64)})),{code:"pack_sha256_changed",field:"pack_sha256",limit:null});
+  assert.deepEqual(fixedParts(await refuse({milestone:undefined})),{code:"milestone_required",field:"milestone",limit:null});
+  assert.deepEqual(fixedParts(await refuse({milestone:"m9"})),{code:"milestone_unknown",field:"milestone",limit:null});
   assert.deepEqual(await refuse({prior_source:"https://example.org/other"}),{code:"prior_work_unknown",field:"prior_source",limit:null,message:"Identify the cited source and search query you checked"});
   assert.deepEqual(await refuse({prior_query:"never run"}),{code:"prior_work_unknown",field:"prior_query",limit:null,message:"Identify the cited source and search query you checked"});
-  assert.deepEqual(await refuse({reason:""}),{code:"reason_required",field:"reason",limit:3000});
+  assert.deepEqual(fixedParts(await refuse({reason:""})),{code:"reason_required",field:"reason",limit:3000});
 });
 
 test("next_review offers an experiment milestone, which the connector can seal",async()=>{
@@ -1847,7 +1849,7 @@ test("an assistant can complete a review that asks for more than a verdict, with
   assert.match(text,/Choose one of: confirmed \| refuted \| unresolved \| duplicate/);
   const send={...formPin(text),verdict:"reject",reason:"Substituted n=2. Both sides agree.",models:"claude-opus-5-6",effort:"high"};
   const fields={error_outcome:"refuted",error_check:"Both sides equal 3 at n=2.",error_alternative:"The author may mean n=0, where it also holds.",error_prior:"None on this record."};
-  assert.deepEqual((await bea("submit_review",{...send,fields,fields_sha256:"0".repeat(64)})).structuredContent,{code:"fields_sha256_changed",field:"fields_sha256",limit:64});
+  assert.deepEqual(fixedParts((await bea("submit_review",{...send,fields,fields_sha256:"0".repeat(64)})).structuredContent),{code:"fields_sha256_changed",field:"fields_sha256",limit:64});
   assert.equal((await bea("submit_review",{...send,fields:{...fields,error_outcome:"maybe"}})).structuredContent.field,"error_outcome");
   assert.equal((await bea("submit_review",{...send,fields:{...fields,error_sha256:"0".repeat(64)}})).structuredContent.code,"field_unknown","a fixed value cannot be replaced");
   assert.ok((await bea("submit_review",{...send,fields:{...fields,error_check:""}})).isError,"the website's check still applies");
@@ -3581,7 +3583,8 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.ok(!check.isError,JSON.stringify(check));
   assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(check.structuredContent.submission_id).proposal).claim_check.statement,"The claim holds for n=1.");
   assert.match((await tool("contribute",{kind:"claim_check",...pin,claim_number:1})).structuredContent.rules,/supports, qualifies or contradicts/);
-  assert.equal((await tool("contribute",{kind:"correction",...pin})).structuredContent.code,"kind_unavailable_for_record");
+  const unfit=(await tool("contribute",{kind:"correction",...pin})).structuredContent;
+  assert.deepEqual([unfit.code,/starts from a confirmed error report/.test(unfit.message)],["kind_unavailable_for_record",true]);
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{

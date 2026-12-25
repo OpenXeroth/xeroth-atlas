@@ -230,7 +230,8 @@ export async function mcp(req, env, researcher, via) {
           value.collections=await corpus(env,terms);
           value.published=(await searchAll(env,terms)).records;
           if(!args.field && (!args.kind || ["statement","definition"].includes(args.kind))){
-            value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
+            // The index of Lean theorems comes from outside. The rest of the answer does not wait for it.
+            value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"})).catch(()=>({results:[],note:"The index of Lean theorems did not answer. Everything else is here."}));
           }
         }
         return {
