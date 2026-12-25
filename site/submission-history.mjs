@@ -9,7 +9,7 @@ import { myCertificates } from "./contribution-certificates.mjs";
 import { esc, dl, heading, link, page, url } from "./views.mjs";
 import { explorerTx } from "./certificate-ledger.mjs";
 import { prepareRounds } from "./referee-round.mjs";
-import { checkResult } from "./submission-check.mjs";
+import { checkResult, prepareChecks } from "./submission-check.mjs";
 import { byCheckers } from "./proof-admission.mjs";
 
 // What a program offers for review stands under the founder's account. It is not his work, and his list leaves it out.
@@ -34,12 +34,12 @@ export async function submissionHistory(env, account, after, limit, desk = false
 }
 
 // The referees' outcome for one submission: pending, settled with the verdict, or split between the two referees (with the senior reviewer, once appointed).
-export async function refereeOutcome(env, row) {
+export async function refereeOutcome(env, row, prepared = false) {
   const decision = row.publication && await first(env, `SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict FROM revisions r
     JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`, row.publication);
   // A proof of a fixed statement has no referees.
   if (byCheckers(typeof row.proposal === "string" ? JSON.parse(row.proposal) : row.proposal)) return { state: decision?.verdict ? "settled" : "proof checkers", verdict: decision?.verdict || null, senior: null };
-  await prepareRounds(env);
+  if (!prepared) await prepareRounds(env);
   const sealed = (await all(env, `SELECT s.body FROM ${reviewSeats} s
     JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision
     WHERE s.draft=? AND s.revision=? AND s.commitment IS NOT NULL
@@ -67,17 +67,22 @@ export async function submissionStatuses(env, account, after, limit) {
   const certificates = new Map((await myCertificates(env, account)).map(c => [c.draft, c]));
   const claims = certificates.size ? await claimStatuses(env, account) : new Map();
   const transactions = certificates.size ? await certificateTransactions(env, account) : new Map();
-  const submissions = [];
-  for (const r of results) {
+  // Preparing the tables takes many calls to the database. Once serves the whole list, and the rows are then read side by side.
+  if (results.length) {
+    await prepareRounds(env);
+    await prepareChecks(env);
+  }
+  const submissions = await Promise.all(results.map(async r => {
     const c = certificates.get(r.id), found = c && claims.get(c.contribution), claim = found?.status === "expired" ? null : found;
     const tx = c && (transactions.get(c.contribution) || []).find(t => t.role !== "recorder");
-    submissions.push({ ...(needsReviewField(r.status,r.proposal)?{next_action:"/contribute?revise="+r.id}:{}),
+    const [check, referees] = await Promise.all([checkResult(env, r, r.proposal, true), refereeOutcome(env, r, true)]);
+    return { ...(needsReviewField(r.status,r.proposal)?{next_action:"/contribute?revise="+r.id}:{}),
       awaitsExecution: needsCalculation(r.proposal), id: r.id, status: r.status, title: r.proposal.title, feedback: r.feedback || null, revision: r.nonce,
       ...(r.proposal.mode==="mission" && r.status==="revision requested"?{proposal_revision:true}:{}), mission: r.proposal.target?.id, milestone: r.proposal.milestone?.id, evidence_kind: r.proposal.milestone?.evidence_kind,
-      check: await checkResult(env, r, r.proposal), referees: await refereeOutcome(env, r),
+      check, referees,
       certificate: !c ? { state: "none" } : claim?.status === "minted" ? { state: "minted", contribution: c.contribution, chain: tx?.chain || null, tx_hash: tx?.tx_hash || null }
-        : { state: claim ? "claimed" : "owed", contribution: c.contribution, claim: claim?.status || null } });
-  }
+        : { state: claim ? "claimed" : "owed", contribution: c.contribution, claim: claim?.status || null } };
+  }));
   return { results: submissions, next };
 }
 
