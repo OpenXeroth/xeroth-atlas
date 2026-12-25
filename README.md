@@ -61,3 +61,7 @@ The acoustic example preserves the original correspondence note on Larose, Lobki
 Atlas references the pinned Formalpedia export for ordinary records and proofs. Its hosted indexes support search and dependency navigation. Atlas preserves the exact evidence used by its own publications.
 
 The [historical inventory](examples/aether-inventory.json) counts the historical paper record files at the migration commit. The [optics migration](examples/migration-result.json) and [acoustics migration](examples/gaussian-migration-result.json) identify individual conversions and exclusions.
+
+## Research
+
+[How and why large language models fail at scientific reasoning](docs/llm-scientific-reasoning.md) reviews 649 sources on where AI models fail at scientific work and why, and measures how far the checks now in use can be relied on.
