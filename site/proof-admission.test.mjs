@@ -42,7 +42,7 @@ test("a proof is settled by both checkers against the exact statement that Atlas
  await receiveProof(env,report("bad",{solution_sha256:good.solution_sha256,verdict:"challenge_replay_unsuccessful",detail:"unsolved goals"}));
  assert.equal(queued("bad"),"unproved");
  await assert.rejects(requiredProof(env,of("bad"),f),/challenge_replay_unsuccessful/);
- assert.match(await proofFault(env,of("bad")),/Lean does not accept it as a proof of the fixed statement\.\nunsolved goals/);
+ assert.match(await proofFault(env,of("bad")),/the checkers do not accept it as a proof of the fixed statement\.\nunsolved goals/);
  await assert.rejects(receiveProof(env,report("unbound",good)),/needs a Lean proof/);
  await assert.rejects(receiveProof(env,{...report("bad",good),revision:"d".repeat(64)}),{status:409});
  db.close();
@@ -59,7 +59,7 @@ test("a disproof and a counterexample are checked first and then reviewed by two
  assert.deepEqual((await requiredProof(env,draft,f)).disproof,target);
  await assert.rejects(reviewedProofDigest(env,draft,f,"0".repeat(64)),{status:409});
  assert.equal(await reviewedProofDigest(env,draft,f,digest),digest);
- await receiveProof(env,report("refused",{solution_sha256:r.solution_sha256,verdict:"uses_sorry"}));
+ await receiveProof(env,report("refused",{solution_sha256:r.solution_sha256,verdict:"build_failed"}));
  assert.equal(queued("refused"),"unproved");
  db.close();
 });

@@ -41,8 +41,7 @@ export async function receiveProof(env,data){
     canonical(data.results.map(r=>r.solution_sha256).sort())===canonical(files),"Proof attachment fingerprints differ",409);
   insist(typeof data.build==="string" && /^[a-f0-9-]{36}$/.test(data.build) && hex(data.result_sha256),"Missing proof execution identity");
   const failures=data.results.filter(r=>r.verdict && r.verdict!=="verified");
-  const objections=new Set(["declarations_checked_challenge_unbound","challenge_replay_unsuccessful","no_theorems","uses_sorry","extra_axioms","build_failed","forbidden","timeout","inspection_limit","mission_challenge_unbound"]);
-  insist(failures.every(r=>objections.has(r.verdict)),"Unknown proof objection",409);
+  insist(failures.every(r=>Object.hasOwn(verdicts,r.verdict)),"Unknown proof objection",409);
   const checks=await Promise.all(data.results.filter(r=>!failures.includes(r)).map(async r=>{
     insist(passed(r,template),"Kernel receipt differs from the fixed target",409);
     return {...(Object.hasOwn(r,"direct_references") ? {direct_references:directReferences(r.direct_references)} : {}),
@@ -64,14 +63,11 @@ export async function receiveProof(env,data){
   if(failures.length || byCheckers(f))await queueDecision(env,data.draft,data.revision,failures.length?"unproved":"proved");
   return {digest};
 }
-const verdicts={mission_challenge_unbound:"Atlas has not fixed a statement for this step",declarations_checked_challenge_unbound:"Atlas has not fixed a statement for this step",
-  no_theorems:"it holds no theorem",build_failed:"Lean could not read it",inspection_limit:"it was too large to inspect",
-  uses_sorry:"it still contains sorry",extra_axioms:"it uses an axiom beyond Lean's standard three",forbidden:"it uses a command that is not accepted",timeout:"it took longer than the time allowed",
-  challenge_replay_unsuccessful:"Lean does not accept it as a proof of the fixed statement"};
+const verdicts={build_failed:"Lean could not read it",timeout:"it needed more time, memory or space than is allowed",challenge_replay_unsuccessful:"the checkers do not accept it as a proof of the fixed statement"};
 // What the checkers found wrong, in words for the author.
 export async function proofFault(env,draft){
   const row=await first(env,"SELECT body FROM milestone_proof_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
-  return JSON.parse(row.body).objections.map(o=>"The proof in file "+o.file.slice(0,12)+" was not accepted: "+(verdicts[o.verdict]||o.verdict.replaceAll("_"," "))+"."+(o.detail?"\n"+o.detail:"")).join("\n\n");
+  return JSON.parse(row.body).objections.map(o=>"The proof in file "+o.file.slice(0,12)+" was not accepted: "+verdicts[o.verdict]+"."+(o.detail?"\n"+o.detail:"")).join("\n\n");
 }
 export async function requiredProof(env,draft,proposal){
   const files=filesOf(proposal);

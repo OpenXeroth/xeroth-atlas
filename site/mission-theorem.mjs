@@ -1,9 +1,9 @@
 import {canonical,hex,insist,sha} from "./record.mjs";
 import {readStatement} from "./lean-statement.mjs";
-import benford from "../examples/benford-replay/receipt.json" with {type:"json"};
-import heavy from "../examples/g2-mathlib-replay/receipt.json" with {type:"json"};
+// The pinned images of each environment, the newest first. A statement keeps the one under which it was fixed.
+import environments from "../scripts/lean-replay/environments.json" with {type:"json"};
 
-export const images={standard:benford.toolchain_image,mathlib:heavy.toolchain_image};
+export const images={standard:environments.standard[0],mathlib:environments.mathlib[0]};
 const name=/^[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*$/;
 const fits=(text,limit)=>typeof text==="string" && text.trim() && !text.includes("\0") && new TextEncoder().encode(text).length<=limit;
 
@@ -20,7 +20,7 @@ export async function fixedTheorem(theorem,source,profile="standard",example){
 
 // What a receipt for this text has to name.
 export async function comparatorFor(fixed){
-  insist(await sha(fixed.source)===fixed.sha256 && fixed.toolchain_image===images[fixed.profile],"The published Lean target has changed",409);
+  insist(await sha(fixed.source)===fixed.sha256 && environments[fixed.profile]?.includes(fixed.toolchain_image),"The published Lean target has changed",409);
   const config={challenge_module:"Challenge",solution_module:"Solution",theorem_names:[fixed.theorem],definition_names:[],
     permitted_axioms:["propext","Quot.sound","Classical.choice"],external_kernels:{nanoda:["/opt/lean/bin/nanoda_bin"]}};
   return {theorem:fixed.theorem,toolchain_image:fixed.toolchain_image,challenge_sha256:fixed.sha256,

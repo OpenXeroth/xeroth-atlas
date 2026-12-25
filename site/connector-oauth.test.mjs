@@ -3171,9 +3171,9 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
     const wrong=(await proof(square.formal_challenge.source)).structuredContent.submission_id;
     assert.ok(wrong,"the proof is taken in");
     const file=JSON.parse(row(wrong).proposal).artifacts[0].sha256;
-    await receiveProof(env,proofReport(row(wrong),{solution_sha256:file,verdict:"uses_sorry"}));
+    await receiveProof(env,proofReport(row(wrong),{solution_sha256:file,verdict:"challenge_replay_unsuccessful",detail:"error: Illegal axiom detected: 'sorryAx'"}));
     assert.equal(await settle(wrong),"revision requested",problems());
-    assert.match(row(wrong).feedback,/it still contains sorry/);
+    assert.match(row(wrong).feedback,/the checkers do not accept it as a proof of the fixed statement\.\nerror: Illegal axiom detected: 'sorryAx'/);
     const right=(await proof(square.proof,{title:"A proof that nobody read"})).structuredContent.submission_id;
     const underway=(await proof(square.proof+"-- another way\n")).structuredContent.submission_id,other=JSON.parse(row(underway).proposal).artifacts[0].sha256;
     assert.equal((await author("get_submission",{submission_id:right})).structuredContent.referees.status,"proof checkers");
