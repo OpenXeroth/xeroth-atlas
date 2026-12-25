@@ -3,7 +3,7 @@ import {reviewSeats} from "./paired-review.mjs";
 import { all, first, insist, sha, sql, words } from "./record.mjs";
 import {applicationSchema,reviewEligibility,waiverMethod} from "./referee-eligibility.mjs";
 import { identitySchema } from "./referee-identity.mjs";
-import { broadField } from "./referee-fields.mjs";
+import { broadField, broadFields } from "./referee-fields.mjs";
 
 const fields = `CREATE TABLE IF NOT EXISTS reviewer_fields(
   reviewer TEXT NOT NULL REFERENCES desk_accounts(id), field TEXT NOT NULL COLLATE NOCASE,
@@ -44,6 +44,16 @@ export async function appointField(env, data) {
   const appointment=await first(env,"SELECT field,standing,appointed_at FROM reviewer_fields WHERE reviewer=? AND field=? AND mode=?",data.reviewer,field,mode);
   insist(appointment?.standing===standing,"No matching verified field appointment",409);
   return appointment;
+}
+
+// The broad fields in which somebody can review now.
+export async function coveredFields(env) {
+  const mode=reviewMode(env);
+  if(!mode)return [];
+  await prepareCertificates(env);
+  const covered=(await all(env,`SELECT DISTINCT f.field FROM reviewer_fields f JOIN desk_accounts a ON a.id=f.reviewer AND a.disabled=0
+    JOIN ${reviewEligibility(mode)} i ON i.account=f.reviewer AND i.mode=f.mode WHERE f.mode=?`,mode)).map(r=>r.field);
+  return broadFields.filter(f=>covered.includes(f));
 }
 
 // One statement is proved once, whatever its file calls it.

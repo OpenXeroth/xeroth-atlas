@@ -27,6 +27,7 @@ import {all, edge, external, first, insist, demand, make, now, pin, sha, sql, wo
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
+import { fieldAdvice } from "./referee-fields.mjs";
 
 export const evidenceKinds = {
   lean_proof: "Lean proof checked by the Lean kernel",
@@ -1214,7 +1215,7 @@ const optionalText = (k, label, hint) =>
   k +
   '"></textarea>';
 
-export async function proposePage(a, anchor, suggestion=null, raised=null) {
+export async function proposePage(a, anchor, suggestion=null, raised=null, covered=[]) {
   const pack=await missionProposalPack(anchor ? pin(anchor) : null);
   return page(
     "Propose a mission",
@@ -1253,7 +1254,7 @@ export async function proposePage(a, anchor, suggestion=null, raised=null) {
             "") +
           field(
             "field",
-            "Research field (for example Machine learning theory)",
+            "Research field. "+fieldAdvice(covered),
           ) +
           field("title", "The question, in one sentence") +
           textField(

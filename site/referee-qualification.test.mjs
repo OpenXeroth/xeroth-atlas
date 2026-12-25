@@ -178,8 +178,11 @@ test("every mission label maps to one of at most six broad fields and unknown la
   assert.equal(broadField(label),"Machine learning theory");
   assert.equal(broadField("Ultrasonic scattering and inverse problems"),"Signals, optics and imaging");
   assert.equal(broadField("Geometry"),"Geometry");
+  assert.equal(broadField("Anytime-valid inference: betting tests for a bounded mean"),"Statistics","detail after a colon does not hide the field");
+  assert.equal(broadField("Signals, optics and imaging: Mueller matrices"),"Signals, optics and imaging");
+  assert.equal(broadField("Geometry: minimal surfaces"),"Geometry: minimal surfaces");
   const db=new DatabaseSync(":memory:");
-  for(const text of [label,"Seismic interferometry","Geometry","  Papers "])
+  for(const text of [label,"Seismic interferometry","Geometry","  Papers ","",":","Polarization optics : Mueller matrices","signals, OPTICS and imaging: x","Geometry: minimal surfaces"])
     assert.equal(db.prepare("SELECT "+broadSQL("?")+" AS f").get(text).f,broadField(text));
 });
 

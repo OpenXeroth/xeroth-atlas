@@ -9,7 +9,7 @@ import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
 import { enrolment, humanIdentity, introduction } from "./referee-enrolment.mjs";
-import { reviewMode } from "./contribution-certificates.mjs";
+import { coveredFields, reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
 import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
@@ -583,7 +583,7 @@ async function site(req, env, ctx, viaConnector = false) {
     if(sp.has("revision"))insist(anchor?.revision===sp.get("revision"),"The mission source revision changed",409);
     const question=sp.get("question") && (await raised(env)).find(q=>q.id===sp.get("question"));
     insist(question || !sp.get("question"),"The map does not raise this question any more",404);
-    return proposePage(a, anchor,anchor || question?null:await suggestedSource(env,a),question);
+    return proposePage(a, anchor,anchor || question?null:await suggestedSource(env,a),question,await coveredFields(env));
   }
   if (p === "/missions/how") return howPage();
   if (p === "/missions/questions" || p.startsWith("/missions/questions/")) return raisedPage(env, decodeURIComponent(p.slice(20)), sp);

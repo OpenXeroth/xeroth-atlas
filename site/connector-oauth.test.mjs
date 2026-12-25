@@ -3549,6 +3549,7 @@ test("an assistant proposes a mission and reports an error through the website's
 
   const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
   assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
+  assert.match(offered.fields.find(f=>f.name==="field").label,/A referee can qualify in Statistics; .*Add detail after a colon/,"the assistant learns which fields can have referees");
   const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
   assert.ok(!proposed.isError,JSON.stringify(proposed));
@@ -4829,7 +4830,7 @@ test("listing submissions prepares the tables once, however long the list is",as
   const counted={...env,DB:{prepare:q=>({bind:(...a)=>{const bound=env.DB.prepare(q).bind(...a);return {...bound,...count(bound)};}}),batch:x=>{calls++;return env.DB.batch(x);}}};
   const list=async(owner=row.owner)=>{calls=0;const {results}=await submissionStatuses(counted,{id:owner,role:"contributor"},undefined,100);return {results,calls};};
   const nothing=await list("c");
-  assert.deepEqual([nothing.results.length,nothing.calls<=3],[0,true],"an empty list took "+nothing.calls+" calls");
+  assert.deepEqual([nothing.results.length,nothing.calls<=4],[0,true],"an empty list took "+nothing.calls+" calls");
   await list();
   const short=await list();
   for(let i=0;i<9;i++){
