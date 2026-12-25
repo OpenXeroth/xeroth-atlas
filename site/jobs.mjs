@@ -16,6 +16,7 @@ import {matchesPrinted} from "./printed-number.mjs";
 import {printed} from "./quotations.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {Failure, all, canonical, demand, first, sha, sql} from "./record.mjs";
+import {inTurn} from "./revision-loop.mjs";
 import {versionedPaper} from "./source-authority.mjs";
 
 export {packs,answerLines,answerRows};
@@ -285,14 +286,17 @@ function take(spec,value,path,ctx){
 }
 // The numbers that a passage prints, each whole, as plain decimals: 1.2\times10^{-5} is 1.2e-5.
 const plainNumber=(m,e)=>m.replace(/^(-?)\./,"$10.")+(e===undefined?"":"e"+Number(e));
+const brace="\u200a";
 export function numbersIn(passage){
-  const t=passage.replace(/\{,\}/g,"").replace(/(?<=\d),(?=\d{3}(?!\d))/g,"").replace(/\\(?:times|cdot)(?![a-z])/g,"×").replace(/[{}$]|\\[,;:! ]/g,"").replace(/−/g,"-").replace(/-{2,3}/g,"–"),out=new Set();
+  // A brace ends one argument and begins the next, so \frac{357}{16000} holds two numbers. Only an exponent belongs to what stands before it.
+  const t=passage.replace(/\{,\}/g,"").replace(/\{\.\}/g,".").replace(/(?<=\d),(?=\d{3}(?!\d))/g,"").replace(/\\(?:times|cdot)(?![a-z])/g,"×").replace(/(?<=\^)\{/g,"").replace(/\{/g," ").replace(/\}/g,brace)
+    .replace(/\$|\\[,;:! ]/g,"").replace(/−/g,"-").replace(/-{2,3}/g,"–"),out=new Set();
   for(const m of t.matchAll(/([-–]?)((?:\d+(?:\.\d+)?|\.\d+))(?:\s*[×x*]\s*10\s*\^\s*([+-]?\d+)|e([+-]?\d+)(?![a-z]))?/gi)){
     const before=t[m.index-1]||"",power=m[3]??m[4],bare=m[2]==="10" && /^\s*\^\s*([+-]?\d+)/.exec(t.slice(m.index+m[0].length))?.[1];
     if(/[\d.]/.test(before) && !m[1])continue;
     const value=bare && power===undefined ? "1e"+Number(bare) : plainNumber(m[2],power);
     // A dash after a number or a word is a range or a hyphen. Anywhere else it is a minus sign.
-    if(m[1]!=="-" || /[\w%)]/.test(before))out.add(value);
+    if(m[1]!=="-" || before===brace || /[\w%)]/.test(before))out.add(value);
     if(m[1])out.add("-"+value);
   }
   return out;
@@ -305,14 +309,19 @@ export function placeOf(quote,members){
   const files=[...members].map(([file,data])=>[file,typeof data==="string"?data:new TextDecoder("utf-8").decode(data),file===pdfName?page:bare]);
   return (files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote))) || files.find(([file,t])=>printed(quote,t,file!==pdfName)==="found"))?.[0]??null;
 }
+const wholeNumber="The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5.";
 async function placed(ctx,fetcher){
-  const opened=new Map(),files={};
+  const opened=new Map(),files={},membersOf=async p=>opened.get(p.version) || opened.set(p.version,p.members||(await source(p.version,fetcher)).members).get(p.version);
   for(const q of ctx.quotes){
-    const p=ctx.papers[q.of];
-    if(!opened.has(p.version))opened.set(p.version,p.members||(await source(p.version,fetcher)).members);
-    const file=placeOf(q.text,opened.get(p.version));
+    const p=ctx.papers[q.of],file=placeOf(q.text,await membersOf(p));
     refuse(file,"quotation_not_found",q.path,q.path+": these words are not in the source of "+p.version+": “"+q.text.slice(0,200)+"”. Copy them from the TeX source exactly.",409);
     files[q.path]=file;
+  }
+  if(ctx.sought){
+    // The number is nowhere in the text of the paper, so it stands inside a picture. The reviewers read it there.
+    const text=[...(await membersOf(ctx.papers.paper)).values()].map(d=>new TextDecoder().decode(d).replace(/(?<!\\)%[^\n]*/g,"")).join("\n");
+    refuse(![...numbersIn(text)].some(n=>n===ctx.sought || n.replace(/e.*$/,"")===ctx.sought),"answer_invalid","answer.printed",wholeNumber);
+    ctx.unread.push("answer.printed");
   }
   return files;
 }
@@ -359,12 +368,13 @@ const rules={
       refuse(e.verdict==="found" || !e.address,"answer_invalid",at+".address",at+": an item with an address is found.");
     });
   },
-  number(a,job){
+  number(a,job,ctx){
     let agrees;
     try{agrees=matchesPrinted(a.computed,a.printed);}catch{refuse(false,"answer_invalid","answer.computed","printed and computed are plain decimals, such as 0.914 or 1.2e-5.");}
     const said=asPrinted(a.printed),task=job.inputs.earlier && asPrinted(job.inputs.earlier.printed);
-    refuse(numbersIn(a.quote).has(said),"answer_invalid","answer.printed","The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5.");
-    refuse(!task || task===said,"answer_invalid","answer.printed","This task is about the printed number "+job.inputs.earlier?.printed+".");
+    if(!numbersIn(a.quote).has(said))ctx.sought=said;
+    // Atlas's own program sometimes compared only the digits in front of a power of ten.
+    refuse(!task || task===said || task===said.replace(/e.*$/,""),"answer_invalid","answer.printed","This task is about the printed number "+job.inputs.earlier?.printed+".");
     refuse(agrees===(a.verdict==="follows"),"answer_invalid","answer.verdict","The computed value "+(agrees?"agrees":"does not agree")+" with the printed one to half a unit in its last digit. The verdict says otherwise.");
     refuse((a.verdict==="does not follow")===Boolean(a.cause),"answer_incomplete","answer.cause","Give cause when the number does not follow, and only then.");
     refuse(agrees || a.because,"answer_incomplete","answer.because","Say what shows that the printed value "+(a.verdict==="does not follow"?"does not follow.":"is a bound and holds."));
@@ -469,9 +479,11 @@ export async function prepareJob(env,d,recorded=false,fetcher=fetch){
   }
   if(!d.gap_reason){
     const {job,answer,files,unread}=await readAnswer(env,sent,fetcher),record=await jobRecord(job,answer,files,unread);
-    // One answer at a time is reviewed. A second one would cost two more reviews and could never be used.
-    const waiting=await present(env,"drafts") && await first(env,"SELECT 1 FROM drafts WHERE json_extract(proposal,'$.job.id')=? AND json_extract(proposal,'$.job.sha256')<>? AND id<>? AND status IN ('received','screening','review','revision requested')",job.id,record.sha256,d.revise||"");
-    refuse(!waiting,"task_in_review","task","Another answer to this task is waiting for its reviews. If it is not accepted, the task opens again and you can send yours. Take another task with next_task.",409);
+    // One answer at a time is reviewed. A second one would cost two more reviews and could never be used. A reason why
+    // the task cannot be done leaves it open to others.
+    const waiting=await present(env,"drafts") && await first(env,`SELECT 1 FROM drafts d WHERE json_extract(d.proposal,'$.job.id')=? AND json_extract(d.proposal,'$.job.sha256')<>? AND d.id<>?
+      AND json_type(d.proposal,'$.gap') IS NULL AND ${await inTurn(env,"d")}`,job.id,record.sha256,d.revise||"");
+    refuse(!waiting,"task_in_review","task","Another answer to this task is waiting for its reviews, or went back to its author, who has seven days to correct it. If it is not accepted, the task opens again and you can send yours. Take another task with next_task.",409);
     return {record,fields:deskFields(job,answer)};
   }
   const job=await jobInputs(env,sent.task,fetcher),reason=Object.hasOwn(gapReasons,d.gap_reason)?gapReasons[d.gap_reason]:null;
@@ -519,6 +531,7 @@ async function obstacles(env,id){
 // Which quotations a program has compared with their source, and which are left to the reader.
 export function comparedNote(job){
   const found=Object.keys(job.found_in||{}).length,left=job.not_compared||[];
+  if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source, and the printed number nowhere in its text, so the number stands inside a picture. Open the paper and read it there";
   return !found && !left.length ? "" : !left.length ? "a program found every quotation in the paper’s source" :
     (found?"a program found "+one(found,"quotation")+" in the arXiv papers they name. ":"")+"No program has compared "+left.join(", ")+": open those works and compare the words yourself";
 }

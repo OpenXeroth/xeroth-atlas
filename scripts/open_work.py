@@ -69,8 +69,8 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
     finished = {(a["job"]["kind"], paper_slug(a["job"].get("paper", "")), a["job"].get("result"), a["job"]["inputs"].get("error", {}).get("id")) for a in answers if not a.get("gap")}
     weights, claims = defaultdict(int), defaultdict(set)
     for n, (slug, key) in enumerate(nodes):
-        # A result whose every record was withdrawn cannot be checked before somebody records it again.
-        if slug in versions and not rows[slug][key]["fields"].get("withdrawal"):
+        # A result whose every record was withdrawn, or replaced by a note of what is missing, cannot be checked before somebody records it again.
+        if slug in versions and rows[slug][key]["kind"] == "claim" and not rows[slug][key]["fields"].get("withdrawal"):
             weights[slug, name(slug, key)] = max(weights[slug, name(slug, key)], weight.get(n, 0))
             claims[slug, name(slug, key)].add(key)
     for slug in versions:

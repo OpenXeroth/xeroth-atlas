@@ -100,6 +100,11 @@ export async function suggestedSource(env,account){
 
 // A grace period affects recommendations only. Anyone can independently submit
 // a result on a public milestone. The original author retains their draft.
+// Whether work still has its turn. It waits for its reviews, or it went back to its author less than seven days ago.
+export async function inTurn(env,d){
+  const recent=await hasReturns(env)?`EXISTS(SELECT 1 FROM revision_requests r WHERE r.draft=${d}.id AND r.revision=${d}.nonce AND r.requested>unixepoch()-${graceSeconds})`:"0";
+  return `(${d}.status IN ('received','screening','review') OR ${d}.status='revision requested' AND ${recent})`;
+}
 export async function milestoneReservations(env,owner){
   const clock=await hasReturns(env);
   const rows=await all(env,`SELECT owner=? AS mine,status,

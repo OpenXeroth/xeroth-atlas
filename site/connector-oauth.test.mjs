@@ -3792,10 +3792,9 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
 test("two chats of one person get two tasks, one answer at a time is reviewed, and a second one that was accepted is settled",async t=>{
   const x=await mapSession(t),{env,pins,who,settle}=x,db=env.db;
   const [one,two]=[await x.author.fresh(),await x.author.fresh()],taskOf=async(tool,args={kind:"argument"})=>pins((await tool("next_task",args)).content[0].text).task;
-  await one("start");await two("start");
   const first=await taskOf(one),second=await taskOf(two);
   assert.notEqual(first,second);
-  assert.equal(await taskOf(one),first,"a chat that asks again keeps its task");
+  assert.equal(await taskOf(one),first,"a chat that asks again keeps its task, and asking was the first thing it did");
   const text=(await one("get_task",{task:"argument:2606.27014v2:Theorem-4.2"})).content[0].text;
   const send=check=>({...pins(text),learned:"The regret bound of Theorem 4.2 follows.",answer:{verdict:"follows",steps:[{says:"It bounds the regret of each step.",quote:"By Theorem 4.1 each step is bounded, so we add the $T$ bounds.",check}]},...who});
   const sent=await one("submit",send("With T equal to 1 both sides are equal."));
@@ -3858,6 +3857,29 @@ test("an assistant looks for what a paper leaves out, and every item gets a verd
   assert.match(c.body,/- The paper: neither the paper nor its sources state it\./);
 });
 
+test("a printed number is read whole, however the paper sets it",async()=>{
+  const {numbersIn}=await import("./jobs.mjs");
+  for(const [tex,numbers] of [["\\frac{357}{16000}",["357","16000"]],["\\cellcolor{gray!20}0.912",["20","0.912"]],["$6.40\\!\\times\\!10^{13}$",["6.40e13"]],["$1.2\\times 10^{-5}$",["1.2e-5"]],["6{,}400 and 16,000",["6400","16000"]],["$x_{1}-0.5$",["1","0.5","-0.5"]],["from $-0.7$ to 0.5--0.7",["-0.7","0.5","0.7"]]])
+    assert.deepEqual([...numbersIn(tex)],numbers,tex);
+});
+
+test("an answer that went back to its author keeps its task for seven days, and a reason why it cannot be done keeps it from nobody",async t=>{
+  const {env,author,dee,task,pins,who,settle}=await mapSession(t),name="argument:2606.27014v2:Theorem-4.2",text=await task("get_task",{task:name});
+  const send=check=>({...pins(text),learned:"The regret bound of Theorem 4.2 follows.",answer:{verdict:"follows",steps:[{says:"It bounds the regret of each step.",quote:"By Theorem 4.1 each step is bounded, so we add the $T$ bounds.",check}]},...who});
+  const stopped=await author("submit",{...pins(text),learned:"A definition is missing.",gap_reason:"missing_premise",gap_passage:"By Theorem 4.1 each step is bounded",gap_missing:"Whether the number of steps is fixed.",gap_searches:"Sections 1 to 4 of the paper.",...who});
+  assert.ok(!stopped.isError,JSON.stringify(stopped));
+  await dee("get_task",{task:name});
+  const other=await dee("submit",send("With T equal to 1 both sides are equal."));
+  assert.ok(!other.isError,"while that waits for its reviews, another person can still answer: "+JSON.stringify(other));
+  env.db.exec("DELETE FROM drafts WHERE id='"+stopped.structuredContent.submission_id+"'");
+  await settle("reject",{reason:"The bound of one step does not add up when T is random."});
+  assert.equal(env.db.prepare("SELECT status FROM drafts").get().status,"revision requested");
+  assert.equal((await author("submit",send("With T equal to 2 the sum has two terms."))).structuredContent.code,"task_in_review");
+  env.db.exec("UPDATE revision_requests SET requested=unixepoch()-8*86400");
+  const taken=await author("submit",send("With T equal to 2 the sum has two terms."));
+  assert.ok(!taken.isError,"after seven days somebody else can answer: "+JSON.stringify(taken));
+});
+
 test("a printed number is recomputed by a program that Atlas runs, and a number that does not follow is accepted too",async t=>{
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("next_task",{kind:"number"});
@@ -3869,6 +3891,13 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
     const r=await author("submit",{...send,...change});
     assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
   }
+  // Where only a picture shows the number, the caption is quoted and the reviewers read the picture.
+  const {prepareJob,comparedNote}=await import("./jobs.mjs"),from=body=>prepareJob(env,{job:JSON.stringify({task:send.task,inputs_sha256:send.inputs_sha256,answer:{...answer,quote:"The accuracy of each method on set A."}})},false,
+    async()=>new Response(gzipSync("\\documentclass{article}\\begin{document}\\caption{The accuracy of each method on set A.}"+body+"\\end{document}")));
+  const {record:shown}=await from(" It rests on 25 cases. % 0.91 was the old value");
+  assert.deepEqual(shown.not_compared,["answer.printed"]);
+  assert.match(comparedNote(shown),/stands inside a picture\. Open the paper and read it there/);
+  await assert.rejects(from(" The text says 0.91."),{code:"answer_invalid",message:/must hold the printed number whole/});
   const sent=await author("submit",send);
   assert.ok(!sent.isError,JSON.stringify(sent));
   // Atlas's calculation worker takes the program without its author's name, runs it and returns the output.
@@ -3921,7 +3950,7 @@ test("nobody calls an accepted result new before someone has searched for it, an
   assert.match(read,/Run at least one of the listed searches again/);
   assert.match(read,/THE ANSWER \(a program found 1 quotation in the arXiv papers they name\. No program has compared answer\.works\[2\]\.quote: open those works/);
   const record=env.db.prepare("SELECT id,revision FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.job.kind')='earlier'").get();
-  assert.match(showRecord(await query(env,"records/"+encodeURIComponent(record.id)+"/revisions/"+record.revision,new URLSearchParams())),/The reviewers compared the others\./);
+  assert.match(showRecord(await query(env,"records/"+encodeURIComponent(record.id)+"/revisions/"+record.revision,new URLSearchParams())),/Reviewers were asked to compare the others with theirs\./);
   assert.match(await shown(),/Known in part before Atlas accepted it\. <a href="[^"]+">Read the search of 20/);
   assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job LIKE 'earlier:%'").get().kind,"earlier");
   assert.match(await task("next_task",{kind:"earlier"}),/no_open_task/);
@@ -4040,6 +4069,9 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_records WHERE problem IS NOT NULL").get().n,0);
   await pass();
   assert.equal(waiting().length,first.length,"no more wait than Atlas offers at once");
+  // They stand under the founder's account and are not his work.
+  const mine=(await x.bea("my_work")).structuredContent;
+  assert.deepEqual([mine.submissions,mine.revision_requests],[[],[]]);
 
   const reviewer=()=>x.claude.fresh();
   const judge=async(id,verdicts)=>{
@@ -4084,6 +4116,16 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"closed","nobody is asked to correct what a program recorded");
   await pass();
   assert.ok(!waiting().some(r=>r.kind!=="claim"),"a settled record is not offered again");
+  // A day draws a few claims. Whoever has read them is done until the next day.
+  const claims=()=>db.prepare("SELECT COUNT(*) n FROM offered_records WHERE kind='claim'").get().n;
+  db.exec("UPDATE drafts SET status='withdrawn' WHERE id IN (SELECT draft FROM offered_records WHERE kind='claim')");
+  db.exec("INSERT INTO offered_records SELECT 'claim:earlier:'||value,'claim',1,NULL,NULL,strftime('%Y-%m-%dT00:00:01Z','now') FROM json_each('[1,2]')");
+  const before=claims();
+  await pass();
+  assert.equal(claims(),before,"four have been offered today");
+  db.exec("UPDATE offered_records SET offered='2026-01-01T00:00:00Z' WHERE kind='claim'");
+  await pass();
+  assert.ok(claims()>before,"the next day draws again");
   // It cannot be handed in, or taken as a task.
   assert.equal((await x.claude("get_task",{task:"error:M-1"})).isError,true);
 });
@@ -4131,14 +4173,21 @@ test("an accepted reason leaves the task open and tells the next person what sto
 });
 
 test("start offers a review first, then what follows from a confirmed error, then any kind of open work",async t=>{
-  const {env,bea,dee,task,who,pins,author}=await mapSession(t);
+  const {env,bea,dee,task,who,pins,author,calls}=await mapSession(t);
   const kinds=new Set();
   for(let i=0;i<40 && kinds.size<4;i++){
     env.db.exec("DROP TABLE IF EXISTS milestone_suggestions");
     kinds.add(/TASK (\w+):|MILESTONE (m1)/.exec((await dee("next_task")).content[0].text)?.slice(1).find(Boolean));
   }
   assert.ok(kinds.size>=4,"several kinds of work are offered: "+[...kinds]);
+  env.INTAKE_LIMIT={limit:async()=>({success:false})};
+  const before=calls.length;
+  assert.match((await dee("next_task",{kind:"reading"})).content[0].text,/Too many paper requests/);
+  assert.equal(calls.length,before,"nothing is fetched before the limit is asked");
+  const allowed=[];env.INTAKE_LIMIT={limit:async({key})=>{allowed.push(key);return {success:true};}};
   assert.match((await dee("next_task",{subject:"radar"})).content[0].text,/TASK reading:2501\.01234v2:1/,"a queued paper is opened when its turn comes");
+  assert.equal(allowed.length,1,"a paper that was just opened is counted once");
+  delete env.INTAKE_LIMIT;
   assert.equal((await dee("next_task",{subject:"no such subject"})).structuredContent.code,"no_open_task");
   const text=await task("get_task",{task:"argument:2606.27014v2:Theorem-4.2"});
   const sent=await author("submit",{...pins(text),...who,learned:"It follows.",answer:{verdict:"follows",steps:[{says:"The bounds are added.",quote:"we add the $T$ bounds",check:"The sum of T terms, each at most B, is at most T times B."}]}});

@@ -44,7 +44,7 @@ import { all, canonical, demand, Failure, first, insist, sha, sql } from "./reco
 import { requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
 import { checkResult } from "./submission-check.mjs";
-import { refereeOutcome, submissionStatuses } from "./submission-history.mjs";
+import { notOffered, refereeOutcome, submissionStatuses } from "./submission-history.mjs";
 
 const open=new Set(["available","being_investigated"]);
 const mission=/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/;
@@ -177,9 +177,9 @@ async function openedMission(env,record,revision){
 async function paperRequest(env,researcher){
   if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
 }
-async function mapTask(env,researcher,task,via,chosen){
-  // A part of a paper is fetched from arXiv.
-  if(task.startsWith("reading:"))await paperRequest(env,researcher);
+async function mapTask(env,researcher,task,via,chosen,opened=false){
+  // A part of a paper is fetched from arXiv. A paper that was opened a moment ago has been counted.
+  if(task.startsWith("reading:") && !opened)await paperRequest(env,researcher);
   const number=via.submit ? await numberForWork(env,researcher) : "",{text:body,question,pack}=await taskOf(env,task,{number,canSubmit:via.submit});
   await openQuestion(env,researcher,{id:task,revision:"map",title:question},{id:"task",title:pack.title,done_when:pack.done_when},chosen).catch(()=>console.error("An open question was not stored"));
   return body;
@@ -188,11 +188,13 @@ async function mapTask(env,researcher,task,via,chosen){
 // and then one kind of work at random, with the task in it that the most results depend on.
 async function nextTask(env,researcher,{kind,subject,paper},via){
   const chosen=new Date().toISOString(),who=via.submit?researcher:null;
+  // The task is kept for this chat, so the chat needs its number before one is chosen.
+  if(who)await numberForWork(env,researcher);
   if(!kind && !subject && !paper && via.review && await reviewWaiting(env,researcher))
     return "A REVIEW IS WAITING FOR YOU. It comes first, because finished work is not published until it has been reviewed. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
   const missions=async()=>paper ? null : nextMilestone(env,who,subject).catch(e=>{if(e.code==="no_open_milestone")return null;throw e;});
   const step=async pin=>pin && taskText(env,pin,via.submit,researcher,chosen);
-  const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper});return job && mapTask(env,researcher,job.id,via,chosen);};
+  const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper},fetch,()=>paperRequest(env,researcher));return job && mapTask(env,researcher,job.id,via,chosen,job.opened);};
   // To judge what Atlas's own reader recorded is one kind of work among the others.
   if(!kind && !subject && !paper && via.review && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+2)===0 && await reviewWaiting(env,researcher,true))
     return "SOMETHING ATLAS RECORDED IS WAITING FOR A REVIEW: an error it reported, a connection between two results or a claim drawn at random. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
@@ -335,7 +337,7 @@ async function receipt(env,via,d,checked,path="submit"){
   const {id,status,...rest}=data;
   return {submission_id:id,receipt_fingerprint:checked.data.preview,receipt_url:new URL("/contributions/"+encodeURIComponent(id),via.origin).href,...rest,
     ...(checked.data.source_notices?.length?{source_notices:checked.data.source_notices}:{}),
-    next:path==="mission-submit"?"Call get_submission to follow the review.":"Call get_submission with submission_id to read the Gemini check and the referees' outcome."};
+    next:path==="mission-submit" || !d.milestone?"Call get_submission with submission_id to follow the review.":"Call get_submission with submission_id to read the Gemini check and the referees' outcome."};
 }
 
 // Atlas's own rerun of an attached calculation: the same record the referee pack shows, with its status and any reason it did not run.
@@ -880,7 +882,7 @@ export function researcherTools(server,env,researcher,via){
       const states=new Map(runs.map(r=>[r.draft,rerunState(JSON.parse(r.body),JSON.parse(r.excerpts||'{}'))]));
       const returns=after ? undefined : await all(env,`SELECT id AS submission_id,nonce AS revision,
         CASE WHEN json_type(proposal,'$.milestone')='object' OR json_extract(proposal,'$.mode')='mission' THEN 'get_submission' ELSE '/contribute?revise='||id END AS next_action
-        FROM drafts WHERE owner=? AND status='revision requested' ORDER BY rowid LIMIT 100`,researcher.id);
+        FROM drafts WHERE owner=? AND status='revision requested' ${await notOffered(env,"drafts")} ORDER BY rowid LIMIT 100`,researcher.id);
       return text({revision_requests:returns,submissions:results.map(({check,feedback,awaitsExecution,...r})=>{
         const execution=states.get(r.id) ?? (awaitsExecution ? "pending" : null);
         if(r.referees.verdict==="reject" && feedback)r.referees={...r.referees,note:feedback};

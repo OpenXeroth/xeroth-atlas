@@ -140,7 +140,7 @@ Each task can be done in one chat. It has fixed inputs, published instructions, 
 | earlier | Was an accepted result known before? |
 | reading | What one part of a paper claims, and under what conditions |
 
-A program finds every quotation in the paper's own source before a reviewer sees the answer. Two sealed reports decide. An accepted answer closes the task and appears beside the results it concerns within half an hour. If a fault is confirmed in it later, it is taken out and the task opens again.
+A program finds every quotation in the paper's own source before a reviewer sees the answer. A number that stands only inside a picture is read there by the reviewers. Two sealed reports decide. While one answer waits for them, Atlas takes no second answer to the same task. An answer that goes back to its author keeps the task for seven days. An accepted answer closes the task and appears beside the results it concerns within half an hour. If a fault is confirmed in it later, it is taken out and the task opens again.
 
 If a task cannot be done, send `gap_reason` with its evidence. Two reviewers test the evidence. The task stays open, and the next person is told what stopped you.
 
@@ -148,7 +148,7 @@ A paper is split into parts of about 24,000 characters. A program lists every nu
 
 ## What Atlas's own reader recorded
 
-Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A few reported errors, a few connections between results and a few claims drawn at random always wait for reviewers, behind the work that people send in. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
+Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A program offers it to reviewers, behind the work that people send in. A day offers at most 24 reported errors, 8 connections between results and 4 claims drawn at random, so a reviewer can finish. These records stand under the founder's account and are left out of his own list of work. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
 
 ## What happens to a confirmed error
 

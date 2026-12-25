@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import accepted_work  # noqa: E402
+import gaps  # noqa: E402
 import sync_aether as corpus  # noqa: E402
 
 A, B, C = "2701.00001", "2702.00002", "2703.00003"
@@ -239,6 +240,12 @@ class AcceptedWork(unittest.TestCase):
         results = {A: [dict(id="g001", claim="c001", type="calculation", reason="The coefficient is printed inside a figure only."), dict(id="g002", claim="c002", type="calculation", reason="No uncertainty is reported for this value.")]}
         rows, _, jobs, _, manifest, objects = self.project(results=results)
         self.assertEqual([i["why"] for i in objects[manifest["groups"][0]["needs"]]], ["figure_only", "missing_material"])
+        for why, said in dict(missing_material=("Section 6.2, Table 1, Ridge, PDF p. 10. The v1 source supplies no numerical uncertainty for this coverage.", "The missing inputs for recalculating the correlation are the matched activations.",
+                                                "The text gives no numerical uncertainty for the claimed comparison."),
+                              nothing_printed=("Eq. (5) is a formula; the paper prints no numerical radius for it.",),
+                              figure_only=("The values exist only in Fig. 5.", "The KL curves are only in Fig. 2.", "Qualitative claim supported only by Figs. 5-6.")).items():
+            self.assertEqual([gaps.reason(t, "calculation") for t in said], [why] * len(said))
+        self.assertEqual(gaps.reason("The paper prints no uncertainty. The bands are drawn only in figures.", "calculation", tabled=True), "missing_material")
         self.assertIn("Theorem 1", [a[1] for a in jobs["argument"]])
         papers = {**self.PAPERS, A: [dict(self.PAPERS[A][0], withdrawal="the reader cannot support it"), *self.PAPERS[A][1:]]}
         self.assertNotIn("Theorem 1", [a[1] for a in self.project(papers=papers)[2]["argument"]])

@@ -253,7 +253,7 @@ export function jobHtml(job) {
   const rows=answerRows(job).map(r=>r.value===undefined ? "<h4>"+esc(r.label)+"</h4>" : "<p>"+(r.quote ? esc(r.label)+":</p><blockquote>"+mathText(r.value)+"</blockquote>" : "<strong>"+esc(r.label)+":</strong> "+mathText(String(r.value))+"</p>"));
   const papers=[job.paper,job.other].filter(Boolean).map(v=>link("/papers/"+url(v.replace(/v\d+$/,"").replaceAll("/","_")),"arXiv "+v)).join(" and ");
   return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". "+(papers?"On "+papers+". ":"")+"Instructions "+esc(job.instructions.slice(0,12))+".</p>"+
-    (rows.length ? "<h2>The answer</h2>"+rows.join("")+(job.not_compared ? "<p class=dim>A program compared the quotations from arXiv with their sources. The reviewers compared the others.</p>" : job.found_in ? "<p class=dim>A program found every quotation in the paper’s own source.</p>" : "") : "");
+    (rows.length ? "<h2>The answer</h2>"+rows.join("")+(job.not_compared?.includes("answer.printed") ? "<p class=dim>The printed number stands inside a picture of the paper, where no program can read it. Reviewers were asked to read it there.</p>" : job.not_compared ? "<p class=dim>A program compared the quotations from arXiv with their sources. Reviewers were asked to compare the others with theirs.</p>" : job.found_in ? "<p class=dim>A program found every quotation in the paper’s own source.</p>" : "") : "");
 }
 export function showRecord(v) {
   if (!v.record) {

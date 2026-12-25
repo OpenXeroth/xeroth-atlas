@@ -11,11 +11,14 @@ import {all, canonical, first, now, sha, sql} from "./record.mjs";
 const table=`CREATE TABLE IF NOT EXISTS offered_records(job TEXT NOT NULL,kind TEXT NOT NULL,round INTEGER NOT NULL,draft TEXT,problem TEXT,offered TEXT NOT NULL,PRIMARY KEY(job,round))`;
 // How many of each kind wait at once, and how often a pair may disagree before the disagreement itself stands.
 const waiting={error:8,link:2,claim:2},rounds=3;
+// How many of each kind a day offers for the first time. Somebody who reviews until nothing waits is then done for the day.
+const eachDay={error:24,link:8,claim:4};
 async function next(env,kind,manifest){
   // A pair that disagreed is followed by another one.
   const again=await first(env,`SELECT o.job,o.round+1 AS round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE o.kind=? AND d.status='withdrawn' AND ${splitOn("d")} AND o.round<?
     AND NOT EXISTS(SELECT 1 FROM offered_records n WHERE n.job=o.job AND n.round>o.round) ORDER BY o.offered LIMIT 1`,kind,rounds);
   if(again)return again;
+  if((await first(env,"SELECT COUNT(*) AS n FROM offered_records WHERE kind=? AND round=1 AND offered>=?",kind,now().slice(0,10))).n>=eachDay[kind])return null;
   const seen=new Set((await all(env,"SELECT job FROM offered_records WHERE kind=?",kind)).map(r=>r.job));
   if(kind==="claim"){
     // Every current claim is as likely as any other to be drawn.
