@@ -7,12 +7,12 @@
 # so only what Docker reports about itself counts as a failed run.
 set -euo pipefail
 if [[ $# != 4 && $# != 6 ]]; then
-  echo "Usage: check.sh IMAGE@sha256:DIGEST FULL_THEOREM FIXED_CHALLENGE.lean SOLUTION.lean [TRUSTED_MODULE_NAME TRUSTED_MODULE.lean]" >&2
+  echo "Usage: check.sh [IMAGE@]sha256:DIGEST FULL_THEOREM FIXED_CHALLENGE.lean SOLUTION.lean [TRUSTED_MODULE_NAME TRUSTED_MODULE.lean]" >&2
   exit 2
 fi
 image=$1
 target=$2
-[[ $image =~ ^[a-zA-Z0-9._:/-]+@sha256:[a-f0-9]{64}$ && $target =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ ]] || exit 2
+[[ $image =~ ^([a-zA-Z0-9._:/-]+@)?sha256:[a-f0-9]{64}$ && $target =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ ]] || exit 2
 stage=$(mktemp -d "$PWD/.atlas-proof.XXXXXXXX")
 chmod 755 "$stage"
 name="atlas-proof-${stage##*.}"

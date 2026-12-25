@@ -634,7 +634,11 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
                                 "theorem_id",
                                 "submission_id",
                                 "contributor",
+                                "toolchain",
                                 "mathlib",
+                                # The statement that the checkers compare the proof with, exactly as it was fixed.
+                                "preamble",
+                                "statement",
                                 "accepted_at",
                                 "verdict",
                                 "mission",

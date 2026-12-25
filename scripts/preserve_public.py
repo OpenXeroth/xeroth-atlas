@@ -1,16 +1,46 @@
-"""Restore the independent GCS copy and refresh it from Atlas."""
+"""Restore the independent GCS copy, refresh it from Atlas, and keep the copy outside Xeroth's accounts up to date."""
 
 import argparse
+from datetime import UTC, datetime, timedelta
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
+from urllib.request import urlopen
 
 from google.cloud import storage
+import outside_copy
 from verify_archive import verify
 
 
-def recover(bucket, offline):
+def due(made, software, record, now):
+    """A new version is due when the site runs other software, and once a week when the record has changed."""
+    return made is None or made["software"] != software or (made["record"] != record and now - datetime.fromisoformat(made["made_at"]) >= timedelta(days=7))
+
+
+def outside(objects, found, number, token):
+    """Publish a new version outside Xeroth's accounts when one is due, and rebuild the record from what arrived there."""
+    with urlopen("https://atlas.xeroth.ai/api/v1/software", timeout=60) as reply:
+        software = json.load(reply)["software_commit"]
+    made = None
+    with tempfile.TemporaryDirectory() as tmp:
+        if number:
+            newest = outside_copy.latest(number)
+            listing = next(f for f in newest["files"] if f["key"] == outside_copy.LIST)
+            with outside_copy.ask(listing["links"]["self"], Accept="*/*") as reply:
+                made = json.load(reply)
+        if not due(made, software, found, datetime.now(UTC)):
+            return dict(record=number, made_at=made["made_at"], published=False)
+        outside_copy.build(Path(tmp) / "copy", objects, software)
+        sent = outside_copy.publish(Path(tmp) / "copy", number, token)
+        back = outside_copy.rebuild(Path(tmp) / "back", record=sent["record"])
+        if back["version"] != sent["version"]:
+            raise ValueError("The outside copy that came back is not the one that was sent")
+        return dict(sent, published=True, made_at=back["made_at"])
+
+
+def recover(bucket, offline, number=None, token=None):
     blob = bucket.get_blob("public-archive.tar.gz")
     if blob is None:
         raise FileNotFoundError("Expected a seeded Atlas public archive")
@@ -39,12 +69,14 @@ def recover(bucket, offline):
         # Write to the current object under a generation precondition. GCS retains the old version.
         current = bucket.blob(blob.name)
         current.upload_from_filename(bundle, content_type="application/gzip", if_generation_match=generation)
-        return dict(generation=current.generation, previous_generation=generation, **restored)
+        done = dict(generation=current.generation, previous_generation=generation, **restored)
+        return dict(done, outside=outside(objects, restored, number, token)) if token else done
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--offline", action="store_true", help="Reconstruct from GCS without contacting Atlas")
+    parser.add_argument("--outside", type=int, help="number of the Zenodo record that holds the outside copy. Without it the first one is made, if ZENODO_TOKEN is set")
     args = parser.parse_args()
-    print(json.dumps(recover(storage.Client().bucket(args.bucket), args.offline)))
+    print(json.dumps(recover(storage.Client().bucket(args.bucket), args.offline, args.outside, os.environ.get("ZENODO_TOKEN"))))

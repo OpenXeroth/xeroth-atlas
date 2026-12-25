@@ -1,0 +1,121 @@
+from contextlib import redirect_stderr
+import gzip
+import io
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import tempfile
+import unittest
+from unittest import mock
+
+from atlas import archive, rerun
+from atlas.records import canonical
+
+# A stand-in for Docker. It answers `run` with what the test put beside it, and keeps every call.
+DOCKER = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+here = Path(os.environ["DOCKER_STUB"])
+with open(here / "calls", "a") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "image":
+    if "--format" in sys.argv:
+        print("sha256:" + "5" * 64)
+    sys.exit(0 if (here / "built").exists() else 1)
+if sys.argv[1] == "build":
+    (here / "built").touch()
+if sys.argv[1] == "run" and (here / "job").exists() and "sh" not in sys.argv:
+    job = next(v for v in sys.argv if v.endswith(":/job.json:ro")).split(":")[0]
+    (here / "seen.json").write_text(Path(job).read_text())
+if sys.argv[1] == "run":
+    sys.stdout.buffer.write((here / "output").read_bytes())
+"""
+
+
+class Rerun(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.stub = self.root / "stub"
+        self.stub.mkdir()
+        docker = self.stub / "docker"
+        docker.write_text(DOCKER)
+        docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
+        change = mock.patch.dict(os.environ, {"PATH": f"{self.stub}:{os.environ['PATH']}", "DOCKER_STUB": str(self.stub)})
+        change.start()
+        self.addCleanup(change.stop)
+        self.files = archive.Local(self.root / "copy/objects")
+        self.db = sqlite3.connect(self.root / "copy/public.sqlite")
+        self.db.executescript("CREATE TABLE revisions(id,revision,kind,body,seq); CREATE TABLE heads(id,revision);")
+
+    def store(self, data):
+        self.files.put(archive.objectkey(archive.digest(data)), data)
+        return archive.digest(data)
+
+    def collection(self, value):
+        data = gzip.compress(canonical(value), mtime=0)
+        self.files.put("collections/aether/" + archive.digest(data) + ".gz", data)
+        return archive.digest(data)
+
+    def record(self, key, kind, content, seq):
+        self.db.execute("INSERT INTO revisions VALUES(?,?,?,?,?)", (key, "r" + key, kind, json.dumps({"content": content}), seq))
+        self.db.execute("INSERT INTO heads VALUES(?,?)", (key, "r" + key))
+        self.db.commit()
+
+    def accepted(self, key, seq, printed, keep=True):
+        program = self.store(b"print(1.5)\n#" + key.encode())
+        output = self.store(printed) if keep else archive.digest(printed)
+        self.record(key, "investigation", {"title": "Result " + key, "artifacts": []}, seq)
+        self.record("d" + key, "review_decision", {"target": {"id": key, "revision": "r" + key}, "artifacts": [{"sha256": output}] if keep else [],
+                    "referee_round": {"calculation_replay": {"checks": [{"file": program, "stdout_sha256": archive.digest(printed), "stdout_bytes": len(printed)}]}}}, seq)
+
+    def test_a_calculation_is_compared_with_what_atlas_got(self):
+        (self.stub / "output").write_bytes(b"gap 0.0344\n")
+        cases = [("a", b"gap 0.0344\n", True, "identical, byte for byte"), ("b", b"gap 0.034400001\n", True, "same text, 1 numbers differ, the most by a factor of 1 + 2.9e-08"),
+                 ("c", b"bound 0.0344\n", True, "different text"), ("d", b"gap 0.0345\n", False, "different, and the record holds only the fingerprint of what Atlas got")]
+        for seq, (key, printed, keep, _) in enumerate(cases):
+            self.accepted(key, seq, printed, keep)
+        copy = rerun.Copy(self.root / "copy")
+        said = io.StringIO()
+        with redirect_stderr(said):
+            for key, _, _, outcome in cases:
+                found = rerun.calculation(copy, key)
+                self.assertEqual((found["title"], [p["outcome"] for p in found["programs"]]), ("Result " + key, [outcome]))
+            self.assertEqual(rerun.calculation(copy)["result"], "d", "without a name the newest is taken")
+        self.assertEqual(said.getvalue().count("Building"), 1, "the container is built once")
+        ran = [json.loads(c) for c in (self.stub / "calls").read_text().splitlines()]
+        self.assertTrue(all(c[c.index("--network") + 1] == "none" for c in ran if c[0] == "run"))
+        with self.assertRaisesRegex(ValueError, "no accepted calculation"):
+            rerun.calculation(copy, "z")
+
+    def test_a_recorded_proof_is_put_together_from_the_published_files(self):
+        earlier, later = "theorem solution : A.x := rfl", "import Theorems.Thm_A_b\nimport Definitions.Def_A\ntheorem solution : 1 = 1 := A.b"
+        texts = {"replay/p001/u/Solution.lean": earlier, "replay/p002/v/Solution.lean": later, "lean/Def_A.lean": "import Mathlib\ndef x := 1"}
+        held = self.collection(texts)
+        rows = [{"key": k, "kind": "paper artifact", "suffix": k, "fields": {}, "file": {"object": held, "sha256": archive.digest(t.encode()), "bytes": len(t)}} for k, t in texts.items()]
+        for number, theorem, folder in (("p001", "A.b", "replay/p001/u"), ("p002", "A.c", "replay/p002/v")):
+            rows += [{"key": "results/" + number, "kind": "proof", "suffix": number, "fields": {"theorem": theorem, "replay_bundle": folder}},
+                     {"key": folder + "/receipt.json", "kind": "proof receipt", "suffix": folder, "fields": {"theorem": theorem, "preamble": "import Mathlib\nimport Definitions.Def_A",
+                      "statement": f"theorem {theorem[2:]} : 1 = 1 := by sorry"}}]
+        rows += [{"key": "results/p003", "kind": "proof", "suffix": "p003", "fields": {"theorem": "A.d", "replay_bundle": "replay/p003/w", "withdrawal": "The statement was wrong."}},
+                 {"key": "replay/p002/v/checkers.json", "kind": "proof checkers", "suffix": "c", "fields": {"statement_export_sha256": "1" * 64, "proof_export_sha256": "2" * 64}}]
+        manifest = self.collection({"groups": [{"slug": "2601.00001", "parts": [["z", self.collection(rows), len(rows)]]}]})
+        self.files.put("collections/aether/current.json", json.dumps({"snapshot": manifest}).encode())
+        copy = rerun.Copy(self.root / "copy")
+        self.assertEqual([p["result"] for p in rerun.listed(copy)["proofs"]], ["2601.00001/p001", "2601.00001/p002"], "a withdrawn proof is left out")
+        (self.stub / "job").touch()
+        (self.stub / "output").write_text(json.dumps({"theorem": "A.c", "challenge_export_sha256": "1" * 64, "solution_export_sha256": "2" * 64}))
+        with redirect_stderr(io.StringIO()):
+            found = rerun.proof(copy, "2601.00001/p002")
+        self.assertEqual((found["outcome"], found["same_exports_as_recorded"]), ("accepted by Lean and Nanoda", True))
+        job = json.loads((self.stub / "seen.json").read_text())
+        self.assertEqual((job["theorem"], job["submitted"], list(job["modules"])), ("A.c", later, ["Definitions.Def_A", "Theorems.Thm_A_b"]), "what is imported stands first")
+        self.assertIn("theorem _root_.A.b : A.x := rfl", job["modules"]["Theorems.Thm_A_b"])
+        self.assertIn("namespace AetherPremise_p001", job["modules"]["Theorems.Thm_A_b"])
+        # A file that is not the published one stops the run.
+        rows[1]["file"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "has changed"):
+            rerun.job(copy, {r["key"]: r for r in rows}, next(r for r in rows if r["key"] == "results/p002"))

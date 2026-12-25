@@ -87,7 +87,16 @@ def main():
     replay.add_argument(
         "--profile", help="Allocated isolated Linux checker configuration"
     )
+    rerun = subs.add_parser("rerun", help="Run a proof or a calculation again from a copy of the public archive")
+    rerun.add_argument("what", choices=["list", "calculation", "proof"])
+    rerun.add_argument("which", nargs="?", help="a record's id, or PAPER/RESULT for a proof recorded with a paper")
+    rerun.add_argument("--copy", required=True, help="the folder that scripts/verify_archive.py wrote")
     args = p.parse_args()
+    if args.action == "rerun":
+        from .rerun import main as run_again
+
+        print(json.dumps(run_again(args), indent=2, ensure_ascii=False))
+        return
     if args.action == "publish" and args.target:
         from .remote import publish as hosted_publish
 
