@@ -2,7 +2,7 @@ import {problemInbox} from "./software-problems.mjs";
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
 // Accounts listed in ADMIN_ACCOUNTS open it with their own passkey. The owner's working assistant reads it through the connector.
-import {all, first, insist, sha} from "./record.mjs";
+import {all, first, insist, sha, plantAccount} from "./record.mjs";
 import {esc, page} from "./views.mjs";
 import {passkeySession} from "./passkeys.mjs";
 import {milestonesOf} from "./missions.mjs";
@@ -197,10 +197,17 @@ export const adminRead = (env, url) => {
 // reach the other, so every query on these tables reads a copy without it. This holds for every page, the raw tables included.
 const seals = `(SELECT COUNT(s.commitment) FROM (SELECT draft,revision,commitment FROM main.referee_assignments
   UNION ALL SELECT draft,revision,commitment FROM main.referee_companions) s WHERE s.draft=t.draft AND s.revision=`;
+// Work with a planted fault looks like any other until both reports are in. Nothing here tells an assistant which it is.
+const planted = (draft) => `EXISTS(SELECT 1 FROM main.drafts z WHERE z.id=${draft} AND z.owner='${plantAccount}' AND z.status IN ('received','screening','review'))`;
 const report = `CASE WHEN t.body IS NULL OR ${seals}t.revision)=2 THEN t.body ELSE '"Sealed. Shown once both sides have sealed."' END AS body,NULL AS salt,t.commitment`;
 const blind = {
-  referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t`,
-  referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t`,
+  drafts: `SELECT * FROM main.drafts t WHERE NOT ${planted("t.id")}`,
+  review_controls: `SELECT * FROM main.review_controls t WHERE NOT EXISTS(SELECT 1 FROM main.drafts z WHERE z.owner=t.owner AND z.nonce=t.revision AND z.status IN ('received','screening','review'))`,
+  planted_faults: `SELECT * FROM main.planted_faults t WHERE NOT ${planted("t.draft")}`,
+  fault_scores: `SELECT * FROM main.fault_scores t WHERE NOT ${planted("t.draft")}`,
+  plant_draws: `SELECT draft,revision,NULL AS due FROM main.plant_draws t`,
+  referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t WHERE NOT ${planted("t.draft")}`,
+  referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t WHERE NOT ${planted("t.draft")}`,
   assessments: `SELECT * FROM main.assessments t WHERE ${seals}t.proposal_sha)<>1`,
   control_scores: `SELECT * FROM main.control_scores t WHERE ${seals}t.revision)<>1`,
 };
@@ -548,6 +555,14 @@ async function reviews(env) {
   out.push(await block("Qualification attempts", async () => table([["Attempt", (r) => tree(r)]], await rows(env, have, "referee_qualifications", "SELECT id,account,skill,score,completed_at,receipt FROM referee_qualifications"))));
   out.push(await block("Planted-fault checks on referees", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Expected", (r) => h(r.expected)], ["Correct", (r) => r.correct ? "yes" : "no"]],
     await rows(env, have, "control_scores", "SELECT * FROM control_scores"))));
+  out.push(await block("Faults planted by the program", async () => {
+    const scored = await rows(env, have, "fault_scores", "SELECT * FROM fault_scores ORDER BY side");
+    return table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Copied from", (r) => r.source ? a("/admin/submissions/" + enc(r.source), r.source.slice(0, 8)) : "Atlas’s own record"], ["Kind of work", (r) => h(r.work)], ["Field", (r) => h(r.field)], ["Fault", (r) => h(r.kind) + "<br>" + text(r.sentence)],
+      ["Reports", (r) => scored.filter((s) => s.draft === r.draft && s.revision === r.revision).map((s) => h((s.assistant || "the referee") + (s.model ? ", " + s.model : "") + ": " + (s.caught ? "found it" : "accepted it"))).join("<br>") || "none yet"], ["Planted", (r) => when(r.planted)]],
+      await rows(env, have, "planted_faults", "SELECT * FROM planted_faults ORDER BY planted DESC"));
+  }));
+  out.push(await block("Assistants that have to pass the assessment again", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Assistant", (r) => h(r.assistant)], ["Field", (r) => h(r.field)], ["Held", (r) => when(r.held)], ["Passed again", (r) => r.cleared ? when(r.cleared) : "not yet"]],
+    await rows(env, have, "assistant_holds", "SELECT * FROM assistant_holds ORDER BY held DESC"))));
   out.push(await block("Referees held from reviewing", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Held", (r) => when(r.held_at)], ["Cleared at score", (r) => h(r.cleared_score)]],
     await rows(env, have, "review_holds", "SELECT * FROM review_holds"))));
   out.push(await block("Referee pairs held together", async () => table([["Pair", (r) => who(map, r.first) + " and " + who(map, r.second)], ["Month", (r) => h(r.month)], ["Evidence", (r) => text(r.evidence)], ["Held", (r) => when(r.held_at)]],

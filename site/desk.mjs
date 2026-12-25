@@ -7,6 +7,7 @@ import {publishFaults} from "./confirmed-faults.mjs";
 import {publicJob} from "./job-form.mjs";
 import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
+import {plantFaults,scorePlants} from "./planted-faults.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -261,7 +262,7 @@ async function submissionTarget(env, f) {
       : [{ r, base: null, status: { ...status, review: "unreviewed" } }],
   };
 }
-async function prepared(env, d, a, recorded=false) {
+export async function prepared(env, d, a, recorded=false) {
   const job=d.task_type==="50" ? await prepareJob(env,d,recorded) : null;
   if(job)d={...d,...job.fields};
   const assistance=words(d.assistance,"assistance",fieldLimits.assistance);
@@ -1109,6 +1110,8 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
   if(!only){
     await offerPublishedEvidence(env,prepared);
     await offerRecorded(env,prepared);
+    await scorePlants(env);
+    await plantFaults(env,prepared);
   }
 }
 

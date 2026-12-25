@@ -15,7 +15,7 @@ import {pdfName} from "./pdf-text.mjs";
 import {matchesPrinted} from "./printed-number.mjs";
 import {printed} from "./quotations.mjs";
 import {paperField} from "./referee-fields.mjs";
-import {Failure, all, canonical, demand, first, sha, sql} from "./record.mjs";
+import {Failure, all, canonical, demand, first, sha, sql, plantAccount} from "./record.mjs";
 import {versionedPaper} from "./source-authority.mjs";
 
 export {packs,answerLines,answerRows};
@@ -189,33 +189,37 @@ async function reading(env,[paper,number],fetcher){
       ...(macros?["","THE PAPER’S OWN SHORTHANDS",macros]:[]),"",...(pdf?["arXiv holds only a PDF of this paper. This is its text, in which formulas are often broken. Read them at https://arxiv.org/pdf/"+paper+". ⟦P2⟧ stands where page 2 begins."]:[]),
       "TEXT (the marks ⟦R1⟧ are Atlas’s and are not part of the paper)",marked(part),"END OF THE TEXT"]};
 }
-async function error(env,[id]){
+async function error(env,[id],fetcher,alter){
   const e=await correctionOf(env,await reported(env,id)),d=await paperRows(env,slugOf(e.paper)),claims=d?current(d.rows).filter(r=>(r.errors||[]).some(x=>x.key==="errors/"+id)).map(claim):[];
+  alter?.({error:e,claims});
   return {papers:{paper:{version:d?.group.paper_version||e.paper,title:d?paperText(d.group.title):e.paper,group:d?.group||{}}},inputs:{paper:d?.group.paper_version||e.paper,result:e.result,error:e,claims},
     show:["PAPER: "+(d?paperText(d.group.title)+", arXiv "+d.group.paper_version:e.paper),"RESULT: "+e.result,...claims.flatMap(claimLines),"THE REPORT",...errorLines(e)]};
 }
-async function recordedClaim(env,[paper,id]){
+async function recordedClaim(env,[paper,id],fetcher,alter){
   const a=await held(env,paper),row=a.rows.find(r=>r.key==="claims/"+id && r.kind==="claim" && !r.fields.withdrawal);
   refuse(row,"task_closed","task","Atlas holds no current record "+id+" of "+paper+".",404);
   const f=row.fields,c=JSON.parse(JSON.stringify({...claim(row),quantity:f.quantity&&paperText(f.quantity),units:f.units,comment:f.comment&&paperText(f.comment),quoted:row.words?.text,file:row.words?.file})),
     values=(row.cells||[]).slice(0,60).map(k=>a.rows.find(r=>r.key===k)).filter(Boolean).map(r=>paperText(r.fields.statement));
+  alter?.({claim:c});
   return {papers:{paper:a},inputs:{paper,result:f.location||id,claims:[c],...(values.length?{values}:{})},words:{result:brief(f.location||id,160)},
     show:["PAPER: "+a.title+", arXiv "+paper,"THE RECORD",...claimLines(c),...(c.quantity?["  Quantity: "+c.quantity+(c.units?" ("+c.units+")":"")]:[]),...(values.length?["  Values recorded from the table"+(row.cells.length>60?" (60 of "+row.cells.length+")":"")+":",...values.map(v=>"  - "+v)]:[]),
       ...(c.quoted?["  The words it rests on"+(row.words.whole?"":", one sentence of them")+": “"+c.quoted+"”"+(c.file?"  ["+c.file+"]":"")]:[]),...(c.comment?["  Atlas’s comment, which is not part of the claim: "+c.comment]:[])]};
 }
-async function recordedLink(env,[paper,id]){
+async function recordedLink(env,[paper,id],fetcher,alter){
   const a=await held(env,paper),l=(await paperLinks(env,a.group)).find(l=>l.id===id && l.from[0]===a.group.slug);
   refuse(l,"task_closed","task","Atlas holds no connection "+id+" of "+paper+".",404);
   const same=l.to[0]===a.group.slug,b=same?a:await paperRows(env,l.to[0]).then(d=>held(env,d.group.paper_version));
-  const at=(d,keys)=>keys.map(k=>d.rows.find(r=>r.key===k)).filter(Boolean).map(claim),from=at(a,l.from[1]),to=at(b,l.to[1]);
+  const at=(d,keys)=>keys.map(k=>d.rows.find(r=>r.key===k)).filter(Boolean).map(claim),from=at(a,l.from[1]);let to=at(b,l.to[1]);
+  to=alter?.({link:l,from,to,named:label=>resultRows(b.rows,label).map(claim),places:current(b.rows).map(r=>r.fields.location||"")})||to;
   return {papers:{paper:a,other:b},inputs:JSON.parse(JSON.stringify({paper,other:b.version,link:{id,kind:l.kind,from,to,place:l.place,how:l.how&&paperText(l.how),words:l.words,file:l.source,seen_in:l.seen_in}})),
     show:["CITING PAPER: "+a.title+", arXiv "+a.version,"CITED PAPER: "+b.title+", arXiv "+b.version,"THE CITING RESULT",...(from.length?from.flatMap(claimLines):["- Atlas names none"]),"THE CITED RESULT",...(to.length?to.flatMap(claimLines):["- "+(l.place||"The paper as a whole")]),
       "WHAT ATLAS RECORDS: the first "+VERBS[l.kind]+" the second."+(l.how?" "+paperText(l.how):""),...(l.words?["THE PASSAGE: “"+l.words+"”"+(l.source?"  ["+l.source+"]":"")]:[]),...(l.seen_in?["The passage stands in "+l.seen_in.replace("_","/")+"."]:[])]};
 }
 const builders={connection,argument,still,repair,reach,missing,number:numbers,earlier,reading,error,claim:recordedClaim,link:recordedLink};
-export async function jobInputs(env,id,fetcher=fetch){
+// alter changes one thing in a copy of a record before it is shown. Only planted faults use it.
+export async function jobInputs(env,id,fetcher=fetch,alter=null){
   refuse(isJob(id),"task_unknown","task","This is not a task Atlas has given. Call next_task.");
-  const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher);
+  const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher,alter);
   built.inputs=JSON.parse(JSON.stringify(built.inputs));
   const words={paper:built.papers.paper?.version,other:built.papers.other?.version,result:built.inputs.result,...built.words};
   const question=pack.question.replace(/\{(\w+)\}/g,(m,k)=>words[k]??m);
@@ -464,13 +468,13 @@ export async function prepareJob(env,d,recorded=false,fetcher=fetch){
   try{sent=JSON.parse(d.job);}catch{refuse(false,"answer_invalid","answer","answer is not valid JSON.");}
   refuse(!await accepted(env,sent.task),"task_closed","task","Work on this task has already been accepted.",409);
   if(recorded){
-    const job=await jobInputs(env,sent.task,fetcher);
+    const job=await jobInputs(env,sent.task,fetcher,recorded.alter);
     return {record:await jobRecord(job),fields:deskFields(job,{})};
   }
   if(!d.gap_reason){
     const {job,answer,files,unread}=await readAnswer(env,sent,fetcher),record=await jobRecord(job,answer,files,unread);
     // One answer at a time is reviewed. A second one would cost two more reviews and could never be used.
-    const waiting=await present(env,"drafts") && await first(env,"SELECT 1 FROM drafts WHERE json_extract(proposal,'$.job.id')=? AND json_extract(proposal,'$.job.sha256')<>? AND id<>? AND status IN ('received','screening','review','revision requested')",job.id,record.sha256,d.revise||"");
+    const waiting=await present(env,"drafts") && await first(env,"SELECT 1 FROM drafts WHERE json_extract(proposal,'$.job.id')=? AND json_extract(proposal,'$.job.sha256')<>? AND id<>? AND owner<>? AND status IN ('received','screening','review','revision requested')",job.id,record.sha256,d.revise||"",plantAccount);
     refuse(!waiting,"task_in_review","task","Another answer to this task is waiting for its reviews. If it is not accepted, the task opens again and you can send yours. Take another task with next_task.",409);
     return {record,fields:deskFields(job,answer)};
   }
@@ -523,9 +527,10 @@ export function comparedNote(job){
     (found?"a program found "+one(found,"quotation")+" in the arXiv papers they name. ":"")+"No program has compared "+left.join(", ")+": open those works and compare the words yourself";
 }
 // What a reviewer reads: the task as its author had it, then the answer, then what to test.
-export async function jobReview(env,job,fetcher=fetch){
-  const pack=packs[job.kind],now=await jobInputs(env,job.id,fetcher).catch(()=>null);
-  const shown=now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)];
+// given holds the lines of a planted record, which stands in no public record.
+export async function jobReview(env,job,given=null,fetcher=fetch){
+  const pack=packs[job.kind],now=given?null:await jobInputs(env,job.id,fetcher).catch(()=>null);
+  const shown=given || (now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)]);
   return ["TASK "+job.id+": "+pack.title,"QUESTION: "+job.question,"",...shown,"",...await earlierRounds(env,job.id),"DONE WHEN",pack.done_when,"",
     ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),"HOW TO TEST IT",pack.review];
 }

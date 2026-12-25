@@ -9,7 +9,7 @@ import {foundation} from "./accepted-work.mjs";
 import {jobId, requested, settled} from "./jobs.mjs";
 import {partsOf} from "./paper-parts.mjs";
 import {paperField} from "./referee-fields.mjs";
-import {Failure, all, first, insist, sha, sql} from "./record.mjs";
+import {Failure, all, first, insist, sha, sql, plantAccount} from "./record.mjs";
 import {versionedPaper} from "./source-authority.mjs";
 import {esc, link, page, url} from "./views.mjs";
 
@@ -67,7 +67,7 @@ export async function openJobs(env,{kind,subject,paper}={}){
 async function taken(env,owner){
   if(!await present(env,"drafts"))return new Set();
   return new Set((await all(env,`SELECT DISTINCT json_extract(proposal,'$.job.id') AS id FROM drafts WHERE json_type(proposal,'$.job')='object'
-    AND (status IN ('received','screening','review','revision requested') OR owner=? AND status<>'withdrawn')`,owner||"")).map(r=>r.id));
+    AND owner<>? AND (status IN ('received','screening','review','revision requested') OR owner=? AND status<>'withdrawn')`,plantAccount,owner||"")).map(r=>r.id));
 }
 // A private hold of an hour keeps two people from doing the same task at once. It is a suggestion, not a lock.
 async function hold(env,person,id){

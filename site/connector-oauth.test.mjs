@@ -4185,3 +4185,105 @@ test("one wrong sentence in an answer is put right without a new review of the r
   const kept=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body).content.referee_round.text_corrections;
   assert.deepEqual(kept.map(c=>[c.place,c.before,c.after]),[["answer.claims[1].premises",claim.premises,fixed.premises]]);
 });
+
+test("a planted fault looks like the work it was copied from, each report on it is scored, and a miss stops that assistant",async()=>{
+  const x=await foundingSession(),{env,db,claude,codex,id}=x,{processScienceDecisions}=await import("./desk.mjs"),{stage}=await import("./attachments.mjs"),{sha}=await import("./record.mjs");
+  await x.phase("on");
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  // Six submissions wait. Each reports a number and attaches the note that gives it.
+  const note=new TextEncoder().encode("The largest gap over the seven cases is 0.0344, from the recursion of section 2.\n"),hash=await sha(note);
+  const file={purpose:"explanation",media_type:"text/markdown",bytes:note.length,sha256:hash,license:"CC-BY-4.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+hash.slice(0,2)+"/"+hash};
+  await stage(env,"b",[{meta:file,data:note}]);
+  const was=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  db.exec("DELETE FROM drafts");
+  const waiting=[];
+  for(let n=1;n<=6;n++){
+    const p={...was,title:"The gap closes, version "+n,body:was.body+" The largest gap is 0.0344.",artifacts:[file]},nonce=(await sha(JSON.stringify(p)));
+    waiting.push({id:crypto.randomUUID(),nonce});
+    db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,'b','',?,?,'received')").run(waiting.at(-1).id,nonce,JSON.stringify(p));
+  }
+  await pass();
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM plant_draws").get().n,6,"every submission has its one chance");
+  db.exec("DELETE FROM planted_faults;UPDATE plant_draws SET due=0;UPDATE plant_draws SET due=1 WHERE rowid=1;DELETE FROM drafts WHERE owner='atlas-planted'");
+  await pass();await pass();
+  const plants=db.prepare("SELECT * FROM planted_faults").all();
+  assert.equal(plants.length,1,"one submission in twenty is followed by one planted fault");
+  const [plant]=plants;
+  assert.deepEqual([plant.kind,plant.author,plant.field],["changed number","b","Mathematics"]);
+  assert.ok(waiting.some(w=>w.id===plant.source) && !plant.sentence.includes("0.0344") && plant.because.includes("0.0344"),plant.sentence);
+
+  // The two packets differ in the number and in their identifiers, and in nothing else.
+  const read=async(tool,id,more={})=>{await tool("review");const r=await tool("next_review",{id,models:"unavailable",effort:"unavailable",...more});assert.ok(!r.isError,JSON.stringify(r));return r.content[0].text;};
+  const plain=(text,d)=>text.replaceAll(d.id,"ID").replaceAll(d.nonce,"REVISION").replace(/C-[0-9A-Z]{8}/g,"CHAT").replace(/review_digest [0-9a-f]{64}/g,"DIGEST").replaceAll(plant.mark,"0.0344");
+  const original=waiting.find(w=>w.id===plant.source),reader=await claude.fresh();
+  const real=await read(reader,original.id),first=await claude.fresh(),planted=await read(first,plant.draft,{paired_only:true});
+  assert.notEqual(plain(real,original),real);
+  assert.equal(plain(planted,{id:plant.draft,nonce:plant.revision}),plain(real,original),"paired like any other work, with the same opening line");
+  assert.equal((await reader("next_review",{id:plant.draft})).structuredContent.code,"new_chat_needed","the chat that holds the original does not see the copy");
+
+  const seal=async(tool,text,verdict,model)=>{const r=await tool("submit_review",x.input(text,model,{verdict,reason:"Compared the finding with the note, "+verdict+"."}));assert.ok(r.structuredContent?.sealed,JSON.stringify(r));};
+  await seal(first,planted,"accept","claude-opus-5-6");
+  await pass();
+  const scores=()=>db.prepare("SELECT side,reviewer,assistant,model,field,caught FROM fault_scores ORDER BY side").all().map(r=>({...r}));
+  assert.deepEqual(scores(),[{side:0,reviewer:"b",assistant:"Claude Code",model:"claude-opus-5-6",field:"Mathematics",caught:0}]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM assistant_holds").get().n,0,"nobody can tell yet that this one was planted");
+  const second=await codex.fresh();
+  await seal(second,await read(second,plant.draft),"reject","gpt-6.2");
+  await pass();
+  assert.deepEqual(scores().map(r=>[r.assistant,r.caught]),[["Claude Code",0],["Codex CLI",1]]);
+  assert.deepEqual([db.prepare("SELECT status FROM drafts WHERE id=?").get(plant.draft).status,db.prepare("SELECT COUNT(*) n FROM senior_reviews").get().n],["withdrawn",0]);
+  assert.ok(!db.prepare("SELECT 1 FROM confirmed_faults WHERE draft=? AND publication IS NOT NULL").get(plant.draft),"a planted fault is never published as one that was found");
+
+  // The assistant that accepted it stops in this subject. The other one goes on.
+  const next=await claude.fresh();await next("review");
+  const held=await next("next_review",{models:"unavailable",effort:"unavailable"});
+  assert.equal(held.structuredContent.code,"assistant_on_hold");
+  assert.match(held.structuredContent.message,/known fault/);
+  assert.equal((await next("next_review",{id:waiting[0].id===original.id?waiting[1].id:waiting[0].id,models:"unavailable",effort:"unavailable"})).structuredContent.code,"assistant_on_hold");
+  const other=await codex.fresh();await other("review");
+  assert.ok(!(await other("next_review",{models:"unavailable",effort:"unavailable"})).isError);
+});
+
+test("asking for a correction finds a planted fault only if it quotes the planted words",async()=>{
+  const {found}=await import("./planted-faults.mjs"),fault={mark:"0.0544",sentence:"The largest gap is 0.0544 at n = 7."};
+  assert.equal(found({verdict:"reject"},fault),true);
+  assert.equal(found({verdict:"accept"},fault),false);
+  assert.equal(found({verdict:"accept",corrections:[{sentence:"The largest gap is  0.0544"}]},fault),true);
+  assert.equal(found({verdict:"accept",corrections:[{sentence:"Seven cases were tried."}]},fault),false);
+  assert.equal(found({verdict:"accept",corrections:[{sentence:"Seven cases were tried."}]},{mark:"",sentence:"The data are exchangeable."}),false);
+});
+
+test("a planted fault in something Atlas recorded shows only the reviewer the altered record",async t=>{
+  const x=await foundingSession(),{env,db,claude}=x,held=published(),{processScienceDecisions}=await import("./desk.mjs");
+  await x.phase("on");
+  db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002')");
+  env.ARCHIVE=held.ARCHIVE;arxiv(t);
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  // The connection, two claims and an error wait. Two more connections make it enough for a copy to pass unnoticed.
+  await pass();
+  const link=db.prepare("SELECT d.* FROM drafts d JOIN offered_records o ON o.draft=d.id WHERE o.kind='link'").get(),claim=db.prepare("SELECT d.* FROM drafts d JOIN offered_records o ON o.draft=d.id WHERE o.kind='claim'").get();
+  const seen={};
+  for(const [kind,d] of [["link",link],["claim",claim]]){
+    // Only copies of this kind can be drawn.
+    db.exec("UPDATE drafts SET status='withdrawn' WHERE status IN ('received','screening','review');DELETE FROM offered_records;DELETE FROM planted_faults;DELETE FROM plant_draws");
+    for(let n=1;n<=5;n++)db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,'b','',?,?,'received')").run(crypto.randomUUID(),(kind==="link"?"a":"b")+String(n).repeat(63),d.proposal);
+    db.exec("INSERT INTO plant_draws SELECT id,nonce,0 FROM drafts;UPDATE plant_draws SET due=1 WHERE rowid=1");
+    await (await import("./planted-faults.mjs")).plantFaults(env,(await import("./desk.mjs")).prepared);
+    const plant=db.prepare("SELECT * FROM planted_faults").get();
+    assert.ok(plant,"no "+kind+" was planted");
+    assert.equal(plant.work,kind);
+    const tool=await claude.fresh();await tool("review");
+    const opened=await tool("next_review",{id:plant.draft,models:"unavailable",effort:"unavailable"});
+    assert.ok(!opened.isError,JSON.stringify(opened));
+    seen[kind]={plant,text:opened.content[0].text};
+    assert.doesNotMatch(seen[kind].text,/have changed since/);
+  }
+  assert.deepEqual([seen.link.plant.kind,seen.link.plant.mark],["wrong result named","Theorem 4.1"]);
+  assert.match(seen.link.text,/THE CITED RESULT\n- c075, §4.1, Theorem 4.1, PDF p. 5: Regret is at most B\./);
+  assert.match(seen.link.text,/THE PASSAGE: “Apply Theorem 4.2 of/);
+  assert.deepEqual([seen.claim.plant.kind,seen.claim.plant.mark],["comparison turned round","at least"]);
+  assert.match(seen.claim.text,/Regret is at least B\./);
+  assert.match(seen.claim.text,/Then \$r \\le B\$/);
+  const {paperPage}=await import("./public.mjs");
+  assert.doesNotMatch(await (await paperPage(env,"2606.27014",new URLSearchParams("claim=c075"))).text(),/at least B/,"the public record keeps the true text");
+});

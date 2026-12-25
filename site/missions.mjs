@@ -21,7 +21,7 @@ import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
 // the mission on and submit evidence against its milestones through the
 // ordinary contribution desk; each accepted submission is a published
 // investigation that names the milestone it addresses.
-import { all, edge, external, first, insist, demand, make, now, pin, sha, sql, words } from "./record.mjs";
+import {all, edge, external, first, insist, demand, make, now, pin, sha, sql, words, plantAccount} from "./record.mjs";
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
@@ -648,7 +648,7 @@ export async function missionView(env, view) {
     ELSE d.status END` : "d.status";
   const pending = await all(env, `SELECT ${stage} AS phase, json_extract(proposal,'$.milestone.id') AS step, count(*) AS n FROM drafts d
     WHERE json_extract(proposal,'$.target.id')=? AND json_extract(proposal,'$.target.revision')=?
-      AND status IN ('received','screening','review','revision requested') GROUP BY phase,step`, q.id,q.revision);
+      AND status IN ('received','screening','review','revision requested') AND owner<>? GROUP BY phase,step`, q.id,q.revision,plantAccount);
   const stages = {};
   for (const x of pending) stages[x.phase]=(stages[x.phase]||0)+x.n;
   const programs=await missionPrograms(q);

@@ -1,6 +1,6 @@
 import {formalTargets} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
-import {activeFounder,extraKinds,foundingRuling,offerRulings} from "./founding-review.mjs";
+import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField} from "./founding-review.mjs";
 import {ownerTools} from "./owner-tools.mjs";
 import {missionInputs} from "./mission-revision.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
@@ -14,12 +14,13 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {workingAssistant,pauseSide,lane,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {appName,onHold,workingAssistant,pauseSide,lane,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
 import {isJob,jobReview,recordedKinds,taskOf} from "./jobs.mjs";
+import {plantedShow} from "./planted-faults.mjs";
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
@@ -86,6 +87,7 @@ const reviewHelp={
   audit_independence_mismatch:"Use independent=false for a self-audit. Only confirm independent=true if you did not participate in the result or its decision.",
   conversation_required:"Atlas needs this chat's number, so that two reports always come from two chats. If next_review, review or start gave this chat a number, send it as conversation. If this is a new chat, call review once to get one. Never ask for a second number in the same chat. If your Atlas tools have no conversation field, reconnect to Atlas first.",
   conversation_unknown:"This is not a number Atlas gave to this account. Call review to get this chat's number.",
+  assistant_on_hold:"This assistant accepted work with a known fault in it, so it reviews nothing more in that subject until it has passed the assessment again. Ask it in a new chat to do your Atlas assessment. Your other assistants can go on.",
   new_chat_needed:"This chat has already worked on this mission or reported on an earlier version, so it cannot review this submission. Ask for the review in a new chat.",
   stepped_aside:"This chat stepped aside from this submission. Another chat can take it.",
   both_reports_taken:"Two other chats have this submission open. Call next_review without an id for another one.",
@@ -466,7 +468,7 @@ async function reviewPack(env,row,p,notices=[],before=false){
   if(p.republishes)lines.push("This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
-  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job));
+  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,await plantedShow(env,row.id,row.nonce)));
   else for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],...(before?[["Assistance the author declared","assistance"],["Models the author declared","author_models"]]:[])])
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
@@ -567,17 +569,20 @@ async function reviewPacket(env,referee,row,p,paired,notices=[],fixed=null){
 
 // What Atlas's own reader recorded waits behind the work that people send in.
 const recordedJob=d=>`COALESCE(json_extract(${d}.proposal,'$.job.kind') IN (${recordedKinds.map(k=>"'"+k+"'").join(",")}),0)`;
+const assistantName=async(env,a)=>appName((await first(env,"SELECT label FROM contributor_agent_keys WHERE id=?",a.agentKey||""))?.label);
 async function assignedTo(env,researcher,chat){
   const human=reviewMode(env)==="human";
   return all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,c.draft AS reserved,
-      (? AND c.draft IS NULL AND ${pairCandidate}) AS candidate,${workedOn("?","d")} AS own_work
+      (? AND c.draft IS NULL AND ${pairCandidate}) AS candidate,${workedOn("?","d")} AS own_work,
+      COALESCE((SELECT p.author FROM planted_faults p WHERE p.draft=d.id AND p.revision=d.nonce),d.owner)=a.reviewer AS from_here,
+      ${onHold("a.reviewer","?",phaseField)} AS on_hold
     FROM referee_assignments a JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision
     LEFT JOIN referee_companions c ON c.draft=a.draft AND c.revision=a.revision AND c.reviewer=a.reviewer
     LEFT JOIN review_delegations t ON t.reviewer=a.reviewer
     WHERE a.reviewer=? AND d.status IN ('received','screening','review')
       AND (d.owner<>a.reviewer OR ((${human?activeFounder("a.reviewer"):"0"}) AND (c.draft IS NOT NULL OR (${pairCandidate}))))
       AND (a.commitment IS NULL OR c.draft IS NOT NULL AND c.commitment IS NULL)
-    ORDER BY c.draft IS NULL,${recordedJob("d")},a.assigned_at,a.rowid`,Number(human),chat,researcher.id);
+    ORDER BY c.draft IS NULL,${recordedJob("d")},a.assigned_at,a.rowid`,Number(human),chat,await assistantName(env,researcher),researcher.id);
 }
 // Whether a review waits that this chat may take. Nothing is opened for the chat.
 async function reviewWaiting(env,researcher,recorded=false){
@@ -585,7 +590,7 @@ async function reviewWaiting(env,researcher,recorded=false){
     if(!await isAppointed(env,researcher.id))return false;
     await drawRounds(env);
     const {id}=await reviewer(env,researcher),states=await pairStates(env,researcher);
-    return (await assignedTo(env,researcher,id)).some(r=>recorded===recordedKinds.includes(JSON.parse(r.proposal).job?.kind) && !r.own_work && !["done","aside","paused","taken"].includes(r.reserved && states.get(r.id)));
+    return (await assignedTo(env,researcher,id)).some(r=>recorded===recordedKinds.includes(JSON.parse(r.proposal).job?.kind) && !r.own_work && !(r.on_hold && (r.reserved || r.candidate)) && !["done","aside","paused","taken"].includes(r.reserved && states.get(r.id)));
   }catch(e){
     // Work can go on when the review desk has a problem.
     console.error("Waiting reviews could not be counted:",e.code||e.name);
@@ -607,7 +612,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
       AND NOT ${heldBy("s","?")} ORDER BY s.rowid`,chat.id,researcher.id,Number(working),foundingRuling,chat.id)));
   // An assignment without a task or a test to apply is not offered.
   const open=[];
-  let paused=false,waiting=false,taken=false,wrote=false,aside=false;
+  let paused=false,waiting=false,taken=false,wrote=false,aside=false,onhold=false;
   const asked=r=>!id || id===r.id;
   for(const r of rows){
     const state=r.reserved && states.get(r.id);
@@ -619,6 +624,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
     if(!sealable(p) || r.owner===researcher.id && !pairable(p))continue;
     const paired=Boolean(r.reserved || !r.senior && r.candidate && pairable(p));
     if((paired || r.senior) && r.own_work){wrote||=asked(r);continue;}
+    if(paired && r.on_hold){onhold||=asked(r);continue;}
     if(paired && !r.reserved){
       // Reserving before a check arrives would freeze an incomplete packet.
       const checks=[];
@@ -635,6 +641,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
     }
     if(!pairedOnly || paired)open.push({...r,view:p,paired});
   }
+  demand(!onhold || (!id && open.length),"assistant_on_hold","review",null,409);
   demand(!waiting || (!id && open.length),"review_checks_pending","id",null,409);
   demand(!paused || (!id && open.length),"review_paused","id",null,409);
   demand(!aside || (!id && open.length),"stepped_aside","id",null,409);
@@ -672,7 +679,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const numbered="This chat is "+chat.id+". Send it as conversation with every call to Atlas.\n";
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
-    return numbered+(row.owner===researcher.id?"The work was submitted from this account. This is not independent review, and Atlas will say so.\n":"")+
+    return numbered+(row.from_here?"The work was submitted from this account. This is not independent review, and Atlas will say so.\n":"")+
       "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+warnings+context+recheck+constraints;
   }
   demand(!pairedOnly && !row.paired,"paired_review_unavailable","paired_only",null,409);
