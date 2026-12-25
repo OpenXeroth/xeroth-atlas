@@ -49,7 +49,7 @@ export function evidenceIndex(rows) {
       connect(r.key, k);
       if (records.has(k)) connect(k, r.key);
     }
-    if (!r.key.startsWith("results/") || !r.fields.claim) continue;
+    if (!/^(?:results|checks)\//.test(r.key) || !r.fields.claim) continue;
     for (const id of new Set(r.fields.claim.split(/[,\s]+/))) {
       const claim = "claims/" + id;
       if (records.get(claim)?.kind !== "claim") continue;
@@ -66,6 +66,8 @@ export function evidenceIndex(rows) {
 
 export function checkStatus(r, proof, index) {
   if (r.fields.withdrawal) return ["withdrawn", "Withdrawn"];
+  // An answer that reviewers accepted says what it found.
+  if (r.status) return r.status;
   if (evidenceKind(r) === "gap") return ["gap", "Could not check"];
   const outputs = index.checks(r).map(x => outcome(x.check_output));
   if (outputs.some(o => o?.not_reproduced)) return ["error", outputs.some(o => o?.reproduced || o?.last_digit)

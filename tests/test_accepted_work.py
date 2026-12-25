@@ -1,0 +1,179 @@
+"""An accepted answer stands beside the results it concerns, and the list of open work follows from what is still missing."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import accepted_work  # noqa: E402
+import sync_aether as corpus  # noqa: E402
+
+A, B, C = "2701.00001", "2702.00002", "2703.00003"
+TABLES = {"queue": "paper\tstate\tfield\tadded\tby\tnote\n", "wanted": "paper\tcited_by\tcategory\ttitle\n"}
+
+
+def index(records):
+    """The files of a small record, read as the research repository's own reader reads them."""
+    papers = {}
+    for folder in sorted(records.iterdir()):
+        papers[folder.name] = {"claims": [], "results": []}
+        for kind, found in papers[folder.name].items():
+            for path in sorted((folder / kind).glob("*.txt")):
+                head = re.sub(r"^--- quote.*?^--- end quote$", "", path.read_text(), flags=re.S | re.M)
+                found.append({**dict(re.findall(r"^([a-z_]+):[ \t]*(.*)$", head, re.M)), "file": str(path)})
+    return papers
+
+
+def claim(n, location, statement="It holds.", **more):
+    return dict(id=f"c{n:03d}", location=location, statement=statement, **more)
+
+
+def answer(kind, paper, *, revision, result=None, inputs=None, given=None, gap=None, own=False, other=None, **more):
+    job = dict(kind=kind, id=f"{kind}:{paper}", paper=paper, inputs={"paper": paper, **(inputs or {})}, answer=given or {}, **more)
+    if result:
+        job["result"] = job["inputs"]["result"] = result
+    if other:
+        job["other"] = job["inputs"]["other"] = other
+    return dict(id="urn:xeroth-atlas:investigation:" + revision, revision=revision * 64, day="2026-12-26", job=job, **({"gap": gap} if gap else {}), **({"own": True} if own else {}))
+
+
+def named(*ids):
+    return [dict(record=i) for i in ids]
+
+
+def error(n, paper, result, severity="main result", **more):
+    return dict(id=f"M-{n}", kind="error", paper=paper + "v1", result=result, severity=severity, headline="It fails.", checks=[], records=[], **more)
+
+
+class AcceptedWork(unittest.TestCase):
+    PAPERS = {
+        A: [claim(1, "Theorem 1"), claim(2, "Theorem 2", depends_on=f"{A}/claims/c001"), claim(3, "Lemma 3", depends_on=f"{A}/claims/c002")],
+        B: [claim(1, "Theorem 7"), claim(2, "Corollary 8", depends_on=f"{B}/claims/c001")],
+    }
+
+    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES):
+        accepted = dict(answers=list(answers), refuted=list(refuted))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            records = root / "aether2/records"
+            for paper, claims in (papers or self.PAPERS).items():
+                for r in claims:
+                    path = records / paper / "claims" / (r["id"] + ".txt")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("\n".join(f"{k}: {v}" for k, v in {"paper": paper + "v1", **r}.items()) + "\n--- quote a.tex\nIt holds.\n--- end quote\n")
+            (root / "aether2/uses").mkdir()
+            for paper, places in (uses or {}).items():
+                (root / f"aether2/uses/{paper}.jsonl").write_text("\n".join([json.dumps({"paper": paper + "v1"}), *map(json.dumps, places)]) + "\n")
+            (root / "aether2/papers.tsv").write_text(tables["queue"])
+            (root / "aether2/wanted.tsv").write_text(tables["wanted"])
+            if table:
+                (root / "aether2/connections.tsv").write_text("id\tkind\tfrom\tto\thow\tplace\tseen_in\tfile\twords\tread_by\n" + table)
+            git = lambda *args: subprocess.check_output(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", *args], text=True, stderr=subprocess.DEVNULL).strip()
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-q", "-m", "records")
+            objects = {}
+
+            def store(value):
+                key = corpus.packed(value)[0]
+                objects[key] = value
+                return key
+
+            written = accepted_work.write_records(records, accepted["answers"])
+            manifest = corpus.project(root, git("rev-parse", "HEAD"), index(records), store, None, errors=errors, accepted=accepted, written=written)
+        groups = {g["slug"]: g for g in manifest["groups"]}
+        rows = {slug: {r["key"]: r for part in g["parts"] for r in objects[part[1]]} for slug, g in groups.items()}
+        links = {slug: objects[g["links"]] if g.get("links") else [] for slug, g in groups.items()}
+        return rows, links, objects[manifest["jobs"]], {e["id"]: e for e in objects[manifest["findings"]]}, manifest, objects
+
+    def test_a_failed_argument_becomes_an_error_that_its_results_know_of(self):
+        wrong = answer("argument", A + "v1", revision="a", result="Theorem 1", inputs=dict(claims=named("c001")), given=dict(
+            verdict="fails", steps=[dict(says="First step.", check="I repeated it.")], corrected="It holds for n > 1.",
+            failure=dict(quote="Hence n > 0.", why="The case n = 0 is left out.", case="n = 0", result="false", because="n = 0 breaks it.")))
+        rows, _, jobs, findings, _, _ = self.project([wrong])
+        e = findings["J-aaaaaaaaaa"]
+        self.assertEqual((e["paper"], e["severity"], e["review"], e["record"]["revision"], [c["kind"] for c in e["checks"]]), (A + "v1", "result", "confirmed", "a" * 64, ["two_reviewers"]))
+        row = rows[A]["errors/J-aaaaaaaaaa"]
+        self.assertEqual((row["claims"], row["detail"]["corrected_statement"]), ([dict(key="claims/c001", basis="reviewed")], "It holds for n > 1."))
+        self.assertEqual(rows[A]["checks/aaaaaaaaaa"]["status"], ["error", "A step of the printed argument fails"])
+        self.assertEqual([h["event"] for h in rows[A]["claims/c001"]["history"]].count("checked"), 1)
+        self.assertEqual(jobs["still"], [[A + "v1", "Theorem 2", "J-aaaaaaaaaa", 2, 1]], "what rested on it is open work, and comes from a confirmed error")
+        self.assertEqual((jobs["repair"], [a[1] for a in jobs["argument"]]), ([], ["Theorem 2", "Theorem 7"]), "a corrected statement was given")
+        own = self.project([{**wrong, "own": True}])
+        self.assertEqual((own[3]["J-aaaaaaaaaa"]["review"], own[2]["still"][0][4:], own[3]["J-aaaaaaaaaa"]["checks"][0]["kind"]), ("own", [], "own_assistants"), "the author's own assistants do not confirm an error")
+
+    def test_what_follows_from_an_error_is_asked_once_and_the_answer_goes_on(self):
+        reported = [error(1, A, "Theorem 1")]
+        still = lambda verdict, **more: answer("still", A + "v1", revision="b", result="Theorem 2", inputs=dict(claims=named("c002"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")),
+                                               given=dict(verdict=verdict, quote="By Theorem 1.", because="I followed it.", **more))
+        self.assertEqual(self.project(errors=reported)[2]["still"], [], "an error matched by its number alone is not followed yet")
+        reported[0]["records"] = ["claims/c001"]
+        self.assertEqual(self.project(errors=reported)[2]["still"], [[A + "v1", "Theorem 2", "M-1", 2]])
+        rows, _, jobs, findings, _, _ = self.project([still("stands")], errors=reported)
+        self.assertEqual((jobs["still"], list(findings), rows[A]["claims/c002"]["survives"][0]["verdict"], rows[A]["checks/bbbbbbbbbb"]["kind"]), ([], ["M-1"], "stands", "survival"))
+        rows, _, jobs, findings, _, _ = self.project([still("falls", case="n = 0")], errors=reported)
+        self.assertEqual((findings["J-bbbbbbbbbb"]["severity"], jobs["still"]), ("result", [[A + "v1", "Lemma 3", "J-bbbbbbbbbb", 1, 1]]), "a result that falls is followed in its turn")
+        self.assertEqual(self.project([still("falls")], errors=reported)[3]["J-bbbbbbbbbb"]["severity"], "proof gap only", "without a case only the proof is lost")
+
+    def test_reviews_confirm_refute_and_repair_a_reported_error(self):
+        reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]
+        confirmed = answer("error", A + "v1", revision="c", result="Theorem 1", inputs=dict(claims=named("c001"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
+        repair = answer("repair", A + "v1", revision="d", result="Theorem 1", inputs=dict(claims=named("c001"), errors=[dict(id="M-1")]),
+                        given=dict(statement="It holds for n > 1.", changed="n > 1", argument="Because.", cases="n = 0", quality="No smaller bound works."))
+        refuted = dict(error="M-2", record=dict(id="urn:xeroth-atlas:fault:1", revision="f" * 64), day="2026-12-27", reasons=["The paper corrects it."])
+        rows, _, jobs, findings, manifest, objects = self.project([confirmed, repair], [refuted], reported)
+        self.assertEqual((list(findings), findings["M-1"]["review"], rows[A]["errors/M-1"]["claims"][0]["basis"]), (["M-1"], "confirmed", "reviewed"))
+        self.assertEqual((rows[A]["errors/M-1"]["detail"]["corrected_statement"], jobs["repair"], jobs["error"]), ("It holds for n > 1.", [], []))
+        self.assertEqual([h["event"] for h in rows[A]["claims/c001"]["history"] if h["event"].startswith("corrected")], ["corrected statement accepted"])
+        self.assertIn("The paper corrects it.", rows[B]["errors/M-2"]["fields"]["withdrawal"])
+        self.assertEqual((rows[B]["claims/c001"].get("errors"), [h["event"] for h in rows[B]["claims/c001"]["history"]][-2:]), (None, ["error reported", "report refuted"]))
+        self.assertEqual(len(objects[manifest["errors"]]), 2, "the reports as they came in are kept")
+        self.assertEqual(self.project(errors=reported)[2]["error"], [["M-1", 0], ["M-2", 0]], "the most serious report waits first")
+
+    def test_a_reviewed_connection_replaces_what_was_found_and_read(self):
+        words = "By Theorem 1 of~\\cite{a} it holds."
+        uses = {B: [{"in": "proof", "from": ["c001"], "paper": A, "names": "Theorem 1", "file": "b.tex", "as": "\\cite{a}", "words": words}]}
+        self.assertEqual(self.project(uses=uses)[2]["connection"], [[B + "v1", A + "v1", 121]])
+        found = [l for l in self.project(uses=uses)[1][B] if l["to"][0] == A]
+        settled = answer("connection", B + "v1", other=A + "v1", revision="e", inputs=dict(passages=[dict(n=1, words=found[0]["words"])]), given=dict(uses=[
+            dict(passages=[1], kind="requires", **{"from": ["claims/c001"]}, to=["claims/c001"], how="It applies the bound.", mismatch="It needs n > 1.")]))
+        rows, links, jobs, _, _, objects = self.project([settled], uses=uses, table="\t".join(["U-1", "cites", f"{B}v1/claims/c001", f"{A}v1/claims/c001", "It names it.", "", B + "v1", "b.tex", words, "x"]) + "\n")
+        between = [l for l in links[B] if l["to"][0] == A]
+        self.assertEqual([(l["state"], l["kind"], l["from"], l["mismatch"], l["record"]["revision"]) for l in between], [("reviewed", "requires", [B, ["claims/c001"]], "It needs n > 1.", "e" * 64)])
+        self.assertEqual(jobs["connection"], [])
+        self.assertIn([A + "v1", "Theorem 1", 4], jobs["argument"], "two more claims now rest on it from the other paper")
+
+    def test_a_paper_appears_when_every_part_was_accepted(self):
+        def part(n, claims, revision, gaps=()):
+            return answer("reading", C + "v2", revision=revision, inputs=dict(part=n, parts=2, archive_sha256="1" * 64), given=dict(claims=claims, gaps=list(gaps)),
+                          found_in={f"answer.claims[{i}].quote": "main file.tex" for i in range(1, len(claims) + 1)})
+
+        first = part(1, [dict(location="Lemma 1", kind="theorem", statement="P falls\nwith range.", quote="$P$ falls.", premises="Free space.")], "2", [dict(location="Figure 2", reason="No numbers.")])
+        second = part(2, [dict(location="Theorem 2", kind="theorem", statement="R is bounded.", quote="$R$ is bounded.", premises="None stated", rests_on="Lemma 1; Theorem 2")], "3")
+        self.assertNotIn(C, self.project([first])[0])
+        rows, links, jobs, _, _, _ = self.project([second, first])
+        self.assertEqual(sorted(rows[C]), ["claims/c101", "claims/c201", "results/g101"])
+        made = rows[C]["claims/c201"]
+        self.assertEqual((made["fields"]["depends_on"], made["record"]["revision"], made["blob"], "path" in made, made["words"]["source"]), (C + "v2/claims/c101", "3" * 64, "3" * 64, False, "main_file.tex"))
+        self.assertEqual((rows[C]["claims/c101"]["fields"]["statement"], rows[C]["claims/c101"]["history"][0]["date"]), ("P falls with range.", "2026-12-26"))
+        self.assertEqual([a[1] for a in jobs["argument"] if a[0] == C + "v2"], ["Lemma 1"])
+
+    def test_an_obstacle_is_shown_and_leaves_the_question_open(self):
+        stopped = answer("argument", A + "v1", revision="4", result="Theorem 1", inputs=dict(claims=named("c001")), gap=dict(reason="Data is missing", evidence=dict(missing="The table."), follow_up="Find the table"))
+        rows, _, jobs, _, _, _ = self.project([stopped])
+        row = rows[A]["checks/4444444444"]
+        self.assertEqual((row["kind"], row["status"], row["fields"]["reason"]), ("gap", ["gap", "Could not check"], "Data is missing. The table."))
+        self.assertIn("Theorem 1", [a[1] for a in jobs["argument"]])
+
+    def test_the_reading_list_follows_what_held_papers_cite(self):
+        tables = dict(queue=TABLES["queue"] + f"2501.00001\tqueued\tMaths\t\t\t\n{A}\tread\tMaths\t\t\t\nzenodo-12\tqueued\tMaths\t\t\t\n2501.00003\trerun\tMaths\t\t\t\n",
+                      wanted=TABLES["wanted"] + f"2501.00002\t9\tcs.LG\tThe most cited\n2501.00001\t2\tmath.PR\tA waiting paper\n{B}\t5\tmath.ST\tA held paper\n")
+        self.assertEqual(self.project(tables=tables)[2]["reading"], [["2501.00002", "cs.LG", 9, "The most cited"], ["2501.00001", "math.PR", 2, "A waiting paper"], ["2501.00003", "", 0, ""]])
+
+
+if __name__ == "__main__":
+    unittest.main()

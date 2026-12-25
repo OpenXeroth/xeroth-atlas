@@ -109,7 +109,8 @@ def restore(upstream, disk):
                 read_object(manifest["errors"])
                 objects.add(manifest["errors"])
             # The links between results: one list for each paper, and one map of them all.
-            for name in [manifest.get("graph"), manifest.get("jobs"), *(g.get("links") for g in manifest["groups"])]:
+            # Beside them the open work, the accepted answers the collections were made from and the errors as reviewed.
+            for name in [*(manifest.get(k) for k in ("graph", "jobs", "findings")), *manifest.get("accepted", []), *(g.get("links") for g in manifest["groups"])]:
                 if name:
                     read_object(name)
                     objects.add(name)

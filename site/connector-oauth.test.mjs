@@ -7,7 +7,9 @@ import test from "node:test";
 import {gzipSync} from "node:zlib";
 import {published} from "./collection.fixture.mjs";
 import {emailLinks} from "./account-email.mjs";
+import {acceptedAnswer,acceptedWork,foundIn} from "./accepted-work.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
+import {accepted} from "./jobs.mjs";
 import {sha} from "./record.mjs";
 import {action} from "./desk.mjs";
 import {query} from "./api.mjs";
@@ -3633,7 +3635,19 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   assert.match(c.body,/^What is now known: The printed argument/);
   assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job=?").get(c.job.id).kind,"argument");
   assert.equal((await author("submit",{...send,learned:"Once more."})).structuredContent.code,"task_closed");
+  // The job that publishes the collections reads the answer from its public record.
+  const listed=await acceptedWork(env);
+  assert.deepEqual(listed,{answers:[[id,revision]],refuted:[]});
+  const handed=await acceptedAnswer(env,revision);
+  assert.deepEqual([handed.job.id,handed.job.inputs.claims[0].record,handed.gap,handed.day],[c.job.id,"c076",undefined,c.created_at.slice(0,10)]);
+  // A fault that is confirmed in it later takes it off the map and opens the task again.
   const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  env.db.exec("PRAGMA foreign_keys=OFF");
+  env.db.prepare("INSERT INTO revisions(id,revision,kind,seq,title,body,status) VALUES('urn:fault','f','fault',(SELECT MAX(seq) FROM revisions),'Fault',?,'{}')").run(JSON.stringify({content:{fault:{}}}));
+  env.db.prepare("INSERT INTO relations(id,revision,target,consumed,type,role) VALUES('urn:fault','f',?,?,'cites',?)").run(id,revision,foundIn);
+  assert.deepEqual((await acceptedWork(env)).answers,[]);
+  await assert.rejects(acceptedAnswer(env,revision),/No accepted answer has this revision/);
+  assert.equal(await accepted(env,c.job.id),null,"the task is open again");
   for(const part of ["Does the argument printed in 2606.27014v2 establish Theorem 4.2?","Each step has regret at most B.","By Theorem 4.1 each step is bounded"])assert.ok(page.includes(part),"the page shows: "+part);
 });
 

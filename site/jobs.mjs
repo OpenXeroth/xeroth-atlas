@@ -1,5 +1,6 @@
 // Work on the map of papers that one assistant can finish in one session. Each kind of job has a published pack: the
 // question, the instructions, the form of the answer and the checks it will face. The inputs are fixed before the work begins.
+import {standing} from "./accepted-work.mjs";
 import {answerLines,answerRows,form,packs} from "./job-form.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import {openPaper} from "./admit-paper.mjs";
@@ -69,7 +70,9 @@ async function connection(env,[paper,other]){
 const brief=(t,n)=>(t=String(t||"").replace(/\s+/g," ").trim()).length>n?t.slice(0,n-1)+"…":t;
 const claimLines=c=>["- "+c.record+", "+c.where+": "+c.says,...(c.conditions?["  Conditions: "+c.conditions]:[]),...(c.applies_in?["  Where it applies: "+c.applies_in]:[]),...(c.defined_as?["  Defined as: "+c.defined_as]:[])];
 async function result(env,paper,label){
-  const a=await held(env,paper),rows=resultRows(a.rows,labelText(label));
+  const a=await held(env,paper),found=resultRows(a.rows,labelText(label)),own=found.filter(r=>r.result===labelText(label));
+  // A passage beside Equation (12) names it too. The records of the result itself come first.
+  const rows=own.length?own:found;
   refuse(rows.length,"task_closed","task","Atlas holds no current record of "+labelText(label)+" in "+paper+".",404);
   const map=await wholeMap(env),links=await paperLinks(env,a.group),keys=rows.map(r=>r.key);
   const out=linksOf(links,map,a.group.slug,keys,"out").filter(l=>l.rests),starts=map?keys.map(k=>map.at.get(a.group.slug+"/"+k)).filter(n=>n!==undefined):[];
@@ -109,7 +112,7 @@ async function reading(env,[paper,number],fetcher){
   const opened=await source(paper,fetcher),{macros,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
-  return {papers:{paper:{version:paper,title,group:{category:request?.category},members:opened.members}},items:new Set(items.map(i=>i.id)),
+  return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items},words:{part:number+" of "+parts.length},
     show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?": "+part.title:""),
       "",items.length?"ITEMS TO ACCOUNT FOR":"This part has no numbered result, equation or table.",...items.map(i=>"- "+i.id+": "+i.what+(i.label?" ("+i.label+")":"")+", “"+i.starts+"”"),
@@ -278,7 +281,8 @@ const describe={
     limits:"It concerns "+i.result+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
 };
 async function jobRecord(job,answer={},files={}){
-  const body={protocol:"atlas.job/1",kind:job.kind,id:job.id,question:job.question,instructions:job.instructions,paper:job.inputs.paper,...(job.inputs.other?{other:job.inputs.other}:{}),...(job.inputs.result?{result:job.inputs.result}:{}),
+  const licence=job.papers.paper.group.licence;
+  const body={protocol:"atlas.job/1",...(licence?{licence}:{}),kind:job.kind,id:job.id,question:job.question,instructions:job.instructions,paper:job.inputs.paper,...(job.inputs.other?{other:job.inputs.other}:{}),...(job.inputs.result?{result:job.inputs.result}:{}),
     inputs:job.inputs,inputs_sha256:job.inputs_sha256,answer,...(Object.keys(files).length?{found_in:files}:{})};
   return {...body,sha256:await sha(canonical(body))};
 }
@@ -306,13 +310,17 @@ export async function prepareJob(env,d,fetcher=fetch){
 
 const table="CREATE TABLE IF NOT EXISTS accepted_jobs(job TEXT PRIMARY KEY,kind TEXT NOT NULL,paper TEXT NOT NULL,publication TEXT NOT NULL REFERENCES publications(id))";
 const present=(env,name)=>first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name);
-export const accepted=async(env,id)=>await present(env,"accepted_jobs") ? first(env,"SELECT publication FROM accepted_jobs WHERE job=?",id) : null;
+// The tasks whose accepted answer still stands. A publication that has not reached the archive yet counts as well.
+const closed=`FROM accepted_jobs j JOIN publications p ON p.id=j.publication JOIN revisions v ON v.seq=p.seq AND v.kind='investigation' WHERE (${standing} OR p.archived=0)`;
+export const settled=async env=>new Set(await present(env,"accepted_jobs") ? (await all(env,"SELECT j.job "+closed)).map(r=>r.job) : []);
+export const accepted=async(env,id)=>await present(env,"accepted_jobs") ? first(env,"SELECT j.publication "+closed+" AND j.job=?",id) : null;
 // An accepted answer closes its task. An accepted obstacle leaves it open for whoever can remove the obstacle.
 export async function acceptJob(env,job,gap){
   if(gap)return null;
   await sql(env,table).run();
   refuse(!await accepted(env,job.id),"task_closed","task","Work on this task has already been accepted.",409);
-  return publication=>sql(env,"INSERT INTO accepted_jobs VALUES(?,?,?,?)",job.id,job.kind,job.paper,publication);
+  // An answer that was later found wrong gives its place to the new one.
+  return publication=>sql(env,"INSERT OR REPLACE INTO accepted_jobs VALUES(?,?,?,?)",job.id,job.kind,job.paper,publication);
 }
 async function obstacles(env,id){
   const rows=await all(env,`SELECT json_extract(body,'$.content.gap.reason') AS reason,json_extract(body,'$.content.gap.evidence') AS evidence,json_extract(body,'$.content.gap.follow_up') AS follow

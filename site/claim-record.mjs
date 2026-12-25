@@ -2,11 +2,11 @@
 // address build it from the same published rows.
 import { checkStatus, evidenceIndex, evidenceKind, sourceLink } from "./evidence.mjs";
 import { paperFields, paperText } from "./atlas-copy.mjs";
-import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach } from "./connections.mjs";
-import { CHECKS, SEVERITY, TIE } from "./findings.mjs";
+import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
+import { CHECKS, REVIEWED, SEVERITY, TIE } from "./findings.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
-const NAMES = { proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
+const NAMES = { argument: "Printed argument", survival: "After an error", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
   research_run: "Experiment", instrument: "Experiment", result: "Result", claim: "Claim", error: "Error" };
 const day = (d) => d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
 export const versionOf = (v) => /v(\d+)$/.exec(v || "")?.[1];
@@ -40,7 +40,10 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
   const further = node === undefined ? [] : reach(map, [node], "in").filter((f) => f.depth > 1);
   const errors = (r.errors || []).map((l) => [index.records.get(l.key), l.basis]).filter(([e]) => e);
   const worked = errors.map(([e]) => e.detail).filter(Boolean);
-  const detail = (name) => worked.map((d) => d[name]).filter(Boolean).join("\n\n") || undefined;
+  // What an accepted answer says is left of this claim after one of those errors.
+  const survived = (id) => { const s = (r.survives || []).find((x) => x.error === id); return s && { verdict: s.verdict, what_stands: s.left, url: own(s.key), by: s.own ? "Reviewed by its author’s own assistants" : "Confirmed by two reviewers" }; };
+  // One correction can answer several reported errors.
+  const detail = (name) => [...new Set(worked.map((d) => d[name]).filter(Boolean))].join("\n\n") || undefined;
   const named = [...new Set((detail("corrected_by") || "").match(/\b(?:claims|results)\/[a-z]\d+\b/g) || [])];
   const parts = {
     paper: g.slug, key,
@@ -56,25 +59,25 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     part_of: r.part_of && { key: r.part_of, url: own(r.part_of) },
     errors_in_what_it_rests_on: node === undefined ? undefined : errorsBelow(map, [node]).map(({ errors, through, ...e }) => ({ ...e, url: address(e.key, e.paper),
       ...(through ? { through: { ...through, url: address(through.key, through.paper) } } : {}),
-      errors: errors.map(({ id, tie }) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), severity: SEVERITY[report.get(id)?.severity], headline: report.get(id)?.headline, tie })) })),
+      errors: errors.map(({ id, tie }) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), severity: SEVERITY[report.get(id)?.severity], headline: report.get(id)?.headline, tie, checked_since: survived(id) })) })),
     rests_on: outward.filter((l) => l.rests),
     also_names: outward.filter((l) => !l.rests),
     found: {
       errors: errors.map(([e, basis]) => ({ id: e.key.split("/")[1], url: "/papers/" + url(g.slug) + "?finding=" + url(e.key.split("/")[1]),
         result: e.fields.result, severity: SEVERITY[e.fields.severity], headline: e.fields.headline, finding: e.fields.truth, how_shown: e.fields.how_shown,
-        checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + ": " + c.detail), already_known: e.fields.known, authors_told: e.fields.told, tie: TIE[basis] })),
+        checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + (c.detail ? ": " + c.detail : "")), already_known: e.fields.known, authors_told: e.fields.told, tie: TIE[basis], reviewed: REVIEWED[e.fields.review] })),
       checks: (index.tests.get(key) || []).map((t) => ({ key: t.key, url: own(t.key), kind: NAMES[evidenceKind(t)] || t.kind,
         title: paperText(t.fields.title || t.fields.reason || t.fields.quantity || t.title), status: checkStatus(t, proofs.get(t.key.split("/")[1]), index)[1] })),
       missions,
     },
     fails_at: detail("fails_at"),
-    corrected: detail("corrected_statement") || named.length ? { statement: detail("corrected_statement"), checked: detail("correction_check"),
+    corrected: detail("corrected_statement") || named.length ? { statement: detail("corrected_statement"), checked: detail("correction_check"), accepted_in: worked.map((d) => d.corrected_in).filter(Boolean).map(recordAddress)[0],
       records: named.map((k) => ({ key: k, url: own(k), title: paperText(index.records.get(k)?.title) })) } : undefined,
     correction_quality: detail("correction_quality"),
     relied_on_by: { account: detail("relied_on"), claims: inward.filter((l) => l.rests), further: further.length || undefined, papers: new Set(further.map((f) => nodeOf(map, f.node).paper)).size || undefined,
       reported: errors.filter(([e]) => !e.detail?.relied_on && e.fields.consequences).map(([e]) => e.fields.consequences) },
     also_named_by: inward.filter((l) => !l.rests),
-    history: (r.history || []).map((h) => ({ ...h, ...(h.key ? { url: h.key.startsWith("errors/") ? "/papers/" + url(g.slug) + "?finding=" + url(h.key.split("/")[1]) : own(h.key) } : {}) })),
+    history: (r.history || []).map((h) => ({ ...h, ...(h.record ? { url: recordAddress(h.record) } : h.key ? { url: h.key.startsWith("errors/") ? "/papers/" + url(g.slug) + "?finding=" + url(h.key.split("/")[1]) : own(h.key) } : {}) })),
     withdrawn: f.withdrawal,
   };
   return JSON.parse(JSON.stringify(parts));
@@ -90,13 +93,14 @@ function linkItem(l, side) {
   const named = link(l.url, [where(l), !l.key && l.place].filter(Boolean).join(" ") || "The paper");
   return "<strong>" + named + "</strong>" + (other ? " of " + other : "") + (l.title ? ": " + mathText(l.title) : "") + (l.replaces ? " <span class=dim>(recorded first as " + esc(l.replaces.split("/")[1]) + ")</span>" : "") +
     (l.missing ? " <span class=dim>(this record is missing)</span>" : "") +
-    (l.state === "read" ? "<br><span class=dim>" + (side === "out" ? "This claim " + KINDS[l.kind].out : "That result " + KINDS[l.kind].in) + ".</span>" + (l.how ? " " + mathText(l.how) : "") : l.state === "recorded" ? "" : "<br><span class=dim>" + esc(STATES[l.state]) + "</span>") +
+    (l.state === "read" || l.state === "reviewed" ? "<br><span class=dim>" + (side === "out" ? "This claim " + KINDS[l.kind].out : "That result " + KINDS[l.kind].in) + ".</span>" + (l.how ? " " + mathText(l.how) : "") +
+      (l.mismatch ? "<br><strong>It goes beyond what the other result says.</strong> " + mathText(l.mismatch) : "") + (l.record ? "<br>" + link(recordAddress(l.record), l.own ? "Reviewed by its author’s own assistants" : "Confirmed by two reviewers") : "") : l.state === "recorded" ? "" : "<br><span class=dim>" + esc(STATES[l.state]) + "</span>") +
     (l.passage ? "<details><summary>The passage</summary><blockquote class=own-words>" + mathText(l.passage) + "</blockquote></details>" : "");
 }
 const linkList = (items, side) => items.length > 12 ? list(items.slice(0, 12).map((l) => linkItem(l, side))) + "<details><summary>" + (items.length - 12) + " more</summary>" + list(items.slice(12).map((l) => linkItem(l, side))) + "</details>" :
   list(items.map((l) => linkItem(l, side)));
 const aside = (items, side, label) => items.length ? "<details><summary>" + label + " (" + items.length + ")</summary>" + linkList(items, side) + "</details>" : "";
-const UNREVIEWED = "<p class=dim>No reviewer has judged these links yet. They do not change what Atlas says of this claim.</p>";
+const unreviewed = (links) => links.every((l) => l.state === "reviewed") ? "" : "<p class=dim>" + (links.some((l) => l.state === "reviewed") ? "No reviewer has judged the other links yet. They do" : "No reviewer has judged these links yet. They do") + " not change what Atlas says of this claim.</p>";
 // What rests on the claim above it, and what it rests on below. The lists beside the picture say the same in words.
 export function picture(p, own) {
   const width = 340, w = 160, h = 42, gap = 20, shown = 4;
@@ -109,7 +113,7 @@ export function picture(p, own) {
     "</text><text class=small x=" + (x + w / 2) + " y=" + (y + 33) + ">" + esc(cut(second, 28)) + "</text>" + (href ? "</a>" : "");
   const place = (list, y) => list.slice(0, shown).map((l, i) => ({ l, x: Math.min(list.length, shown) === 1 || (i === 2 && Math.min(list.length, shown) === 3) ? (width - w) / 2 : i % 2 ? w + gap : 0, y: y + Math.floor(i / 2) * (h + 10) }));
   const side = (l) => l.paper_title ? (l.paper_authors?.length ? l.paper_authors[0].split(" ").pop() + ", " : "") + l.paper.replace("_", "/") : "this paper";
-  const line = (x1, y1, x2, y2, l) => "<line" + (l.state === "read" || l.state === "recorded" ? "" : " class=unread") + " x1=" + x1 + " y1=" + y1 + " x2=" + x2 + " y2=" + y2 + ' marker-end="url(#rests)"></line>';
+  const line = (x1, y1, x2, y2, l) => "<line" + (["reviewed", "read", "recorded"].includes(l.state) ? "" : " class=unread") + " x1=" + x1 + " y1=" + y1 + " x2=" + x2 + " y2=" + y2 + ' marker-end="url(#rests)"></line>';
   const above = place(up, up.length > shown ? 18 : 0), below = place(down, bottom), centre = width / 2;
   return "<figure class=links><svg viewBox=\"0 0 " + width + " " + height + '" role=img aria-label="' + esc((up.length ? up.length + " result" + (up.length === 1 ? " rests" : "s rest") + " on this claim. " : "") + (down.length ? "It rests on " + down.length + ". " : "") + "The lists below name them.") + '">' +
     '<defs><marker id=rests viewBox="0 0 8 8" refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d="M0 0L8 4L0 8z"></path></marker></defs>' +
@@ -119,7 +123,10 @@ export function picture(p, own) {
     (down.length > shown ? "<text class=small x=" + centre + " y=" + (height - 4) + ">and " + (down.length - shown) + " more</text>" : "") +
     "</svg><figcaption class=dim>Each arrow points to what a result rests on." + ([...up, ...down].some((l) => l.state === "proof") ? " A dashed arrow is a reference that nobody has read." : "") + "</figcaption></figure>";
 }
+const AFTER = { stands: "This claim still stands.", "not used": "This claim does not use it.", "stands in part": "This claim stands only in part.", falls: "This claim does not stand as printed." };
 const EVENT = {
+  "report refuted": (h) => link(h.url, "The reported error was refuted"),
+  "corrected statement accepted": (h) => link(h.url, "Corrected statement accepted"),
   "recorded": () => "Recorded",
   "recorded first as": (h) => "First recorded as " + link(h.url, h.key.split("/")[1]),
   "replaced by": (h) => "Replaced by " + link(h.url, h.key.split("/")[1]),
@@ -149,15 +156,19 @@ export function claimHtml(p, { root }) {
     c.definition && "Definitions: " + mathText(c.definition), c.quantity && "Quantity: " + mathText(c.quantity) + (c.units && !/^(dimensionless|inapplicable)$/i.test(c.units) ? " (" + mathText(c.units) + ")" : "")].filter(Boolean);
   const errors = p.found.errors.map((e) => "<strong>" + esc(e.severity || "Error reported") + ".</strong> " + mathText(e.headline || "") + " " + link(e.url, "Read the evidence") +
     "<ul class=dim>" + e.checked_by.map((x) => "<li>Checked by " + mathText(x) + "</li>").join("") + (e.already_known ? "<li>Already known? " + mathText(e.already_known) + "</li>" : "") +
-    (e.authors_told ? "<li>Authors told? " + mathText(e.authors_told) + "</li>" : "") + "<li>" + esc(e.tie) + "</li></ul>");
+    (e.authors_told ? "<li>Authors told? " + mathText(e.authors_told) + "</li>" : "") + "<li>" + esc(e.reviewed || REVIEWED.none) + "</li><li>" + esc(e.tie) + "</li></ul>");
   const checks = p.found.checks.map((t) => esc(t.kind) + ": " + link(t.url, t.title || t.key.split("/")[1]) + " · " + esc(t.status));
   const missions = p.found.missions.map((m) => (m.kind === "mission" ? "Mission: " : "Published result: ") + link(m.url, m.title) + (m.kind === "mission" ? " · " + esc(m.state) : ""));
   const found = [...errors, ...checks, ...missions];
-  const below = (p.errors_in_what_it_rests_on || []).slice(0, 6).map((e) => (e.how === "proof" ? "Its proof refers to " : "It rests on ") + link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) +
+  // An error whose effect on this claim has been followed is no longer a warning.
+  const reached = p.errors_in_what_it_rests_on || [], open = reached.map((e) => ({ ...e, errors: e.errors.filter((x) => !x.checked_since) })).filter((e) => e.errors.length);
+  const followed = reached.flatMap((e) => e.errors.filter((x) => x.checked_since).map((x) => link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) + " is wrong as printed. " +
+    AFTER[x.checked_since.verdict] + (x.checked_since.what_stands ? " " + mathText(x.checked_since.what_stands) : "") + " " + link(x.checked_since.url, x.checked_since.by) + "."));
+  const below = open.slice(0, 6).map((e) => (e.how === "proof" ? "Its proof refers to " : "It rests on ") + link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) +
     (e.through ? " through " + link(e.through.url, e.through.result || e.through.key.split("/")[1]) : "") + ". " + e.errors.slice(0, 1).map((x) => esc(x.severity || "Error reported") + ". " + (x.headline ? mathText(x.headline) + " " : "") + link(x.url, "Read the evidence") + (x.tie === TIE.number ? ". " + esc(TIE.number) : "")).join("") +
       (e.errors.length > 1 ? " " + (e.errors.length - 1) + " more " + (e.errors.length === 2 ? "is" : "are") + " reported there." : ""));
-  const more = (p.errors_in_what_it_rests_on || []).length - below.length;
-  return (below.length ? "<div class=notice role=note><p><strong>An error is reported in something this claim rests on.</strong></p>" + list(below) + (more ? "<p>" + more + " more are in this record’s data.</p>" : "") + "</div>" : "") +
+  const more = open.length - below.length;
+  return (below.length ? "<div class=notice role=note><p><strong>An error is reported in something this claim rests on.</strong></p>" + list(below) + (more ? "<p>" + more + " more are in this record’s data.</p>" : "") + "</div>" : "") + (followed.length ? list(followed) : "") +
     "<dl class=finding-detail id=record>" +
     part("Source", (p.source.authors ? esc(names(p.source.authors)) + ", " : "") + "<em>" + mathText(p.source.title) + "</em>" + (p.source.url ? ", " + link(p.source.url, "arXiv " + p.source.version) : "") +
       (p.source.location ? ", " + mathText(p.source.location) : "")) +
@@ -165,10 +176,10 @@ export function claimHtml(p, { root }) {
     (p.comment ? part("Atlas’s comment", mathText(p.comment)) : "") +
     part("Conditions", conditions.length ? conditions.map((t) => "<p>" + t + "</p>").join("") : "Atlas has recorded none.") +
     part("What it rests on", picture(p, (p.source.location || "").replace(/^.*?((?:Theorem|Lemma|Proposition|Corollary|Definition|Table|Equation|Algorithm)\s*\(?[\w.]+\)?).*$/, "$1").slice(0, 24) || "This claim") +
-      (p.rests_on.length ? linkList(p.rests_on, "out") : "<p>Atlas has recorded nothing that this claim rests on.</p>") + aside(p.also_names, "out", "Other results it names") + (p.rests_on.length || p.also_names.length ? UNREVIEWED : "")) +
+      (p.rests_on.length ? linkList(p.rests_on, "out") : "<p>Atlas has recorded nothing that this claim rests on.</p>") + aside(p.also_names, "out", "Other results it names") + unreviewed([...p.rests_on, ...p.also_names])) +
     part("What was found", found.length ? list(found) : "Nobody has checked this claim yet.") +
     part("Where the proof fails", p.fails_at ? paragraphs(p.fails_at) : p.found.errors.length ? "Atlas has not yet written this part. The evidence of each error is linked above." : "No failure is recorded.") +
-    part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? "<p>" + richText(p.corrected.checked) + "</p>" : "") +
+    part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? paragraphs(p.corrected.checked) : "") + (p.corrected.accepted_in ? "<p>" + link(p.corrected.accepted_in, "The accepted correction") + "</p>" : "") +
       list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : "None is recorded.") +
     part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
     part("What relied on it", (p.relied_on_by.account ? paragraphs(p.relied_on_by.account) : "") + (p.relied_on_by.reported || []).map((t) => "<p>" + mathText(t) + "</p>").join("") +

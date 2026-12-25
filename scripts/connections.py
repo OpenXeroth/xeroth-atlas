@@ -1,13 +1,14 @@
 """How the results Atlas holds use one another.
 
-Three sources are joined, and each link says which one it came from:
+Four sources are joined, and each link says which one it came from:
 
+- `reviewed`: a researcher compared two papers and said how one result uses the other, and two reviewers accepted it;
 - `recorded`: the reader of a paper listed what a claim rests on (`depends_on` in the claim's file);
 - `read`: a reader compared two papers and said how one result uses the other (`aether2/connections.tsv`);
 - `found`: a program found a place where one result refers to another, or where a paper cites a paper Atlas holds
   (`aether2/uses/`). Nobody has yet said how the result is used there.
 
-No reviewer has judged any of them, so none can change what Atlas says of a claim.
+Only the first kind has been reviewed.
 """
 
 from collections import defaultdict
@@ -20,7 +21,7 @@ from claim_record import MATHS, natural, numbered, readable
 
 KINDS = ("requires", "definition", "proves", "contradicts", "corrects", "cites")
 # Two results can be linked more than once. The strongest account of the use is the one the map follows.
-RANK = {"read": 0, "recorded": 1, "proof": 2, "statement": 3, "text": 4}
+RANK = {"reviewed": 0, "read": 1, "recorded": 2, "proof": 3, "statement": 4, "text": 5}
 SHOWN = (
     ("Theorem", r"Theorems?|Thms?"), ("Lemma", r"Lemmas?|Lem"), ("Proposition", r"Propositions?|Props?"), ("Corollary", r"Corollar(?:y|ies)|Cor"),
     ("Conjecture", "Conjecture"), ("Definition", r"Definitions?|Def"), ("Assumption", r"Assumptions?"), ("Algorithm", r"Algorithms?|Alg"),
@@ -108,13 +109,17 @@ def ends(text):
     return re.sub(r"v\d+$", "", names[0][0]).replace("/", "_"), [n[1] for n in names if len(n) == 2]
 
 
-def link_papers(rows, record, read, places, groups, hidden):
-    """{paper: [link]} for every paper at either end of a link, and the graph of all claims."""
+def link_papers(rows, record, read, places, groups, hidden, reviewed=()):
+    """{paper: [link]} for every paper at either end of a link, and the graph of all claims.
+
+    reviewed holds the pairs of papers whose passages two reviewers settled. Their account replaces every earlier one."""
     links = defaultdict(list)
     named = {slug: defaultdict(list) for slug in rows}
     for slug, found in rows.items():
         for key, r in found.items():
             if r["kind"] == "claim" and not r["fields"].get("withdrawal") and not r.get("part_of"):
+                if name := label(r["fields"].get("location", "")):
+                    r["result"] = name
                 for n in numbered(r["fields"].get("location", "")):
                     named[slug][n].append(key)
 
@@ -122,7 +127,7 @@ def link_papers(rows, record, read, places, groups, hidden):
         """The current records of some claims. A value of a table is led to its table."""
         out = []
         for c in ids:
-            key = record.current(f"{slug}/claims/{c}")
+            key = f"{slug}/claims/{c}" if c.startswith("table-") else record.current(f"{slug}/claims/{c}")
             row = rows.get(slug, {}).get(key.split("/", 1)[1]) if key else None
             if row and not row["fields"].get("withdrawal") and "availability" not in row["fields"]:
                 out.append(row.get("part_of") or row["key"])
@@ -138,6 +143,16 @@ def link_papers(rows, record, read, places, groups, hidden):
         for slug in dict.fromkeys((link["from"][0], link["to"][0], link.get("seen_in", link["from"][0]))):
             links[slug].append(link)
 
+    settled = {}
+    for r in reviewed:
+        a, b = r["pair"]
+        if a not in rows or b not in rows:
+            continue
+        settled[a, b] = r["passages"]
+        for u in r["uses"]:
+            words = passage(u["quote"], None, None) if u["quote"] else u["words"]
+            add({"state": "reviewed", "kind": u["kind"], "from": [a, now(a, u["claims"])], "to": [b, now(b, u["targets"])], "how": u["how"], **{k: u[k] for k in ("place", "at", "mismatch") if u[k]},
+                 **({"words": words} if words and not hidden(words) else {}), "record": r["record"], **({"own": True} if r["own"] else {})})
     commands = {(slug, p["words"]): p for slug, found in places.items() for p in found if "paper" in p}
     done = set()
     for r in read:
@@ -149,6 +164,8 @@ def link_papers(rows, record, read, places, groups, hidden):
         found = commands.get((seen, r["words"]), {})
         words = passage(r["words"], found.get("as"), writer(b if seen == a else a))
         done.add((seen, b if seen == a else a, r["words"]))
+        if (a, b) in settled:
+            continue
         add({"id": r["id"], "state": "read", "kind": r["kind"], "from": [a, now(a, from_ids)], "to": [b, now(b, to_ids)],
              **({"place": r["place"]} if r["place"] else {}), **({"how": r["how"]} if r["how"] else {}), **({"seen_in": seen} if seen != a else {}),
              **({"words": words} if words and not hidden(words) else {}), "source": r["file"], "read_by": r["read_by"]})
@@ -196,6 +213,8 @@ def link_papers(rows, record, read, places, groups, hidden):
                     continue
                 name = best_name(p["words"], p["as"], [place(slug, k) for k in targets])
             words = passage(p["words"], p.get("as"), name)
+            if words in settled.get((slug, other), ()):
+                continue
             add({"state": "found", "in": p["in"], "from": [slug, here], "to": [other, targets], **({"place": p["names"]} if p.get("names") else {}),
                  **({"words": words} if words and not hidden(words) else {}), "source": p["file"]})
     return dict(links), graph(links, rows, groups)

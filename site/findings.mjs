@@ -12,17 +12,27 @@ export const CHECKS = {
   two_ai_sessions: "two AI readings",
   one_ai_session: "one AI reading",
   moderator: "a moderator",
+  two_reviewers: "two reviewers who did not see each other’s report",
+  own_assistants: "its author’s own assistants",
 };
 // How an error was tied to the claim it concerns.
 export const TIE = {
+  reviewed: "Two reviewers judged the error against this claim.",
   read: "A reader matched this error to this claim.",
   named: "The report’s own evidence names this claim.",
   number: "Atlas matched the two by the number of the result. No reader has yet confirmed that the error concerns this claim.",
+};
+// Whether reviewers have judged a reported error. One that they refuted is withdrawn.
+export const REVIEWED = {
+  confirmed: "Two reviewers who did not see each other’s report confirmed it.",
+  own: "Both reports on it came from its author’s own assistants. Nobody else has reviewed it.",
+  none: "No reviewer has judged this report yet.",
 };
 // How serious each reported error is, most serious first. The reader grades it against the paper.
 export const SEVERITY = {
   "headline result": "The paper’s main result is wrong as printed",
   "main result": "A main result is wrong as printed",
+  "result": "A result is wrong as printed",
   "secondary result": "A supporting result is wrong as printed",
   "ambiguity / missing condition": "A condition is missing",
   "proof gap only": "The proof fails, and the result may still be true",
@@ -59,10 +69,11 @@ export async function ledger(env) {
   cache.set(env.STAGING, { at: Date.now(), list });
   return list;
 }
-// Every reported finding as the collections publish it. Collections published before they carried the list fall back to the ledger.
+// Every reported finding as the collections publish it, without the reports that reviewers found wrong. Collections
+// published before they carried the list fall back to the ledger.
 export async function findings(env) {
-  const c = await catalogue(env).catch(() => null);
-  if (c?.m.errors) return object(env, c.m.errors, true);
+  const c = await catalogue(env).catch(() => null), list = c?.m.findings || c?.m.errors;
+  if (list) return object(env, list, true);
   return ledger(env);
 }
 export const machineChecked = (f) => (f.checks || []).some((c) => MACHINE.includes(c.kind));
@@ -73,7 +84,7 @@ export const slugOf = (paper) => base(paper).replaceAll("/", "_");
 // The errors reported in one paper, as rows of its collection, most serious first.
 export async function reportedErrors(env, g, rows) {
   const own = rows.filter((r) => r.kind === "error");
-  const list = own.length || g.values !== undefined ? own :
+  const list = own.length || g.values !== undefined ? own.filter((r) => !r.fields.withdrawal) :
     ((await findings(env)) || []).filter((f) => f.kind === "error" && slugOf(f.paper) === slugOf(g.paper_version || g.slug)).map((f) => ({
       key: "errors/" + f.id, kind: "error", title: f.headline, fields: f,
       claims: (f.records || []).filter((k) => k.startsWith("claims/")).map((key) => ({ key, basis: "named" })) }));

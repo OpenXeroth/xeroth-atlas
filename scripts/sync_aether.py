@@ -11,8 +11,10 @@ import subprocess
 import sys
 from urllib.request import Request, urlopen
 
+import accepted_work
 import claim_record
 import connections
+import open_work
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
 RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
@@ -141,7 +143,7 @@ def clean(text):
 
 def exporter():
     """What produced a projection. A change to any of these files rebuilds an unchanged source revision."""
-    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__)))
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__, accepted_work.__file__, open_work.__file__)))
 
 
 def arxiv(path):
@@ -284,7 +286,14 @@ def version_read(pid, rows):
     return next((name + m[1] for m in found if m), None)
 
 
-def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None):
+NOTHING_ACCEPTED = dict(answers=[], refuted=[])
+
+
+def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None, accepted=NOTHING_ACCEPTED, written=None):
+    """The published collections of one research revision.
+
+    accepted holds the answers that reviewers accepted on the site, and written the record files made from them."""
+    written = written or {}
     groups, rows = {}, defaultdict(dict)
     tokens = defaultdict(set)
     totals = Counter()
@@ -292,6 +301,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     # The public record holds the papers Atlas read and the proof work on them. Atlas's own research notes,
     # documents and the Aether1 archive stay in the private repository.
     files = paths(root, commit, ("aether2/records", "lean-agent/captain"))
+    files.update({path: a["revision"] for path, a in written.items()})
     changed_since_handoff = set()
     if (
         subprocess.run(
@@ -374,6 +384,10 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             and groups[slug]["family"] != "Aether1 archive"
         ):
             rows[slug][key]["source_project"] = "atlas"
+        if path in written:
+            # The record of the accepted reading stands in for a file in the research repository.
+            del rows[slug][key]["path"]
+            rows[slug][key].update(source_project="atlas", record=accepted_work.pin(written[path]))
         totals[kind] += 1
 
     def textof(path):
@@ -722,14 +736,17 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
                 # An empty list of unchanged passages says that every passage has changed.
                 if meta.get(k) or meta.get(k) == []:
                     g[k] = meta[k]
-    dates = claim_record.dated(root, commit, "aether2/records")
+    dates = {**claim_record.dated(root, commit, "aether2/records"), **{path: a["day"] for path, a in written.items()}}
     read = claim_record.placements(root / "aether2/error_claims.tsv")
     worked = claim_record.details(root / "aether2/error_details")
+    title_of = lambda version: titles.get(version, {}).get("title") or (groups.get(claim_record.paper_slug(version)) or {}).get("title") or version
+    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of)
+    worked = {k: {**worked.get(k, {}), **answered.get(k, {})} for k in {*worked, *answered}}
     hidden = lambda text: bool(SENSITIVE.search(text) or RESTRICTED_TOPIC.search(text))
     for slug, found in paper_index.items():
         meta = titles.get(versions.get(slug), {})
         current = [r for r in found["claims"] if not r.get("withdrawal")]
-        reported = claim_record.error_rows(errors, slug, current, read, worked, record)
+        reported = claim_record.error_rows(judged, slug, current, read, worked, record, tied)
         claim_record.describe(
             rows[slug],
             record,
@@ -740,11 +757,14 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             path_of=lambda name: Path(name).relative_to(root).as_posix(),
             hidden=hidden,
         )
+        accepted_work.place(rows[slug], record, slug, accepted["answers"])
         for row in rows[slug].values():
             if "suffix" not in row:
                 row["suffix"] = digest(row["key"].encode())[:8]
                 totals[row["kind"]] += 1
-    links, graph = connections.link_papers(rows, record, *connections.load(root), groups, hidden)
+    links, graph = connections.link_papers(rows, record, *connections.load(root), groups, hidden, accepted_work.links(accepted["answers"]))
+    findings = [e for e in judged if e.get("review") != "refuted"]
+    jobs = open_work.open_work(groups, rows, links, graph, findings, open_work.table(root / "aether2/papers.tsv"), open_work.table(root / "aether2/wanted.tsv"), accepted["answers"])
     packed = []
     for i, slug in enumerate(sorted(k for k in groups if rows[k])):
         meta = groups[slug]
@@ -839,10 +859,20 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         ),
         groups=packed,
         index={k: store(v) for k, v in buckets.items()},
+        # What went in, kept so that the same collections can be made again, and the list of errors as the reviews leave it.
         errors=store(list(errors)),
+        accepted=accepted_pages(accepted, store),
+        findings=store(findings),
         graph=store(graph),
+        jobs=store(jobs),
         find=claim_record.search_index(packed, rows, store),
     )
+
+
+def accepted_pages(accepted, store):
+    """The accepted answers fifty to an object, so that a new answer changes one object. The last object holds the refuted reports."""
+    answers = accepted["answers"]
+    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"]))]
 
 
 PUBLISHED = "https://archive.atlas.xeroth.ai/collections/aether/"
@@ -859,19 +889,28 @@ def today():
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def published_errors(head):
-    if not head.get("errors"):
-        return []
-    with urlopen(Request(PUBLISHED + head["errors"] + ".gz", headers={"User-Agent": "Xeroth-Atlas-corpus"}), timeout=90) as res:
+def published(key):
+    with urlopen(Request(PUBLISHED + key + ".gz", headers={"User-Agent": "Xeroth-Atlas-corpus"}), timeout=90) as res:
         return json.loads(gzip.decompress(res.read()))
 
 
-def unchanged(head, commit, version, errors, titles):
-    """Whether the published collections already hold this revision, these errors and recent paper details."""
+def published_errors(head):
+    return published(head["errors"]) if head.get("errors") else []
+
+
+def published_accepted(head):
+    """The accepted answers that the published collections were made from."""
+    pages = [published(key) for key in head.get("accepted", [])]
+    return dict(answers=[a for page in pages[:-1] for a in page], refuted=pages[-1]["refuted"]) if pages else NOTHING_ACCEPTED
+
+
+def unchanged(head, commit, version, errors, titles, accepted):
+    """Whether the published collections already hold this revision, these errors, these answers and recent paper details."""
     return (
         head.get("commit") == commit
         and head.get("exporter") == version
         and head.get("errors") == packed(errors)[0]
+        and head.get("accepted") == accepted_pages(accepted, lambda o: packed(o)[0])
         and not due(titles, today())
     )
 
@@ -906,14 +945,16 @@ def service(origin, headers):
 
 
 def inputs(head, request):
-    """The reported errors and the paper details that a projection needs besides the research revision."""
+    """The reported errors, the paper details and the accepted answers that a projection needs besides the research revision."""
+    listed, known = json.loads(request("accepted")), {a["revision"]: a for a in published_accepted(head)["answers"]}
+    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"])
     try:
         errors = json.loads(request("errors"))["errors"]
     except OSError as err:
         # A ledger that cannot be read must not empty the published list of errors.
         print("Reported errors unavailable:", type(err).__name__, flush=True)
         errors = published_errors(head)
-    return errors, json.loads(request("titles"))
+    return errors, json.loads(request("titles")), accepted
 
 
 def current(head, commit, origin, headers):
@@ -923,9 +964,9 @@ def current(head, commit, origin, headers):
 def sync(root, commit, origin, headers, *, index=None):
     request = service(origin, headers)
     prior = json.loads(request("head"))
-    errors, titles = inputs(prior, request)
+    errors, titles, accepted = inputs(prior, request)
     version = exporter()
-    if unchanged(prior, commit, version, errors, titles):
+    if unchanged(prior, commit, version, errors, titles, accepted):
         return
     if index is None:
         sys.path.insert(0, str(root / "aether"))
@@ -940,6 +981,8 @@ def sync(root, commit, origin, headers, *, index=None):
             (folder / key).write_bytes(data)
             return key
 
+        # The checkout is a temporary copy. The papers that researchers read are added to it as record files.
+        written = accepted_work.write_records(root / "aether2/records", accepted["answers"])
         manifest = project(
             root,
             commit,
@@ -948,6 +991,8 @@ def sync(root, commit, origin, headers, *, index=None):
             titles,
             errors=errors,
             refresh=(today(), 240),
+            accepted=accepted,
+            written=written,
         )
         manifest["previous"] = prior.get("snapshot")
         manifest["exporter"] = version
@@ -969,6 +1014,7 @@ def sync(root, commit, origin, headers, *, index=None):
             exporter=version,
             snapshot=snapshot,
             errors=manifest["errors"],
+            accepted=manifest["accepted"],
             objects=sorted(p.name for p in folder.iterdir()),
         )
         request("head", encode(head), {"x-atlas-base": prior.get("snapshot", "")})

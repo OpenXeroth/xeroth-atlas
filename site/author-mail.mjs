@@ -17,7 +17,7 @@ const PERSONAL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail
 const CHECK_WORDS = {
   lean_kernel: "a proof checked by the Lean proof assistant", rerun_calculation: "a calculation rerun from its recorded code",
   mission_checker: "Atlas's milestone checker, which reruns submitted calculations and proofs in isolation",
-  two_ai_sessions: "two independent AI sessions", one_ai_session: "one AI session", moderator: "a moderator",
+  two_ai_sessions: "two independent AI sessions", one_ai_session: "one AI session", two_reviewers: "two reviewers who did not see each other's report", own_assistants: "its author's own assistants", moderator: "a moderator",
 };
 export const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
 

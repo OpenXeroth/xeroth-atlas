@@ -1,3 +1,4 @@
+import { acceptedAnswer, acceptedWork } from "./accepted-work.mjs";
 import { artifactName, evidenceKind, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
 import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
@@ -76,6 +77,8 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
     insist(errors, "The list of reported errors is unavailable", 503);
     return Response.json({ errors });
   }
+  if (path === "accepted" && req.method === "GET") return Response.json(await acceptedWork(env));
+  if (path.startsWith("accepted/") && req.method === "GET") return Response.json(await acceptedAnswer(env, path.slice("accepted/".length)));
   if (path === "titles" && req.method === "GET") {
     const c = await catalogue(env);
     return Response.json(
@@ -126,6 +129,8 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       ...(manifest.errors ? [manifest.errors] : []),
       ...(manifest.graph ? [manifest.graph] : []),
       ...(manifest.jobs ? [manifest.jobs] : []),
+      ...(manifest.findings ? [manifest.findings] : []),
+      ...(manifest.accepted || []),
       ...manifest.groups.map((g) => g.links).filter(Boolean),
       ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),
@@ -285,13 +290,14 @@ export async function replacementClaim(env,id,snapshot){
 export async function sourceView(g, r, snapshot, revision) {
   const id = sourceId(g, r);
   const f = r.fields;
-  const atlasResearch = r.source_project === "atlas";
+  // A claim that a researcher read into Atlas names the record of that reading instead of a file.
+  const atlasResearch = r.source_project === "atlas", read = r.record;
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
-  const locator = r.path;
+  const locator = r.path || g.slug + "/" + r.key;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
-  const cite =
+  const cite = read ? "https://atlas.xeroth.ai/records/" + encodeURIComponent(read.id) + "/revisions/" + read.revision :
     "https://api.github.com/repos/OpenXeroth/" +
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
@@ -531,6 +537,7 @@ export async function corpus(env, params, slug) {
               ),
             }
           : {}),
+        ...(row.record ? { accepted_work: { ...row.record, url: "https://atlas.xeroth.ai/records/" + encodeURIComponent(row.record.id) + "/revisions/" + row.record.revision } } : {}),
         blob: row.blob,
         path: row.path,
       },

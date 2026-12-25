@@ -5,7 +5,7 @@ import {catalogue, object} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {slugOf} from "./findings.mjs";
 import {fieldName} from "./fields.mjs";
-import {jobId, packs, requested} from "./jobs.mjs";
+import {jobId, requested, settled} from "./jobs.mjs";
 import {partsOf} from "./paper-parts.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {Failure, all, first, insist, sha, sql} from "./record.mjs";
@@ -16,7 +16,7 @@ const present=(env,name)=>first(env,"SELECT 1 FROM sqlite_master WHERE type='tab
 const refuse=(ok,code,field,say,status=422)=>{if(!ok)throw new Failure(status,say,{code,field,limit:null,explanation:say});};
 const base=v=>v.replace(/v\d+$/,"");
 const requests=`CREATE TABLE IF NOT EXISTS paper_requests(paper TEXT PRIMARY KEY,version TEXT NOT NULL,title TEXT NOT NULL,authors TEXT NOT NULL,category TEXT,published TEXT,
-  outline TEXT NOT NULL,archive_sha256 TEXT NOT NULL,account TEXT,why TEXT NOT NULL,requested_at TEXT NOT NULL)`;
+  outline TEXT NOT NULL,archive_sha256 TEXT NOT NULL,account TEXT,why TEXT NOT NULL,requested_at TEXT NOT NULL,licence TEXT)`;
 
 async function published(env){
   const c=await catalogue(env).catch(()=>null);
@@ -39,7 +39,7 @@ export async function openJobs(env,{kind,subject,paper}={}){
   if(wanted("reading")){
     const rows=await present(env,"paper_requests") ? await all(env,"SELECT * FROM paper_requests ORDER BY requested_at") : [],asked=new Set(rows.map(r=>r.paper)),weights=new Map((jobs.reading||[]).map(([p,,w])=>[base(p),w]));
     // A paper that has been begun is finished before another is opened.
-    for(const r of rows)if(!groups.get(slugOf(r.paper)) || groups.get(slugOf(r.paper)).parts_read)for(const p of JSON.parse(r.outline))
+    for(const r of rows)if(!groups.get(slugOf(r.paper)))for(const p of JSON.parse(r.outline))
       add(jobId.reading(r.version,p.n),"reading",r.version,(weights.get(r.paper)||0)+1000,{title:r.title,field:fieldName(r.category),subject:paperField(r.category),part:p.n,parts:JSON.parse(r.outline).length});
     for(const [p,category,w,title] of jobs.reading||[])if(!asked.has(base(p)) && !known(p))list.push({id:"",kind:"reading",paper:p,title:title||"arXiv "+p,field:fieldName(category),subject:paperField(category),weight:w});
   }
@@ -47,7 +47,6 @@ export async function openJobs(env,{kind,subject,paper}={}){
   return list.filter(j=>(!only || slugOf(j.paper)===only || j.other && slugOf(j.other)===only) && words.every(w=>[j.title,j.other_title,j.field,j.subject,j.paper].join(" ").toLowerCase().includes(w)))
     .sort((a,b)=>Number(b.confirmed||0)-Number(a.confirmed||0) || b.weight-a.weight || a.id.localeCompare(b.id));
 }
-const settled=async env=>new Set(await present(env,"accepted_jobs") ? (await all(env,"SELECT job FROM accepted_jobs")).map(r=>r.job) : []);
 // Work that somebody has handed in and that is not yet decided, and everything this person has handed in before.
 async function taken(env,owner){
   if(!await present(env,"drafts"))return new Set();
@@ -90,19 +89,24 @@ async function listing(paper,fetcher){
   refuse(version && versionedPaper.test(version),"paper_unknown","paper","arXiv has no paper "+paper+".",404);
   return {version,title:text(entry,"title"),authors:[...entry.matchAll(/<name>([^<]*)<\/name>/g)].map(m=>m[1].trim()).slice(0,40),published:text(entry,"published")?.slice(0,10),category:/primary_category[^>]*term="([^"]+)"/.exec(entry)?.[1]||""};
 }
+// The licence decides how much of the paper's own words Atlas may print. Without an answer Atlas prints one sentence.
+async function licenceOf(paper,fetcher){
+  const response=await fetcher("https://export.arxiv.org/oai2?verb=GetRecord&metadataPrefix=arXivRaw&identifier=oai:arXiv.org:"+encodeURIComponent(paper),{signal:AbortSignal.timeout(20000),headers:{"User-Agent":"Xeroth Atlas (atlas.xeroth.ai)"}}).catch(()=>null);
+  return response?.ok ? /<license>([^<]*)<\/license>/.exec(await response.text())?.[1]||"" : "";
+}
 const numbered=/(?:^|arxiv\.org\/(?:abs|pdf|src|html)\/|arXiv:)\s*((?:\d{4}\.\d{4,5}|[a-z][a-z.-]*\/\d{7})(?:v\d+)?)(?:\.pdf)?\s*$/i;
 export async function addPaper(env,who,{paper,why},fetcher=fetch){
   const asked=numbered.exec(String(paper||"").trim())?.[1];
   refuse(asked,"paper_unknown","paper","Give the paper's arXiv number or link, such as 2009.02824. Atlas cannot yet take a paper that is not on arXiv.");
   const {groups}=await published(env),g=groups.get(slugOf(asked));
-  if(g && !g.parts_read)return {paper:base(asked),status:"held",version:g.paper_version,title:paperText(g.title),url:"https://atlas.xeroth.ai/papers/"+url(g.slug),
+  if(g)return {paper:base(asked),status:"held",version:g.paper_version,title:paperText(g.title),url:"https://atlas.xeroth.ai/papers/"+url(g.slug),
     next:"Atlas has read this paper. Read it with read_collection, or ask for open work on it with next_task and paper."};
   let row=await requested(env,asked);
   if(!row){
     const found=await listing(base(asked),fetcher),opened=await openPaper(found.version,fetcher),{parts}=partsOf(opened.members);
     await sql(env,requests).run();
-    await sql(env,"INSERT OR IGNORE INTO paper_requests VALUES(?,?,?,?,?,?,?,?,?,?,?)",base(found.version),found.version,found.title,JSON.stringify(found.authors),found.category,found.published,
-      JSON.stringify(parts.map(p=>({n:p.n,title:p.title,items:p.items.length}))),opened.archive,who?.id||null,String(why||"").trim().slice(0,600)||"No reason given",new Date().toISOString()).run();
+    await sql(env,"INSERT OR IGNORE INTO paper_requests VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",base(found.version),found.version,found.title,JSON.stringify(found.authors),found.category,found.published,
+      JSON.stringify(parts.map(p=>({n:p.n,title:p.title,items:p.items.length}))),opened.archive,who?.id||null,String(why||"").trim().slice(0,600)||"No reason given",new Date().toISOString(),await licenceOf(base(found.version),fetcher)).run();
     row=await requested(env,found.version);
   }
   const done=await settled(env),busy=await taken(env),parts=JSON.parse(row.outline).map(p=>{const task=jobId.reading(row.version,p.n);return {task,title:p.title||undefined,items:p.items,state:done.has(task)?"accepted":busy.has(task)?"in review":"open"};});

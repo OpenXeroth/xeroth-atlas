@@ -148,11 +148,13 @@ class Projection(unittest.TestCase):
 
     def test_a_new_error_or_an_old_look_at_the_paper_publishes_again(self):
         errors, now = [dict(id="M-1")], corpus.today()
-        head = dict(commit="c", exporter="e", errors=corpus.packed(errors)[0])
+        none, one = corpus.NOTHING_ACCEPTED, dict(answers=[dict(revision="a")], refuted=[])
+        head = dict(commit="c", exporter="e", errors=corpus.packed(errors)[0], accepted=corpus.accepted_pages(none, lambda o: corpus.packed(o)[0]))
         seen = {"2606.27014v2": dict(source_checked=now)}
-        self.assertTrue(corpus.unchanged(head, "c", "e", errors, seen))
-        self.assertFalse(corpus.unchanged(head, "c", "e", [*errors, dict(id="M-2")], seen))
-        self.assertFalse(corpus.unchanged(head, "c", "e", errors, {"2606.27014v2": dict(source_checked="2026-01-01")}))
+        self.assertTrue(corpus.unchanged(head, "c", "e", errors, seen, none))
+        self.assertFalse(corpus.unchanged(head, "c", "e", [*errors, dict(id="M-2")], seen, none))
+        self.assertFalse(corpus.unchanged(head, "c", "e", errors, seen, one), "a newly accepted answer is published")
+        self.assertFalse(corpus.unchanged(head, "c", "e", errors, {"2606.27014v2": dict(source_checked="2026-01-01")}, none))
         self.assertEqual(gzip.decompress(corpus.packed(errors)[1]), b'[{"id":"M-1"}]')
 
 

@@ -375,7 +375,7 @@ def details(folder):
 
 
 # The public fields of a reported error, in the order the site prints them.
-ERROR = ("result", "severity", "headline", "paper_says", "truth", "how_shown", "consequences", "known", "told", "admitted", "checks", "paper_title")
+ERROR = ("result", "severity", "headline", "paper_says", "truth", "how_shown", "consequences", "known", "told", "admitted", "checks", "paper_title", "review", "withdrawal")
 
 
 def paper_slug(paper):
@@ -394,8 +394,10 @@ def named_claims(e, slug, record):
     return [k.split("/")[2] for k in out]
 
 
-def error_rows(errors, slug, claims, read, worked, record):
-    """One row for each error reported in this paper, tied to the claims it concerns and to how that was decided."""
+def error_rows(errors, slug, claims, read, worked, record, reviewed=()):
+    """One row for each error reported in this paper, tied to the claims it concerns and to how that was decided.
+
+    reviewed holds the claims of each error that two reviewers judged."""
     rows, by_number = [], defaultdict(list)
     current = {c["id"] for c in claims}
     for c in claims:
@@ -411,7 +413,9 @@ def error_rows(errors, slug, claims, read, worked, record):
         if e.get("kind") != "error" or paper_slug(e.get("paper")) != slug:
             continue
         named = [c for c in named_claims(e, slug, record) if c in current]
-        if e["id"] in read:
+        if e["id"] in reviewed:
+            basis, found = "reviewed", [c for c in dict.fromkeys(map(now, reviewed[e["id"]])) if c in current]
+        elif e["id"] in read:
             basis, found = "read", [c for c in dict.fromkeys(map(now, read[e["id"]])) if c in current]
         elif named:
             basis, found = "named", named
@@ -427,6 +431,7 @@ def error_rows(errors, slug, claims, read, worked, record):
                 fields={k: e[k] for k in ERROR if e.get(k)},
                 claims=[dict(key="claims/" + c, basis=basis) for c in found],
                 **({"detail": worked[e["id"]]} if e["id"] in worked else {}),
+                **{k: e[k] for k in ("record", "day") if e.get(k)},
             )
         )
     return sorted(rows, key=lambda r: r["key"])
@@ -447,6 +452,15 @@ def dated(root, commit, folder):
             # The log runs from the newest commit back, so the last value kept is the oldest.
             out[path] = day
     return out
+
+
+def in_order(events):
+    """Events by their day. One without a day stands before the event that was noted after it."""
+    days, following = [], "9999"
+    for e in reversed(events):
+        following = e.get("date", following)
+        days.append(following)
+    return [e for _, _, e in sorted((day, n, e) for n, (day, e) in enumerate(zip(reversed(days), events)))]
 
 
 def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
@@ -519,10 +533,16 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
             rows[k]["part_of"] = key
 
     for row in errors:
+        refuted = row["fields"].get("withdrawal")
         for link in row["claims"]:
             claim = rows[link["key"]]
-            claim.setdefault("errors", []).append(dict(key=row["key"], basis=link["basis"]))
+            if not refuted:
+                claim.setdefault("errors", []).append(dict(key=row["key"], basis=link["basis"]))
             event(link["key"], row["fields"].get("admitted"), "error reported", key=row["key"])
+            if refuted:
+                event(link["key"], row.get("day"), "report refuted", key=row["key"])
+            elif row.get("detail", {}).get("corrected_in"):
+                event(link["key"], row["detail"]["corrected_on"], "corrected statement accepted", record=row["detail"]["corrected_in"])
         for part in ("corrected_by", "relied_on"):
             for name in re.findall(r"\bclaims/c\d+\b", row.get("detail", {}).get(part, "")):
                 if name not in rows:
@@ -533,15 +553,15 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
         rows[row["key"]] = row
     for key, found in events.items():
         # Records from one day keep the order in which they happened: recorded, checked, disputed, corrected.
-        rows[key]["history"] = sorted(found, key=lambda e: e.get("date", "9999"))
+        rows[key]["history"] = in_order(found)
 
 
 SEARCHED = {"error": 0, "claim": 1, "proof": 2, "local_proof": 2, "operator": 2, "measurement": 2, "research_run": 2, "instrument": 2, "result": 2, "gap": 3}
 
 
 def terms(text):
-    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     """The words of a text for the search, with numbers such as 4.1 or A.2 kept whole."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     return set(re.findall(r"[a-z0-9]{2,40}", text.lower())) | set(re.findall(r"(?<![\w.])(?:[a-z]\.)?\d+(?:\.\d+)+|(?<![\w.])[a-z]\.\d+", text.lower()))
 
 

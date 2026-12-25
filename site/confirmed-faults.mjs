@@ -1,6 +1,7 @@
 // A fault that the deciding reviewers confirmed in submitted work. The work stays private and its author is not named.
 // What is published is what the next person at the same step needs: the objections, the evidence for each and who found them.
 import {reviewSeats} from "./paired-review.mjs";
+import {foundIn} from "./accepted-work.mjs";
 import {allowedText} from "./import-publication.mjs";
 import {all,edge,first,make,now,pin,sha,sql} from "./record.mjs";
 import {publish} from "./publication.mjs";
@@ -20,7 +21,6 @@ async function prepare(env){
 // Two matching rejections settle the work, or one rejection and a ruling.
 const rejecting=`(SELECT draft,revision,seat,reviewer,commitment,body FROM ${reviewSeats} WHERE commitment IS NOT NULL AND json_extract(body,'$.verdict')='reject'
   UNION ALL SELECT draft,revision,2,reviewer,commitment,body FROM senior_reviews WHERE commitment IS NOT NULL AND json_extract(body,'$.verdict')='reject')`;
-const foundIn="published result in which the fault was found";
 const text=r=>[r.reason,...Object.values(r.probes||{})].join("\n");
 
 export async function publishFaults(env,locate){

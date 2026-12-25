@@ -1,0 +1,129 @@
+"""List the work that is open on the map of papers, with how much rests on each piece.
+
+Five kinds of work come from what the map lacks: a connection that nobody has read, a printed argument that other results
+rest on, a result that relied on an error, a false result without a corrected statement, and a paper that many held
+papers cite. A sixth list names the reported errors that no reviewer has judged. The site hands these out as tasks.
+"""
+
+from collections import defaultdict
+import csv
+import re
+
+from claim_record import natural, paper_slug
+from connections import KINDS, label
+
+ARGUED = ("Theorem", "Lemma", "Proposition", "Corollary")
+NAMED = (*ARGUED, "Conjecture", "Definition", "Assumption", "Algorithm", "Remark", "Example", "Table", "Equation")
+# A result with one of these is wrong as printed. A failed proof or a misprint leaves the result itself standing.
+WRONG = ("headline result", "main result", "result", "secondary result", "ambiguity / missing condition")
+GRADES = {s: i for i, s in enumerate((*WRONG, "proof gap only", "misprint"))}
+CERTAIN = ("reviewed", "read", "named")
+
+
+def table(path):
+    if not path.is_file():
+        return []
+    with path.open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def carried(edge):
+    """Whether an error in the second result reaches the first. The use of a definition does not carry it."""
+    return edge[2] in (KINDS.index("requires"), "proof")
+
+
+def resting(graph):
+    """How many recorded claims rest on each claim, directly or through others."""
+    first, further = defaultdict(set), defaultdict(set)
+    for edge in graph["edges"]:
+        if carried(edge) or edge[2] == KINDS.index("definition"):
+            first[edge[1]].add(edge[0])
+        if edge[2] == KINDS.index("requires"):
+            further[edge[1]].add(edge[0])
+    out = {}
+    for n in first:
+        seen, layer = set(first[n]), set(first[n])
+        while layer:
+            layer = {m for k in layer for m in further.get(k, ())} - seen - {n}
+            seen |= layer
+        out[n] = len(seen - {n})
+    return out
+
+
+def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
+    """{kind of task: its open entries, the most depended on first}. Each entry starts with the exact papers it names."""
+    versions = {slug: g["paper_version"] for slug, g in groups.items() if g.get("paper_version")}
+    weight = resting(graph)
+    nodes = [(graph["papers"][p], key) for p, key, _, _ in graph["nodes"]]
+    ties = {e["id"]: e for e in errors}
+
+    def name(slug, key):
+        """How a task names a result: as the paper prints it, or by its record where the paper gives it no number."""
+        printed = label(rows[slug][key]["fields"].get("location", ""))
+        return printed if printed.startswith(NAMED) else key.split("/")[1]
+
+    def faults(slug, key):
+        """The errors known to concern a claim that make it wrong as printed."""
+        return [l["key"].split("/")[1] for l in rows[slug][key].get("errors", []) if l["basis"] in CERTAIN and rows[slug][l["key"]]["fields"].get("severity") in WRONG]
+
+    finished = {(a["job"]["kind"], paper_slug(a["job"]["paper"]), a["job"].get("result"), a["job"]["inputs"].get("error", {}).get("id")) for a in answers if not a.get("gap")}
+    weights, claims = defaultdict(int), defaultdict(set)
+    for n, (slug, key) in enumerate(nodes):
+        if slug in versions:
+            weights[slug, name(slug, key)] = max(weights[slug, name(slug, key)], weight.get(n, 0))
+            claims[slug, name(slug, key)].add(key)
+    for slug in versions:
+        for key, r in rows[slug].items():
+            if r["kind"] == "claim" and r.get("errors") and not r["fields"].get("withdrawal") and not r.get("part_of"):
+                claims[slug, name(slug, key)].add(key)
+
+    connection, begun = defaultdict(lambda: [0, 0, 0]), set()
+    for slug in links:
+        for l in links[slug]:
+            a, b = l["from"][0], l["to"][0]
+            if l["state"] in ("read", "reviewed"):
+                begun.add((a, b))
+            if l["state"] == "found" and l.get("words") and a == slug and a != b and a in versions and b in versions:
+                count = connection[a, b]
+                count[0] += l["in"] in ("proof", "statement")
+                count[1] += bool(l["to"][1])
+                count[2] += 1
+    faulty = {slug for slug in versions if any(faults(slug, k) for k, r in rows[slug].items() if r["kind"] == "claim")}
+
+    argument, repair, still = [], [], []
+    for (slug, result), keys in claims.items():
+        n = weights[slug, result]
+        wrong = sorted({e for k in keys for e in faults(slug, k)})
+        reported = any(l["basis"] in CERTAIN for k in keys for l in rows[slug][k].get("errors", []))
+        if n and result.startswith(ARGUED) and not reported and ("argument", slug, result, None) not in finished:
+            argument.append([versions[slug], result, n])
+        if wrong and not all(rows[slug]["errors/" + e].get("detail", {}).get("corrected_statement") for e in wrong):
+            repair.append([versions[slug], result, n, *([1] if any(ties[e].get("review") == "confirmed" for e in wrong) else [])])
+    known = {(slug, result): {e for k in keys for e in faults(slug, k)} for (slug, result), keys in claims.items()}
+    relied = set()
+    for a, b, how in graph["edges"]:
+        (slug, key), (other, below) = nodes[a], nodes[b]
+        if carried((a, b, how)) and slug in versions and other in versions and (slug, name(slug, key)) != (other, name(other, below)):
+            relied |= {(slug, name(slug, key), e) for e in known[other, name(other, below)]}
+    for slug, result, e in relied:
+        if ("still", slug, result, e) not in finished and e not in known[slug, result]:
+            still.append([versions[slug], result, e, weights[slug, result] + 1, *([1] if ties[e].get("review") == "confirmed" else [])])
+
+    cited = {r["paper"]: r for r in wanted}
+    asked = [r["paper"] for r in queue if r["state"] in ("queued", "rerun")]
+    reading = [[p, cited.get(p, {}).get("category", ""), int(cited.get(p, {}).get("cited_by") or 0), cited.get(p, {}).get("title", "")]
+               for p in dict.fromkeys((*cited, *asked)) if paper_slug(p) not in rows and re.fullmatch(r"(?:[a-z.-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?", p.replace("_", "/"))]
+    readings = lambda e: sum(c.get("kind") != "rerun_calculation" for c in e.get("checks", []))
+    waiting = [e for e in errors if e.get("kind") == "error" and not e.get("review") and paper_slug(e.get("paper")) in versions and "errors/" + e["id"] in rows[paper_slug(e["paper"])]]
+    order = lambda entry: (-entry[2], entry[0], natural(str(entry[1])))
+    return dict(
+        # What a wrong result reaches is asked first, then what stands in a proof or a statement, then what names a result.
+        # Pairs that somebody has already compared come last, for the passages that were left.
+        connection=sorted(([versions[a], versions[b], min(c[2], 9) if (a, b) in begun else 10 + 10000 * (b in faulty) + 100 * min(c[0], 99) + 10 * min(c[1], 9) + min(c[2], 9)]
+                           for (a, b), c in connection.items()), key=order),
+        argument=sorted(argument, key=order),
+        still=sorted(still, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
+        repair=sorted(repair, key=order),
+        reading=sorted(reading, key=lambda e: (-e[2], e[0])),
+        error=[[e["id"], readings(e)] for e in sorted(waiting, key=lambda e: (GRADES.get(e.get("severity"), 9), readings(e), e["id"]))],
+    )

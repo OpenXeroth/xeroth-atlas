@@ -34,3 +34,48 @@ export function answerTexts(job){
   const texts=new Map(),closed=open({of:packs[job.kind].answer},job.answer,"answer",texts);
   return {texts,closed};
 }
+
+// Licences that let Atlas print a long passage of a paper. From any other paper the public record keeps one sentence of each
+// quotation. Reviewers read the whole quotation, and the file that holds it is named beside the answer.
+const FREE=/creativecommons\.org\/(?:licenses\/(?:by\/[34]\.0|by-sa\/4\.0)|publicdomain\/zero\/1\.0)/,LONGEST=420;
+const count=(t,p)=>(t.match(p)||[]).length;
+const whole=t=>count(t,/(?<!\\)\$/g)%2===0 && [[/\\begin\b/g,/\\end\b/g],[/\\\[/g,/\\\]/g],[/\\\(/g,/\\\)/g],[/(?<!\\)\{/g,/(?<!\\)\}/g]].every(([a,b])=>count(t,a)===count(t,b));
+const terms=t=>new Set(String(t).toLowerCase().match(/[a-z]{3,}|\d+(?:\.\d+)?/g)||[]);
+// The sentence of a long quotation that stands nearest to what was said about it, copied exactly.
+export function oneSentence(quote,near=""){
+  if(quote.length<=LONGEST)return quote;
+  const want=terms(near),pieces=[];
+  let from=0;
+  for(const m of [...quote.matchAll(/[.!?](?=\s)|\n\s*\n|$/g)]){
+    const piece=quote.slice(from,m.index+(/^[.!?]/.test(m[0])?1:0)).trim();
+    if(piece.length>LONGEST || !whole(piece)){if(piece.length>LONGEST)from=m.index+m[0].length;continue;}
+    from=m.index+m[0].length;
+    if(piece.length>=12){const has=terms(piece);pieces.push([[...has].filter(w=>want.has(w)).length/(Math.sqrt(has.size)+1),piece]);}
+  }
+  if(pieces.length)return pieces.reduce((a,b)=>b[0]>a[0]?b:a)[1];
+  let cut=quote.slice(0,LONGEST).replace(/\s+\S*$/,"");
+  while(!whole(cut)){
+    const at=Math.max(...["$","\\begin","\\[","\\(","{"].map(k=>cut.lastIndexOf(k)));
+    if(at<12)return quote.slice(0,LONGEST).replace(/\s+\S*$/,"");
+    cut=cut.slice(0,at).trimEnd();
+  }
+  return cut;
+}
+function shorten(spec,value,path,cuts,near=""){
+  if(value===undefined)return value;
+  if(spec.list)return value.map((v,i)=>shorten({of:spec.of},v,path+"["+(i+1)+"]",cuts));
+  if(spec.of){
+    const beside=value.statement||value.says||value.how||value.why||value.because;
+    return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,shorten(spec.of[k],v,path+"."+k,cuts,beside)]));
+  }
+  if(!spec.quote)return value;
+  const short=oneSentence(value,near);
+  if(short!==value)cuts.push(path);
+  return short;
+}
+// The answer as the public record prints it. sha256 stays the fingerprint of the answer that the reviewers read.
+export function publicJob(job){
+  if(FREE.test(job.licence||""))return job;
+  const shortened=[],answer=shorten({of:packs[job.kind].answer},job.answer,"answer",shortened);
+  return {...job,answer,...(shortened.length?{shortened}:{})};
+}

@@ -1,8 +1,8 @@
 import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus } from "./evidence.mjs";
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { claimHtml, claimParts, newerNotice, ownWords } from "./claim-record.mjs";
-import { KINDS as USES, STATES, account, linkedPapers, paperLinks, wholeMap } from "./connections.mjs";
-import { CHECKS, SEVERITY, findings, machineChecked, reportedErrors, slugOf, weight } from "./findings.mjs";
+import { KINDS as USES, STATES, account, linkedPapers, paperLinks, recordAddress as exact, wholeMap } from "./connections.mjs";
+import { CHECKS, REVIEWED, SEVERITY, findings, machineChecked, reportedErrors, slugOf, weight } from "./findings.mjs";
 import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
 import { fieldName } from "./fields.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
@@ -16,7 +16,7 @@ import { all as sqlAll, insist } from "./record.mjs";
 import { submissionPublicity } from "./information.mjs";
 
 const SERIOUSNESS = {
-  wrong: ["Results wrong as printed", (f) => weight(f) < 3],
+  wrong: ["Results wrong as printed", (f) => weight(f) < 4],
   proof: ["Proofs that fail", (f) => f.severity === "proof gap only"],
   misprint: ["Misprints", (f) => f.severity === "misprint"],
 };
@@ -44,14 +44,15 @@ function paperTask(g, path, key) {
 }
 
 // A published error row as a finding. Its claims carry how each one was matched.
-const flat = (r, g) => ({ ...r.fields, id: r.key.split("/")[1], kind: "error", paper: g.paper_version || g.slug, claims: r.claims || [], detail: r.detail || {} });
+const flat = (r, g) => ({ ...r.fields, record: r.record, id: r.key.split("/")[1], kind: "error", paper: g.paper_version || g.slug, claims: r.claims || [], detail: r.detail || {} });
 
 function findingCard(f, held, group, single = false, names = new Map()) {
   const own = group ? "/papers/" + url(group.slug) + "?finding=" + url(f.id) : "/findings?finding=" + url(f.id);
   const detail = f.detail || {}, claims = Array.isArray(f.claims) ? f.claims.filter((c) => c?.key) : [];
   const part = (label, body) => body ? "<dt>" + label + "</dt><dd>" + body + "</dd>" : "";
   const claimed = !group ? "" : claims.length ? "<p class=finding-meta>" + (claims[0].basis === "number" ? "Claims from the same numbered result: " : "Claims it concerns: ") +
-      claims.map((c) => link("/papers/" + url(group.slug) + "?record=" + url(c.key), names.get(c.key) || c.key.split("/")[1])).join(", ") +
+      claims.map((c, i) => { const name = names.get(c.key), id = c.key.split("/")[1], same = name && claims.some((x, j) => j !== i && names.get(x.key) === name);
+        return link("/papers/" + url(group.slug) + "?record=" + url(c.key), !name ? id : same ? name + " (" + id + ")" : name); }).join(", ") +
       (claims[0].basis === "number" ? ". No reader has yet confirmed which of them it concerns" : "") + ". To dispute this finding, open a claim and choose Report an error.</p>" :
     "<p class=finding-meta>Atlas has not recorded the passage it concerns as a claim.</p>";
   return '<article class=finding id="' + esc(f.id) + '"><p class=finding-kind data-kind="' + esc(f.kind) + '">'  +
@@ -64,11 +65,11 @@ function findingCard(f, held, group, single = false, names = new Map()) {
       paperTask(group, own) +
       "<details class=evidence" + (single ? " open" : "") + "><summary>Read the evidence</summary><dl class=finding-detail>" + part("What the paper says", mathText(f.paper_says || "")) +
       part("Reported finding", mathText(f.truth || "")) + part("How it was shown", mathText(f.how_shown || "")) +
-      part("Where the proof fails", richText(detail.fails_at || "")) + part("Corrected statement", richText([detail.corrected_statement, detail.correction_check].filter(Boolean).join(" "))) +
+      part("Where the proof fails", richText(detail.fails_at || "")) + part("Corrected statement", richText([detail.corrected_statement, detail.correction_check].filter(Boolean).join("\n\n")) + (detail.corrected_in ? "<p>" + link(exact(detail.corrected_in), "The accepted correction") + "</p>" : "")) +
       part("How good the correction is", richText(detail.correction_quality || "")) +
       part("What depends on it", detail.relied_on ? richText(detail.relied_on) : mathText(f.consequences || "")) +
       (f.kind === "error" ? part("Already known?", mathText(sentence(f.known || "not recorded"))) + part("Authors told?", mathText(sentence(f.told || "not recorded"))) : "") +
-      "<dt>Recorded checks</dt><dd>" + (f.checks?.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd></dl>" +
+      "<dt>Recorded checks</dt><dd>" + (f.checks?.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + (c.detail ? ": " + mathText(c.detail) : "") + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd>" + (f.kind === "error" ? part("Reviewed?", esc(REVIEWED[f.review] || REVIEWED.none) + (f.record ? " " + link(exact(f.record), "Read the accepted work") : "")) : "") + "</dl>" +
       claimed + "</details>") +
     (held ? "<p class=finding-meta>" + esc(checkLine(f)) + "</p>" : "") + "</article>";
 }
@@ -152,6 +153,9 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   if (sp.has("finding")) {
     insist(all, "Findings are temporarily unavailable", 503);
     const selected = [...errors, ...discoveries].find(f => f.id === sp.get("finding"));
+    const refuted = !selected && rows.find((r) => r.key === "errors/" + sp.get("finding") && r.fields.withdrawal);
+    if (refuted) return page(g.title, "<p class=crumb>" + link("/papers/" + url(g.slug), "Back to the paper") + "</p><h1 class=paper-title>" + mathText(g.title) + "</h1><p>A report about " + esc(refuted.fields.result || "this paper") +
+      " said: " + mathText(refuted.fields.headline || "") + "</p><p><strong>The report was refuted.</strong> " + mathText(refuted.fields.withdrawal) + "</p><p>" + link(exact(refuted.record), "Read the reviewers’ reasons") + "</p>", 200, {}, "/papers/" + url(g.slug));
     insist(selected, "This finding is unavailable for this paper", 404);
     return page(g.title, '<p class=crumb>' + link("/papers/" + url(g.slug), "Back to the paper") +
       '</p><h1 class=paper-title>' + mathText(g.title) + '</h1><p>' +
@@ -241,7 +245,9 @@ async function paperConnectionsPage(env, slug, sp) {
   const end = ([paper, keys], place) => keys.length ? keys.slice(0, 4).map((k) => result(paper, k)).join(", ") + (keys.length > 4 ? " and " + (keys.length - 4) + " more" : "") : esc(place || "the paper");
   const items = (paper, dir) => links.filter((l) => l[dir === "out" ? "from" : "to"][0] === g.slug && l[dir === "out" ? "to" : "from"][0] === paper)
     .sort((a, b) => Object.keys(STATES).indexOf(account(a)) - Object.keys(STATES).indexOf(account(b)))
-    .map((l) => "<li><strong>" + (l.kind ? esc((l.kind === "cites" ? "Only cites it" : USES[l.kind].out.replace(/^./, (c) => c.toUpperCase()))) : "Not read yet") + ".</strong> " + end(l.from, "The paper") + " → " + end(l.to, l.place) + (l.how ? "<p>" + mathText(l.how) + "</p>" : "") +
+    .map((l) => ({ ...l, ends: l.from[1].length || l.to[1].length || l.at || l.place ? " " + end(l.from, l.at || "The paper") + " → " + end(l.to, l.place) : "",
+      judged: l.state === "reviewed" ? " " + link(exact(l.record), l.own ? "Reviewed by its author’s own assistants" : "Confirmed by two reviewers") + "." : "" }))
+    .map((l) => "<li><strong>" + (l.kind ? esc((l.kind === "cites" ? "Only cites it" : USES[l.kind].out.replace(/^./, (c) => c.toUpperCase()))) : "Not read yet") + ".</strong>" + l.ends + (l.how ? "<p>" + mathText(l.how) + l.judged + "</p>" : "") + (l.mismatch ? "<p><strong>It goes beyond what the other result says.</strong> " + mathText(l.mismatch) + "</p>" : "") +
       (l.words ? "<blockquote class=own-words>" + mathText(l.words) + "</blockquote>" : "") + "</li>").join("");
   const section = (label, dir) => {
     const papers = linkedPapers(links, g.slug, dir).filter((p) => !only || p.paper === only);
@@ -250,7 +256,7 @@ async function paperConnectionsPage(env, slug, sp) {
   const body = section("Where that paper uses this one".replace("that paper uses", only ? "that paper uses" : "other papers use"), "in") + section(only ? "Where this paper uses that one" : "Where this paper uses others", "out");
   insist(body, "Atlas has recorded no link between these papers", 404);
   return page("Connections of " + g.title, "<p class=crumb>" + link("/papers", "Papers") + " / " + link(root, g.title) + "</p><h1 class=paper-title>Connections</h1><p>" + mathText(g.title) + "</p>" +
-    "<p>A program found each passage in the papers’ own LaTeX. Where a reader has compared the two papers, the link says how one result uses the other. No reviewer has judged these links yet.</p>" + body +
+    "<p>A program found each passage in the papers’ own LaTeX. Where a reader has compared the two papers, the link says how one result uses the other. " + (links.some((l) => l.state === "reviewed") ? "A link that two reviewers confirmed says so. Nobody has judged the others." : "No reviewer has judged these links yet.") + "</p>" + body +
     (only ? "<p>" + link(root + "?view=connections", "See this paper’s other connections") + "</p>" : ""), 200, {}, root + "?view=connections" + (only ? "&with=" + url(only) : ""));
 }
 
@@ -389,7 +395,7 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["quantity", "Quantity"], ["units", "Units"], ["reported_value", "Value the paper reports"], ["computed", "Value Atlas computed"],
   ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
   ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"]];
-const KINDS = { claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
+const KINDS = { argument: "Printed argument, checked step by step", survival: "Check after an error", claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
   "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
   "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
 const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
@@ -442,7 +448,7 @@ export async function paperRecordPage(env, slug, sp) {
   const proofs = feed.rows.filter((t) => (t.papers || []).some((p) => p.paper === (g.paper_version || g.slug) &&
     (r.key.startsWith("results/") ? p.result === id : r.key.startsWith("claims/") && (p.claims || []).includes(id))));
   const f = paperFields(r.fields);
-  const source = !pinned && r.blob && r.path ? (await sourceView(g, r, snapshot)).record : null;
+  const source = !pinned && r.blob && (r.path || r.record) ? (await sourceView(g, r, snapshot)).record : null;
   const saved = root + "?record=" + url(key) + "&snapshot=" + snapshot;
   const index = evidenceIndex(rows);
   const targets = index.tests.get(key) || [];
@@ -454,7 +460,7 @@ export async function paperRecordPage(env, slug, sp) {
     outputLinks(index,x,y => recordUrl(y.key)) + "</li>").join("") + "</ul>" : "";
   const fieldRows = LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
     (k === "claim" ? f.claim.split(/([,\s]+)/).map(c =>
-      index.records.get("claims/" + c)?.kind === "claim" ? link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c) : esc(c)).join("") : mathText(f[k])) + "</dd>").join("");
+      index.records.get("claims/" + c)?.kind === "claim" ? link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c) : esc(c)).join("") : r.key.startsWith("checks/") ? prose(f[k]) : mathText(f[k])) + "</dd>").join("");
   const claim = r.kind === "claim" ? await claimRecord(env, d, key, pinned ? snapshot : null, feed) : null;
   if (claim && sp.has("data")) return Response.json(claim, { headers: { "access-control-allow-origin": "*" } });
   const title = f.title || (r.kind === "claim" ? "Claim " + id + (f.location ? " · " + f.location : "") :
@@ -462,6 +468,7 @@ export async function paperRecordPage(env, slug, sp) {
   return page(paperText(title), top + "<p class=paper-meta>" + esc(kindName(r)) + "</p><h1 class=paper-title>" +
     mathText(paperText(title)) + "</h1>" +
     "<p>" + original(g) + "</p>" +
+    (r.record ? "<p>" + link(exact(r.record), r.key.startsWith("checks/") ? "Read the whole check" : "Read the accepted reading that recorded this") + "</p>" : "") +
     (evidenceKind(r) === "gap" ? "<p>Atlas could not complete this check. The method describes the missing evidence.</p>" : "") +
     (r.kind === "claim" && !pinned ? paperTask(g,recordUrl(key),key) + guideScript : "") +
     (r.kind==="claim" && source ? "<p>"+link("#report","Report an error")+"</p>" : "")+

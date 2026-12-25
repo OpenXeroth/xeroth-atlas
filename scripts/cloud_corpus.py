@@ -33,9 +33,10 @@ def identity(endpoint):
 
 def verify(root, head):
     manifest = json.loads(gzip.decompress(read(PREFIX + head["snapshot"] + ".gz")))
-    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in corpus.DETAILS if g.get(k)}}
+    titles = {g["paper_version"]: {"title": g["bibliographic_title"], **{k: g[k] for k in corpus.DETAILS if g.get(k) or g.get(k) == []}}
               for g in manifest["groups"] if g.get("bibliographic_title")}
-    errors = corpus.published_errors(head)
+    errors, accepted = corpus.published_errors(head), corpus.published_accepted(head)
+    written = corpus.accepted_work.write_records(root / "aether2/records", accepted["answers"])
     hashes = set()
 
     def store(obj):
@@ -43,7 +44,8 @@ def verify(root, head):
         hashes.add(key)
         return key
 
-    result = corpus.project(root, head["commit"], dependencies.index(root / "aether2/records"), store, titles, errors=errors)
+    result = corpus.project(root, head["commit"], dependencies.index(root / "aether2/records"), store, titles,
+                            errors=errors, accepted=accepted, written=written)
     result.update(previous=manifest["previous"], exporter=manifest["exporter"])
     snapshot = store(result)
     if result != manifest or hashes != set(head["objects"]) or snapshot != head["snapshot"]:

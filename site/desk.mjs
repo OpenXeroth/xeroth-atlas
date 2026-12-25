@@ -4,6 +4,7 @@ import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
 import {publishFaults} from "./confirmed-faults.mjs";
+import {publicJob} from "./job-form.mjs";
 import {acceptJob,prepareJob} from "./jobs.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
@@ -1466,7 +1467,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
-      ...(f.job ? {job:f.job} : {}),
+      ...(f.job ? {job:publicJob(f.job)} : {}),
       ...(f.author_response ? {author_response:f.author_response} : {}),
       ...(f.metadata_correction ? {metadata_correction:f.metadata_correction} : {}),
       ...(f.calculator ? {calculator:{...f.calculator,program_sha256:round.calculator_trial.program_sha256}} : {}),
