@@ -1,4 +1,4 @@
-import {disputedRevision,queuedDispute,reportDispute,revisionTable} from "./revision-loop.mjs";
+import {disputedRevision,ownDispute,queuedDispute,reportDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
 import {all,first,sql} from "./record.mjs";
 
@@ -86,10 +86,10 @@ export async function settleScienceDecisions(env,decide,only=null,revision=null)
   await settleReports(env,decide,only,revision);
 }
 
-// Return split error reports straight from the sealed reports. A failure leaves the report as it was for the next pass.
+// Return split error reports, and splits over a referee's own work, straight from the sealed reports. A failure leaves the report as it was for the next pass.
 async function settleReports(env,decide,only,revision){
   const drafts=await all(env,`SELECT d.* FROM drafts d WHERE d.status IN ('received','screening','review')
-    AND (? IS NULL OR d.id=?) AND (? IS NULL OR d.nonce=?) AND ${reportDispute("d")} ORDER BY random() LIMIT 8`,only,only,revision,revision);
+    AND (? IS NULL OR d.id=?) AND (? IS NULL OR d.nonce=?) AND (${reportDispute("d")} OR ${ownDispute("d")}) ORDER BY random() LIMIT 8`,only,only,revision,revision);
   for(const draft of drafts)
     try{ await decide(draft,"split"); }
     catch{
