@@ -11,6 +11,8 @@ import { explorerTx } from "./certificate-ledger.mjs";
 import { prepareRounds } from "./referee-round.mjs";
 import { checkResult } from "./submission-check.mjs";
 
+// What a program offers for review stands under the founder's account. It is not his work, and his list leaves it out.
+export const notOffered = async (env, d) => await first(env, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_records'") ? `AND NOT EXISTS(SELECT 1 FROM offered_records o WHERE o.draft=${d}.id)` : "";
 export async function submissionHistory(env, account, after, limit, desk = false) {
   insist(account && account.role !== "mission_reader", "Sign in to view your submissions", 401);
   insist(Number.isInteger(limit) && limit >= 1 && limit <= 100, "Choose a page size from 1 to 100", 400);
@@ -23,7 +25,7 @@ export async function submissionHistory(env, account, after, limit, desk = false
     : "d.nonce,d.proposal";
   const rows = await all(env, `SELECT d.id,d.status,d.feedback,d.publication,${fields} FROM drafts d
     ${desk ? "LEFT JOIN publications p ON p.id=d.publication" : ""}
-    WHERE d.owner=? ${cursor ? "AND d.rowid<?" : ""} ORDER BY d.rowid DESC LIMIT ?`,
+    WHERE d.owner=? ${await notOffered(env,"d")} ${cursor ? "AND d.rowid<?" : ""} ORDER BY d.rowid DESC LIMIT ?`,
     account.id, ...(cursor ? [cursor.position] : []), limit + 1);
   const results = rows.slice(0, limit);
   if (!desk) for (const row of results) row.proposal = JSON.parse(row.proposal);
