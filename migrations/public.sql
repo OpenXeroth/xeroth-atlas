@@ -22,6 +22,11 @@ BEGIN SELECT RAISE(ABORT,'reviewed base revision conflict'); END;
 CREATE INDEX IF NOT EXISTS error_reports_by_publication ON revisions(seq)
 WHERE kind='investigation' AND json_type(body,'$.content.error_report')='object';
 
+-- A proof that was divided into lemmas is recorded as completed once.
+CREATE UNIQUE INDEX IF NOT EXISTS completed_plans
+ON revisions(json_extract(body,'$.content.completed_proof_plan.plan.id'),json_extract(body,'$.content.completed_proof_plan.plan.revision'))
+WHERE kind='investigation' AND json_type(body,'$.content.completed_proof_plan')='object';
+
 DROP VIEW IF EXISTS confirmed_error_impacts;
 CREATE VIEW confirmed_error_impacts AS
 WITH RECURSIVE impacts(id,revision,source_id,source_revision,report_id,report_revision,report_seq) AS (

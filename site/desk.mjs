@@ -1564,7 +1564,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     : null;
   const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
-  const finishedPlans=f.milestone && !f.gap && award.contribution ? await completedPlans(env,t,investigation,round,identityMode(env)) : [];
+  const finishedPlans=f.milestone && !f.gap && award.qualified ? await completedPlans(env,t,investigation,round,identityMode(env),!!award.contribution) : [];
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
   await publish(
     env,
@@ -1591,7 +1591,7 @@ async function writeDecision(env,draft,d,actor,ctx){
         draft.id,
       ),
       ...award.write(p),
-      ...finishedPlans.map(plan=>plan.write(p)),
+      ...finishedPlans.flatMap(plan=>plan.write(p)),
       ...strikeWrites(p),
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),

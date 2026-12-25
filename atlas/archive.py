@@ -452,6 +452,9 @@ def restore(store, path, release=None):
                             raise ValueError("Archived audits must be standalone and uncertified")
                         verify_archived_audit(db, reproduction, store)
                         continue
+                    if "completed_proof_plan" in reproduction["content"] and evidence is not None:
+                        verify_plan_completion(db, reproduction, None, m, records, store)
+                        continue
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) + int(pin==reviewed) != 1:
                         raise ValueError("This contribution needs one distinct entitlement")
@@ -524,7 +527,7 @@ def restore(store, path, release=None):
                     if result is None or len(awards) != int(qualified and certified):
                         raise ValueError("Proof decision has the wrong number of certificate records")
                     task = (result or {}).get("content", {}).get("milestone", {}).get("pack", {}).get("body", {})
-                    if certified and qualified and review.get("plan_settlement_version") == 1:
+                    if qualified and review.get("plan_settlement_version") == 1:
                         credited = [r["content"]["completed_proof_plan"]["plan"] for r in records
                                     if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
                         pins = {(c["id"], c["revision"]) for c in credited}
