@@ -9,6 +9,7 @@ from collections import defaultdict
 import hashlib
 from pathlib import Path
 import re
+import unicodedata
 
 ABBREVIATION = re.compile(
     r"(?:\b(?:Eq|Eqs|Eqn|Sec|Secs|Fig|Figs|Thm|Thms|Prop|Cor|Lem|Def|Tab|Alg|App|Ref|Refs|No|Nos|Ch|cf|vs|al|resp|ca|"
@@ -539,6 +540,7 @@ SEARCHED = {"error": 0, "claim": 1, "proof": 2, "local_proof": 2, "operator": 2,
 
 
 def terms(text):
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     """The words of a text for the search, with numbers such as 4.1 or A.2 kept whole."""
     return set(re.findall(r"[a-z0-9]{2,40}", text.lower())) | set(re.findall(r"(?<![\w.])(?:[a-z]\.)?\d+(?:\.\d+)+|(?<![\w.])[a-z]\.\d+", text.lower()))
 

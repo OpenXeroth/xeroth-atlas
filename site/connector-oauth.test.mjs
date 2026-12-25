@@ -3278,7 +3278,7 @@ test("a researcher can check one public claim without completing a milestone",as
   assert.equal(read.structuredContent.claims[0].checks[0].outcome,"supports");
 });
 
-test("the owner's working assistant reads the admin section, settles a split and reopens a side, and the pair cannot",async()=>{
+test("the owner's working assistant reads the admin section and reopens a side, and the pair cannot",async()=>{
   const {env,db,id,revision,claude,codex,bea,author,phase,seal,finish,configure}=await foundingSession();
   const has=async(tool,name)=>(await tool("atlas_connection")).structuredContent.tools.includes(name);
   assert.ok(!await has(bea,"admin"),"nothing before the phase is on");
@@ -3404,21 +3404,8 @@ test("the owner's working assistant reads the admin section, settles a split and
   db.exec("DROP TRIGGER legacy_cap");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
   for(const side of [claude,codex])assert.ok((await side("next_review",{id,...model})).isError,"a reviewer never settles its own split");
-  assert.equal((await bea("next_review",{id,...model})).structuredContent.code,"new_chat_needed","nor does the chat that wrote the work");
-  const wrote=bea;
-  const judge=await bea.fresh();
-  const packet=(await judge("next_review",{id,...model})).content[0].text;
-  assert.match(packet,/YOU ARE THE SENIOR REFEREE/);
-  assert.match(packet,/Checked the substitution, reject/);
-  const ruling={...formPin(packet),...model,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}};
-  assert.equal((await wrote("submit_review",ruling)).structuredContent.code,"new_chat_needed");
-  const ruled=await judge("submit_review",ruling);
-  assert.ok(ruled.structuredContent?.sealed,JSON.stringify(ruled));
-  const done=await finish();
-  assert.equal(done.status,"accepted",done.feedback);
-  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
-  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
-  assert.match(JSON.stringify(decision),/owner's assistant, on the owner's authority/,"the public decision says an assistant settled it");
+  // The owner wrote this work, so neither the chat that wrote it nor any other of his assistants casts the deciding vote.
+  for(const chat of [bea,await bea.fresh()])assert.equal((await chat("next_review",{id,...model})).structuredContent.code,"assignment_unknown");
 });
 
 test("a confirmed fault says when both reports came from the author's own assistants",async()=>{
@@ -3503,6 +3490,56 @@ test("a mission whose evidence only its author's assistants accepted says who st
   const html=await page();
   assert.match(html,/Only its author’s own assistants have reviewed the evidence\. It stands once a referee other than the author accepts it/);
   assert.doesNotMatch(html,/waiting for referees/);
+});
+
+test("a split over the owner's own work goes back to its author, and his assistant settles only a split over someone else's",async()=>{
+  const {env,db,claude,codex,configure}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await configure({phase:"on"});
+  // A connection through the website itself, where every kind of contribution can be made.
+  const throughSite=async account=>{
+    const client=await register_client(env,"Claude app");
+    const code=new URL((await approve(env,client,{submit:true,review:account==="b",account})).response.headers.get("location")).searchParams.get("code");
+    const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+    return async(name,args={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+issued.access_token},
+      body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}})}),env,ctx)).json()).result;
+  };
+  const named=await throughSite("b"),other=await throughSite("a"),number=async(tool,from)=>/number is (C-\w{8})/.exec((await tool(from)).content[0].text)[1];
+  const ref=(await named("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase();
+  await configure({working:db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get(ref+"%").id});
+  const pin={record:missionId,revision:missionRevision},{milestone,evidence_kind,target,revision,author_models,effort,learned,...base}=work({...pin,milestone:"m1"});
+  const split=async(tool,title)=>{
+    const sent=await tool("contribute",{kind:"claim_check",...pin,claim_number:1,author_models:"claude-opus-5-6",effort:"high",conversation:await number(tool,"start"),fields:{...base,title,claim_outcome:"supports"}});
+    assert.ok(!sent.isError,JSON.stringify(sent));
+    const id=sent.structuredContent.submission_id;
+    await processScienceDecisions(env,ctx);
+    for(const [side,models,verdict] of [[await claude.fresh(),"claude-opus-4-6","accept"],[await codex.fresh(),"gpt-5.4","reject"]]){
+      const pack=(await side("next_review",{id})).content[0].text;
+      const sealed=await side("submit_review",{...formPin(pack),fields:{},review_digest:/review_digest ([0-9a-f]{64})/.exec(pack)[1],models,effort:"high",verdict,
+        reason:"Checked the stated equation at n=1 in section two. Verdict: "+verdict+"."});
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    return id;
+  };
+  const own=await split(named,"The owner's check");
+  assert.ok((await named("next_review",{id:own,conversation:await number(named,"review")})).isError,"an assistant of the author is offered the deciding vote");
+  await processScienceDecisions(env,ctx,own);
+  const {status,feedback}=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(own);
+  assert.equal(status,"revision requested");
+  assert.match(feedback,/The two reviews disagree.*Verdict: reject.*Verdict: accept/s);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM senior_reviews WHERE draft=?").get(own).n,0);
+
+  const theirs=await split(other,"Someone else's check"),conversation=await number(named,"review"),model={models:"claude-opus-5-6",effort:"4"};
+  await processScienceDecisions(env,ctx,theirs);
+  const packet=(await named("next_review",{id:theirs,conversation,...model})).content[0].text;
+  assert.match(packet,/YOU ARE THE SENIOR REFEREE/);
+  assert.match(packet,/Verdict: reject/);
+  const ruled=await named("submit_review",{...formPin(packet),...tested,...model,conversation,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}});
+  assert.ok(ruled.structuredContent?.sealed,JSON.stringify(ruled));
+  await processScienceDecisions(env,ctx,theirs);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(theirs).status,"accepted");
+  const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:false,owner_ruling:true});
+  assert.match(JSON.stringify(decision),/owner's assistant, on the owner's authority/,"the public decision says an assistant settled it");
 });
 
 // ---- Work on the map of papers ----

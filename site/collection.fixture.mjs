@@ -6,7 +6,7 @@ export const sha = (b) => createHash("sha256").update(b).digest("hex");
 export const row = (key, kind, fields, more = {}) => ({ key, suffix: sha(key).slice(0, 8), kind, title: fields.statement || fields.headline || key, fields, ...more });
 // A paper with a false theorem, its correction, a table of two values and a claim that rests on the theorem. A second
 // paper uses that claim, and its own corollary rests on the result that does.
-export function published() {
+export function published(change = {}) {
   const objects = new Map(), put = (o) => { const b = gzipSync(JSON.stringify(o)), h = sha(b); objects.set("collections/aether/" + h + ".gz", b); return h; };
   const rows = [
     row("claims/c075", "claim", { statement: "Regret is at most B.", comment: "The proof drops a term.", location: "§4.1, Theorem 4.1, PDF p. 5", premises: "One step.", paper: "2606.27014v2" }, {
@@ -25,7 +25,7 @@ export function published() {
     row("errors/M-2", "error", { result: "Theorem 4.2", severity: "misprint", headline: "A wrong index.", checks: [] }, { claims: [{ key: "claims/c076", basis: "number" }] }),
   ].sort((a, b) => (a.suffix < b.suffix ? -1 : 1));
   const group = { slug: "2606.27014", family: "Papers", title: "A theory of planning", authors: ["Ann Author", "Bo Author", "Cy Author"], paper_version: "2606.27014v2", latest: "2606.27014v3", latest_date: "2026-12-20", compared: "2606.27014v3", unchanged: ["c075"],
-    identity: "a".repeat(24), counts: { claim: 7, error: 2, operator: 1, proof: 1 }, values: 2, withdrawn_claims: 0, count: rows.length, parts: [[rows.at(-1).suffix, put(rows), rows.length]] };
+    identity: "a".repeat(24), counts: { claim: 7, error: 2, operator: 1, proof: 1 }, values: 2, withdrawn_claims: 0, count: rows.length, parts: [[rows.at(-1).suffix, put(rows), rows.length]], ...change };
   const other = [row("claims/c001", "claim", { statement: "The planner is safe.", location: "Theorem 7" }), row("claims/c002", "claim", { statement: "The planner is fast.", location: "Corollary 8" })].sort((a, b) => (a.suffix < b.suffix ? -1 : 1));
   const own = [
     { state: "recorded", kind: "requires", from: ["2606.27014", ["claims/c075"]], to: ["2606.27014", ["claims/c050"]], replaces: { "claims/c050": "claims/c002" } },
@@ -41,7 +41,7 @@ export function published() {
     parts: [[other.at(-1).suffix, put(other), 2]], links: put([...across, { state: "recorded", kind: "requires", from: ["2701.00001", ["claims/c002"]], to: ["2701.00001", ["claims/c001"]] }]) };
   const graph = put({ kinds: ["requires", "definition", "proves", "contradicts", "corrects", "cites"], papers: ["2606.27014", "2701.00001"],
     nodes: [[0, "claims/c050", "", "Goal probability."], [0, "claims/c072", "", "Regret is at most B + D."], [0, "claims/c075", "Theorem 4.1", "Regret is at most B."], [0, "claims/c076", "Theorem 4.2", "Regret over T steps."], [1, "claims/c001", "Theorem 7", "The planner is safe."], [1, "claims/c002", "Corollary 8", "The planner is fast."]],
-    edges: [[2, 0, 0], [1, 2, "statement"], [3, 2, 0], [4, 3, 0], [5, 4, 0]], errors: { 2: ["M-1"], 3: ["M-2"] } });
+    edges: [[2, 0, 0], [1, 2, "statement"], [3, 2, 0], [4, 3, 0], [5, 4, 0]], errors: { 2: [["M-1", "read"]], 3: [["M-2", "number"]] } });
   const entries = rows.filter((r) => r.key !== "results/p003").map((r) => [0, r.key, r.kind, r.fields.location || r.fields.result || "", r.title]);
   const shards = {};
   entries.forEach((e, n) => { for (const w of new Set((e[4] + " " + e[3]).toLowerCase().match(/\d+(?:\.\d+)+|[a-z0-9]{2,40}/g))) ((shards[sha(w).slice(0, 2)] ??= {})[w] ??= []).push(n); });

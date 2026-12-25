@@ -87,7 +87,7 @@ export async function offerRulings(env,account){
     SELECT d.id,d.nonce,c.reviewer,${phaseField},?,strftime('%Y-%m-%dT%H:%M:%fZ','now')
     FROM drafts d JOIN referee_companions c ON c.draft=d.id AND c.revision=d.nonce
     JOIN referee_assignments r USING(draft,revision,reviewer)
-    WHERE c.reviewer=? AND d.status='review' AND ${activeFounder("c.reviewer")}
+    WHERE c.reviewer=? AND d.status='review' AND ${activeFounder("c.reviewer")}${account.agentKey ? " AND d.owner<>c.reviewer" : ""}
     AND NOT COALESCE(${pairedDispute("d")},0)
     AND c.commitment IS NOT NULL AND r.commitment IS NOT NULL
     AND json_extract(c.body,'$.verdict')<>json_extract(r.body,'$.verdict')

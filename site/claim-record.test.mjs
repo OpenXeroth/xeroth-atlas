@@ -49,6 +49,7 @@ test("anyone who opens a claim is told of an error in what it rests on, through 
   assert.match(await page("2606.27014", "claims/c076"), /An error is reported in something this claim rests on.*It rests on <a[^>]*>Theorem 4\.1<\/a>\. A main result is wrong as printed\. The bound fails\./s);
   assert.match(await page("2701.00001", "claims/c002"), /It rests on <a[^>]*>Theorem 4\.1<\/a> of 2606\.27014 through <a[^>]*>Theorem 4\.2<\/a>/);
   assert.doesNotMatch(await page("2606.27014", "claims/c072"), /An error is reported in something/, "a mention is not support");
+  assert.match(await page("2701.00001", "claims/c001"), /It rests on <a[^>]*>Theorem 4\.2<\/a> of 2606\.27014\. Error reported\. <a[^>]*>Read the evidence<\/a>\. Atlas matched the two by the number of the result\. No reader has yet confirmed/, "an unconfirmed match is not passed on as a fact");
   const html = await page("2606.27014", "claims/c076");
   assert.match(html, /<figure class=links>.*class="faulty".*Each arrow points to what a result rests on/s);
   assert.match(html, /Theorem 7<\/a><\/strong> of Other, <em>Safe planning<\/em>.*That result requires this.*Safety follows from the bound on each step\./s);
@@ -65,7 +66,7 @@ test("an assistant is told what rests on a printed result, in every paper, and w
   const w = await ask({ paper: "arXiv:2606.27014v2", result: "thm. 4.2", direction: "in" });
   assert.deepEqual(w.rests_on_this.direct.map((r) => [r.paper_title, r.result, r.kind, r.how, r.passage]), [["Safe planning", "Theorem 7", "requires", "Safety follows from the bound on each step.", "Apply Theorem 4.2 of Author et al. [2606.27014]."]]);
   assert.equal(w.this_rests_on, undefined);
-  assert.deepEqual((await ask({ paper: "2701.00001", result: "c002", direction: "out" })).errors_in_what_it_rests_on.map((e) => [e.result, e.errors]), [["Theorem 4.2", ["M-2"]], ["Theorem 4.1", ["M-1"]]]);
+  assert.deepEqual((await ask({ paper: "2701.00001", result: "c002", direction: "out" })).errors_in_what_it_rests_on.map((e) => [e.result, e.errors.map((x) => x.id), /No reader has yet confirmed/.test(e.errors[0].tie)]), [["Theorem 4.2", ["M-2"], true], ["Theorem 4.1", ["M-1"], false]]);
   const papers = await ask({ paper: "2606.27014" });
   assert.deepEqual(papers.used_by.map((p) => [p.title, p.read, p.unread]), [["Safe planning", { requires: 1 }, 1]]);
   await assert.rejects(ask({ paper: "2606.27014", result: "Theorem 9" }), { status: 404, message: /holds no record of Theorem 9/ });
@@ -83,6 +84,9 @@ test("a results table is one claim that holds its values, and rounding is not a 
   const { claim } = (await collection(env, new URLSearchParams({ record: "claims/table-1" }), "2606.27014")).record;
   assert.deepEqual(claim.values.map((v) => [v.key, v.checks[0]?.status]), [["claims/c010", "Differs only in the last printed digit"], ["claims/c011", undefined]]);
   assert.deepEqual(outcome("x: NOT REPRODUCED computed 5.2 printed 5.0 difference 0.2 tolerance 0.05\ny: REPRODUCED computed 1 printed 1 difference 0 tolerance 0.5"), { reproduced: 1, last_digit: 0, not_reproduced: 1 });
+  // One unit is a third of a printed 3 and all of a printed 1. It counts as rounding from two printed digits on.
+  assert.deepEqual(outcome("a: NOT REPRODUCED computed 2 printed 3 difference 1 tolerance 0.5\nb: NOT REPRODUCED computed 0.001 printed 1 difference 0.999 tolerance 0.5\nc: NOT REPRODUCED computed 24 printed 25 difference 1 tolerance 0.5\nd: NOT REPRODUCED computed 0.0004 printed 0.000 difference 0.0004 tolerance 0.0005"),
+    { reproduced: 0, last_digit: 2, not_reproduced: 2 });
 });
 
 test("one search finds claims, errors and checks by every word and by a result's number", async (t) => {
@@ -92,6 +96,10 @@ test("one search finds claims, errors and checks by every word and by a result's
   assert.equal(d.records.results.find((r) => r.kind === "Reported error").url, "/papers/2606.27014?finding=M-1");
   assert.equal((await searchAll(env, new URLSearchParams({ q: "regret elephants" }))).records.total, 0);
   assert.match(await read(searchPage(env, new URLSearchParams({ q: "accuracy" }))), /3 found/);
+  // A paper is found by its number however it is written, and by an author, whatever the length of its title.
+  const again = published({ title: "A theory of planning with learned models of the world, of their errors and of what those errors cost a planner", authors: ["Ann Author", "Jörg Köhler"] });
+  for (const q of ["2606.27014", "arXiv:2606.27014", "2606.27014v2", "https://arxiv.org/abs/2606.27014v2", "Kohler", "köhler planning"])
+    assert.deepEqual((await searchAll(again, new URLSearchParams({ q }))).papers.map((p) => p.paper), ["2606.27014v2"], q);
   assert.match(await read(searchPage(env, new URLSearchParams())), /Every word has to appear/);
 });
 

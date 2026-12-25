@@ -1,5 +1,5 @@
 // One search over everything Atlas publishes: papers, their claims, errors and checks, missions, results and theorems.
-import { catalogue, corpus, object } from "./aether.mjs";
+import { catalogue, object } from "./aether.mjs";
 import { atlasText, dispositionText, paperText } from "./atlas-copy.mjs";
 import { librarySearch, query } from "./api.mjs";
 import { insist, sha } from "./record.mjs";
@@ -9,7 +9,9 @@ const KIND = { claim: "Claim", error: "Reported error", proof: "Proof", local_pr
   gap: "Could not check", research_run: "Experiment", instrument: "Experiment", result: "Result" };
 const size = 20;
 // A number such as 4.1 or A.2 is one word here and in the published index.
-const words = (s) => [...new Set(s.toLowerCase().match(/(?:[a-z]\.)?\d+(?:\.\d+)+|\b[a-z]\.\d+|[a-z0-9]{2,40}/g) || [])].slice(0, 12);
+const words = (s) => [...new Set(s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/(?:[a-z]\.)?\d+(?:\.\d+)+|\b[a-z]\.\d+|[a-z0-9]{2,40}/g) || [])];
+// arXiv:2606.27014v2, its link and 2606.27014 ask for the same paper.
+const asked = (q) => words(q.replace(/https?:\/\/arxiv\.org\/(?:abs|pdf|html|src)\//gi, " ").replace(/\barxiv\s*:?\s*(?=(?:[a-z.-]+\/)?\d)/gi, " ").replace(/(\d{4}\.\d{4,5}|\/\d{7})v\d+\b/g, "$1")).slice(0, 12);
 
 // Records of the published papers that hold every word, the most useful kinds first.
 async function published(env, terms, after) {
@@ -41,15 +43,15 @@ export async function searchAll(env, params) {
   const q = (params.get("q") || "").trim(), after = Number(params.get("after") || 0);
   insist(q.length <= 120, "Search is too long", 400);
   insist(Number.isSafeInteger(after) && after >= 0, "Invalid cursor", 400);
-  const terms = words(q);
+  const terms = asked(q);
   if (!terms.length) return { q, papers: [], missions: [], results: [], records: { total: 0, results: [], next: null }, theorems: [] };
   const native = (kind) => query(env, kind, new URLSearchParams({ q, limit: "8" })).then((r) => r.results).catch(() => []);
   const first = after === 0;
   const [records, papers, missions, results, theorems] = await Promise.all([
     published(env, terms, after),
-    first ? corpus(env, new URLSearchParams({ q, family: "Papers" })).then((d) => d.results.filter((g) => {
-      const own = new Set(words(g.title + " " + (g.authors || []).join(" ") + " " + g.slug));
-      return terms.every((w) => own.has(w));
+    first ? catalogue(env).then((c) => (c?.m.groups || []).filter((g) => {
+      const own = g.family === "Papers" && new Set(words([g.title, ...(g.authors || []), g.slug.replace("_", " ")].join(" ")));
+      return own && terms.every((w) => own.has(w));
     }).slice(0, 8)) : [],
     first ? native("questions") : [], first ? native("investigations") : [],
     first ? librarySearch(env, new URLSearchParams({ q, limit: "5" })).then((d) => d.results || []).catch(() => []) : [],

@@ -7,7 +7,7 @@ import {paperRows} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
-import {SEVERITY, findings, slugOf} from "./findings.mjs";
+import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
 import {rule} from "./open-question.mjs";
 import {marked, partsOf, unmarked} from "./paper-parts.mjs";
 import {printed} from "./quotations.mjs";
@@ -74,7 +74,7 @@ async function result(env,paper,label){
   const map=await wholeMap(env),links=await paperLinks(env,a.group),keys=rows.map(r=>r.key);
   const out=linksOf(links,map,a.group.slug,keys,"out").filter(l=>l.rests),starts=map?keys.map(k=>map.at.get(a.group.slug+"/"+k)).filter(n=>n!==undefined):[];
   const uses=out.map(l=>(l.result||l.place||l.key?.split("/")[1]||"a result")+(l.paper===a.group.slug?"":" of "+(map?.titles.get(l.paper)?.paper_version||l.paper))+(l.title?": "+l.title:""));
-  const faulty=map?errorsBelow(map,starts).map(e=>(e.result||e.key)+" of "+e.paper+" has a reported error: "+e.errors.join(", ")):[];
+  const faulty=map?errorsBelow(map,starts).map(e=>(e.result||e.key)+" of "+e.paper+" has a reported error: "+e.errors.map(x=>x.id+(x.tie===TIE.number?" (matched by the number of the result only, and not confirmed)":"")).join(", ")):[];
   return {a,rows,keys,claims:rows.map(claim),uses,faulty};
 }
 async function argument(env,[paper,label]){
