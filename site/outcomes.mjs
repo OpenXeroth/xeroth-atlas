@@ -32,6 +32,11 @@ export function label(f) {
 }
 // The condition, the correction or what goes wrong, in the words of the record.
 export const note = (f) => outcomeOf(f) && f.note ? (LEAD[f.outcome] || "") + f.note : "";
+// What a publisher has registered about a paper, in its own word for it: a correction, an erratum, a retraction.
+export const notice = (kind) => {
+  const word = String(kind || "correction").replaceAll("_", " ").slice(0, 40);
+  return (/^[aeiou]/i.test(word) ? "an " : "a ") + word;
+};
 // Whether the printed result is false and nothing on record restores it.
 export const fails = (f) => outcomeOf(f) === "fails";
 

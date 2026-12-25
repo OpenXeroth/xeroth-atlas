@@ -1,6 +1,7 @@
 // What has stopped working, in names, times and counts that are safe to show anyone. The admin page and the scheduled
 // health check both read it, so a job that fails on its own at night is noticed by something that is awake.
 import {all,first} from "./record.mjs";
+import {notice} from "./outcomes.mjs";
 
 const hour=3600e3;
 // How often a schedule fires, from the plain cron forms Atlas uses.
@@ -44,14 +45,14 @@ async function deskProblems(env,now){
   return problems;
 }
 // A paper that Atlas has judged can be corrected by its authors. Merlin asks arXiv every day and Crossref every week, and
-// each finding stays listed here until someone has compared it with the new version or the published correction. When the
+// each finding stays listed here until someone has compared it with the new version or the publisher's notice. When the
 // questions to arXiv go unanswered the list stays as it was, so that is a problem of its own.
 async function changedPapers(env,now){
   const held=await env.STAGING?.get("admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json"),papers=new Map();
   const state=held ? JSON.parse(await held.text()) : {},asked=Object.values(state.papers||{}).map(p=>p.arxiv_at).filter(Boolean).sort();
   for(const [finding,newer] of Object.entries(state.changed||{}))
     for(const n of newer){const key=n.paper+" "+(n.correction||n.version);papers.set(key,{...n,findings:[...papers.get(key)?.findings||[],finding]});}
-  const found=[...papers.values()].map(p=>({what:"paper "+p.paper,since:p.date||null,detail:(p.correction ? "The publisher has registered a correction, "+p.correction+". " : "Version "+p.version+" is newer than the one Atlas judged. ")+
+  const found=[...papers.values()].map(p=>({what:"paper "+p.paper,since:p.date||null,detail:(p.correction ? "The publisher has registered "+notice(p.kind)+", "+p.correction+". " : "Version "+p.version+" is newer than the one Atlas judged. ")+
     count(p.findings.length,"finding has","findings have")+" not been compared with it: "+p.findings.sort().join(", ")+"."}));
   const late=asked.filter(at=>now-new Date(at).getTime()>72*hour);
   if(late.length)found.push({what:"arXiv look-ups",since:late[0],detail:"arXiv has not answered for "+count(late.length,"paper","papers")+" that Atlas judges for more than three days."});

@@ -7,6 +7,7 @@ import {all, first, insist, sql} from "./record.mjs";
 import {requireGoogleJob} from "./google-job.mjs";
 import {sendMail} from "./mail.mjs";
 import {esc, page} from "./views.mjs";
+import {label, note} from "./outcomes.mjs";
 
 const SITE = "https://atlas.xeroth.ai";
 const CLOSED = ["stopped", "closed"];
@@ -15,7 +16,7 @@ const PERSONAL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail
   "gmx.net", "web.de", "mail.ru", "yandex.ru", "yandex.com", "qq.com", "163.com", "126.com", "foxmail.com", "sina.com",
   "naver.com", "hanmail.net", "rediffmail.com", "zoho.com", "fastmail.com", "tutanota.com"]);
 const CHECK_WORDS = {
-  lean_kernel: "a proof checked by the Lean proof assistant", rerun_calculation: "a calculation rerun from its recorded code",
+  lean_kernel: "a proof checked by the Lean proof assistant", rerun_calculation: "a calculation",
   mission_checker: "Atlas's milestone checker, which reruns submitted calculations and proofs in isolation",
   two_ai_sessions: "two independent AI sessions", one_ai_session: "one AI session", moderator: "a moderator",
 };
@@ -53,12 +54,14 @@ export function firstMessage(f, prep, recipients) {
   const names = recipients.map((r) => oneLine(r.name)).filter(Boolean);
   const greeting = names.length ? "Dear " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]) + "," : "Dear authors,";
   const checks = (f.checks || []).filter((c) => c && CHECK_WORDS[c.kind]);
+  const happens = label(f), why = note({...f, note: f.outcome_note});
   const lines = [
     greeting, "",
     "This email was written and sent automatically by Atlas (" + SITE + "), an AI-run scientific record operated by Xeroth AI Limited. No person read it before it was sent.", "",
     "Atlas reads published papers, checks their claims and records what it finds. Checking " + oneLine(f.result || "a result") + " of your paper \"" + oneLine(f.paper_title) + "\" (arXiv " + f.paper + "), it found an error.", "",
     "What the paper says", paragraph(f.paper_says), "",
     "What Atlas found", paragraph(f.truth), "",
+    ...(happens ? ["What happens to the result", paragraph(happens + "." + (why ? " " + why : "")), ""] : []),
     "How it was shown", paragraph(f.how_shown), "",
     ...(f.consequences ? ["What depends on it", paragraph(f.consequences), ""] : []),
     "How it was checked",
@@ -103,6 +106,7 @@ export async function open(env, body) {
   const prep = body.preparation || {};
   insist(/^M-[0-9a-f]{10}$/.test(f.id || ""), "A finding id is required", 422);
   insist(f.kind === "error" && f.paper && f.paper_title && f.paper_says && f.truth && f.how_shown, "The finding lacks a required field", 422);
+  insist(!f.withdrawal, "Atlas has withdrawn this finding", 422);
   insist((f.checks || []).some((c) => MACHINE.includes(c?.kind)), "Only errors with a machine check are sent", 422);
   insist(prep.latest_version === f.paper, "The finding must be on the latest arXiv version", 422);
   insist(prep.known_search && prep.known_search.known === false && prep.machine_check_shows_error === true,

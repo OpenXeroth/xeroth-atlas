@@ -8,6 +8,7 @@ import {passkeySession} from "./passkeys.mjs";
 import {milestonesOf} from "./missions.mjs";
 import {requireGoogleJob} from "./google-job.mjs";
 import {serviceHealth} from "./service-health.mjs";
+import {label} from "./outcomes.mjs";
 
 const FEED = "admin/feed/";
 
@@ -827,7 +828,7 @@ async function findings(env, q) {
   const told = (r) => threads.has(r.id) ? a("/admin/correspondence/threads/" + enc(threads.get(r.id).ref), "Emailed: " + threads.get(r.id).state) : h(r.authors_told);
   return fresh(f, "Merlin's findings") + "<p>Show: " + [a("/admin/findings", "all"), a("/admin/findings?kind=error", "errors"), a("/admin/findings?kind=discovery", "discoveries")]
     .concat(kinds.map((k) => a("/admin/findings?check=" + enc(k), "checked by " + k))).join(" · ") + "</p><p>" + h(list.length) + " findings.</p>" +
-    table([["Paper", (r) => h(r.paper) + "<br>" + h(r.paper_title || "")], ["Kind", (r) => h(r.kind)], ["Severity", (r) => h(r.severity)], ["Finding", (r) => h(r.headline)],
+    table([["Paper", (r) => h(r.paper) + "<br>" + h(r.paper_title || "")], ["Kind", (r) => h(r.kind)], ["What happens", (r) => h(r.withdrawal ? "Withdrawn. " + r.withdrawal : label(r) || r.severity)], ["Finding", (r) => h(r.headline)],
       ["How it was checked", (r) => h((r.checks || []).map((c) => c.kind).join(", "))], ["Already known", (r) => h(r.known_already)], ["Authors told", told], ["Everything recorded", (r) => tree(r)]], list);
 }
 

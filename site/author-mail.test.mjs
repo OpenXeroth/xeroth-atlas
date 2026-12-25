@@ -24,7 +24,7 @@ function envFor(extra = {}) {
 const finding = {
   id: "M-0123456789", kind: "error", paper: "1807.03858v5", paper_title: "Algorithmic Framework", result: "Theorem 3.1",
   paper_says: "Reward never decreases.", truth: "The current policy must stay available.", how_shown: "Two policies with rewards 1 and 0.",
-  consequences: "The guarantee holds once the policy is available.",
+  consequences: "The guarantee holds once the policy is available.", severity: "main result", outcome: "condition", outcome_note: "The current policy stays available.",
   checks: [{kind: "two_ai_sessions", detail: "Both sessions agreed."}, {kind: "rerun_calculation", detail: "The rerun gives reward 0."}],
 };
 const prep = {latest_version: "1807.03858v5", known_search: {known: false, summary: "No erratum or comment found.", sources: []}, machine_check_shows_error: true};
@@ -44,7 +44,8 @@ test("the first email is written from the finding, says it is automated, and giv
   assert.match(m.text, /sent automatically by Atlas/);
   assert.match(m.text, /No person read it before it was sent/);
   assert.match(m.text, /The current policy must stay available/);
-  assert.match(m.text, /By a calculation rerun from its recorded code: The rerun gives reward 0/);
+  assert.match(m.text, /What happens to the result\nA main result leaves out a condition that it needs\. Condition: The current policy stays available\.\n/);
+  assert.match(m.text, /By a calculation: The rerun gives reward 0/);
   assert.match(m.text, /Atlas took each address from: luo@example\.edu, the paper's LaTeX source on arXiv, file main\.tex, line 12; ma@gmail\.com, the page https:\/\/example\.edu\/ma\./);
   assert.match(m.text, /single word stop/);
   assert.match(m.text, /company number 15994337/);
@@ -53,8 +54,9 @@ test("the first email is written from the finding, says it is automated, and giv
   await assert.rejects(open(env, {finding, preparation: prep, recipients: people}), /already has a thread/);
 });
 
-test("nothing is sent without a machine check, the latest version, and a search that found it unreported", async () => {
+test("nothing is sent without a machine check, the latest version, and a search that found it unreported, or after Atlas withdrew it", async () => {
   const env = envFor();
+  await assert.rejects(open(env, {finding: {...finding, withdrawal: "Atlas read another definition."}, preparation: prep, recipients: people}), /withdrawn this finding/);
   await assert.rejects(open(env, {finding: {...finding, checks: [{kind: "two_ai_sessions", detail: "x"}]}, preparation: prep, recipients: people}), /machine check/);
   await assert.rejects(open(env, {finding, preparation: {...prep, latest_version: "1807.03858v6"}, recipients: people}), /latest arXiv version/);
   await assert.rejects(open(env, {finding, preparation: {...prep, known_search: {known: true}}, recipients: people}), /not already known/);

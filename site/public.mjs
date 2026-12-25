@@ -10,13 +10,13 @@ import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
 import { insist } from "./record.mjs";
 import { submissionPublicity } from "./information.mjs";
-import { label, note, weight, SERIOUSNESS } from "./outcomes.mjs";
+import { label, note, notice, weight, SERIOUSNESS } from "./outcomes.mjs";
 
 const LEDGER = "admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json";
 const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
 const CHECKS = {
   lean_kernel: "a proof checked by the Lean proof assistant",
-  rerun_calculation: "a calculation rerun from its recorded code",
+  rerun_calculation: "a calculation",
   mission_checker: "Atlas's milestone checker",
   two_ai_sessions: "two AI readings",
   one_ai_session: "one AI reading",
@@ -73,9 +73,9 @@ async function everyFinding(env) {
         consequences: atlasText(e.consequences), admitted: e.admitted,
         known: atlasText(e.known_already || "").replace(ADDRESS, "").trim(), told: told(e.authors_told), published: atlasText(e.published || ""),
         later: atlasText(e.later || ""), withdrawn: atlasText(e.withdrawal || ""),
-        // Later versions and published corrections of the paper that this finding has not been compared with, and what
+        // Later versions of the paper and publishers' notices that this finding has not been compared with, and what
         // Atlas has corrected in it.
-        newer: (changed?.[e.id] || []).map((n) => n.correction ? { paper: n.paper, correction: n.correction, title: String(n.title || "").slice(0, 300) } :
+        newer: (changed?.[e.id] || []).map((n) => n.correction ? { paper: n.paper, correction: n.correction, kind: String(n.kind || "correction").slice(0, 40), title: String(n.title || "").slice(0, 300) } :
           { paper: n.paper, version: n.version, date: n.date, comment: String(n.comment || "").slice(0, 300) }),
         corrections: (e.corrections || []).map((c) => ({ date: c.date, why: atlasText(c.why) })),
         claims: (e.sources || []).map((s) => /\/claims\/(c\d+)\.txt$/.exec(String(s))?.[1]).filter(Boolean),
@@ -138,7 +138,7 @@ function findingCard(f, held, group, single = false) {
     (held ? "<h3>" + link(findingPath(f, held), f.paper_title || f.paper || "Read this result") + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
     (f.withdrawn ? "<p class=finding-meta><strong>Atlas was wrong here.</strong> " + mathText(sentence(f.withdrawn)) + "</p>" : label(f) ? "<p class=finding-meta><strong>" + esc(label(f)) + ".</strong>" + (note(f) ? " " + mathText(note(f)) : "") + "</p>" : "") +
-    f.newer.map((n) => "<p class=finding-meta>" + (n.correction ? "The publisher has registered a correction to this paper: " + link("https://doi.org/" + n.correction, n.title || n.correction) :
+    f.newer.map((n) => "<p class=finding-meta>" + (n.correction ? "The publisher has registered " + esc(notice(n.kind)) + " for this paper: " + link("https://doi.org/" + n.correction, n.title || n.correction) :
       "The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
       " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "")) + ". Atlas has not compared this finding with it yet.</p>").join("") +
     (held ? "" :
@@ -329,8 +329,8 @@ export async function homePage(env) {
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0), 0);
   const errors = (all || []).filter((f) => f.kind === "error");
   const open = (missions || []).filter((m) => m.disposition === "available");
-  // The most serious ones, and one for each paper.
-  const serious = [...errors].sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || "")))
+  // The most serious ones that a machine has checked, and one for each paper.
+  const serious = errors.filter(machineChecked).sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || "")))
     .filter((f, i, sorted) => sorted.findIndex((g) => slugOf(g.paper) === slugOf(f.paper)) === i).slice(0, 4);
   return page("Atlas checks published science",
     '<section class=hero><div><div class=eyebrow>Xeroth Atlas</div>' +
@@ -345,7 +345,7 @@ export async function homePage(env) {
       (feed.checked_at ? " and linked " + plural(proved, "formal target") + " marked proved in the " + link("/proof-returns","historical register") + "." : ". Proof counts are temporarily unavailable.") +
       " Claim totals include withdrawn records. Paper pages separate them from current claims.</p>" + (all ? "<p>" + link("/findings", plural(errors.length, "reported concern")) + " · " +
         link("/findings?checked=machine",errors.filter(machineChecked).length.toLocaleString("en-GB")+" with recorded machine checks") + "</p>" : unavailable) + "</div>" +
-    (serious.length ? "<section><h2>The most serious reported concerns</h2>" + serious.map((f) => findingCard(f, heldPapers(groups))).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
+    (serious.length ? "<section><h2>Reported concerns with machine checks</h2>" + serious.map((f) => findingCard(f, heldPapers(groups))).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
     "<section><h2>Open missions</h2>" +
     (missions === null ? "<p>Open missions are temporarily unavailable. Please try again shortly.</p>" :
     !open.length ? "<p>No missions are available right now. You can still explore papers and report a concern.</p>" :
