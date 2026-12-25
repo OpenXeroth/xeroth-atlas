@@ -156,7 +156,7 @@ try {
       },
     },
   };
-  await open({ DB, ...sink }, message);
+  await open({ DB, AUTHOR_LETTERS: "on", ...sink }, message);
   assert.equal(sent, 1);
   const { stop_token } = await DB.prepare("SELECT stop_token FROM author_recipients").first();
   const stop = "/mail/stop?t=" + stop_token;
@@ -245,7 +245,7 @@ try {
     }
   }
   const retry = { ...message, finding: { ...message.finding, id: "M-9999999999" } };
-  await assert.rejects(open({ DB: restored, ...sink }, retry), /asked for no email/);
+  await assert.rejects(open({ DB: restored, AUTHOR_LETTERS: "on", ...sink }, retry), /asked for no email/);
   assert.equal(sent, 1);
   console.log("Restored a fresh writer, confirmed matching contents and refused suppressed mail");
 } finally {
