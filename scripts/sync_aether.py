@@ -88,6 +88,26 @@ def digest(b):
     return hashlib.sha256(b).hexdigest()
 
 
+def second_check(report, receipt, solution):
+    """What two separate checkers found of a recorded proof, once their report is shown to be about that proof."""
+    if report.get("schema") != "aether.proof-checkers/1" or report.get("kernels") != ["Lean", "Nanoda"]:
+        raise ValueError("Unknown report of proof checkers")
+    if not (
+        report["theorem"] == receipt["theorem"]
+        and report["solution_sha256"] == receipt["solution_sha256"] == digest(solution.encode())
+    ):
+        raise ValueError("The proof checkers read another proof")
+    return dict(
+        theorem=report["theorem"],
+        kernels=" and ".join(report["kernels"]),
+        judge=report["judge"],
+        checked_at=report["checked_at"],
+        solution_sha256=report["solution_sha256"],
+        statement_export_sha256=report["challenge_export_sha256"],
+        proof_export_sha256=report["solution_export_sha256"],
+    )
+
+
 def encode(obj):
     return json.dumps(
         obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -461,7 +481,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
                         bundle = parent.parent / r["replay_bundle"]
                         candidates.extend(
                             ("proof replay", str(bundle / n))
-                            for n in ("receipt.json", "Solution.lean")
+                            for n in ("receipt.json", "Solution.lean", "checkers.json")
                         )
                     refs = list(
                         dict.fromkeys(
@@ -594,6 +614,16 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
                                 and (k == "arxiv" or re.fullmatch(r"[a-f0-9]{64}", v))
                             }
                         )
+                if p.name == "checkers.json" and path in result_files:
+                    report = json.loads(blob(oid))
+                    beside = {n: blob(files[str(p.with_name(n))]) for n in ("receipt.json", "Solution.lean")}
+                    f = second_check(report, json.loads(beside["receipt.json"]), beside["Solution.lean"])
+                    title, kind = report["theorem"], "proof checkers"
+                    for result in (rows[slug][k] for k in sorted(result_files[path])):
+                        if result["fields"].get("theorem") != report["theorem"]:
+                            raise ValueError(f"The checkers' result at {path} is about another theorem")
+                        if "withdrawal" not in result["fields"]:
+                            result["checked_by"] = {k: report[k] for k in ("kernels", "checked_at")}
                 if p.name == "receipt.json":
                     rec = json.loads(blob(oid))
                     if isinstance(rec, dict) and rec.get("theorem_id"):

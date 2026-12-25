@@ -94,6 +94,7 @@ export function checkStatus(r, proof, index) {
   if (outputs.some(o => o?.reproduced)) return ["calc", "Recorded values reproduced"];
   const t = r.fields.type || r.kind;
   if (t === "proof") {
+    if (r.checked_by?.kernels.length > 1 && !["Mixed", "Disproved"].includes(proof)) return ["proved", "Proved in Lean · accepted by two checkers, " + r.checked_by.kernels.join(" and ")];
     if (proof === "Mixed") return ["open", "Formal targets have different statuses"];
     if (proof === "Proved") return ["proved", "Formal target marked proved"];
     if (proof === "Disproved") return ["error", "Formal target marked disproved"];

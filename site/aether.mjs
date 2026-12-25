@@ -520,6 +520,7 @@ export async function corpus(env, params, slug) {
         ...(row.check_output ? { check_output: row.check_output } : {}),
         ...(row.evidence ? { evidence: row.evidence } : {}),
         ...(row.results ? { results: row.results } : {}),
+        ...(row.checked_by ? { checked_by: row.checked_by } : {}),
         ...(row.file ? { file: await recordFile(env, row) } : {}),
         ...(row.withheld ? { withheld: row.withheld } : {}),
         ...(row.upstream ? {upstream:row.upstream,archived_submission:await historicalSubmission(env,/^https:\/\/prove2\.me\/submissions\/([a-f0-9-]{36})$/.exec(row.upstream.url)?.[1])} : {}),

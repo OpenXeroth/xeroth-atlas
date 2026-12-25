@@ -16,11 +16,11 @@ SUBMISSION = "b58ea9a9-be66-476d-bfb4-bd4e6a752043"
 
 
 class PaperExport(unittest.TestCase):
-    def project(self, files):
+    def project(self, files, checked={"id": "o001", "claim": "c001", "code": "o001.py"}):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             base = root / "aether2/records/cond-mat_0408414"
-            claim, result = base / "claims/c001.txt", base / "results/o001.txt"
+            claim, result = base / "claims/c001.txt", base / f"results/{checked['id']}.txt"
             files = {
                 claim: "A claim",
                 result: "A result",
@@ -52,14 +52,7 @@ class PaperExport(unittest.TestCase):
                     "claims": [
                         {"id": "c001", "file": claim, "paper": "cond-mat_0408414v2"}
                     ],
-                    "results": [
-                        {
-                            "id": "o001",
-                            "file": result,
-                            "claim": "c001",
-                            "code": "o001.py",
-                        }
-                    ],
+                    "results": [{"file": result, **checked}],
                 }
             }
             manifest = corpus.project(root, git("rev-parse", "HEAD"), index, store)
@@ -103,6 +96,40 @@ class PaperExport(unittest.TestCase):
         self.assertEqual(
             proof["upstream"]["url"], "https://prove2.me/submissions/" + SUBMISSION
         )
+
+    def test_a_proof_says_which_checkers_accepted_it(self):
+        receipt = {"theorem": "A.b", "solution_sha256": corpus.digest(PROOF.encode())}
+        report = {
+            "schema": "aether.proof-checkers/1",
+            "theorem": "A.b",
+            "solution_sha256": receipt["solution_sha256"],
+            "kernels": ["Lean", "Nanoda"],
+            "judge": "Lean (version 4.35.0)",
+            "challenge_export_sha256": "1" * 64,
+            "solution_export_sha256": "2" * 64,
+            "checked_at": "2026-12-25",
+        }
+        proved = {"id": "p001", "claim": "c001", "type": "proof", "theorem": "A.b", "replay_bundle": "replay/p001/x"}
+
+        def bundle(report, result=proved):
+            return self.project(
+                {
+                    "replay/p001/x/Solution.lean": PROOF,
+                    "replay/p001/x/receipt.json": json.dumps(receipt),
+                    "replay/p001/x/checkers.json": json.dumps(report),
+                },
+                result,
+            )[1]
+
+        rows = bundle(report)
+        self.assertEqual(rows["results/p001"]["checked_by"], {"kernels": ["Lean", "Nanoda"], "checked_at": "2026-12-25"})
+        self.assertIn({"label": "proof replay", "key": "replay/p001/x/checkers.json"}, rows["results/p001"]["evidence"])
+        page = rows["replay/p001/x/checkers.json"]
+        self.assertEqual((page["kind"], page["title"], page["fields"]["kernels"]), ("proof checkers", "A.b", "Lean and Nanoda"))
+        self.assertNotIn("checked_by", bundle(report, {**proved, "withdrawal": "The statement was wrong."})["results/p001"])
+        for change in ({"solution_sha256": "0" * 64}, {"theorem": "A.c"}, {"kernels": ["Lean"]}):
+            with self.assertRaises(ValueError):
+                bundle({**report, **change})
 
     def test_folders_of_the_machine_are_left_out(self):
         program = "T = open('/mnt/data/work/aether/aether2/queue/1/main.tex').read()\n"

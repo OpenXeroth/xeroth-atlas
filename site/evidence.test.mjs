@@ -24,6 +24,12 @@ test("multi-claim evidence and mixed output keep every real link exactly once",(
   assert.equal(artifactName({key:"results/o1.py"}),"Python source");
   assert.equal(sourceLink({slug:"zenodo-123"},true)[0],"https://zenodo.org/records/123");
 });
+test("a proof that two checkers accepted says so, unless its target was disproved",()=>{
+  const r={kind:"proof",key:"results/p1",fields:{type:"proof"},checked_by:{kernels:["Lean","Nanoda"],checked_at:"2026-12-25"}},index=evidenceIndex([r]);
+  for(const proof of ["Proved",undefined])assert.deepEqual(checkStatus(r,proof,index),["proved","Proved in Lean · accepted by two checkers, Lean and Nanoda"]);
+  assert.equal(checkStatus(r,"Disproved",index)[0],"error");
+  assert.deepEqual(checkStatus({...r,checked_by:undefined},"Proved",index),["proved","Formal target marked proved"]);
+});
 test("only the selected public metadata field resumes, Python comments are harmless",()=>{
   const params=new URLSearchParams("record=new&task_type=35&metadata_field=locator.0&contact=private");
   assert.equal(contributionTask(params),"record=new&task_type=35&metadata_field=locator.0");

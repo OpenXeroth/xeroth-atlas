@@ -47,6 +47,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 7.2 | Missions, found by subject, that several people can work on | Running |
 | 7.2 | Published evidence that nobody refereed goes through review | Running |
 | 7.3 | A long proof split into steps | Built, not used |
+| 7.3 | A failed attempt is told to the next person who takes the work | Built, not used |
 | 8 | Plain requests: “start” and “review” | Running |
 | 8 | “What rests on this result?” | Running |
 | 8 | “Read this paper into Atlas” | Built, not used |

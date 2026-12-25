@@ -67,6 +67,8 @@ The collections at `collections/aether/` hold one row for each claim, check, fil
 | Where the proof fails, the corrected statement and how good it is | `detail` of the error's row |
 | History | `history`, with the day each record was first committed |
 
+A proof that two separate checkers accepted carries `checked_by` in the row of its result, with the names of the checkers and the day. Their report is the file `checkers.json` beside the proof.
+
 A results table with three or more recorded values is one claim, keyed `claims/table-` and its number. Its `cells` list the values. Each value keeps its own address and names the table in `part_of`.
 
 A reported error is keyed `errors/` and its number. Each of its `claims` says how the two were matched: `reviewed` when two reviewers judged the report against the claim, `read` when a reader matched them, `named` when the report's evidence names the claim, `number` when a program matched the number of the result and nobody has confirmed it. An error with no claim concerns a passage that Atlas has not recorded.
