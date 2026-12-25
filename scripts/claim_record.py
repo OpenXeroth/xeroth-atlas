@@ -334,11 +334,11 @@ def own_words(source, statement, licence, table_row=False, own=None):
     # A passage with many column marks outside its formulas is a piece of a table. So is a short one of three cells, and one of
     # two cells whose second holds a number alone.
     def table(t):
-        said = "".join(p for p, formula in pieces(t) if not formula)
-        marks = said.count("&")
-        if marks == 1:
-            return table_row or not re.search(r"&.*[A-Za-z]", re.sub(r"\\[A-Za-z]+", "", said), re.S)
-        return marks > (0 if table_row else 2) or marks == 2 and not re.search(r"[a-z]{2,} [a-z]{2,} [a-z]{2,}", t)
+        parts = "".join(p.replace("&", " ") if formula else p for p, formula in pieces(t)).split("&")
+        if len(parts) == 2 and not table_row:
+            second = re.sub(r"\\(?!(?:geq?|leq?|sim|approx|in|to)(?![A-Za-z]))[A-Za-z]+", "", parts[1])
+            return bool(re.search(r"\d", second)) and not re.search(r"[A-Za-z=<>]", second)
+        return len(parts) > (1 if table_row else 3) or len(parts) == 3 and not re.search(r"[a-z]{2,} [a-z]{2,} [a-z]{2,}", t)
 
     passages = [(n, t) for n, t in passages if t and not table(t)]
     if not passages:

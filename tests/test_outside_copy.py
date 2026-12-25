@@ -1,9 +1,11 @@
+import gzip
 import io
 import json
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import shutil
+import sqlite3
 import sys
 import tarfile
 import tempfile
@@ -13,6 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import outside_copy  # noqa: E402
+from atlas import archive  # noqa: E402
 
 TOKEN = "a-token"
 
@@ -173,10 +176,20 @@ class OutsideCopy(unittest.TestCase):
     def test_the_recovery_job_makes_the_first_copy_only_when_told_to(self):
         with mock.patch.dict(sys.modules, {"google": mock.MagicMock(), "google.cloud": mock.MagicMock()}):
             import preserve_public
-        seed = self.root / "seed"
-        seed.mkdir()
+        seed, key = self.root / "seed", lambda h: "collections/aether/" + h + ".gz"
+        (seed / "collections/aether").mkdir(parents=True)
         (seed / "one.txt").write_text("one")
         (seed / "not-read.txt").write_text("a file that no rebuild reads")
+
+        def held(value):
+            data = gzip.compress(json.dumps(value).encode(), mtime=0)
+            (seed / key(archive.digest(data))).write_bytes(data)
+            return archive.digest(data)
+
+        # An accepted record names a paper in an earlier collection, and a file there that is no paper.
+        part, other = held([{"key": "claims/c001"}]), held([{"key": "x"}])
+        earlier = held(dict(groups=[dict(slug="2606.27014", family="Papers", parts=[["ff", part, 1]]), dict(slug="other", family="Other", parts=[["ff", other, 1]])]))
+        body = json.dumps({"known": f"https://atlas.xeroth.ai/collections/2606.27014?record=claims%2Fc001&snapshot={earlier} and /papers/other?record=x&snapshot={earlier}"})
         packed = self.root / "public-archive.tar.gz"
         with tarfile.open(packed, "w:gz") as tar:
             tar.add(seed, arcname="objects")
@@ -192,12 +205,17 @@ class OutsideCopy(unittest.TestCase):
         def checked(output, objects):
             (output / "objects").mkdir(parents=True, exist_ok=True)
             (output / "objects/one.txt").write_text("one")
+            with sqlite3.connect(output / "public.sqlite") as records:
+                records.execute("CREATE TABLE IF NOT EXISTS revisions(body)")
+                records.execute("INSERT INTO revisions VALUES(?)", (body,))
             return dict(release="one", collections=3, records=7)
 
         with mock.patch.object(preserve_public, "verify", checked), mock.patch.object(preserve_public, "urlopen", lambda *_, **__: io.BytesIO(json.dumps({"software_commit": "a" * 40}).encode())):
             run = lambda *args: preserve_public.recover(bucket, False, *args).get("outside")
             self.assertIsNone(run("", TOKEN), "a token alone publishes nothing")
-            self.assertEqual(sent, [["objects", "objects/one.txt"]], "the new copy holds what the rebuild has read")
+            self.assertEqual([n for n in sent[0] if n.endswith(("txt", "gz"))], sorted(["objects/one.txt", "objects/" + key(earlier), "objects/" + key(part)]),
+                             "the new copy holds what the rebuild has read and what a saved address of a paper needs")
+            self.assertEqual(preserve_public.recover(bucket, True)["saved_papers"], 1, "a copy says how many papers it opens in a saved state")
             with self.assertRaisesRegex(ValueError, "ZENODO_TOKEN"):
                 run("1", None)
             first = run("new", TOKEN)
