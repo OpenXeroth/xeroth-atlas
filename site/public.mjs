@@ -357,8 +357,9 @@ export async function homePage(env) {
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0) - (g.withdrawn_claims || 0) - (g.values || 0), 0);
   const errors = (all || []).filter((f) => f.kind === "error");
   const open = (missions || []).filter((m) => m.disposition === "available");
-  const latest = errors.filter(machineChecked)
-    .sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || ""))).slice(0, 4);
+  // The most serious ones that a machine has checked, and one for each paper.
+  const serious = errors.filter(machineChecked).sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || "")))
+    .filter((f, i, sorted) => sorted.findIndex((g) => slugOf(g.paper) === slugOf(f.paper)) === i).slice(0, 4);
   return page("Atlas checks published science",
     '<section class=hero><div><div class=eyebrow>Xeroth Atlas</div>' +
     '<h1>Check the science, <em>one claim at a time.</em></h1>' +
@@ -372,7 +373,7 @@ export async function homePage(env) {
       (feed.checked_at ? " and linked " + plural(proved, "formal target") + " marked proved in the " + link("/proof-returns","historical register") + "." : ". Proof counts are temporarily unavailable.") +
       " A results table counts as one claim.</p>" + (all ? "<p>" + link("/findings", plural(errors.length, "reported error")) + " · " +
         link("/findings?checked=machine",errors.filter(machineChecked).length.toLocaleString("en-GB")+" with recorded machine checks") + "</p>" : unavailable) + "</div>" +
-    (latest.length ? "<section><h2>Reported errors with machine checks</h2>" + latest.map((f) => findingCard(f, heldPapers(groups))).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
+    (serious.length ? "<section><h2>Reported errors with machine checks</h2>" + serious.map((f) => findingCard(f, heldPapers(groups))).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
     "<section><h2>Open missions</h2>" +
     (missions === null ? "<p>Open missions are temporarily unavailable. Please try again shortly.</p>" :
     !open.length ? "<p>No missions are available right now. You can still explore papers and report a concern.</p>" :

@@ -5,7 +5,7 @@ import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
 import { CHECKS, REVIEWED, TIE, unsupported } from "./findings.mjs";
 import { commandsIn, inWordsOf } from "./formulas.mjs";
-import { broken, fault, incomplete, label, note } from "./outcomes.mjs";
+import { broken, fault, incomplete, label, note, notice } from "./outcomes.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
 const NAMES = { argument: "Printed argument", survival: "After an error", recomputed: "Recomputed number", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
@@ -172,7 +172,7 @@ function valuesTable(values) {
 }
 
 // A later version of the paper, or a correction that its publisher registered, with which nobody has compared the finding yet.
-export const changedSince = (n) => (n.correction ? "The publisher has registered a correction to this paper: " + link("https://doi.org/" + n.correction, n.title || n.correction) :
+export const changedSince = (n) => (n.correction ? "The publisher has registered " + esc(notice(n.kind)) + " for this paper: " + link("https://doi.org/" + n.correction, n.title || n.correction) :
   "The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
   " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "")) + ". Atlas has not compared this finding with it yet.";
 

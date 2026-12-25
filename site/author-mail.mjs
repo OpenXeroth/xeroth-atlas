@@ -10,6 +10,7 @@ import {all, first, insist, sql} from "./record.mjs";
 import {requireGoogleJob} from "./google-job.mjs";
 import {sendMail} from "./mail.mjs";
 import {esc, page} from "./views.mjs";
+import {label, note} from "./outcomes.mjs";
 
 const SITE = "https://atlas.xeroth.ai";
 const CLOSED = ["stopped", "closed"];
@@ -18,7 +19,7 @@ const PERSONAL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail
   "gmx.net", "web.de", "mail.ru", "yandex.ru", "yandex.com", "qq.com", "163.com", "126.com", "foxmail.com", "sina.com",
   "naver.com", "hanmail.net", "rediffmail.com", "zoho.com", "fastmail.com", "tutanota.com"]);
 const CHECK_WORDS = {
-  lean_kernel: "a proof checked by the Lean proof assistant", rerun_calculation: "a calculation rerun from its recorded code",
+  lean_kernel: "a proof checked by the Lean proof assistant", rerun_calculation: "a calculation",
   mission_checker: "Atlas's milestone checker, which reruns submitted calculations and proofs in isolation",
   two_ai_sessions: "two independent AI sessions", one_ai_session: "one AI session", two_reviewers: "two reviewers who did not see each other's report", own_assistants: "its author's own assistants", moderator: "a moderator",
 };
@@ -60,11 +61,12 @@ function middle(f, prep) {
     "Atlas reads published papers and checks their claims. Checking " + oneLine(f.result || "a passage") + paper + ", it could not settle what one passage means. Two reviewers who did not see each other's report agreed that it can be read in two ways.", "",
     "The passage", paragraph(f.passage), "", "First reading", paragraph(f.first_reading), "", "Second reading", paragraph(f.second_reading), "",
     "Which of the two did you mean, or is it neither?", "", "The record of this question: " + recordPage(f), ""];
-  const checks = (f.checks || []).filter((c) => c && CHECK_WORDS[c.kind]);
+  const checks = (f.checks || []).filter((c) => c && CHECK_WORDS[c.kind]), happens = label(f), why = note({...f, note: f.outcome_note || f.note});
   return [
     "Atlas reads published papers, checks their claims and records what it finds. Checking " + oneLine(f.result || "a result") + paper + ", it found an error.", "",
     "What the paper says", paragraph(f.paper_says), "",
     "What Atlas found", paragraph(f.truth), "",
+    ...(happens ? ["What happens to the result", paragraph(happens + "." + (why ? " " + why : "")), ""] : []),
     "How it was shown", paragraph(f.how_shown), "",
     ...(f.consequences ? ["What depends on it", paragraph(f.consequences), ""] : []),
     "How it was checked",
@@ -125,6 +127,7 @@ export async function open(env, body) {
   else {
     insist(/^[MJ]-[0-9a-f]{10}$/.test(f.id || ""), "A finding id is required", 422);
     insist(f.kind === "error" && f.paper && f.paper_title && f.paper_says && f.truth && f.how_shown, "The finding lacks a required field", 422);
+    insist(!f.withdrawal, "Atlas has withdrawn this finding", 422);
     const confirmed = (await confirmedErrors(env)).some((x) => x.id === f.id);
     insist(confirmed || (f.checks || []).some((c) => MACHINE.includes(c?.kind)), "Only errors that two reviewers confirmed or that have a machine check are sent", 422);
     insist(prep.known_search && prep.known_search.known === false && (confirmed || prep.machine_check_shows_error === true),

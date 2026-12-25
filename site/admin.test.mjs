@@ -76,6 +76,12 @@ test("every admin page shows the stored detail, and a missing table is reported 
   assert.match(await page("/admin/reviews"), /A Referee/);
   assert.match(await page("/admin/certificates"), /not set: certificates are off/);
   assert.match(await page("/admin/agents"), /has not been collected yet/);
+  await env.STAGING.put("admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json", new TextEncoder().encode(JSON.stringify({ledger: [
+    {id: "M-1", kind: "error", severity: "main result", outcome: "fails", headline: "One"},
+    {id: "M-2", kind: "error", severity: "main result", outcome: "fails", headline: "Two", withdrawal: "Atlas misread it."}]})));
+  const findings = await page("/admin/findings");
+  assert.match(findings, /A main result fails<\/td><td[^>]*>One/);
+  assert.match(findings, /Withdrawn\. Atlas misread it\.<\/td><td[^>]*>Two/);
   assert.match(await page("/admin/data"), /drafts/);
   assert.match(await page("/admin/data/table/drafts"), /jackie@example.invalid/);
   assert.match(await page("/admin"), /Submissions received, not yet decided/);

@@ -47,7 +47,7 @@ test("a paper page states the paper, its errors and its claims in order, and no 
   assert.match(html, /Roman Novikov · 2015 · Mathematical physics/);
   assert.match(html, /Reported errors/);
   assert.match(html, /Theorem 2 uses half the phase/);
-  assert.match(html, /By a calculation rerun from its recorded code: Rerun gives 0.42/);
+  assert.match(html, /By a calculation: Rerun gives 0.42/);
   assert.ok(html.indexOf("The first claim") < html.indexOf("The second claim"), "claims in the paper's order");
   assert.match(html, /data-status=proved id=c001/);
   assert.match(html, /data-status=error id=c002/);
@@ -230,16 +230,28 @@ test("each error says what happens to the result, and only a failure says that i
   assert.doesNotMatch(paper, /example\.edu/);
 });
 
+test("the home page leads with the most serious error of each paper that a machine has checked", async () => {
+  const e = listed([["2501.00001v1", "headline result", "fails", "two_ai_sessions"], ["2501.00001v1", "main result", "fails", "rerun_calculation"],
+    ["2501.00001v1", "secondary result", "fails", "lean_kernel"], ["2501.00002v1", "headline result", "condition", "lean_kernel"],
+    ["2501.00003v1", "secondary result", "fails", "rerun_calculation"], ["2501.00004v1", "main result", "proof", "rerun_calculation"],
+    ["2501.00005v1", "misprint", null, "lean_kernel"]].map(([paper, severity, outcome, kind], i) =>
+    ({ id: "M-" + i, kind: "error", paper, severity, outcome, outcome_note: "n", headline: "Error " + i, checks: [{ kind, detail: "d" }] })));
+  const home = await (await homePage(e)).text();
+  assert.deepEqual([...home.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["1", "4", "5", "3"]);
+});
+
 test("a result says what was known before it, and a finding shows that its paper has changed and what Atlas corrected", async () => {
   const e = listed([{ id: "M-1", kind: "discovery", paper: "2504.10143v8", paper_title: "Traced", headline: "New", checks: [], known_already: "Cai and co-authors printed the example first",
     published: "The proceedings still print the theorem", corrections: [{ file: "a.json", date: "2026-12-25", by: "x", why: "The card named no source", before: { truth: "secret" } }] }]);
   const get = e.STAGING.get;
   e.STAGING.get = async () => ({ json: async () => ({ ...await (await get()).json(), changed: { "M-1": [{ paper: "2504.10143", version: 9, date: "2026-10-25", comment: "v9: <b>corrected</b>", judged: 8 },
-    { paper: "2504.10143", correction: "10.1090/proc/1", kind: "erratum", title: "Erratum to <b>Traced</b>" }] } }) });
+    { paper: "2504.10143", correction: "10.1090/proc/1", kind: "erratum", title: "Erratum to <b>Traced</b>" },
+    { paper: "2504.10143", correction: "10.1090/proc/2", kind: "expression_of_concern", title: "Concern" }] } }) });
   const html = await (await findingsPage(e, new URLSearchParams({ finding: "M-1" }))).text();
   assert.match(html, /Already known\?<\/dt><dd>Cai and co-authors printed the example first\.<\/dd>.*In the published version<\/dt><dd>The proceedings still print the theorem\./s);
   assert.match(html, /The paper has changed since Atlas judged it\. <a href="https:\/\/arxiv\.org\/abs\/2504\.10143v9">Version 9<\/a> is dated 2026-10-25, with the authors’ note “v9: &lt;b&gt;corrected/);
-  assert.match(html, /registered a correction to this paper: <a href="https:\/\/doi\.org\/10\.1090\/proc\/1">Erratum to &lt;b&gt;Traced&lt;\/b&gt;<\/a>\. Atlas has not compared/);
+  assert.match(html, /registered an erratum for this paper: <a href="https:\/\/doi\.org\/10\.1090\/proc\/1">Erratum to &lt;b&gt;Traced&lt;\/b&gt;<\/a>\. Atlas has not compared/);
+  assert.match(html, /registered an expression of concern for this paper: <a/);
   assert.match(html, /Corrected on Atlas<\/dt><dd>2026-12-25\. The card named no source\./);
   assert.doesNotMatch(html, /Authors told|secret/);
 });

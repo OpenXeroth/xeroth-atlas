@@ -10,7 +10,7 @@ const LEDGER = "admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json";
 export const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
 export const CHECKS = {
   lean_kernel: "a proof checked by the Lean proof assistant",
-  rerun_calculation: "a calculation rerun from its recorded code",
+  rerun_calculation: "a calculation",
   mission_checker: "Atlas's milestone checker",
   two_ai_sessions: "two AI readings",
   one_ai_session: "one AI reading",
@@ -63,8 +63,8 @@ export async function ledger(env) {
     consequences: atlasText(e.consequences), admitted: e.admitted,
     known: atlasText(e.known_already || "").replace(ADDRESS, "").trim(), told: told(e.authors_told), published: atlasText(e.published || ""), later: atlasText(e.later || ""),
     ...(e.withdrawal ? { withdrawal: atlasText(e.withdrawal) } : {}),
-    // Later versions and published corrections of the paper that this finding has not been compared with, and what Atlas has corrected in it.
-    newer: (changed?.[e.id] || []).map((n) => n.correction ? { paper: n.paper, correction: n.correction, title: String(n.title || "").slice(0, 300) } :
+    // Later versions of the paper and publishers' notices that this finding has not been compared with, and what Atlas has corrected in it.
+    newer: (changed?.[e.id] || []).map((n) => n.correction ? { paper: n.paper, correction: n.correction, kind: String(n.kind || "correction").slice(0, 40), title: String(n.title || "").slice(0, 300) } :
       { paper: n.paper, version: n.version, date: n.date, comment: String(n.comment || "").slice(0, 300) }),
     corrections: (e.corrections || []).map((c) => ({ date: c.date, why: atlasText(c.why) })),
     records: [...new Set((e.sources || []).map((s) => /\/((?:claims|results)\/[a-z]\d+)\.txt$/.exec(String(s))?.[1]).filter(Boolean))],
