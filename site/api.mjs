@@ -1,5 +1,7 @@
 import {metadataFor} from "./metadata-correction.mjs";
+import { broadSQL } from "./referee-fields.mjs";
 import { fromResearchRegister } from "./record.mjs";
+import { resultFaults } from "./confirmed-faults.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames, searchableExport } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
@@ -73,7 +75,15 @@ export async function checkpoint(env) {
   );
   return { publication: row.publication ?? 0, archived: row.archived ?? 0 };
 }
+// Keep the disposition tied to its own decision, never to an unrelated milestone review.
+const decisionSQL = `json_extract(qr.body,'$.content.basis') AS decision_basis,
+  json_extract(qr.body,'$.content.referee_round.verdict') AS decision_referee_verdict,
+  json_extract(qr.body,'$.content.referee_round.founding_review.author_pair') AS decision_author_pair,
+  json_extract(qr.body,'$.content.referee_round.founding_review.owner_ruling') AS decision_owner_ruling`;
 const exact = (name, ...values) => values.includes(name);
+// The separate words of a search, without the punctuation around them.
+export const searchWords = (text) => [...new Set(text.toLowerCase().split(/\s+/)
+  .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean))].slice(0, 12);
 export async function query(env, path, params) {
   const cp = await checkpoint(env);
   const [group, id, sub, rev] = path
@@ -97,7 +107,7 @@ export async function query(env, path, params) {
   const current = async (id, revision) => {
     const r = await first(
       env,
-      `SELECT r.*, ${statusSQL} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
+      `SELECT r.*, ${statusSQL} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
       cp.publication,
       id,
       ...(revision ? [revision] : []),
@@ -147,6 +157,10 @@ export async function query(env, path, params) {
               id: r.decision_id,
               revision: r.decision_revision,
               reason: r.decision_reason,
+              basis: r.decision_basis,
+              referee_verdict: r.decision_referee_verdict,
+              author_pair: r.decision_author_pair,
+              owner_ruling: r.decision_owner_ruling,
             },
           }
         : {}),
@@ -240,6 +254,10 @@ export async function query(env, path, params) {
         AND json_extract(v.body,'$.content.author_response.report.id')=? ORDER BY v.seq DESC LIMIT 30`,r.record.id,r.record.revision,cp.archived,r.record.id);
       if(r.recorded_publication)r.metadata_corrections=await metadataFor(env,r.record,cp.archived);
       r.scientific_corrections=await correctionsFor(env,r.record.id,r.record.revision,cp.archived);
+      if(r.record.kind==="investigation"){
+        const faults=await resultFaults(env,r.record.id,r.record.revision,cp.archived);
+        if(faults.length)r.confirmed_faults=faults;
+      }
       if(r.record.content.formal_statement)r.accepted_disproof=await first(env,`SELECT v.id,v.revision,v.title
         FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
         JOIN publications p ON p.seq=v.seq AND p.archived=1
@@ -525,11 +543,15 @@ export async function query(env, path, params) {
   insist(q.length <= 120, "Search too long", 400);
   const args = [snap, snap, params.get("after") || ""],
     where = ["r.id>?"];
-  if (q) {
-    where.push(
-      "(instr(lower(r.title),lower(?))>0 OR instr(lower(json_extract(r.body,'$.content.body')),lower(?))>0)",
-    );
-    args.push(q, q);
+  // Every word has to appear somewhere in the title, the text or the subject, in any order. The broad subject counts
+  // too, so "optics" finds a mission filed under interferometry.
+  const terms = searchWords(q);
+  insist(!q || terms.length, "Search for a word or a number", 400);
+  const subjectLabel = "json_extract(r.body,'$.content.field')";
+  for (const term of terms) {
+    where.push(`instr(lower(r.title||' '||coalesce(json_extract(r.body,'$.content.body'),'')||' '||
+      coalesce(${subjectLabel},'')||' '||coalesce(${broadSQL(subjectLabel)},'')),?)>0`);
+    args.push(term);
   }
   const filters = {
     kind: "r.kind",
@@ -572,7 +594,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision,json_extract(qr.body,'$.content.basis') AS decision_basis FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,
@@ -582,7 +604,7 @@ export async function query(env, path, params) {
     results: rows.slice(0, n).map((r) => ({
       ...r,
       status: JSON.parse(r.status),
-      matched: q ? "title or text" : "selected record filters",
+      matched: q ? "title, text or subject" : "selected record filters",
     })),
     next: rows.length > n ? rows[n - 1].id : null,
     snapshot: snap,

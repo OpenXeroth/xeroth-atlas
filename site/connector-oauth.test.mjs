@@ -8,6 +8,8 @@ import {emailLinks} from "./account-email.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {sha} from "./record.mjs";
 import {action} from "./desk.mjs";
+import {query} from "./api.mjs";
+import {showRecord} from "./views.mjs";
 
 // Inside a Worker the runtime supplies `cloudflare:workers` and the bundler reads JSON imports. Give Node stand-ins for both.
 register("data:text/javascript,"+encodeURIComponent(`import {readFileSync} from "node:fs";
@@ -210,6 +212,20 @@ function seedMission(db){
   db.prepare("INSERT INTO revisions VALUES(?,?,'question','A sample mission',?,?,1)").run(missionId,missionRevision,JSON.stringify({id:missionId,revision:missionRevision,kind:"question",title:"A sample mission",content}),JSON.stringify({question_disposition:"available"}));
   db.prepare("INSERT INTO heads VALUES(?,?)").run(missionId,missionRevision);
 }
+// One chat of an app that keeps its session with Atlas, as Claude Code and the Codex command line do.
+// fresh opens another chat on the same connection. bare is an app that opens a new session for every call.
+// Every report says what the reviewer changed, looked for and tried. A test that is not about this sends these.
+const tested={changed_input:"Set n to 2: the formula should then give 4, and it gives 4.",counterexample:"Tried n from 0 to 12 by hand and found none.",easiest_pass:"Copying the printed value would pass. The work derives it."};
+async function chatOn(env,token){
+  const params={protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"test",version:"1"}};
+  const open=async()=>(await call(env,token,{method:"initialize",params})).headers.get("mcp-session-id");
+  const using=async(session,name,args)=>(await (await call(env,token,{method:"tools/call",params:{name,arguments:name==="submit_review"?{...tested,...args}:args}},{"mcp-session-id":session})).json()).result;
+  const session=await open();
+  const tool=(name,args={})=>using(session,name,args);
+  tool.fresh=()=>chatOn(env,token);
+  tool.bare=async(name,args={})=>using(await open(),name,args);
+  return tool;
+}
 async function researcherSession(){
   const objects=new Map();
   const env={...(await setup()),STAGING:{put:async(k,v)=>{if(objects.has(k))return null;objects.set(k,v);return {};},get:async k=>objects.has(k)?{arrayBuffer:async()=>new Uint8Array(objects.get(k)).slice().buffer}:null}};
@@ -217,8 +233,7 @@ async function researcherSession(){
   const client=await register_client(env);
   const code=new URL((await approve(env,client,{submit:true,review:true})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
-  const tool=async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
-  return {env,tool,token:issued.access_token};
+  return {env,tool:await chatOn(env,issued.access_token),token:issued.access_token};
 }
 const work=pin=>({target:pin.record,revision:pin.revision,milestone:pin.milestone,evidence_kind:"argument",learned:"The claim holds in the base case n=1.",title:"The base case",finding:"The claim holds for n=1 by direct substitution.",method:"Substitute n=1 into both sides and compare.",
   limits:"Only n=1 is covered.",next:"Extend the argument to all n.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An AI assistant drafted this and I checked it.",author_models:"Claude Sonnet 5.5",effort:"high"});
@@ -505,7 +520,7 @@ async function assistantFor(env,account,permissions={submit:true,review:true}){
   const client=await register_client(env,permissions.client_name);
   const code=new URL((await approve(env,client,{...permissions,account})).response.headers.get("location")).searchParams.get("code");
   const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
-  return async(name,args={})=>(await (await call(env,issued.access_token,{method:"tools/call",params:{name,arguments:args}})).json()).result;
+  return chatOn(env,issued.access_token);
 }
 async function refereeSession(extra={}){
   const {env,tool}=await researcherSession();
@@ -556,11 +571,11 @@ test("milestone work says what is now known, and the open question follows only 
   // Starting a review ends the reminder on shared tools too, and reading the milestone does not bring it back.
   await bea("get_task",pin);
   assert.match(shown(await bea("my_work")),/OPEN QUESTION/);
-  for(const event of ["DELETE","UPDATE"])db.exec("CREATE TRIGGER fail"+event+" BEFORE "+event+" ON open_questions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
+  for(const event of ["DELETE","UPDATE","INSERT"])db.exec("CREATE TRIGGER fail"+event+" BEFORE "+event+" ON open_questions BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
   const unopened=await bea("next_review");
   assert.equal(unopened.structuredContent.code,"review_not_opened");
   assert.doesNotMatch(shown(unopened),/synthetic|REVIEW OF SUBMISSION/);
-  db.exec("DROP TRIGGER failUPDATE");
+  db.exec("DROP TRIGGER failUPDATE; DROP TRIGGER failINSERT");
   const pack=shown(await bea("next_review"));
   db.exec("DROP TRIGGER failDELETE");
   assert.match(pack,/Text: What is now known: The claim holds in the base case n=1\.\n\nThe claim holds for n=1/);
@@ -746,9 +761,226 @@ test("a client that cannot invoke prompts gets the same start and review text fr
   assert.match(init.instructions,/says review.*call the review tool/);
   for(const name of ["start","review"]){
     const prompt=(await (await call(env,token,{method:"prompts/get",params:{name}})).json()).result.messages[0].content.text;
-    const result=await tool(name);
-    assert.equal(result.content[0].text,prompt);
+    const result=(await tool(name)).content[0].text,number=t=>/^This chat's number is (C-[0-9A-Z]{8})\. Send it as conversation/.exec(t)[1];
+    assert.equal(result.replace(number(result),""),prompt.replace(number(prompt),""));
+    assert.notEqual(number(result),number(prompt),"another chat has another number");
+    assert.equal(number((await tool(name)).content[0].text),number(result),"one chat keeps its number");
   }
+});
+
+test("the question decision stays distinct from referee evidence in records, briefs and mission search",async()=>{
+  const {env,tool}=await researcherSession(),db=env.db;
+  const {showRecord}=await import("./views.mjs"),{missionsPage}=await import("./missions.mjs");
+  const read=async(name,args={})=>(await tool(name,args)).structuredContent;
+  const record=()=>read("get_record",{id:missionId,revision:missionRevision});
+  assert.equal((await record()).question_review,undefined);
+  db.prepare(`UPDATE revisions SET body=json_patch(body,?) WHERE id=?`).run(JSON.stringify({content:{
+    authors:[],contributors:[],relations:[],artifacts:[],opportunity:{prerequisites:[],prior_work_search:{queries:[]}}
+  }}),missionId);
+  function decide(seq,basis,round){
+    const revision=String(seq).repeat(64);
+    db.prepare("INSERT INTO publications VALUES(?,?,?,1)").run(seq,"p"+seq,JSON.stringify({parent:"p"+(seq-1)}));
+    db.prepare("INSERT INTO revisions VALUES('decision',?,'review_decision','Question decision',?,?,?)").run(revision,
+      JSON.stringify({content:{target:{id:missionId,revision:missionRevision},reasons:"The argument covers all cases.",basis,referee_round:round}}),
+      JSON.stringify({question_disposition:"answered"}),seq);
+    db.prepare("INSERT INTO relations VALUES('decision',?,'interprets',?,?,'question disposition')").run(revision,missionId,missionRevision);
+  }
+  decide(2,"second_model");
+  const {query}=await import("./api.mjs");
+  const first=await record(),brief=await query(env,"questions/"+encodeURIComponent(missionId)+"/brief",new URLSearchParams());
+  assert.deepEqual([first.status.question_disposition,first.status.proposed_disposition],["answer_proposed","answered"]);
+  assert.equal(first.question_review.basis,"second_model");
+  assert.equal(first.question_review.referee_verdict,null);
+  const list=async(args)=> (await read("find_missions",args)).results;
+  const rows=await list();
+  assert.equal(rows[0].decision_referee_verdict,null);
+  const missionBrief=await read("get_mission_brief",{id:missionId});
+  for(const text of [showRecord(first),brief.markdown,missionBrief.markdown,await missionsPage(rows,new URLSearchParams()).text()]){
+    assert.match(text,/answer proposed, not yet refereed/i);
+    assert.match(text,/checked by a second model/i);
+    assert.match(text,/No referee verdict recorded for this decision/);
+  }
+  decide(3,"self",{verdict:"accept",founding_review:{author_pair:true}});
+  assert.equal((await list())[0].decision_referee_verdict,"accept");
+  assert.equal((await list({snapshot:"2"}))[0].decision_referee_verdict,null);
+  assert.match(await missionsPage(await list(),new URLSearchParams()).text(),/Not independently reviewed/);
+  const later=showRecord(await record());
+  assert.match(later,/answer proposed, not yet refereed/,"an author's own assistants cannot settle a question");
+  assert.match(later,/Not independently reviewed/);
+  assert.match(later,/Recorded referee verdict for this decision: accept/);
+  assert.doesNotMatch(later,/second model|No referee verdict/);
+  assert.deepEqual((await list({disposition:"answered"})).length,0);
+  assert.deepEqual((await list({disposition:"answer_proposed"})).map(m=>m.id),[missionId]);
+  decide(4,"independent_person",{verdict:"accept"});
+  assert.deepEqual((await list({disposition:"answered"})).map(m=>m.id),[missionId]);
+  assert.equal((await list({disposition:"answer_proposed"})).length,0);
+});
+
+// The same Atlas on a database recovered from the private copy of its writer.
+async function recoveredFrom(env){
+  const {AtlasWriter}=await import("./native-store.mjs"),blank=new DatabaseSync(":memory:");
+  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
+    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
+    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
+  writer(blank).initialize(writer(env.db).snapshot());
+  const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
+    run:async()=>({meta:blank.prepare(query).run(...args)})})});
+  return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
+}
+
+// A mission that was marked answered on evidence no referee had read, as ten were in November 2026.
+async function answeredSession(){
+  const session=await pairedSession(),{env,db}=session;
+  const {query}=await import("./api.mjs"),{make,edge}=await import("./record.mjs"),{questionReview}=await import("./question-review.mjs"),{publish}=await import("./publication.mjs");
+  const {processScienceDecisions}=await import("./desk.mjs"),uuid=()=>crypto.randomUUID();
+  db.exec("DELETE FROM drafts");
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.prerequisites',json('[]'),'$.content.opportunity.prior_work_search.queries',json('[]'),'$.content.relations',json('[]')) WHERE id=?").run(missionId);
+  const question=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body);
+  const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"mechanically_checked",novelty:"not_assessed"};
+  const evidence=(step,kind,title)=>make("investigation","urn:xeroth-atlas:investigation:"+uuid(),{created_at:"2026-11-29T10:00:00Z",title,body:title+" holds by direct substitution.",
+    authors:[{name:"Alice Researcher",role:"investigation"}],contributors:[],sources:[{url:"https://example.org/paper",version:"Section 2",locator:"Section 2",correspondence:"as submitted"}],
+    relations:[edge(question,"explores","revision investigated")],artifacts:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
+    field:"Mathematics",licensing:"CC-BY-4.0",supersedes:[],method:"Substitute and compare.",outcome:title,limits:"Only what is stated.",next_inference:"Go on to the next step.",milestone:{id:step,evidence_kind:kind}});
+  // An editor's account in the same name does not leave Atlas unsure whose work it is.
+  db.exec("INSERT INTO desk_accounts VALUES('editor','Alice Researcher','editor','ke',0)");
+  const base=await evidence("m1","lean_proof","The base case"),general=await evidence("m2","argument","The general case");
+  const answer=await questionReview(env,question,{id:"checker",credit:"Atlas mission checker"},{disposition:"answered",previous:"",reason:"All cases are covered.",basis:"second_model"},general);
+  await publish(env,[base,general].map(r=>({r,base:null,status})).concat(answer),[],"a".repeat(64));
+  const archived=()=>db.exec("UPDATE publications SET archived=1");archived();
+  const disposition=async()=>(await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams())).status.question_disposition;
+  const open=()=>db.prepare("SELECT id,owner,proposal FROM drafts WHERE status IN ('received','screening','review')").all().map(d=>({...d,proposal:JSON.parse(d.proposal)}));
+  const pass=async()=>{await processScienceDecisions(env,ctx);archived();};
+  const decide=async(verdict,change={})=>{
+    const chats=[[await session.claude.fresh(),"claude-opus-4-6"],[await session.codex.fresh(),"GPT-5.4"]];
+    for(const [tool,model] of chats){
+      const text=await session.pack(tool);
+      assert.match(text,/This result is already on the public record, and no referee has accepted it/);
+      const sealed=await tool("submit_review",session.input(text,model,{verdict,...change}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await pass();
+  };
+  return {...session,base,general,disposition,open,pass,decide,archived};
+}
+
+test("evidence published without referees is reviewed one step at a time, and only then does the answer stand",async()=>{
+  const {db,base,general,disposition,open,pass,decide}=await answeredSession();
+  assert.equal(await disposition(),"answer_proposed");
+  await pass();await pass();
+  const [first,...more]=open();
+  assert.equal(more.length,0,"the second step waits for the first");
+  assert.deepEqual([first.owner,first.proposal.milestone.id,first.proposal.milestone.evidence_kind,first.proposal.republishes],["a","m1","argument",{id:base.id,revision:base.revision,type:"explores"}]);
+  await decide("accept");
+  const head=JSON.parse(db.prepare("SELECT r.body FROM revisions r JOIN heads USING(id,revision) WHERE r.id=?").get(base.id).body);
+  assert.notEqual(head.revision,base.revision);
+  assert.equal(head.content.body,base.content.body);
+  assert.deepEqual(head.content.supersedes.map(s=>s.revision),[base.revision]);
+  assert.equal(await disposition(),"answer_proposed","the finding the answer rests on has not been read yet");
+  await pass();
+  const [second]=open();
+  assert.equal(second.proposal.milestone.id,"m2");
+  assert.deepEqual(second.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:head.revision}]);
+  await decide("accept");
+  assert.equal(await disposition(),"answered");
+  assert.equal(open().length,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_evidence WHERE problem IS NOT NULL").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM revisions WHERE id=?").get(general.id).n,2);
+});
+
+test("a fault in published evidence reopens the question and keeps the earlier decision readable",async()=>{
+  const {env,db,base,disposition,open,pass,decide,archived}=await answeredSession();
+  await pass();
+  await decide("reject",{reason:"The substitution uses n=2, so the base case is not shown."});
+  await pass();archived();
+  assert.equal(await disposition(),"available");
+  const decisions=db.prepare("SELECT body,status FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition') IS NOT NULL ORDER BY seq").all();
+  assert.deepEqual(decisions.map(d=>JSON.parse(d.status).question_disposition),["answered","available"]);
+  assert.match(JSON.parse(decisions[1].body).content.reasons,/Two reports found a fault in the evidence behind the proposed answer/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='fault'").get().n,1);
+  assert.equal(open().length,0,"the next step is not offered while this one is unproved");
+  assert.equal(db.prepare("SELECT revision FROM heads WHERE id=?").get(base.id).revision,base.revision,"the published evidence stays as it was");
+  const shown=await query(env,"records/"+encodeURIComponent(base.id),new URLSearchParams()),fault=db.prepare("SELECT id,revision FROM revisions WHERE kind='fault'").get();
+  assert.deepEqual(shown.confirmed_faults.map(f=>[f.id,f.revision]),[[fault.id,fault.revision]]);
+  assert.match(showRecord(shown),/Reviewers found a fault in this result\.<\/strong> <a href="\/records\/urn%3Axeroth-atlas%3Afault%3A/);
+  // The reviewer rejected it once. The decision that reopened the question is not a second review, and not an acceptance.
+  const listed=/Completed reviews<\/h2>([^]*?)<\/ul>/.exec(await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent("Bea Referee")),env,ctx)).text())[1];
+  assert.equal(listed.split("<li>").length-1,1,listed);
+  assert.match(listed,/Fault confirmed/);
+});
+
+test("a recovered writer goes on where the original stopped with published results and confirmed faults",async()=>{
+  const {env,db,claude,codex,pack,input,pass}=await answeredSession();
+  await pass();
+  for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]])
+    assert.ok((await tool("submit_review",input(await pack(tool),model,{verdict:"reject",reason:"The substitution uses n=2."}))).structuredContent?.sealed);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_evidence").get().n,1);
+  const copy=await recoveredFrom(env),failed=[],{error}=console;
+  console.error=(...words)=>failed.push(words.join(" "));
+  try{ await (await import("./desk.mjs")).processScienceDecisions(copy,ctx);await (await import("./desk.mjs")).processScienceDecisions(copy,ctx); }finally{ console.error=error; }
+  assert.deepEqual(failed,[]);
+  assert.equal(copy.db.prepare("SELECT COUNT(*) n FROM offered_evidence").get().n,1,"the result is not offered again");
+  assert.equal(copy.db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='fault'").get().n,1,"the fault both reports confirmed is published");
+});
+
+test("a published result about a source on its own goes through the same review",async()=>{
+  const {env,db,claude,codex,pack}=await pairedSession();
+  const {make,edge}=await import("./record.mjs"),{publish}=await import("./publication.mjs"),{processScienceDecisions}=await import("./desk.mjs");
+  db.exec("DELETE FROM drafts");
+  const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"self_reviewed",novelty:"not_assessed"};
+  const common={contributors:[],artifacts:[],supersedes:[],field:"Mathematics",licensing:"CC-BY-4.0",created_at:"2026-11-29T10:00:00Z"};
+  const source=await make("source","urn:xeroth-atlas:source:"+crypto.randomUUID(),{...common,title:"A preprint, Theorem 2",body:"https://example.org/paper",authors:[{name:"An Author",role:"author"}],
+    citation:"An Author, A preprint, v1.",version:"v1",sources:[{url:"https://example.org/paper",version:"v1",locator:"Theorem 2",correspondence:"as submitted"}],relations:[],provenance:{origin:"native_atlas",snapshot:"s",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"None."}});
+  const result=await make("investigation","urn:xeroth-atlas:investigation:"+crypto.randomUUID(),{...common,title:"The bound needs a uniform estimate",body:"Two worked cases meet the printed premises and the sums still grow without bound.",
+    authors:[{name:"Alice Researcher",role:"investigation"}],sources:[{url:"https://example.org/paper",version:"v1",locator:"Theorem 2",correspondence:"as submitted"}],relations:[edge(source,"explores","revision investigated")],
+    provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
+    method:"Compute both cases.",outcome:"exploratory",limits:"Two cases.",next_inference:"State the missing premise."});
+  await publish(env,[source,result].map(r=>({r,base:null,status})),[],"b".repeat(64));
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  await pass();await pass();
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status='received'").get().n,1);
+  for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]]){
+    const text=await pack(tool);
+    assert.match(text,/no referee has accepted it[^]*COMPLETION TEST\nThe finding holds as stated for the exact source version it names/);
+    const [,id,revision]=/PIN FOR submit_review: id (\S+), revision ([0-9a-f]{64}), pack_sha256 none/.exec(text);
+    const sealed=await tool("submit_review",verdict({id,revision},{pack_sha256:undefined,models:model,review_digest:/review_digest ([0-9a-f]{64})/.exec(text)[1]}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  await pass();await pass();
+  const now=await query(env,"records/"+encodeURIComponent(result.id),new URLSearchParams());
+  assert.notEqual(now.record.revision,result.revision);
+  assert.deepEqual([now.record.content.body,now.record.content.supersedes[0].revision,now.review_attribution?.status],[result.content.body,result.revision,"paired_assistants"]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status IN ('received','screening','review')").get().n,0,"it is not offered twice");
+});
+
+test("a proposal's quotations are compared with the paper before a referee sees them",async()=>{
+  const {db,env,claude,pack}=await pairedSession(),network=globalThis.fetch;
+  db.exec("DELETE FROM drafts");
+  const owner=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const known='Ma and Yang assume “independent random vectors with i.i.d. entries” (https://arxiv.org/abs/2102.03297v1).';
+  const send=(quotations,text=known)=>action(owner,env,"mission-preview",{...proposalForm,known:text,quotations},ctx);
+  const line=words=>words+" | https://arxiv.org/abs/2102.03297v1 | Section 1";
+  try{
+    globalThis.fetch=async()=>new Response("\\documentclass{article}\\begin{document}Let them be \\emph{independent random vectors} with i.i.d.\\ entries.\\end{document}");
+    await assert.rejects(send(""),{code:"quotation_without_source"});
+    await assert.rejects(send(line("independent vectors with i.i.d. entries"),known.replace("random ","")),{code:"quotation_not_found"});
+    const {data:preview}=await send(line("independent random vectors with i.i.d. entries"));
+    await action(owner,env,"mission-submit",{...proposalForm,known,quotations:line("independent random vectors with i.i.d. entries"),preview:preview.preview,attest:"yes"},ctx);
+  }finally{globalThis.fetch=network;}
+  const text=await pack(claude);
+  assert.match(text,/QUOTATIONS \(Atlas compared the words with the source[^]*“independent random vectors with i\.i\.d\. entries”\n   https:\/\/arxiv\.org\/abs\/2102\.03297v1, Section 1: found in the source/);
+});
+
+test("a mission lists the files Atlas serves for it, and a proposer hears about a hash nobody can open",async()=>{
+  const {env,tool}=await researcherSession(),{db}=env,register="dbe8be919c507a7a558904ce96f0282c02867ee482209a6325456aefea41422e",other="c".repeat(63)+"1";
+  const {sha}=await import("./record.mjs"),{readFileSync}=await import("node:fs");
+  assert.equal(await sha(readFileSync(new URL("./assets/mission-files/"+register+".md",import.meta.url))),register,"the file is the one the mission names");
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].done_when',?) WHERE id=?").run("The program reads the register with SHA-256 "+register+" and prints the hash "+other+".",missionId);
+  const task=(await tool("get_task",{record:missionId,revision:missionRevision,milestone:"m1"})).content[0].text;
+  assert.match(task,new RegExp("not_reproduced\\.md https://atlas\\.xeroth\\.ai/mission-files/"+register+"\\.md SHA-256 "+register));
+  const owner=new Request(origin,{headers:{cookie:await signedIn(env)}});
+  const {data}=await action(owner,env,"mission-preview",{...proposalForm,milestone1_done:"Reads "+register+" and prints "+other+"."},ctx);
+  assert.ok(data.source_notices.some(n=>n.includes(register) && n.includes("Atlas serves it")),JSON.stringify(data.source_notices));
+  assert.ok(data.source_notices.some(n=>n.includes(other) && n.includes("Atlas holds no file with it")));
 });
 
 test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
@@ -1100,7 +1332,10 @@ test("connector permissions survive refresh and gate both discovery and direct c
       if(!rights.submit)assert.match(start,/Leave submission to the researcher/);
       const task=async(name,args)=>(await rpc("tools/call",{name,arguments:args})).result.content[0].text;
       const next=await task("next_milestone",{});
-      assert.equal(next,await task("get_task",{record:missionId,revision:missionRevision,milestone:"m1"}));
+      // This app keeps no session, so each call without a number looks like a new chat and gets its own.
+      const plain=t=>t.replace(/^This chat's number is C-\w{8}\..*\n\n/,"");
+      assert.equal(plain(next)!==next,!!rights.submit);
+      assert.equal(plain(next),plain(await task("get_task",{record:missionId,revision:missionRevision,milestone:"m1"})));
       assert.match(next,/pack_sha256: [a-f0-9]{64}/);
       if(rights.submit) {
         assert.match(next,/PIN FOR submit/);
@@ -1623,15 +1858,13 @@ async function pairedSession(){
   db.exec("INSERT INTO reviewer_fields VALUES('b','Mathematics','human','fixture','2002')");
   const claude=await assistantFor(env,"b",{review:true,client_name:"Claude Code"});
   const codex=await assistantFor(env,"b",{review:true,client_name:"Codex CLI"});
-  const key=name=>db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='b' AND label LIKE ?").get("%"+name+"%").id;
   const {teamPage}=await import("./paired-review.mjs");
   const configure=data=>teamPage(new Request(origin+"/review-desk/assistants",data?
     {method:"POST",headers:{origin},body:new URLSearchParams(data)}:{}),env,{id:"b",role:"contributor",credit:"Bea Referee",referee:true});
-  const grant={Claude:key("Claude"),Codex:key("Codex"),accept:"yes"};
-  await assert.rejects(configure({...grant,Codex:grant.Claude}),{status:422});
-  await assert.rejects(configure({...grant,accept:"no"}),{status:422});
+  const grant={accept:"yes"};
+  await assert.rejects(configure({accept:"no"}),{status:422});
   assert.equal((await configure(grant)).status,303);
-  assert.match(await (await configure()).text(),/Paired reviews are on/);
+  assert.match(await (await configure()).text(),/This is on/);
   const pack=async tool=>(await tool("next_review")).content[0].text;
   const input=(text,models,change={})=>verdict(pinOf(text),{models,review_digest:/review_digest ([0-9a-f]{64})/.exec(text)[1],...change});
   return {env,db,id,claude,codex,bea,author,pack,input,configure,grant};
@@ -1640,11 +1873,11 @@ async function pairedSession(){
 test("a lone appointed referee can publish through two separately sealed assistant reviews of one revision",async()=>{
   const {env,db,id,claude,codex,bea,author,pack,input}=await pairedSession();
   const a=await pack(claude);
-  assert.match(a,/Paired assistant Bea Referee Claude/);
+  assert.match(a,/One of two reports, each from its own chat/);
   assert.ok((await author("next_review")).isError);
   const left=input(a,"claude-opus-4-6",{reason:"Private first comparison. Substitution verifies the base case."});
   assert.ok((await bea("submit_review",left)).isError);
-  for(const bad of [{models:"GPT-5.4"},{models:"unavailable"},{review_digest:"0".repeat(64)},{models:"Claude 4\nGPT-5",effort:"low\nhigh"}])
+  for(const bad of [{models:"unavailable"},{review_digest:"0".repeat(64)},{models:"Claude 4\nGPT-5",effort:"low\nhigh"}])
     assert.ok((await claude("submit_review",{...left,...bad})).isError);
   const one=await claude("submit_review",left);
   assert.ok(one.structuredContent?.sealed,JSON.stringify(one));
@@ -1652,10 +1885,8 @@ test("a lone appointed referee can publish through two separately sealed assista
   assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0);
   assert.ok((await claude("next_review")).isError);
   const b=await pack(codex);
-  assert.match(b,/Paired assistant Bea Referee Codex/);
   assert.doesNotMatch(b,/Private first comparison/);
   assert.equal(a.slice(a.indexOf("REVIEW OF SUBMISSION")),b.slice(b.indexOf("REVIEW OF SUBMISSION")));
-  assert.ok((await codex("submit_review",left)).isError);
   const right=input(b,"GPT-5.4");
   const two=await codex("submit_review",right);
   assert.ok(two.structuredContent?.sealed,JSON.stringify(two));
@@ -1666,7 +1897,7 @@ test("a lone appointed referee can publish through two separately sealed assista
   const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
   assert.equal(draft.status,"accepted",draft.feedback);
   const pair=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round.assistant_pair;
-  assert.deepEqual(pair.map(r=>r.label),["Bea Referee Claude","Bea Referee Codex"]);
+  assert.deepEqual(pair.map(r=>r.label),["Bea Referee Claude Code","Bea Referee Codex CLI"]);
   assert.equal(pair[0].packet_sha256,pair[1].packet_sha256);
   const result=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation' ORDER BY rowid DESC LIMIT 1").get().body);
   const {query}=await import("./api.mjs"),{showRecord}=await import("./views.mjs");
@@ -1737,7 +1968,8 @@ test("owner assistant answers a paired proposal split and both fresh reviewers s
   assert.deepEqual((await author("revise",args)).structuredContent,reply.structuredContent);
   assert.equal(db.prepare("SELECT count(*) n FROM draft_versions WHERE draft=?").get(id).n,1);
   assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n,1);
-  for(const [assistant,models] of [[claude,"Claude Opus 4.6"],[codex,"GPT-5.4"]]){
+  assert.equal((await claude("next_review")).structuredContent.code,"new_chat_needed","a chat that reported on the first version does not see the second");
+  for(const [assistant,models] of [[await claude.fresh(),"Claude Opus 4.6"],[await codex.fresh(),"GPT-5.4"]]){
     const fresh=await pack(assistant);
     assert.ok(fresh.includes(args.revision_response),fresh.slice(0,500));
     assert.ok(fresh.includes(args.proposal_changes.milestone1_done));
@@ -1797,7 +2029,7 @@ test("paired-only clients leave a two-person draw intact",async()=>{
 
 test("a changed packet cannot be quietly delivered to the second assistant",async()=>{
   const {db,id,claude,codex}=await pairedSession();
-  assert.match((await claude("next_review",{paired_only:true})).content[0].text,/Paired assistant/);
+  assert.match((await claude("next_review",{paired_only:true})).content[0].text,/One of two reports/);
   db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title','changed') WHERE id=?").run(id);
   assert.equal((await codex("next_review")).structuredContent.code,"review_evidence_changed");
 });
@@ -2131,37 +2363,291 @@ test("a revised proposal gives both clients the saved source without changing a 
   }
 });
 
-test("an outside review connection never gets a pair's evidence or a chance to seal first",async()=>{
-  const {env,db,id,claude,codex,bea,pack,input}=await pairedSession();
-  const model={models:"claude-opus-5-6",effort:"4"};
-  const refuse=async(name,args={})=>{
-    const answer=await bea(name,{...model,...args});
-    assert.equal(answer.structuredContent?.code,"use_selected_review_connection");
-    assert.match(answer.structuredContent.message,/Claude.*Codex.*\/review-desk\/assistants/);
-    assert.doesNotMatch(JSON.stringify(answer),/REVIEW OF SUBMISSION|pack_sha256|review_digest/);
-  };
-  await refuse("next_review");
-  await refuse("next_review",{id});
-  const revision=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
-  await refuse("submit_review",{id,revision,verdict:"accept",reason:"Stale assignment"});
-  await refuse("decline_review",{id,revision,reason:"No longer assigned"});
-  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions").get().n,0);
-  const left=input(await pack(claude),"claude-opus-4-6");
-  await refuse("next_review");
-  await refuse("submit_review",left);
-  const missing=await claude("submit_review",{...left,review_digest:undefined});
-  assert.match(missing.structuredContent.message,/review_digest.*reconnect/i);
-  const bad=await bea("submit_review",{id,revision,verdict:"unknown",...model});
-  assert.equal(bad.structuredContent.code,"verdict_invalid");
-  const log=(await bea("review_activity")).structuredContent.results;
-  const html=await (await deskPageFor(env,"b","/review-desk/activity")).text();
-  for(const code of ["verdict_invalid","use_selected_review_connection"]){
-    assert.ok(log.some(e=>e.code===code && e.models===model.models && e.effort==="4" && e.software===env.SOFTWARE_COMMIT && e.at));
-    assert.ok(html.includes(code));
+test("two reports always come from two chats, whichever assistant writes them",async()=>{
+  const {env,db,id,claude,codex,pack,input}=await pairedSession();
+  const said=r=>r.structuredContent?.code,first=await pack(claude);
+  assert.equal(await pack(claude),first,"the same chat gets the same report again, never the second one");
+  // One connection serves every chat. A chat Atlas has not met has to ask for its number before it can be the second.
+  const second=claude.fresh();
+  const other=await second;
+  const met=await other("next_review");
+  assert.equal(said(met),"conversation_required");
+  assert.match(met.structuredContent.message,/call review once/);
+  assert.doesNotMatch(JSON.stringify(met),/REVIEW OF SUBMISSION|review_digest [0-9a-f]/);
+  await other("review");
+  const text=await pack(other);
+  assert.equal(text.slice(text.indexOf("REVIEW OF SUBMISSION")),first.slice(first.indexOf("REVIEW OF SUBMISSION")),"both chats read the same text");
+  assert.equal(said(await codex("next_review",{id})),"both_reports_taken");
+  assert.equal(said(await codex("submit_review",input(first,"GPT-5.4"))),"open_review_first");
+  // The same model may write both. What counts is that neither chat knows what the other found.
+  for(const [tool,words] of [[claude,first],[other,text]]){
+    const missing=await tool("submit_review",{...input(words,"claude-opus-5-6"),review_digest:undefined});
+    assert.match(missing.structuredContent.message,/review_digest.*reconnect/i);
+    const sealed=(await tool("submit_review",input(words,"claude-opus-5-6",{reason:"Private to this chat."}))).structuredContent;
+    assert.ok(sealed.sealed && sealed.conversation,JSON.stringify(sealed));
+    if(tool===claude)assert.doesNotMatch(JSON.stringify(await other("review_activity")),/Private to this chat|accept/);
+    assert.equal(said(await tool("next_review")),"no_review_waiting","a chat that has reported is not offered the other report");
   }
-  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
-  const right=input(await pack(codex),"GPT-5.4");
-  assert.ok((await codex("submit_review",right)).structuredContent.sealed);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+  const pair=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round.assistant_pair;
+  assert.deepEqual(pair.map(r=>[r.assistant,r.model]),Array(2).fill(["Claude Code","claude-opus-5-6"]));
+  assert.ok(pair.every(r=>/^C-/.test(r.session)) && pair[0].session!==pair[1].session);
+});
+
+test("a reviewer is not told whose work it is, and a pair opened earlier keeps its text",async()=>{
+  const {db,claude,codex,pack,input}=await pairedSession();
+  const now=await pack(claude);
+  assert.doesNotMatch(now,/Assistance the author declared|I checked it|Models the author declared|Claude Sonnet 5\.5/);
+  // The first report on this pair was sealed when the note was still part of the text.
+  assert.ok((await claude("submit_review",input(now,"claude-opus-4-6"))).structuredContent.sealed);
+  const text=now.slice(now.indexOf("REVIEW OF SUBMISSION"),now.indexOf("\n\nTWO MORE OUTCOMES"));
+  assert.equal(await sha(text),/review_digest (\w+)/.exec(now)[1]);
+  const before=text.replace(/\nLocator: .*\n/,m=>m+"Assistance the author declared: An AI assistant drafted this and I checked it.\nModels the author declared: Claude Sonnet 5.5\n");
+  db.prepare("UPDATE referee_companions SET packet=?").run(await sha(before));
+  db.exec("DELETE FROM seat_conversations");
+  const kept=await pack(codex);
+  assert.ok(kept.includes(before));
+  assert.ok((await codex("submit_review",input(kept,"GPT-5.4"))).structuredContent.sealed);
+});
+
+test("a right result with one wrong sentence is published once that sentence, and nothing else, is changed",async()=>{
+  const {env,db,id,author,claude,codex,pack,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const status=()=>db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status;
+  const wrong={sentence:"Only n=1 is covered.",because:"The same substitution also settles n=0."};
+  const a=await pack(claude),asks=(corrections,change={})=>input(a,"claude-opus-4-6",{verdict:"correct_text",corrections,...change});
+  for(const [corrections,code] of [[[],"corrections_required"],[[{...wrong,because:""}],"because_required"],
+    [[{...wrong,sentence:"Only n=2 is covered."}],"sentence_not_found_once"],[[{...wrong,sentence:"The claim holds for n=1 by direct substitution."}],"sentence_is_the_finding"]])
+    assert.equal((await claude("submit_review",asks(corrections))).structuredContent.code,code);
+  const sealed=await claude("submit_review",asks([wrong]));
+  assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  assert.deepEqual((await claude("submit_review",asks([wrong]))).structuredContent,sealed.structuredContent);
+  assert.equal((await claude("submit_review",input(a,"claude-opus-4-6"))).structuredContent.code,"verdict_already_sealed","asking for a correction is not the same as accepting");
+  const b=await pack(codex);
+  assert.doesNotMatch(b,/also settles n=0/);
+  assert.ok((await codex("submit_review",input(b,"GPT-5.4"))).structuredContent?.sealed);
+  assert.throws(()=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(id),/sentence to be corrected first/);
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(status(),"revision requested");
+  const {status:told,note}=(await author("get_submission",{id})).structuredContent.referees;
+  assert.equal(told,"correction");
+  assert.ok(note.includes(wrong.sentence) && note.includes(wrong.because),note);
+  assert.doesNotMatch(note,/Objection 1/);
+
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const revised={...work(pin),submission_id:id,limits:"Only n=0 and n=1 are covered."};
+  for(const [change,field] of [[{finding:"The claim holds for every n."},"finding"],[{method:"Trust the source."},"method"],[{limits:wrong.sentence},"limits"]])
+    assert.deepEqual(Object.values((await author("revise",{...revised,...change})).structuredContent).slice(0,2),["only_quoted_sentences_may_change",field]);
+  const receipt=await author("revise",revised);
+  assert.ok(!receipt.isError,JSON.stringify(receipt));
+  assert.deepEqual((await author("revise",revised)).structuredContent,receipt.structuredContent,"sending it again returns the same receipt");
+
+  // The two chats that reported may check the change, and their report need not repeat the tests of the work.
+  for(const [tool,model] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+    const text=await pack(tool);
+    assert.match(text,/TEXT CORRECTION\n\nTwo reports accepted the previous version/);
+    assert.ok(text.includes("Was: Only n=1 is covered.\nObjection: The same substitution also settles n=0.\nNow: Only n=0 and n=1 are covered."),text);
+    const report=await tool("submit_review",input(text,model,{changed_input:undefined,counterexample:undefined,easiest_pass:undefined}));
+    assert.ok(report.structuredContent?.sealed,JSON.stringify(report));
+  }
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(status(),"accepted");
+  const round=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round;
+  assert.deepEqual(round.text_corrections,[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}]);
+});
+
+test("an author who wants to change more than the quoted sentence asks for two full reviews",async()=>{
+  const {env,db,id,author,claude,codex,pack,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const wrong=[{sentence:"Extend the argument to all n.",because:"The argument does not extend: it fails at n=5."}];
+  assert.ok((await claude("submit_review",input(await pack(claude),"claude-opus-4-6"))).structuredContent.sealed);
+  assert.ok((await codex("submit_review",input(await pack(codex),"GPT-5.4",{verdict:"correct_text",corrections:wrong}))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx,id);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const receipt=await author("revise",{...work(pin),submission_id:id,full_review:"yes",method:"Substitute n=1 and expand both sides.",next:"Check n=5 directly."});
+  assert.ok(!receipt.isError,JSON.stringify(receipt));
+  assert.equal(JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).text_correction,undefined);
+  assert.equal((await claude("next_review")).structuredContent.code,"new_chat_needed");
+  const text=await pack(await claude.fresh());
+  assert.doesNotMatch(text,/TEXT CORRECTION/);
+  assert.equal((await (await claude.fresh())("submit_review",{...input(text,"claude-opus-4-6"),easiest_pass:""})).isError,true);
+});
+
+test("a chat that cannot settle a step names it, does not vote, and makes room for another",async()=>{
+  const {env,db,id,claude,codex,pack,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const a=await pack(claude),stop=(change={})=>input(a,"claude-opus-4-6",{verdict:"cannot_judge",step:"The bound in line 3 of section 2",cause:"expertise",reason:"Line 3 uses a theorem on lattices that I cannot check.",...change});
+  for(const [change,code] of [[{step:"Not sure"},"step_required"],[{cause:"other"},"cause_required"],[{reason:"Unsure."},"reason_required"]])
+    assert.equal((await claude("submit_review",stop(change))).structuredContent.code,code);
+  assert.equal((await claude("submit_review",stop())).structuredContent.status,"unsettled");
+  assert.equal(db.prepare("SELECT COUNT(commitment) n FROM referee_assignments").get().n,0,"it is not a vote");
+  assert.ok((await claude("next_review")).isError,"the same chat is not asked again");
+  // The next reviewer learns of the open step only after sealing.
+  const second=await claude.fresh();
+  for(const [tool,model] of [[codex,"GPT-5.4"],[second,"claude-opus-4-6"]]){
+    const text=await pack(tool);
+    assert.doesNotMatch(text,/theorem on lattices/);
+    const report=(await tool("submit_review",input(text,model))).structuredContent;
+    assert.deepEqual(report.steps_others_could_not_settle,[{step:"The bound in line 3 of section 2",cause:"expertise",detail:"Line 3 uses a theorem on lattices that I cannot check."}]);
+  }
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
+});
+
+test("two people who cannot settle different steps both leave their step for whoever comes next",async()=>{
+  const {env,id,bea,cal}=await refereeSession();
+  const pin=pinOf((await bea("next_review")).content[0].text);await cal("next_review");
+  const steps=["The bound in line 3 of section 2","The case n=0 in section 4"];
+  for(const [i,tool] of [bea,cal].entries()){
+    const stopped=await tool("submit_review",verdict(pin,{verdict:"cannot_judge",step:steps[i],cause:"expertise",reason:"It rests on a theorem I do not know."}));
+    assert.equal(stopped.structuredContent?.status,"unsettled",JSON.stringify(stopped));
+  }
+  assert.deepEqual((await (await import("./paired-review.mjs")).openSteps(env,id,pin.revision)).map(s=>s.step).sort(),steps.toSorted());
+});
+
+test("three chats that stop at the same submission leave it for the referee",async()=>{
+  const {db,claude,configure,pack,input}=await pairedSession();
+  for(let i=0;i<3;i++){
+    const tool=i?await claude.fresh():claude,text=await pack(tool);
+    assert.equal((await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"cannot_judge",step:"The bound in line 3",cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM referee_pair_pauses").get().n,1);
+  assert.match(await (await configure()).text(),/Three reviewers could not settle it/);
+});
+
+test("a report says what the reviewer changed, looked for and tried, and the decision publishes it",async()=>{
+  const {env,db,id,bea,cal}=await refereeSession();
+  const pin=pinOf((await bea("next_review")).content[0].text);
+  await cal("next_review");
+  for(const field of Object.keys(tested))
+    assert.deepEqual([(await bea("submit_review",verdict(pin,{[field]:" "}))).structuredContent.code],[field+"_required"]);
+  assert.ok((await bea("submit_review",verdict(pin))).structuredContent.sealed);
+  assert.ok((await cal("submit_review",verdict(pin,{easiest_pass:"Restating the claim would pass a careless reader. This work shows both sides."}))).structuredContent.sealed);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx,id);
+  const round=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round;
+  assert.equal(round.reviewer_checks.length,2);
+  assert.deepEqual(new Set(round.reviewer_checks.map(r=>r.easiest_pass)),new Set([tested.easiest_pass,"Restating the claim would pass a careless reader. This work shows both sides."]));
+  assert.deepEqual(new Set(round.reviewer_checks.map(r=>r.commitment)),new Set(env.db.prepare("SELECT commitment FROM referee_assignments").all().map(r=>r.commitment)));
+});
+
+test("a fault both reviewers confirm is published without its author, and reaches the next person at that step",async()=>{
+  const {env,id,author,bea,cal,dee}=await refereeSession(),{db}=env;
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const faults=()=>db.prepare("SELECT body FROM revisions WHERE kind='fault'").all().map(r=>JSON.parse(r.body));
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const reject=async(reasons)=>{
+    const text=(await bea("next_review")).content[0].text;await cal("next_review");
+    for(const [i,tool] of [bea,cal].entries()){
+      const sealed=await tool("submit_review",verdict(pinOf(text),{verdict:"reject",reason:reasons[i]}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await processScienceDecisions(env,ctx);
+  };
+  // This version was sent when authors were told that work not accepted stays private.
+  await processScienceDecisions(env,ctx);
+  await reject(["The left side is evaluated at n=0.","The two sides differ by 2 at n=1."]);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"revision requested");
+  assert.equal(faults().length,0);
+
+  assert.ok(!(await author("revise",{...work(pin),submission_id:id,method:"Substitute n=1 on both sides again.",revision_response:"Recomputed."})).isError);
+  await reject(["At n=1 the left side is 3 and the right side is 5.","The right side drops the factor 2 from equation 4."]);
+  await processScienceDecisions(env,ctx);
+  const [fault,...rest]=faults();
+  assert.ok(fault,JSON.stringify(db.prepare("SELECT * FROM confirmed_faults").all()));
+  assert.equal(rest.length,0,"it is published once");
+  assert.equal(fault.content.title,"Fault found in work on “Base case”");
+  // Which of the two sits first is drawn at random.
+  assert.deepEqual(fault.content.authors.toSorted((a,b)=>a.name<b.name?-1:1),[{name:"Bea Referee",role:"reviewer"},{name:"Cal Referee",role:"reviewer"}]);
+  assert.deepEqual(fault.content.fault.reports.map(r=>[r.reason,r.counterexample]).sort(),[["At n=1 the left side is 3 and the right side is 5.",tested.counterexample],["The right side drops the factor 2 from equation 4.",tested.counterexample]]);
+  assert.doesNotMatch(JSON.stringify(fault),/Alice|by direct substitution|Recomputed/);
+
+  db.exec("UPDATE publications SET archived=1");
+  const task=(await dee("get_task",pin)).content[0].text;
+  const shown=task.slice(task.indexOf("FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP"));
+  assert.ok(shown.includes("the left side is 3 and the right side is 5.") && shown.includes("The right side drops the factor 2 from equation 4."),shown);
+  const open=async path=>(await worker.fetch(new Request(origin+path),env,ctx)).text();
+  db.prepare(`UPDATE revisions SET body=json_set(body,'$.content.opportunity.prerequisites',json('[]'),'$.content.opportunity.prior_work_search.queries',json('[]'),'$.content.relations',json('[]')) WHERE id=?`).run(missionId);
+  assert.match(await open("/missions/"+encodeURIComponent(missionId)),/Faults found in earlier work on this step[^]*(the left side is 3|drops the factor 2)/);
+  const page=await open("/records/"+encodeURIComponent(fault.id)+"/revisions/"+fault.revision);
+  assert.match(page,/Confirmed fault[^]*Its author and its text are not published[^]*Easiest way to pass the test/);
+  assert.match(await open("/contributors/"+encodeURIComponent("Cal Referee")),/Completed reviews[^]*Fault found in work on “Base case”[^]*Fault confirmed/);
+});
+
+test("a fault in work on a source Atlas did not hold yet is published with that source",async()=>{
+  const {env,db,claude,pack}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await pack(claude);
+  await processScienceDecisions(env,ctx);
+  const req=new Request(origin+"/contribute?record=new",{headers:{cookie:await signedIn(env,0,"a")}});
+  const {milestone,evidence_kind,revision,learned,...form}=work({record:"new"});
+  const {data}=await action(req,env,"preview",{...form,mode:"investigation",field:"Mathematics",title:"A new source"},ctx);
+  assert.equal(data.public_fields.new_source,true);
+  const {data:{id}}=await action(req,env,"submit",{...form,mode:"investigation",field:"Mathematics",title:"A new source",attest:"yes",preview:data.preview},ctx);
+  const nonce=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
+  const report=seat=>JSON.stringify({verdict:"reject",credit:seat?"Cal Referee":"Bea Referee",reason:"Section 2 of the source says the opposite.",probes:tested,reported_ai:[]});
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at,body,salt,commitment) VALUES(?,?,0,'b','2026-12-25',?,'s','"+"c".repeat(64)+"')").run(id,nonce,report(0));
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at,body,salt,commitment) VALUES(?,?,1,'c','2026-12-25',?,'s','"+"d".repeat(64)+"')").run(id,nonce,report(1));
+  db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(id);
+  await processScienceDecisions(env,ctx);
+  assert.equal(db.prepare("SELECT note FROM confirmed_faults WHERE draft=?").get(id).note,null);
+  const fault=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='fault'").get().body);
+  const source=db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(fault.content.target.id,fault.content.target.revision);
+  assert.equal(JSON.parse(source.body).content.citation,"https://example.org/paper");
+});
+
+test("accepting and rejecting give a reviewer the same entry",async()=>{
+  const {env,id,bea,cal}=await refereeSession(),{db}=env;
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const text=(await bea("next_review")).content[0].text;await cal("next_review");
+  for(const tool of [bea,cal])assert.ok((await tool("submit_review",verdict(pinOf(text)))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx,id);
+  for(const name of ["Bea Referee","Cal Referee"])
+    assert.match(await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent(name)),env,ctx)).text(),/Completed reviews[^]*Review of The base case[^]*Accepted/);
+});
+
+test("a corrected sentence goes back to the two people who read the work, and a named open step to someone else",async()=>{
+  const {env,id,author,bea,cal,dee}=await refereeSession();
+  const {db}=env,{processScienceDecisions}=await import("./desk.mjs");
+  const text=(await bea("next_review")).content[0].text;await cal("next_review");
+  db.exec("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES('d','test','d','2000-01-01T00:00:00.000Z'); INSERT INTO reviewer_fields VALUES('d','Mathematics','test','fixture','2000-01-01T00:00:00.000Z')");
+  const wrong=[{sentence:"Only n=1 is covered.",because:"The same substitution also settles n=0."}];
+  assert.ok((await bea("submit_review",verdict(pinOf(text),{verdict:"correct_text",corrections:wrong}))).structuredContent.sealed);
+  assert.ok((await cal("submit_review",verdict(pinOf(text)))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx,id);
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  assert.ok(!(await author("revise",{...work(pin),submission_id:id,limits:"Only n=0 and n=1 are covered."})).isError);
+  const {drawRounds}=await import("./referee-round.mjs");
+  await drawRounds(env);
+  const now=()=>db.prepare("SELECT r.reviewer FROM referee_assignments r JOIN drafts d ON d.id=r.draft AND d.nonce=r.revision ORDER BY 1").all().map(r=>r.reviewer);
+  assert.deepEqual(now(),["b","c"]);
+  const again=pinOf((await bea("next_review")).content[0].text);
+  const stopped=await bea("submit_review",verdict(again,{verdict:"cannot_judge",step:"The case n=0 in the new sentence",cause:"computation",reason:"The value at n=0 is given by a program I cannot run."}));
+  assert.equal(stopped.structuredContent.status,"unsettled",JSON.stringify(stopped));
+  await drawRounds(env);
+  assert.deepEqual(now(),["c","d"]);
+  assert.match((await dee("next_review")).content[0].text,/TEXT CORRECTION/);
+});
+
+test("an app that opens a new session for every call identifies its chat by number",async()=>{
+  const {claude,codex,pack,input}=await pairedSession();
+  const chat=async tool=>{
+    const conversation=/number is (C-\w{8})/.exec((await tool.bare("review")).content[0].text)[1];
+    const text=(await tool.bare("next_review",{conversation})).content[0].text;
+    const args=input(text,"claude-opus-5-6");
+    assert.equal((await tool.bare("submit_review",args)).structuredContent.code,"conversation_required");
+    assert.equal((await tool.bare("submit_review",{...args,conversation:"C-00000000"})).structuredContent.code,"conversation_unknown");
+    assert.ok((await tool.bare("submit_review",{...args,conversation:conversation.toLowerCase()})).structuredContent.sealed);
+    return conversation;
+  };
+  const one=await chat(claude);
+  // Asking again without the number looks like a new chat, and a new chat on the same connection has to say so.
+  assert.equal((await claude.bare("next_review")).structuredContent.code,"conversation_required");
+  assert.equal((await claude.bare("next_review",{conversation:one})).structuredContent.code,"no_review_waiting");
+  assert.notEqual(await chat(claude),one);
+  assert.equal((await codex("next_review")).structuredContent.code,"no_review_waiting");
 });
 
 test("a third connection can still review a separate two-person draw",async()=>{
@@ -2173,18 +2659,35 @@ test("a third connection can still review a separate two-person draw",async()=>{
 });
 
 
-test("changing a selected connection preserves the sealed side and retires an old pack",async()=>{
-  const {env,db,claude,codex,configure,grant,pack,input}=await pairedSession();
+test("a chat that goes quiet can be replaced, and a sealed report stays",async()=>{
+  const {db,claude,codex,pack,input}=await pairedSession();
   const previous=input(await pack(claude),"claude-opus-4-6");
   const sealed=(await codex("submit_review",input(await pack(codex),"gpt-5.4"))).structuredContent;
-  const replacement=await assistantFor(env,"b",{review:true,client_name:"Claude Desktop"});
-  const key=db.prepare("SELECT id FROM contributor_agent_keys WHERE label LIKE '%Claude Desktop%'").get().id;
-  assert.equal((await configure({...grant,Claude:key})).status,303);
-  assert.equal((await claude("submit_review",previous)).structuredContent.code,"use_selected_review_connection");
-  const next=input(await pack(replacement),"claude-opus-4-6");
+  const later=await claude.fresh();
+  await later("review");
+  assert.equal((await later("next_review")).structuredContent.code,"both_reports_taken");
+  db.exec("UPDATE seat_conversations SET taken='2000' WHERE side=0");
+  const next=input(await pack(later),"claude-opus-4-6");
   assert.equal(next.review_digest,previous.review_digest);
-  assert.ok((await replacement("submit_review",next)).structuredContent.sealed);
+  assert.equal((await claude("submit_review",previous)).structuredContent.code,"open_review_first");
+  assert.ok((await later("submit_review",next)).structuredContent.sealed);
   assert.equal(db.prepare("SELECT commitment FROM referee_companions").get().commitment,sealed.assessment);
+});
+
+test("switching reviews off keeps both sides closed until they are switched on again",async()=>{
+  const {db,claude,configure,grant,pack,input}=await pairedSession();
+  const left=input(await pack(claude),"claude-opus-4-6");
+  await configure({disable:"yes"});
+  assert.match(await (await configure()).text(),/Two separate chats with your assistants can write both reports/);
+  assert.equal((await claude("submit_review",left)).structuredContent.code,"reviews_switched_off");
+  assert.equal((await claude("next_review")).structuredContent.code,"reviews_switched_off");
+  await configure(grant);
+  assert.ok((await claude("submit_review",left)).structuredContent.sealed);
+  // A choice made before chats had numbers carries over once, and switching off afterwards still holds.
+  db.exec("DELETE FROM review_delegations; INSERT INTO referee_teams VALUES('b','x','y','Bea Referee','2026-12-01')");
+  assert.match(await (await configure()).text(),/This is on/);
+  await configure({disable:"yes"});
+  assert.match(await (await configure()).text(),/can write both reports/);
 });
 
 async function foundingSession(){
@@ -2217,7 +2720,7 @@ test("founding pair can check its author's revision without a certificate and on
   const {env,id,db,claude,codex,bea,phase,seal,open,finish}=await foundingSession();
   assert.ok((await open(claude)).isError);
   await phase("on");
-  assert.equal((await open(bea)).structuredContent.code,"use_selected_review_connection");
+  assert.equal((await open(bea)).structuredContent.code,"new_chat_needed","the chat that wrote the work cannot review it");
   const left=await seal(claude);
   assert.doesNotMatch(JSON.stringify(await open(codex)),/Checked the substitution/);
   await phase("off");
@@ -2356,7 +2859,7 @@ test("founding self-audit and subsequent independent audit preserve the archived
   await assert.rejects(submitAudit(env,owner,report(r)),{status:409});
   await phase("on");
   await assert.rejects(submitAudit(env,owner,{...report(r),licence:""}),{status:422});
-  const permission={audit:grant.Claude,licence:"yes"};
+  const permission={audit:db.prepare("SELECT id FROM contributor_agent_keys WHERE owner='b' AND label LIKE '%Claude Code%'").get().id,licence:"yes"};
   const model={models:"claude-opus-4-6",effort:"high"};
   await assert.rejects(configure({...permission,licence:"no"}),{status:422});
   assert.equal((await configure(permission)).status,303);
@@ -2530,8 +3033,8 @@ test("a split error report goes back to its author with both reasons and is chec
   const {data:next}=await action(req,env,"preview",answered,ctx);
   await action(req,env,"submit",{...answered,preview:next.preview,attest:"yes"},ctx);
   assert.equal(row().status,"received");
-  await seal(claude,"claude-opus-4-6","accept","The step is missing and item 5 now holds.");
-  await seal(codex,"GPT-5.4","accept","The added condition makes the moment finite.");
+  await seal(await claude.fresh(),"claude-opus-4-6","accept","The step is missing and item 5 now holds.");
+  await seal(await codex.fresh(),"GPT-5.4","accept","The added condition makes the moment finite.");
   await settle();
   assert.equal(row().status,"accepted",row().feedback);
 });
@@ -2626,7 +3129,7 @@ test("founding decline pauses one side only, preserves a seal and allows a signe
   const drop={id,revision,reason:"Outside this assistant’s competence",models:"claude-opus-4-6",effort:"high"};
   const declined=await claude("decline_review",drop);
   assert.equal(declined.structuredContent?.status,"paused",JSON.stringify(declined));
-  assert.equal((await open(claude)).structuredContent.code,"review_paused");
+  assert.equal((await open(claude)).structuredContent.code,"stepped_aside");
   assert.ok((await claude("submit_review",input(packet,drop.models))).isError);
   await seal(codex);
   assert.ok((await codex("decline_review",{...drop,models:"GPT-5.4"})).isError);
@@ -2741,12 +3244,14 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.ok((await direct("contribute",{kind:"error_report"})).isError,"a connection without the website cannot offer its forms");
   const rpc=async(method,params={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+token},
     body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}),env,ctx)).json()).result;
-  const tool=(name,args)=>rpc("tools/call",{name,arguments:args});
   assert.ok((await rpc("tools/list")).tools.some(t=>t.name==="contribute"));
   const who={author_models:"claude-opus-5-6",effort:"high"},pin={record:missionId,revision:missionRevision};
 
-  const form=(await tool("contribute",{kind:"error_report",...pin})).structuredContent;
+  // This app keeps no session, so the first call gives the chat its number.
+  const form=(await rpc("tools/call",{name:"contribute",arguments:{kind:"error_report",...pin}})).structuredContent;
   assert.ok(form.fields,JSON.stringify(form));
+  const conversation=/number is (C-\w{8})/.exec(form.chat)[1];
+  const tool=(name,args)=>rpc("tools/call",{name,arguments:{conversation,...args}});
   const names=form.fields.map(f=>f.name);
   for(const n of ["title","finding","error_quote","error_statement","error_argument","error_kind"])assert.ok(names.includes(n),n);
   for(const n of ["error_pack","contact","author_models","claim_units","search_scope","milestone"])assert.ok(!names.includes(n),n+" is not asked for");
@@ -2759,8 +3264,11 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.match(refused.structuredContent.message,/quotation must identify one passage/,"the reason reaches the assistant");
   assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,reviewer:"x"}})).structuredContent.code,"field_unknown");
   assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:{...report,target:"new"}})).structuredContent.code,"field_unknown","the pinned record cannot be replaced");
+  assert.equal((await tool("contribute",{kind:"error_report",...pin,...who,fields:report,conversation:undefined})).structuredContent.code,"conversation_required");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM drafts WHERE owner='b'").get().n,0,"nothing is stored without the chat's number");
   const sent=await tool("contribute",{kind:"error_report",...pin,...who,fields:report});
   assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.equal(env.db.prepare("SELECT conversation FROM conversation_work WHERE draft=?").get(sent.structuredContent.submission_id).conversation,conversation);
   assert.deepEqual((await tool("contribute",{kind:"error_report",...pin,...who,fields:report})).structuredContent,sent.structuredContent,"the same report returns the same receipt");
   const stored=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(sent.structuredContent.submission_id).proposal);
   assert.equal(stored.error_report.quote,"sample claim");
@@ -2830,7 +3338,7 @@ test("a researcher can check one public claim without completing a milestone",as
   assert.equal(read.structuredContent.claims[0].checks[0].outcome,"supports");
 });
 
-test("the owner's working assistant reads the admin section, settles a split and reopens a side, and the pair cannot",async()=>{
+test("the owner's working assistant reads the admin section and reopens a side, and the pair cannot",async()=>{
   const {env,db,id,revision,claude,codex,bea,author,phase,seal,finish,configure}=await foundingSession();
   const has=async(tool,name)=>(await tool("atlas_connection")).structuredContent.tools.includes(name);
   assert.ok(!await has(bea,"admin"),"nothing before the phase is on");
@@ -2840,17 +3348,13 @@ test("the owner's working assistant reads the admin section, settles a split and
   for(const other of [bea,spare])for(const name of ["admin","reopen_review","next_audit"])
     assert.ok(!await has(other,name) && (await other(name,{id})).isError,"no connection inherits this from the account");
   const own=async tool=>env.db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get((await tool("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase()+"%").id;
-  const beaKey=await own(bea),team=db.prepare("SELECT claude FROM referee_teams WHERE reviewer='b'").get();
-  for(const bad of [team.claude,"unknown"])await assert.rejects(configure({working:bad}),/outside the pair/);
+  const beaKey=await own(bea);
+  await assert.rejects(configure({working:"unknown"}),/submission and review permission/);
+  await assert.rejects(configure({working:await own(claude)}),/submission and review permission/,"a connection that only reviews cannot act for the owner");
   assert.equal((await configure({working:beaKey})).status,303);
   assert.ok(await has(bea,"admin") && !await has(spare,"admin"),"only the named connection");
   assert.equal((await configure({working:"off"})).status,303);
   assert.ok(!await has(bea,"admin"),"taken away at once");
-  await configure({working:beaKey});
-  db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(beaKey);
-  assert.ok(!await has(bea,"admin"),"a named connection that joins the pair loses it");
-  db.prepare("UPDATE referee_teams SET claude=? WHERE reviewer='b'").run(team.claude);
-  assert.ok(!await has(bea,"admin"),"and leaving the pair does not bring it back");
   await configure({working:beaKey});
   delete env.ADMIN_ACCOUNTS;
   for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
@@ -2869,7 +3373,7 @@ test("the owner's working assistant reads the admin section, settles a split and
   const model={models:"claude-opus-5-6",effort:"4"};
   assert.ok(!(await claude("next_review",{id,...model})).isError);
   assert.equal((await claude("decline_review",{id,revision,reason:"Possible conflict",...model})).structuredContent.status,"paused");
-  assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"review_paused");
+  assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"stepped_aside");
   assert.equal((await bea("reopen_review",{id})).structuredContent.reopened,1);
   assert.equal((await bea("reopen_review",{id})).structuredContent.code,"nothing_paused");
   // Audits follow from being named and from nothing else.
@@ -2900,17 +3404,7 @@ test("the owner's working assistant reads the admin section, settles a split and
   assert.equal(await auditPermission(env,{id:"b",agentKey:beaKey}),true);
 
   // A recovered copy follows the owner's choice too, in both directions.
-  const {AtlasWriter}=await import("./native-store.mjs");
-  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
-    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
-    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
-  const recovered=async()=>{
-    const blank=new DatabaseSync(":memory:");
-    writer(blank).initialize(writer(db).snapshot());
-    const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
-      run:async()=>({meta:blank.prepare(query).run(...args)})})});
-    return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
-  };
+  const recovered=()=>recoveredFrom(env);
   const {workingAssistant}=await import("./paired-review.mjs"),{phaseControl}=await import("./founding-review.mjs");
   const rights=async on=>[await workingAssistant(on,{id:"b",agentKey:beaKey}),await auditPermission(on,{id:"b",agentKey:beaKey})];
   const restored=await recovered();
@@ -2931,12 +3425,6 @@ test("the owner's working assistant reads the admin section, settles a split and
     assert.deepEqual(await rights(on),[false,false],"returning to the phase revives nothing");
   }
   await configure({working:beaKey});
-  const pair={...db.prepare("SELECT * FROM referee_teams WHERE reviewer='b'").get()};
-  const place=claude=>db.prepare("INSERT OR REPLACE INTO referee_teams VALUES(?,?,?,?,?)").run("b",claude,pair.codex,pair.credit,pair.consent);
-  place(beaKey);place(pair.claude);
-  assert.deepEqual(await rights(env),[false,false],"nor does leaving the pair");
-  await configure({working:beaKey});
-
   // A split that does not go back to its author waits for the owner's ruling.
   await seal(claude);
   // One sealed side shows nothing of itself to the named assistant, on any page, on the original or on a recovered copy.
@@ -2966,14 +3454,150 @@ test("the owner's working assistant reads the admin section, settles a split and
   db.exec("DROP TRIGGER legacy_cap");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'today')").run(id,revision,(await import("./founding-review.mjs")).foundingRuling);
   for(const side of [claude,codex])assert.ok((await side("next_review",{id,...model})).isError,"a reviewer never settles its own split");
-  const packet=(await bea("next_review",{id,...model})).content[0].text;
+  // The owner wrote this work, so neither the chat that wrote it nor any other of his assistants casts the deciding vote.
+  for(const chat of [bea,await bea.fresh()])assert.equal((await chat("next_review",{id,...model})).structuredContent.code,"assignment_unknown");
+});
+
+test("a confirmed fault says when both reports came from the author's own assistants",async()=>{
+  const {env,db,claude,codex,phase,seal,finish}=await foundingSession();
+  await phase("on");
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx);
+  db.exec("DELETE FROM confirmed_faults WHERE draft<>''");   // the fixture was sent before the first pass
+  await seal(claude,"reject");await seal(codex,"reject");await finish();
+  const {id,revision,body,status}=db.prepare("SELECT id,revision,body,status FROM revisions WHERE kind='fault'").get();
+  assert.equal(JSON.parse(status).review,"self_reviewed");
+  assert.equal(JSON.parse(body).content.fault.author_pair,true);
+  assert.match(JSON.parse(body).content.body,/^Both reports came from the author’s own assistants\. Nobody else has reviewed the work\./);
+  db.exec("UPDATE publications SET archived=1");
+  const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  assert.match(page,/Both reports came from the author’s own assistants/);
+  assert.doesNotMatch(page,/Reviewed by an editor/);
+});
+
+test("rejecting a mission proposal earns the same entry as accepting it, and tells nothing of the proposal",async()=>{
+  const {env,bea,cal}=await proposalSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx);
+  env.db.exec("DELETE FROM confirmed_faults WHERE draft<>''");
+  for(const tool of [bea,cal]){
+    const text=(await tool("next_review")).content[0].text;
+    assert.ok((await tool("submit_review",proposalVerdict(pinOf(text),{verdict:"reject",reason:"Restating the claim passes the first test."}))).structuredContent.sealed);
+  }
+  await processScienceDecisions(env,ctx);
+  env.db.exec("UPDATE publications SET archived=1");
+  const page=await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent("Bea Referee")),env,ctx)).text();
+  assert.match(page,/Completed reviews/);
+  assert.match(page,/Returned to its author/);
+  const {id,revision,body}=env.db.prepare("SELECT id,revision,body FROM revisions WHERE kind='fault'").get(),{content}=JSON.parse(body);
+  assert.deepEqual(content.authors.map(a=>a.name).sort(),["Bea Referee","Cal Referee"]);
+  assert.equal(content.fault.author_pair,undefined);
+  assert.equal(content.target,undefined);
+  for(const secret of ["Restating the claim",proposalForm.title,"Alice"])assert.ok(!body.includes(secret),"the public record does not hold: "+secret);
+  const record=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  assert.match(record,/Atlas does not publish a proposal that was not accepted/);
+  assert.match(record,/Report 2/);
+});
+
+test("a chat that sent work without its number cannot review that work",async()=>{
+  const x=await pairedSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const app=(await assistantFor(x.env,"b",{submit:true,review:true})).bare;   // an app that opens a new session for every call
+  await x.configure({phase:"on"});
+  const task=(await app("get_task",pin)).content[0].text;
+  const conversation=/^This chat's number is (C-\w{8})\. Send it as conversation/.exec(task)[1];
+  const sent={...work(pin),pack_sha256:/pack_sha256: ([a-f0-9]{64})/.exec(task)[1],title:"My own base case"};
+  const before=x.db.prepare("SELECT COUNT(*) n FROM drafts").get().n;
+  const refused=(await app("submit",sent)).structuredContent;
+  assert.equal(refused.code,"conversation_required");
+  assert.match(refused.message,/this chat's number is C-\w{8}/);
+  assert.equal(x.db.prepare("SELECT COUNT(*) n FROM drafts").get().n,before,"nothing is stored");
+  const id=(await app("submit",{...sent,conversation})).structuredContent.submission_id;
+  assert.ok((await app("next_review",{id,conversation})).isError,"the chat that wrote the work is not given its review");
+  const another=/number is (C-\w{8})/.exec((await app("review")).content[0].text)[1];
+  assert.match((await app("next_review",{id,conversation:another})).content[0].text,/REVIEW OF SUBMISSION/);
+});
+
+test("the page on reviews by assistants puts the working assistant first and makes the owner choose a connection",async()=>{
+  const {env,phase,configure}=await foundingSession();
+  await phase("on");
+  await assistantFor(env,"b",{submit:true,review:true});
+  const html=await (await configure()).text(),at=text=>html.indexOf(text);
+  assert.ok(at("Your working assistant")>0,"shown while the founding phase is on");
+  assert.ok(at("Your working assistant")<at("Connected assistants") && at("Connected assistants")<at("Founding phase is on"),"away from the button that turns the phase off");
+  assert.match(html,/<select name=working required><option value="" selected disabled>Choose a connection<\/option>/);
+  assert.match(html,/ · AT-[0-9A-F]{8} · connected \d{4}-\d\d-\d\d/,"each entry carries its reference and the day it was connected");
+  assert.match(html,/atlas_connection/);
+});
+
+test("a mission whose evidence only its author's assistants accepted says who still has to review it",async()=>{
+  const x=await answeredSession(),{env,db}=x;
+  db.exec("UPDATE revisions SET body=replace(body,'Alice Researcher','Bea Referee') WHERE kind='investigation'");
+  const page=async()=>(await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx)).text()).replaceAll("&#39;","'");
+  assert.match(await page(),/Its evidence is waiting for referees, one step at a time/);
+  assert.equal((await x.configure({phase:"on"})).status,303);
+  await x.pass();await x.pass();
+  await x.decide("accept");await x.pass();await x.decide("accept");await x.pass();
+  assert.equal(x.open().length,0,"nothing is left to review");
+  assert.equal(await x.disposition(),"answer_proposed");
+  const html=await page();
+  assert.match(html,/Only its author’s own assistants have reviewed the evidence\. It stands once a referee other than the author accepts it/);
+  assert.doesNotMatch(html,/waiting for referees/);
+});
+
+test("a split over the owner's own work goes back to its author, and his assistant settles only a split over someone else's",async()=>{
+  const {env,db,claude,codex,configure}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await configure({phase:"on"});
+  // A connection through the website itself, where every kind of contribution can be made.
+  const throughSite=async account=>{
+    const client=await register_client(env,"Claude app");
+    const code=new URL((await approve(env,client,{submit:true,review:account==="b",account})).response.headers.get("location")).searchParams.get("code");
+    const issued=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+    return async(name,args={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+issued.access_token},
+      body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}})}),env,ctx)).json()).result;
+  };
+  const named=await throughSite("b"),other=await throughSite("a"),number=async(tool,from)=>/number is (C-\w{8})/.exec((await tool(from)).content[0].text)[1];
+  const ref=(await named("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase();
+  await configure({working:db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get(ref+"%").id});
+  const pin={record:missionId,revision:missionRevision},{milestone,evidence_kind,target,revision,author_models,effort,learned,...base}=work({...pin,milestone:"m1"});
+  const split=async(tool,title)=>{
+    const sent=await tool("contribute",{kind:"claim_check",...pin,claim_number:1,author_models:"claude-opus-5-6",effort:"high",conversation:await number(tool,"start"),fields:{...base,title,claim_outcome:"supports"}});
+    assert.ok(!sent.isError,JSON.stringify(sent));
+    const id=sent.structuredContent.submission_id;
+    await processScienceDecisions(env,ctx);
+    for(const [side,models,verdict] of [[await claude.fresh(),"claude-opus-4-6","accept"],[await codex.fresh(),"gpt-5.4","reject"]]){
+      const pack=(await side("next_review",{id})).content[0].text;
+      const sealed=await side("submit_review",{...formPin(pack),fields:{},review_digest:/review_digest ([0-9a-f]{64})/.exec(pack)[1],models,effort:"high",verdict,
+        reason:"Checked the stated equation at n=1 in section two. Verdict: "+verdict+"."});
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    return id;
+  };
+  const own=await split(named,"The owner's check");
+  assert.ok((await named("next_review",{id:own,conversation:await number(named,"review")})).isError,"an assistant of the author is offered the deciding vote");
+  // An offer made before this rule, or opened by the owner on the website, is no way round it. The owner himself may still use his.
+  const {assessDraft}=await import("./desk.mjs"),{foundingRuling}=await import("./founding-review.mjs"),{prepareRounds}=await import("./referee-round.mjs");
+  await prepareRounds(env);
+  const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(own),key=db.prepare("SELECT connection FROM working_assistants").get().connection;
+  db.exec("BEGIN");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'2026-12-24')").run(own,draft.nonce,foundingRuling);
+  const settle=agentKey=>assessDraft(env,ctx,{id:"b",credit:"Bea Referee",role:"contributor",referee:true,agentKey},draft,{proposal_sha:draft.nonce,verdict:"accept"}).then(()=>"",e=>e.message);
+  assert.match(await settle(key),/Only the active founding pair or its assigned ruling/);
+  assert.doesNotMatch(await settle(null),/Only the active founding pair or its assigned ruling/);
+  db.exec("ROLLBACK");
+  await processScienceDecisions(env,ctx,own);
+  const {status,feedback}=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(own);
+  assert.equal(status,"revision requested");
+  assert.match(feedback,/The two reviews disagree.*Verdict: reject.*Verdict: accept/s);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM senior_reviews WHERE draft=?").get(own).n,0);
+
+  const theirs=await split(other,"Someone else's check"),conversation=await number(named,"review"),model={models:"claude-opus-5-6",effort:"4"};
+  await processScienceDecisions(env,ctx,theirs);
+  const packet=(await named("next_review",{id:theirs,conversation,...model})).content[0].text;
   assert.match(packet,/YOU ARE THE SENIOR REFEREE/);
-  assert.match(packet,/Checked the substitution, reject/);
-  const ruled=await bea("submit_review",{...formPin(packet),...model,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}});
+  assert.match(packet,/Verdict: reject/);
+  const ruled=await named("submit_review",{...formPin(packet),...tested,...model,conversation,verdict:"accept",reason:"Both substitutions agree. The objection uses a different value.",fields:{}});
   assert.ok(ruled.structuredContent?.sealed,JSON.stringify(ruled));
-  const done=await finish();
-  assert.equal(done.status,"accepted",done.feedback);
+  await processScienceDecisions(env,ctx,theirs);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(theirs).status,"accepted");
   const decision=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body);
-  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:true,owner_ruling:true});
+  assert.deepEqual(decision.content.referee_round.founding_review,{author_pair:false,owner_ruling:true});
   assert.match(JSON.stringify(decision),/owner's assistant, on the owner's authority/,"the public decision says an assistant settled it");
 });

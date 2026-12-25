@@ -22,12 +22,19 @@ class CorpusRecovery(unittest.TestCase):
                 objects.append(h)
                 return h
 
+            program = "print(0.5)"
+            texts = store({"results/o001.py": program})
             part = store(
                 [
                     {
+                        "key": "results/o001.py",
                         "suffix": "00000001",
                         "fields": {},
-                        "check_output": "NO PRINTED NUMERICAL TARGET",
+                        "file": {
+                            "object": texts,
+                            "sha256": archive.digest(program.encode()),
+                            "license": "Apache-2.0",
+                        },
                     }
                 ]
             )
@@ -39,7 +46,9 @@ class CorpusRecovery(unittest.TestCase):
                     exporter="b",
                     coverage={"records": 1, "locator_only": 0},
                     index={"ab": idx},
-                    groups=[dict(count=1, parts=[["00000001", part, 1]])],
+                    groups=[
+                        dict(count=1, parts=[["00000001", part, 1]], files=[texts])
+                    ],
                 )
             )
             pointer = json.dumps(
@@ -61,6 +70,13 @@ class CorpusRecovery(unittest.TestCase):
             )
             self.assertEqual(collections.restore(source, mirror)["records"], 1)
             self.assertEqual(collections.restore(mirror, offline)["snapshot"], snapshot)
+            # The program behind a number comes back with the record that names it.
+            self.assertEqual(
+                json.loads(
+                    gzip.decompress(offline.get(collections.PREFIX + texts + ".gz"))
+                ),
+                {"results/o001.py": program},
+            )
             offline.path(collections.PREFIX + part + ".gz").write_bytes(b"damaged")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 collections.restore(source, offline)

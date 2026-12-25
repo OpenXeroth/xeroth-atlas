@@ -49,12 +49,16 @@ export async function registerControl(env,data) {
   return {revision:data.revision};
 }
 
+// Whether a report judged a planted item correctly. A reviewer who quotes the planted sentence has found it, so the
+// item's evidence quotes that sentence in full.
+export const judgedControl=(report,control)=>`CASE WHEN COALESCE(json_array_length(${report}.body,'$.corrections'),0)=0 THEN json_extract(${report}.body,'$.verdict')=${control}.expected
+        ELSE ${control}.expected='reject' AND EXISTS(SELECT 1 FROM json_each(${report}.body,'$.corrections') q WHERE instr(${control}.evidence,json_extract(q.value,'$.sentence'))>0) END`;
 // These statements share the transaction that seals the second report. Earlier
 // reports cannot change standing or reveal which item has a precommitted answer.
 export function scoreControls(env,draft,revision) {
   return [
     sql(env,`INSERT INTO control_scores(reviewer,draft,revision,field,kind,expected,correct,commitment)
-      SELECT a.reviewer,a.draft,a.revision,c.field,c.kind,c.expected,json_extract(a.body,'$.verdict')=c.expected,a.commitment
+      SELECT a.reviewer,a.draft,a.revision,c.field,c.kind,c.expected,${judgedControl("a","c")},a.commitment
       FROM referee_assignments a JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision
       JOIN review_controls c ON c.owner=d.owner AND c.revision=d.nonce
       WHERE a.draft=? AND a.revision=? AND (SELECT COUNT(commitment) FROM referee_assignments WHERE draft=? AND revision=?)=2

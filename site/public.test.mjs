@@ -26,7 +26,7 @@ function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
   const ledger = { ledger: [{ id: "M-1", kind: "error", paper: "1503.02159v1", paper_title: "Phaseless inverse scattering", result: "Theorem 2",
     severity: "main result", headline: "Theorem 2 uses half the phase.", paper_says: "Says", truth: "Truth", how_shown: "Shown", admitted: "2026-12-16",
     sources: ["aether2/records/1503.02159/claims/c002.txt"], checks: [{ kind: "rerun_calculation", detail: "Rerun gives 0.42." }],
-    authors_told: "secret", found_by: "secret" }] };
+    known_already: "not searched", authors_told: "no author contacted (contact recorded as someone@example.edu)", found_by: "secret" }] };
   const r2 = (b) => b && { body: new Response(b).body, json: async () => JSON.parse(b.toString()), text: async () => b.toString(), customMetadata: {} };
   return {
     saved,
@@ -155,4 +155,48 @@ test("a shared question opens only that paper's finding with its evidence expand
   assert.match(html, /<details class=evidence open>.*Rerun gives 0.42/s);
   assert.doesNotMatch(html, /class=claims|secret/);
   await assert.rejects(view("M-missing"), {status:404});
+});
+
+const listed = (ledger) => {
+  const e = env();
+  e.STAGING = { get: async () => ({ json: async () => ({ ledger }) }) };
+  return e;
+};
+test("every reported finding opens, whether or not Atlas has read its paper", async () => {
+  const error = { kind: "error", checks: [], headline: "Wrong", severity: "misprint" };
+  const e = listed([{ ...error, id: "M-1", paper: "1503.02159v1" }, { ...error, id: "M-2", paper: "cond-mat/0408414v2", paper_title: "Self-affine surfaces" },
+    { id: "M-3", kind: "discovery", paper: "2504.10143v1", paper_title: "A paper not read", checks: [], headline: "New" },
+    { id: "M-4", kind: "discovery", paper: null, paper_title: null, checks: [], headline: "Traced through 18 texts", result: "Which results rely on it?" }]);
+  // An older arXiv number is stored under a name without its slash.
+  const { ARCHIVE } = e, get = ARCHIVE.get;
+  ARCHIVE.get = async (k) => {
+    const o = await get(k), v = o && !k.endsWith("proofs.json") && await new Response(o.body.pipeThrough(new DecompressionStream("gzip"))).json();
+    if (v?.groups) v.groups.push({ ...v.groups[0], slug: "cond-mat_0408414", paper_version: "cond-mat/0408414v2", title: "Self-affine surfaces" });
+    return v ? { body: new Response(gzipSync(JSON.stringify(v))).body } : o;
+  };
+  const errors = await (await findingsPage(e, new URLSearchParams())).text();
+  assert.ok(errors.includes('href="/papers/1503.02159?finding=M-1"') && errors.includes('href="/papers/cond-mat_0408414?finding=M-2"'));
+  assert.match(await (await paperPage(e, "cond-mat_0408414", new URLSearchParams({ finding: "M-2" }))).text(), /Wrong/);
+  const results = await (await findingsPage(e, new URLSearchParams({ kind: "new" }))).text();
+  assert.ok(results.includes('href="/findings?finding=M-3"') && results.includes('href="/findings?finding=M-4"'));
+  const alone = (finding) => findingsPage(e, new URLSearchParams({ finding }));
+  assert.match(await (await alone("M-3")).text(), /https:\/\/arxiv\.org\/abs\/2504\.10143v1.*has not read this paper/s);
+  assert.match(await (await alone("M-4")).text(), /Traced through 18 texts/);
+  assert.equal((await alone("M-1")).headers.get("location"), "/papers/1503.02159?finding=M-1");
+  await assert.rejects(alone("M-9"), { status: 404 });
+});
+
+test("a false theorem is told apart from a misprint, and no author's address is shown", async () => {
+  const grades = ["misprint", "proof gap only", "secondary result", "headline result"];
+  const e = listed(grades.map((severity, i) => ({ id: "M-" + i, kind: "error", paper: "1503.02159v1", severity, headline: "Error " + i, checks: [] })));
+  const all = await (await findingsPage(e, new URLSearchParams())).text();
+  assert.deepEqual([...all.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["3", "2", "1", "0"], "the most serious first");
+  assert.match(all, /main result is wrong as printed.*supporting result is wrong as printed.*may still be true.*A misprint/s);
+  assert.match(all, /Results wrong as printed \(2\).*Proofs that fail \(1\).*Misprints \(1\)/s);
+  const wrong = await (await findingsPage(e, new URLSearchParams({ serious: "wrong" }))).text();
+  assert.deepEqual([...wrong.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["3", "2"]);
+  const paper = await (await paperPage(env(), "1503.02159")).text();
+  assert.match(paper, /A main result is wrong as printed/);
+  assert.match(paper, /Already known\?<\/dt><dd>Not searched\..*Authors told\?<\/dt><dd>No\./s);
+  assert.doesNotMatch(paper, /example\.edu/);
 });

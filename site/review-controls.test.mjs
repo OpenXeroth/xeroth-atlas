@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { registerControl } from "./review-controls.mjs";
+import { controlTables, registerControl, scoreControls } from "./review-controls.mjs";
 import { drawRounds, sealReview } from "./referee-round.mjs";
 import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
 import {adjudicate} from "./senior-review.mjs";
@@ -95,5 +95,26 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   await drawRounds(env,ordinary.id);
   assert.equal(assignments(),2);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM control_scores WHERE reviewer='reader'").get().n,21);
+  db.close();
+});
+
+test("a referee who quotes the planted sentence has found the fault, and one who quotes another has not",()=>{
+  const db=new DatabaseSync(":memory:"),planted="The constant is sharp for every n.";
+  const env={DB:{prepare:query=>({bind:(...args)=>({run:()=>db.prepare(query).run(...args)})})}};
+  db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY); CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status); CREATE TABLE referee_assignments(draft,revision,seat,reviewer,assigned_at,body,commitment)");
+  for(const q of controlTables)db.exec(q);
+  const seen=(expected,...bodies)=>{
+    for(const t of ["control_scores","review_holds","review_controls","referee_assignments","drafts"])db.exec("DELETE FROM "+t);
+    db.exec("INSERT INTO drafts VALUES('x','author','n','review')");
+    db.prepare("INSERT INTO review_controls VALUES('author','n','Optics','monitor',?,?)").run(expected,"Planted in the limits: "+planted+" It fails at n=3.");
+    bodies.forEach((body,i)=>db.prepare("INSERT INTO referee_assignments VALUES('x','n',?,?,'2000',?,?)").run(i,"r"+i,JSON.stringify(body),"c"+i));
+    for(const s of scoreControls(env,"x","n"))s.run();
+    return db.prepare("SELECT correct FROM control_scores ORDER BY reviewer").all().map(r=>r.correct);
+  };
+  db.exec("INSERT INTO desk_accounts VALUES('author'),('r0'),('r1')");
+  const quoting=sentence=>({verdict:"accept",corrections:[{sentence,because:"It fails at n=3."}]});
+  assert.deepEqual(seen("reject",{verdict:"reject"},quoting(planted)),[1,1]);
+  assert.deepEqual(seen("reject",{verdict:"accept"},quoting("Only n=1 is covered here.")),[0,0]);
+  assert.deepEqual(seen("accept",{verdict:"accept"},quoting(planted)),[1,0],"a sound item needs no correction");
   db.close();
 });

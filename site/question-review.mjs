@@ -9,6 +9,7 @@ import {
   sha,
   words,
 } from "./record.mjs";
+import { completionsSQL } from "./completions.mjs";
 
 export const selectionStates = [
   "available",
@@ -32,9 +33,20 @@ export const reviewJoin = ` LEFT JOIN revisions qr ON r.kind='question' AND qr.r
   AND d.kind='review_decision' AND json_extract(d.body,'$.content.target.id')=r.id
   AND json_extract(d.status,'$.question_disposition') IS NOT NULL AND d.seq<=?
   ORDER BY d.seq DESC LIMIT 1) `;
-export const dispositionSQL =
-  "coalesce(json_extract(qr.status,'$.question_disposition'),json_extract(r.status,'$.question_disposition'))";
-export const statusSQL = `CASE WHEN qr.id IS NULL THEN r.status ELSE json_set(r.status,'$.question_disposition',${dispositionSQL},'$.novelty',CASE WHEN json_extract(qr.status,'$.question_disposition')='already_known' THEN 'known_result' ELSE json_extract(r.status,'$.novelty') END) END`;
+const recorded = "coalesce(json_extract(qr.status,'$.question_disposition'),json_extract(r.status,'$.question_disposition'))";
+const outcome = `${recorded} IN ('answered','narrowed','already_known')`;
+// An answer stands once referees accept the decision itself, or the finding it rests on. Until then it is a proposal,
+// whoever recorded it. An author's own assistants cannot settle a question. The stored decision is never changed.
+const independent = (decision) => `coalesce(json_extract(${decision}.body,'$.content.referee_round.founding_review.author_pair'),0)=0`;
+const refereed = `coalesce(json_extract(qr.body,'$.content.referee_round.verdict')='accept' AND ${independent("qr")},0) OR EXISTS(
+  SELECT 1 FROM json_each(qr.body,'$.content.relations') x JOIN (${completionsSQL}) done ON done.id=json_extract(x.value,'$.id')
+    JOIN revisions ruling ON ruling.seq=done.seq AND ruling.kind='review_decision' AND json_extract(ruling.body,'$.content.target.id')=done.id
+      AND ${independent("ruling")}
+  WHERE json_extract(x.value,'$.type')='requires' AND done.target=r.id AND done.consumed=r.revision)`;
+export const dispositionSQL = `CASE WHEN ${outcome} AND NOT (${refereed}) THEN 'answer_proposed' ELSE ${recorded} END`;
+export const statusSQL = `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${dispositionSQL},
+  '$.novelty',CASE WHEN json_extract(qr.status,'$.question_disposition')='already_known' THEN 'known_result' ELSE json_extract(r.status,'$.novelty') END),
+  CASE WHEN ${dispositionSQL}='answer_proposed' THEN json_object('proposed_disposition',${recorded}) ELSE '{}' END) END`;
 
 export async function questionReview(
   env,
@@ -85,7 +97,7 @@ export async function questionReview(
     title: "Question review: " + question.content.title,
     body: reason,
     authors: [{ name: actor.credit, role: "editor" }],
-    contributors: [],
+    contributors: (fields.reviewers || []).map(name => ({ name, role: "assessment" })),
     field: question.content.field,
     sources: result?.content.sources || question.content.sources,
     relations: [

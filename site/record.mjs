@@ -1,4 +1,4 @@
-import { recordCopy } from "./atlas-copy.mjs";
+import { decisionLabel, dispositionText, recordCopy } from "./atlas-copy.mjs";
 export class Failure extends Error {
   constructor(status, message, refusal) {
     super(message);
@@ -150,11 +150,12 @@ export function markdown(r, view = {}) {
     ...(view.status?.question_disposition
       ? [
           "Question disposition: " +
-            view.status.question_disposition.replaceAll("_", " "),
+            dispositionText(view.status.question_disposition),
         ]
       : []),
     ...(view.question_review
       ? [
+          decisionLabel(view.status?.question_disposition, view.question_review),
           view.question_review.reason,
           "Editorial decision: https://atlas.xeroth.ai/records/" +
             encodeURIComponent(view.question_review.id) +

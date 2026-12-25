@@ -8,7 +8,7 @@ export async function seniorCreditStatements(env,draft,reviewer,seal){
   insist(seat,"You do not hold the senior assignment for this revision",409);
   const peers=await all(env,`SELECT reviewer,commitment,json_extract(body,'$.assistant_review.assistant') assistant,json_extract(body,'$.verdict') verdict
     FROM ${reviewSeats} WHERE draft=? AND revision=? ORDER BY seat`,draft.id,draft.nonce);
-  insist(peers.length===2 && (new Set(peers.map(p=>p.reviewer)).size===2 || (peers[0].assistant==="Claude" && peers[1].assistant==="Codex")) && peers.every(p=>hex(p.commitment) && p.reviewer!==reviewer) &&
+  insist(peers.length===2 && (new Set(peers.map(p=>p.reviewer)).size===2 || peers.every(p=>p.assistant)) && peers.every(p=>hex(p.commitment) && p.reviewer!==reviewer) &&
     peers.some(p=>p.verdict==="accept") && peers.some(p=>p.verdict==="reject"),"The two initial seats must seal opposite verdicts before adjudication",409);
   const key=await sha(canonical(["atlas.senior-split/1",draft.id,draft.nonce]));
   const source={field:seat.field,scope:key,ordinary_assessments:peers.map(p=>p.commitment)};

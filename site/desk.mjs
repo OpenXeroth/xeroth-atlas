@@ -2,7 +2,10 @@ import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
 import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
-import {workingAssistant,reviewSeats,pairReport} from "./paired-review.mjs";
+import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
+import {publishFaults} from "./confirmed-faults.mjs";
+import {offerPublishedEvidence} from "./published-evidence.mjs";
+import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -477,6 +480,16 @@ export async function action(req, env, path, d, ctx) {
         )
       : null;
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
+    // Published evidence stays tied to its record when its author corrects it.
+    const republishes=prior && JSON.parse(prior.proposal).republishes;
+    if(republishes)fields.republishes=republishes;
+    // When only quoted sentences stood in the way, the new version may change those and nothing else.
+    const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
+    if(asked.length){
+      const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
+      insist(was,"The previous submission or decision changed",409);
+      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked)};
+    }
     const preview = await sha(
       canonical(
         d.revise ? { fields, revise: d.revise, previous: d.previous } : fields,
@@ -866,9 +879,15 @@ export async function action(req, env, path, d, ctx) {
 // Seals an assigned referee's verdict. The browser desk and the connector both come here.
 export async function assessDraft(env, ctx, a, draft, d) {
   const self=isReferee(a) && draft.owner===a.id;
-  const ruling=isReferee(a) && !a.paired && (!a.agentKey || await workingAssistant(env,a)) && reviewMode(env)==="human" &&
+  // No assistant casts the deciding vote on its owner's own work, whoever made the offer. The owner may, on the website.
+  const ruling=isReferee(a) && !a.paired && (!a.agentKey || !self && await workingAssistant(env,a)) && reviewMode(env)==="human" &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
+  if(isReferee(a) && d.verdict==="cannot_judge")return {data:await cannotJudge(env,draft,a,d)};
+  // The work stands. Only the sentences the reviewer quotes have to change before it is published.
+  const corrections=isReferee(a) && d.verdict==="correct_text" ? await readCorrections(env,draft,
+    d.corrections||[{sentence:d.wrong_sentence,because:d.wrong_because}]) : null;
+  if(corrections)d={...d,verdict:"accept"};
   const retryClosed=isReferee(a) && ["accepted","closed"].includes(draft.status) && isStandaloneScience(JSON.parse(draft.proposal));
   insist(
     retryClosed || !["accepted", "closed", "withdrawn"].includes(draft.status),
@@ -988,6 +1007,8 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(reported_ai ? {reported_ai} : {}),
     ...(ruling ? {founding_ruling:true} : {}),
     ...(a.paired ? {assistant_review:pairReport(a.paired,reported_ai)} : {}),
+    ...(isReferee(a) && hasProbes(d) ? {probes:readProbes(d)} : {}),
+    ...(corrections ? {corrections} : {}),
     ...(readingTest ? {reading_gap_test:readingTest} : {}),
     ...(claimTest ? {claim_test:claimTest} : {}),
     ...(resolutionTest ? {resolution_test:resolutionTest} : {}),
@@ -1055,8 +1076,10 @@ export async function assessDraft(env, ctx, a, draft, d) {
 }
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
-  return settleScienceDecisions(env,async(draft,verdict)=>{
-    const outcome=verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}
+  await settleScienceDecisions(env,async(draft,verdict)=>{
+    const asked=verdict==="accept" ? await askedCorrections(env,draft.id,draft.nonce) : [];
+    const outcome=asked.length ? {decision:"revision requested",reason:correctionRequest(asked)}
+      : verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}
       : await returnDecision(env,draft);
     if(!outcome){
       await sql(env,`UPDATE drafts SET feedback=? WHERE id=? AND nonce=? AND status=?`,
@@ -1065,6 +1088,9 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     }
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
+  // A new source may be on record only as a citation until something about it is published.
+  await publishFaults(env,p=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
+  if(!only)await offerPublishedEvidence(env,prepared);
 }
 
 async function decideDraft(env,draft,d,actor,ctx){
@@ -1151,14 +1177,17 @@ async function writeDecision(env,draft,d,actor,ctx){
     insist((index<2 && authorPair && report.basis==="self" && report.independence?.reviewer_models?.length) || report.basis==="independent_person" || report.basis==="second_model" && report.independence?.reviewer_models?.length,
       "A sealed report lacks an independent basis. Return this revision for a new review.",409);
   }
+  const reviewers=[...new Set(evidenceReports.map(r=>r.credit).filter(Boolean))];
+  const checks=evidenceReports.map((r,i)=>r.probes && {commitment:[...reports,senior][i].commitment||senior.id,...r.probes}).filter(Boolean);
+  if(checks.length)round.reviewer_checks=checks;
   round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
   if(reports[0].reviewer===reports[1].reviewer){
     const pair=evidenceReports.slice(0,2).map(r=>r.assistant_review);
-    insist(pair[0]?.assistant==="Claude" && pair[1]?.assistant==="Codex" && pair[0].packet_sha256===pair[1].packet_sha256 &&
-      pair[0].model!==pair[1].model && reviewMode(env)==="human","Incomplete paired review",409);
+    insist(soundPair(pair) && reviewMode(env)==="human","Incomplete paired review",409);
     round.assistant_pair=pair;
   }
   const f = JSON.parse(draft.proposal);
+  if(f.text_correction)round.text_corrections=f.text_correction.changes;
   const opening = await openingForAcceptance(env,draft,f);
   if (opening)
     insist(f.mode!=="mission" || !opening.checks.some(c=>c.worked_conclusion?.status==="refuted_at_input"),
@@ -1328,6 +1357,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       reason,
       resolveTarget,
       round,
+      reviewers,
     );
     const award = await contributionAward(env,draft,changes.find(c=>c.r.kind==="question").r,round);
     insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
@@ -1376,7 +1406,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     relations: [
       edge(
         t,
-        d.disposition === "answered" ? "answers" : "explores",
+        f.republishes?.type || (d.disposition === "answered" ? "answers" : "explores"),
         "revision investigated",
       ),
       ...(f.author_response ? [edge(t,"cites","confirmed report discussed in the exchange"),{...f.author_response.original,type:"cites",role:"work of the responding author"}] : []),
@@ -1409,9 +1439,10 @@ async function writeDecision(env,draft,d,actor,ctx){
   await admit(env, draft.owner, f.artifacts || []);
   let investigation = await make(
     "investigation",
-    "urn:xeroth-atlas:investigation:" + id(),
+    f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,
@@ -1441,7 +1472,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.gap_resolution ? {gap_resolution:f.gap_resolution} : {}),
     },
   );
-  let base = null;
+  let base = f.republishes?.revision || null;
   if (f.mode === "correction") {
     if (t.kind === "interpretation") {
       base = t.revision;
@@ -1489,7 +1520,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       title: "Review of " + f.title,
       body: reason,
       authors: [{name:actor.credit,role:actor.role}],
-      contributors: [{ name: reviewed.credit, role: "assessment" }],
+      contributors: reviewers.map(name=>({name,role:"assessment"})),
       relations: [edge(investigation, "interprets", "scope of acceptance")],
       target: pin(investigation),
       reviewer: { name: reviewed.credit, role: "reviewer" },

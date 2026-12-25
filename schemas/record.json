@@ -33,6 +33,7 @@
         "investigation",
         "mission_link",
         "review_decision",
+        "fault",
         "contribution",
         "external_resource"
       ]
@@ -361,6 +362,29 @@
             "id",
             "revision"
           ]
+        },
+        "fault": {
+          "type":"object","additionalProperties":false,"required":["submission","reports"],
+          "properties":{
+            "submission":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "proposal":{"const":true},
+            "author_pair":{"const":true},
+            "milestone":{"type":"object","additionalProperties":false,"required":["id","title","evidence_kind"],
+              "properties":{"id":{"type":"string","minLength":1,"maxLength":60},"title":{"type":"string","minLength":1,"maxLength":300},"evidence_kind":{"type":"string","minLength":1,"maxLength":60}}},
+            "reports":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"object","additionalProperties":false,
+              "required":["commitment","models"],
+              "properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                "reason":{"type":"string","minLength":1,"maxLength":8000},
+                "changed_input":{"type":"string","minLength":1,"maxLength":2000},
+                "counterexample":{"type":"string","minLength":1,"maxLength":2000},
+                "easiest_pass":{"type":"string","minLength":1,"maxLength":2000},
+                "models":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["model","effort"],
+                  "properties":{"model":{"type":"string","minLength":1,"maxLength":720},"effort":{"type":"string","minLength":1,"maxLength":720}}}},
+                "assistant":{"type":"string","minLength":1,"maxLength":240},
+                "session":{"type":"string","pattern":"^C-[0-9A-HJKMNP-TV-Z]{8}$"},
+                "sealed_at":{"type":"string","format":"date-time"}}}}},
+          "if":{"required":["proposal"]},"then":{"not":{"required":["milestone"]}},
+          "else":{"properties":{"reports":{"items":{"required":["reason","changed_input","counterexample","easiest_pass"]}}}}
         },
         "reading_gap": {"type":"object","additionalProperties":false,"required":["paper","item","locator","search","limit","quote","sha256","file_sha256","receipt_sha256","pack_sha256","protocol","kind","offset"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"item":{"type":"string","minLength":1,"maxLength":350},"locator":{"type":"string","minLength":1,"maxLength":500},"search":{"type":"string","minLength":1,"maxLength":2500},"limit":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"protocol":{"const":"atlas.reading-gap/1"},"kind":{"enum":["figure_only","undefined_symbol"]},"offset":{"type":"integer","minimum":0}}},
         "senior_review": {"type":"object","properties":{"task_type":{"const":27},"ordinary_assessments":{"type":"array","items":{"type":"string","pattern":"^[a-f0-9]{64}$"},"minItems":2,"maxItems":2,"uniqueItems":true},"field":{"type":"string","minLength":1,"maxLength":120},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"}},"required":["task_type","ordinary_assessments","field","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false},
@@ -825,13 +849,30 @@
               "items":{"type":"object","additionalProperties":false,
                 "required":["assistant","label","model","effort","sealed_at","packet_sha256"],
                 "properties":{
-                  "assistant":{"enum":["Claude","Codex"]},
+                  "assistant":{"type":"string","minLength":1,"maxLength":60},
                   "label":{"type":"string","minLength":1,"maxLength":240},
                   "model":{"type":"string","minLength":1,"maxLength":90},
                   "effort":{"type":"string","minLength":1,"maxLength":90},
                   "sealed_at":{"type":"string","format":"date-time"},
-                  "packet_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+                  "packet_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                  "session":{"type":"string","pattern":"^C-[0-9A-HJKMNP-TV-Z]{8}$"}
                 }}
+            },
+            "reviewer_checks": {
+              "type":"array","minItems":1,"maxItems":3,
+              "items":{"type":"object","additionalProperties":false,"required":["commitment","changed_input","counterexample","easiest_pass"],
+                "properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                  "changed_input":{"type":"string","minLength":1,"maxLength":2000},
+                  "counterexample":{"type":"string","minLength":1,"maxLength":2000},
+                  "easiest_pass":{"type":"string","minLength":1,"maxLength":2000}}}
+            },
+            "text_corrections": {
+              "type":"array","minItems":1,"maxItems":12,
+              "items":{"type":"object","additionalProperties":false,"required":["place","before","after","because"],
+                "properties":{"place":{"type":"string","minLength":1,"maxLength":40},
+                  "before":{"type":"string","minLength":1,"maxLength":10000},
+                  "after":{"type":"string","maxLength":10000},
+                  "because":{"type":"string","minLength":1,"maxLength":10000}}}
             },
             "review_methods": {
               "type":"array","minItems":2,"maxItems":3,
@@ -2081,6 +2122,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "quotations": {
+              "type":"array","minItems":1,"maxItems":20,
+              "items":{"type":"object","additionalProperties":false,"required":["text","source","locator","check"],
+                "properties":{"text":{"type":"string","minLength":12,"maxLength":600},"source":{"type":"string","format":"uri","pattern":"^https://"},
+                  "locator":{"type":"string","minLength":1,"maxLength":300},"check":{"enum":["found","formulas only","source text not available"]}}}
+            },
             "proposal_pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
             "proof_plan": {"type":"object","additionalProperties":false,"required":["target","target_milestone","root","opening_sha256","steps","sha256"],"properties":{"target":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"target_milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"root":{"type":"string","pattern":"^m[1-9][0-9]?$"},"opening_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"steps":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["milestone","theorem","statement","depends_on"],"properties":{"milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"theorem":{"type":"string","minLength":1,"maxLength":240},"statement":{"type":"string","pattern":"^[a-f0-9]{64}$"},"depends_on":{"type":"array","items":{"type":"string","pattern":"^m[1-9][0-9]?$"},"minItems":0,"maxItems":9}}},"minItems":2,"maxItems":10},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
             "milestones": {
@@ -2735,6 +2782,48 @@
                 ]
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "fault"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^urn:xeroth-atlas:fault:"
+          },
+          "content": {
+            "required": [
+              "fault"
+            ],
+            "if": {"properties": {"fault": {"required": ["proposal"]}}},
+            "then": {"not": {"required": ["target"]}},
+            "else": {"required": ["target"]},
+            "propertyNames": {
+              "enum": [
+                "created_at",
+                "title",
+                "body",
+                "authors",
+                "contributors",
+                "sources",
+                "relations",
+                "artifacts",
+                "provenance",
+                "supersedes",
+                "licensing",
+                "field",
+                "target",
+                "fault"
+              ]
+            }
           }
         }
       }

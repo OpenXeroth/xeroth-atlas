@@ -1,4 +1,4 @@
-import {processing} from "./information.mjs";
+import {processing,reviewPublicity,submissionPublicity} from "./information.mjs";
 import {logConnector} from "./admin.mjs";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResourceServer} from "@cloudflare/workers-oauth-provider";
 import {agentAccount,agentAction} from "./agent-keys.mjs";
@@ -74,8 +74,8 @@ async function approvalPage(req,env,api){
     '<input type="hidden" name="session" value="'+await sessionProof(req,consent.handle)+'">'+
     '<fieldset><legend>Optional permissions</legend>'+
     '<p>Any permission you select lets the assistant act under your name without asking you again. You remain responsible for the work. You can share a private referee assessment separately from the review desk.</p>'+
-    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit research contributions of every kind, including mission proposals and error reports, and revise my own submissions. '+esc(licenceConsent)+'</label></p>'+
-    '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label></p></fieldset>'+
+    '<p><label><input type="checkbox" name="submit_licensed" value="yes"> Read my submissions and attachments, submit research contributions of every kind, including mission proposals and error reports, and revise my own submissions. '+esc(licenceConsent)+'</label> '+esc(submissionPublicity)+'</p>'+
+    '<p><label><input type="checkbox" name="review" value="yes"> Read confidential assignments and submit assigned reviews if I qualify as a referee.</label> '+esc(reviewPublicity)+'</p></fieldset>'+
     '<p><button name="decision" value="approve">Connect assistant</button> <button name="decision" value="deny" formnovalidate>Deny</button></p><p role="status" id="status"></p></form>',
     200,{"cache-control":"private,no-store","content-security-policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
   for(const [name,value] of consent.headers)if(name!=="content-security-policy")shown.headers.append(name,value);

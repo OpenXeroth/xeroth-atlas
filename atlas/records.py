@@ -210,7 +210,9 @@ def verify_artifact(meta, data):
             "solution_sha256",
         }:
             raise ValueError("Unexpected receipt fields")
-    elif meta["purpose"] == "calculation":
+    elif meta["purpose"] in ("calculation", "output"):
+        # A program's saved output can arrive labelled as a calculation and is relabelled on acceptance,
+        # so it is held to the rule it was admitted under. Its printed tables are not a dataset.
         if txt.lstrip().startswith("{"):
             raise ValueError("Structured collections require external references")
     elif meta["purpose"] == "explanation":

@@ -1,6 +1,27 @@
 // Reading views only. Originals, contributor credit, quoted evidence, pinned
 // task packs, formal names and the content used to derive revisions stay intact.
 const coverage = "The Prove2Me mission for this paper was written before Aether recorded the paper's claims. It chose its own set of results and this one was not among them.";
+export const basisLabel = (b,decision) =>
+  decision?.author_pair ? "Checked by the author’s own assistants. Not independently reviewed." :
+  decision?.owner_ruling ? "The referee settled their own assistants’ split. Not independently adjudicated." :
+  ({
+    self: "self-review, see the decision for participants",
+    operator: "checked by an operator",
+    second_model: "checked by a second model",
+    independent_person: "checked by an independent person",
+    unknown: "review basis unknown",
+  })[b] || "review basis unknown";
+export const dispositionText = d => d === "answer_proposed" ? "answer proposed, not yet refereed" : (d || "candidate").replaceAll("_", " ");
+export function decisionLabel(disposition, decision) {
+  const basis = basisLabel(decision.basis, decision);
+  if (!["answered", "answer_proposed", "narrowed"].includes(disposition)) return basis;
+  const verdict = decision.referee_verdict;
+  const note = verdict === null ? "No referee verdict recorded for this decision."
+    : verdict === "accept" || verdict === "reject" ? "Recorded referee verdict for this decision: " + verdict + "."
+    : "";
+  return note ? basis.replace(/\.$/, "") + ". " + note : basis;
+}
+
 export function atlasText(value) {
   if (typeof value !== "string" || !/aether/i.test(value)) return value;
   if (value === coverage) return "The earlier Prove2Me project did not cover this claim.";

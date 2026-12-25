@@ -1,7 +1,8 @@
 // Keep the assistant on the scientific question it opened. Every later tool result ends with the question,
 // and nothing here reports progress, because only a submitted result is progress.
-// The row is a prompt, not a record. It is deleted on submission or after a day. Starting a review replaces it with a
-// marker that only next_milestone removes. One connection can hold several reviews, and a sealed, refused or declined
+// A question belongs to one chat. The connection column holds the chat's number, or the connection for an app that does
+// not send one. The row is a prompt, not a record. It is deleted on submission or after a day. Starting a review replaces it with a
+// marker that only next_milestone removes. One chat can hold several reviews, and a sealed, refused or declined
 // one says nothing about the others, so no review call ends the marker.
 // If a restore loses it, get_task opens it again.
 import {demand,first,sql} from "./record.mjs";
@@ -10,7 +11,7 @@ const table=`CREATE TABLE IF NOT EXISTS open_questions(connection TEXT PRIMARY K
   question TEXT NOT NULL, task TEXT NOT NULL, done_when TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, opened_at TEXT NOT NULL)`;
 export const prompting=12;
 // These either open the question themselves or belong to a referee, who must judge only the pack in front of them.
-const reviewing=new Set(["review","next_review","get_assessment","next_audit"]);
+export const reviewing=new Set(["review","next_review","get_assessment","next_audit"]);
 const silent=new Set(["atlas_connection","whoami","start","next_milestone","get_task","submit_review","decline_review",
   "rerun_prior_work","draft_assessment","submit_audit","review_activity"]);
 export const rule="Only a result that changes the answer to this question counts. If your next action cannot change it, do not take it.";
@@ -30,7 +31,9 @@ export const withResult=(learned,finding)=>{
 
 // Reading a task during a review does not turn the referee into its author. Choosing a milestone does, if the choice was
 // made after the review opened. The write itself decides, so requests that overlap cannot undo a marker.
-export async function openQuestion(env,connection,m,step,chosen){
+export const asking=a=>a?.chat?.id||a?.agentKey;
+export async function openQuestion(env,who,m,step,chosen){
+  const connection=asking(who);
   if(!connection)return;
   await sql(env,table).run();
   await sql(env,`INSERT INTO open_questions(connection,step,question,task,done_when,opened_at) VALUES(?,?,?,?,?,?)
@@ -40,10 +43,10 @@ export async function openQuestion(env,connection,m,step,chosen){
     connection,[m.id,m.revision,step.id].join(" "),m.title,step.title,step.done_when||"",new Date().toISOString(),chosen||"").run();
 }
 // The submission is already stored when this runs, so a failure here must not hide its receipt.
-export async function closeQuestion(env,connection,{target,revision,milestone}){
+export async function closeQuestion(env,who,{target,revision,milestone}){
   try{
     await sql(env,table).run();
-    await sql(env,"DELETE FROM open_questions WHERE connection=? AND step=?",connection,[target,revision,milestone].join(" ")).run();
+    await sql(env,"DELETE FROM open_questions WHERE connection IN (?,?) AND step=?",asking(who),who.agentKey,[target,revision,milestone].join(" ")).run();
   }catch{console.error("An open question was not cleared");}
 }
 async function reminder(env,connection){
