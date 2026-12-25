@@ -22,6 +22,9 @@ BEGIN SELECT RAISE(ABORT,'reviewed base revision conflict'); END;
 CREATE INDEX IF NOT EXISTS error_reports_by_publication ON revisions(seq)
 WHERE kind='investigation' AND json_type(body,'$.content.error_report')='object';
 
+-- A result and the decision about it share their publication, and most pages look one up from the other.
+CREATE INDEX IF NOT EXISTS revisions_by_publication ON revisions(seq);
+
 -- A proof that was divided into lemmas is recorded as completed once.
 CREATE UNIQUE INDEX IF NOT EXISTS completed_plans
 ON revisions(json_extract(body,'$.content.completed_proof_plan.plan.id'),json_extract(body,'$.content.completed_proof_plan.plan.revision'))
