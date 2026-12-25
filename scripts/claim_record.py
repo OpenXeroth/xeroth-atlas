@@ -306,11 +306,17 @@ NAMED = set("""alpha beta gamma delta epsilon varepsilon zeta eta theta kappa la
 COMMON = set("the and for with that this are was were from which where then thus hence such has have can may its our any all each every also into when over under these there given let".split())
 
 
-def likeness(a, b):
-    def words(s):
-        said = re.sub(r"\\([A-Za-z]+)", lambda m: f" {m[1]} " if m[1].lower() in NAMED else " ", s)
-        return {w.removeprefix("var") if w in ("varepsilon", "varphi") else w for w in re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", said.lower())} - COMMON
+def words_in(s):
+    return set(re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", s.lower()))
 
+
+def words_that_count(s):
+    """What a single sentence is about: without common words, and without the commands that only set a formula."""
+    said = re.sub(r"\\([A-Za-z]+)", lambda m: f" {m[1]} " if m[1].lower() in NAMED else " ", s)
+    return {w.removeprefix("var") if w in ("varepsilon", "varphi") else w for w in words_in(said)} - COMMON
+
+
+def likeness(a, b, words=words_in):
     a, b = words(a), words(b)
     return len(a & b) / (len(a) ** 0.5 + 1) if a else 0
 
@@ -350,7 +356,7 @@ def own_words(source, statement, licence, table_row=False, own=None):
             whole = printed(s) <= 420
             s = s if whole else cut(s, 420)
             if len(s) > 12:
-                found.append((likeness(s, statement) * (1 if whole else 0.6), -len(found), name, s))
+                found.append((likeness(s, statement, words_that_count) * (1 if whole else 0.6), -len(found), name, s))
     return dict(text=max(found)[3], source=max(found)[2], whole=False, licence=licence) if found else None
 
 
