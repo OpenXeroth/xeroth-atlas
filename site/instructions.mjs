@@ -30,6 +30,7 @@ import seniorReview from "../schemas/senior-review-pack-v1.json" with {type:"jso
 import sourceClaim from "../schemas/source-claim-pack-v1.json" with {type:"json"};
 import targetDisproof from "../schemas/target-disproof-pack-v2.json" with {type:"json"};
 import {catalogue,object} from "./aether.mjs";
+import {reviewedAgainSQL} from "./founding-review.mjs";
 import {packs} from "./job-form.mjs";
 import {reviewText} from "./review-instructions.mjs";
 import {all,canonical,demand,first,insist,now,sha,sql} from "./record.mjs";
@@ -89,13 +90,15 @@ export async function markWeak(env,{set,version,because}){
   demand(v!==history[set].at(-1),"instructions_in_use","version",null,409);
   await sql(env,weakTable).run();
   await sql(env,"INSERT OR IGNORE INTO weak_instructions VALUES(?,?,?,?)",v.sha256,set,because.trim(),now()).run();
-  return {set,version:v.version,because:because.trim(),results:(await under(env,v.sha256)).length,next:"Each of these results goes through two new reviews, one at a time. They stay on the record meanwhile, with a note."};
+  const made=await under(env,v.sha256),rest=made.filter(r=>!r.again);
+  return {set,version:v.version,because:because.trim(),reviewed_again:made.length-rest.length,not_reviewed_again:rest.map(r=>({title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision})),
+    next:"All of these results carry a note. Those counted under reviewed_again go through two new reviews, one at a time. Those listed under not_reviewed_again are kinds that Atlas cannot put through review a second time, such as statements and error reports. Read them yourself, and report what is wrong with one from its page."};
 }
 // Every current result that was made or judged under one exact text.
-const under=(env,sha256)=>all(env,`SELECT DISTINCT r.id,r.revision,r.title FROM revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
+const under=(env,sha256)=>all(env,`SELECT DISTINCT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again FROM revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
   WHERE r.kind='investigation' AND (instr(r.body,?)>0 OR EXISTS(SELECT 1 FROM revisions v WHERE v.seq=r.seq AND v.kind='review_decision' AND instr(v.body,?)>0)) ORDER BY r.seq DESC LIMIT 200`,sha256,sha256);
 // The reason why a result is examined again, for its page and for its new reviewers.
-export const weakFor=async(env,id,revision)=>await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='weak_instructions'") ? first(env,`SELECT w.kind,w.because,w.found,w.sha256 FROM weak_instructions w JOIN revisions r ON r.id=? AND r.revision=?
+export const weakFor=async(env,id,revision)=>await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='weak_instructions'") ? first(env,`SELECT w.kind,w.because,w.found,w.sha256,${reviewedAgainSQL("r")} AS again FROM weak_instructions w JOIN revisions r ON r.id=? AND r.revision=?
   WHERE instr(r.body,w.sha256)>0 OR EXISTS(SELECT 1 FROM revisions v WHERE v.seq=r.seq AND v.kind='review_decision' AND instr(v.body,w.sha256)>0) LIMIT 1`,id,revision) : null;
 
 // ---- The pages and the data ----
@@ -117,7 +120,7 @@ export async function instructionsPage(env,id){
   for(const x of [...s.versions].reverse()){
     const w=x.weak || weak.get(x.sha256),read=papers.filter(g=>Object.values(g.read_under||{}).some(u=>u.sha256===x.sha256));
     const made=[...(await under(env,x.sha256)).map(r=>["/records/"+url(r.id)+"/revisions/"+r.revision,r.title]),...read.map(g=>["/papers/"+url(g.slug),g.title])];
-    rows.push("<li><strong>Version "+x.version+"</strong>, "+esc(day(x.date))+". "+esc(x.changed)+(w?" <strong>Found to be weak on "+esc(day(w.found.slice(0,10)))+":</strong> "+esc(w.because)+" What was made under it is reviewed again.":"")+
+    rows.push("<li><strong>Version "+x.version+"</strong>, "+esc(day(x.date))+". "+esc(x.changed)+(w?" <strong>Found to be weak on "+esc(day(w.found.slice(0,10)))+":</strong> "+esc(w.because)+" The results made under it carry a note, and most are reviewed again.":"")+
       (made.length?"<details><summary>"+made.length+(made.length===1?" result":" results")+" made or reviewed under it</summary><ul>"+made.map(([to,title])=>"<li>"+link(to,title)+"</li>").join("")+"</ul></details>":"")+
       "<br><span class=dim>SHA-256 "+esc(x.sha256)+"</span></li>");
   }

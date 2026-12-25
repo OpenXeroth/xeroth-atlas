@@ -6,6 +6,7 @@ import {quotationReport,readQuotations,requireSources} from "./quotations.mjs";
 import {inviteSource} from "./mission-revision.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {missionPrograms} from "./mission-programs.mjs";
+import { attemptCounts, stepSubject } from "./attempts.mjs";
 import { basisLabel, decisionLabel, dispositionText as dispositionLabel, paperText, localReference, missingProgram, opportunityCopy, sourceLabel, sourceLine } from "./atlas-copy.mjs";
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { completionsSQL } from "./milestone-dependencies.mjs";
@@ -667,7 +668,8 @@ export async function missionView(env, view) {
   const completed = new Set(current.filter(x => x.completed).map(x => x.milestone));
   const faults = await missionFaults(env,q.id);
   const milestones = [];
-  const stating = await statementsInTurn(env, q.id);
+  const stating = await statementsInTurn(env, q.id), subjects = new Map(await Promise.all(milestonesOf(q).map(async m => [m.id, await stepSubject(q.id, m)])));
+  const unfinished = await attemptCounts(env, [...subjects.values()]);
   for (const m of milestonesOf(q, await statementsOf(env, q))) {
     const items = current.filter(x => x.milestone === m.id);
     const evidence = items.filter(x => !x.gap_reason && !x.completed);
@@ -680,6 +682,7 @@ export async function missionView(env, view) {
       ...(replay?{calculation_interface:replay}:{}),
       pending_submissions: pending.filter(x=>x.step===m.id).reduce((n,x)=>n+x.n,0),
       unmet,
+      ...(unfinished.has(subjects.get(m.id)) ? { attempts_without_result: unfinished.get(subjects.get(m.id)) } : {}),
       state: completed.has(m.id)
         ? "evidence accepted"
         : evidence.length
@@ -1097,9 +1100,13 @@ export function missionPage(m, a) {
                 esc(x.formal_challenge.sha256) + "</code></p><p>Toolchain <code>" +
                 esc(x.formal_challenge.toolchain_image) + "</code></p></details>"
               : "") +
+            (x.unstated ? "<p><strong>The Lean statement comes first.</strong> A Lean proof can settle this step once its statement has been written, tested and reviewed. " +
+              (x.statement_waiting ? "One is under review." : link("/contribute?" + new URLSearchParams({task_type:"5",record:m.id,revision:m.revision,milestone:x.id}), "Write the statement")) + "</p>" :
+              x.statement ? "<p>" + link("/records/" + url(x.statement.id) + "/revisions/" + x.statement.revision, "The Lean statement, its tests and its reviews") + "</p>" : "") +
+            (x.attempts_without_result ? "<p>" + (x.attempts_without_result === 1 ? "One attempt at this step ended" : x.attempts_without_result + " attempts at this step ended") + " without a result. An assistant that takes the step reads what was tried.</p>" : "") +
             reportList("Reported obstacles", x.gaps) +
             faultList(x.faults) +
-            reportList("Archived evidence accepted by referees", x.accepted_evidence) +
+            reportList("Accepted evidence", x.accepted_evidence) +
             reportList("Other published work", x.other_evidence) +
             (x.state==="open" ? "<p>"+link("/missions/"+url(m.id)+"/assistant?"+new URLSearchParams({milestone:x.id}),"Use an AI assistant")+"</p>" : "") +
             (x.evidence.length ? link(

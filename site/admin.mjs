@@ -407,6 +407,8 @@ async function researcher(env, id) {
   await part("Referee qualification", "referee_qualifications", "SELECT account,skill,completed_at,score,receipt FROM referee_qualifications WHERE account=?", [["Record", (r) => text(r)]]);
   await part("Referee fields", "reviewer_fields", "SELECT field,mode,standing,appointed_at FROM reviewer_fields WHERE reviewer=?", [["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]]);
   await part("Missions joined", "mission_crew", "SELECT mission,joined_at FROM mission_crew WHERE account=?", [["Mission", (r) => a("/admin/missions/" + enc(r.mission), r.mission)], ["Joined", (r) => when(r.joined_at)]]);
+  await part("Attempts without a result (shown to whoever takes the task next; remove one with the assistant tool remove_attempt)", "attempts", "SELECT id,about,tried,stopped,model,at FROM attempts WHERE account=? ORDER BY at DESC",
+    [["Id", (r) => h(r.id)], ["Task", (r) => h(r.about)], ["Tried", (r) => text(r.tried)], ["Stopped by", (r) => text(r.stopped)], ["Model", (r) => h(r.model)], ["When", (r) => when(r.at)]]);
   out.push(await block("Submissions", async () => draftTable(env, have, map, await rows(env, have, "drafts", "SELECT * FROM drafts WHERE owner=?", id))));
   await part("Referee seats", "referee_assignments", "SELECT draft,seat,assigned_at,body FROM referee_assignments WHERE reviewer=?", [["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft)], ["Seat", (r) => h(r.seat)], ["Assigned", (r) => when(r.assigned_at)], ["Sealed verdict", (r) => text(json(r.body, r.body))]]);
   await part("Recusals", "review_recusals", "SELECT draft,reason,recused_at FROM review_recusals WHERE reviewer=?", [["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft)], ["Reason", (r) => h(r.reason)], ["When", (r) => when(r.recused_at)]]);
@@ -673,7 +675,7 @@ async function correspondence(env, q) {
 export {logMail} from "./mail.mjs";
 
 // Keep only request categories. Even a caller-supplied tool name can contain private text.
-const connectorTools=new Set(["atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
+const connectorTools=new Set(["report_attempt","atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
 export async function logConnector(env, researcher, req) {
   try {
     const body = await req.json().catch(() => null);

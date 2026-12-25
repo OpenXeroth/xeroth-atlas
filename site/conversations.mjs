@@ -1,6 +1,6 @@
 // A number for each chat. One connection serves every chat a person opens, so without it Atlas could not tell two
 // readings of the same work from one reading sent twice, or a reviewer from the chat that wrote the work.
-import {demand,Failure,first,sql} from "./record.mjs";
+import {demand,Failure,first,sha,sql} from "./record.mjs";
 
 export const conversationSchema=[
   `CREATE TABLE IF NOT EXISTS conversations(
@@ -52,6 +52,8 @@ export async function reviewer(env,a){
 }
 
 export const yourNumber=id=>"This chat's number is "+id+". Send it as conversation with every call to Atlas. If this chat already had a number, keep the earlier one.";
+// Who holds a task for the moment: one chat of one account.
+export const holder=a=>sha("suggestion:"+a.id+(a.chat?.id?":"+a.chat.id:""));
 // The number comes with the task, because the work has to be sent with it.
 export async function numberForWork(env,a){
   if(!a?.agentKey)return "";

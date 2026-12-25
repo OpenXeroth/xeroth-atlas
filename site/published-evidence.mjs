@@ -8,7 +8,7 @@ import {milestonesOf} from "./missions.mjs";
 import {splitResult} from "./open-question.mjs";
 import {attachmentLimits} from "./assisted-milestone.mjs";
 import {stage} from "./attachments.mjs";
-import {extraKinds,founder,preparePhase} from "./founding-review.mjs";
+import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {weakTable} from "./instructions.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
@@ -16,9 +16,6 @@ import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
 const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
   record TEXT NOT NULL, revision TEXT NOT NULL, mission TEXT NOT NULL, milestone TEXT NOT NULL,
   draft TEXT, problem TEXT, offered TEXT NOT NULL, PRIMARY KEY(record,revision))`;
-
-// A result about a source that is none of the kinds of contribution with a review of their own.
-const plain=["milestone","gap",...extraKinds];
 
 export async function offerPublishedEvidence(env,prepared){
   if(reviewMode(env)!=="human")return;
@@ -44,7 +41,7 @@ export async function offerPublishedEvidence(env,prepared){
     FROM revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type='explores' AND e.role='revision investigated'
       JOIN revisions s ON s.id=e.target AND s.revision=e.consumed AND s.kind='source'
-    WHERE r.kind='investigation' AND ${plain.map(k=>"json_type(r.body,'$.content."+k+"') IS NULL").join(" AND ")}
+    WHERE r.kind='investigation' AND ${plainSQL("r")}
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision)
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone='' AND d.status IN ('received','screening','review'))
       AND NOT EXISTS(SELECT 1 FROM revisions v WHERE v.seq=r.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.referee_round.verdict')='accept')
@@ -56,7 +53,7 @@ export async function offerPublishedEvidence(env,prepared){
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
       LEFT JOIN revisions q ON q.id=e.target AND q.revision=e.consumed AND q.kind='question'
-    WHERE json_type(r.body,'$.content.gap') IS NULL AND (json_type(r.body,'$.content.milestone')='object' OR json_type(r.body,'$.content.job')='object' OR ${plain.map(k=>"json_type(r.body,'$.content."+k+"') IS NULL").join(" AND ")})
+    WHERE ${reviewedAgainSQL("r")}
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision)
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone=COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AND d.status IN ('received','screening','review'))
     ORDER BY r.seq,r.id LIMIT 1`);

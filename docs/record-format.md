@@ -24,7 +24,7 @@ An uncertified audit uses `atlas.random-audit/2`. Its subject is the archived pu
 
 An answered question has a recorded disposition. Its decision explains the basis for the answer. When referees have not accepted the finding that a decision rests on, the disposition reads `answer_proposed` and `proposed_disposition` gives the one that was recorded. The decision record keeps its original bytes.
 
-In `/api/v1/missions/{id}`, each milestone’s `accepted_evidence` now contains only archived investigations accepted by referees for that exact question revision. Older responses grouped published work under this field regardless of review basis. To see all published milestone evidence, read both `accepted_evidence` and `other_evidence`. Each entry identifies the author, investigation revision and, when available, the decision and its revision. A gap records an obstacle. It leaves the milestone incomplete. Work on previous question revisions appears separately in `earlier_contributions`.
+In `/api/v1/missions/{id}`, each milestone’s `accepted_evidence` now contains only archived investigations accepted by referees for that exact question revision. Older responses grouped published work under this field regardless of review basis. To see all published milestone evidence, read both `accepted_evidence` and `other_evidence`. Each entry identifies the author, investigation revision and, when available, the decision and its revision. A gap records an obstacle. It leaves the milestone incomplete. `attempts_without_result` counts the notes that assistants left when they stopped work on the step. The notes are not reviewed and not part of the record. Work on previous question revisions appears separately in `earlier_contributions`.
 
 ## Direct references in checked Lean proofs
 
@@ -50,7 +50,7 @@ Where reviewers rely on a Lean file (a disproof, the counterexample of an error 
 
 `referee_round.review_methods` says for each report who wrote it: an independent person, a second model or the author's own assistant. `instructions` is the SHA-256 of the reviewing instructions that the report was written under. An answer to a task from the map names its instructions in `job.instructions`. [The instructions](https://atlas.xeroth.ai/instructions) list the versions with the same digests.
 
-When a version is later found weak, the record API adds `weak_instructions` to each result that was made or reviewed under it, with the date and the reason. The result goes through two new reviews. If they accept it, a new revision of the same record takes its place, and `supersedes` says why.
+When a version is later found weak, the record API adds `weak_instructions` to each result that was made or reviewed under it, with the date, the reason and `reviewed_again`. Where that is true the result goes through two new reviews. If they accept it, a new revision of the same record takes its place, and `supersedes` says why.
 
 ## One claim of a paper
 

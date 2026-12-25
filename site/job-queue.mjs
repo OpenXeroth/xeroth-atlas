@@ -2,6 +2,8 @@
 // ordered by how much of the record depends on each answer. A paper that someone asks for joins it at once.
 import {catalogue, object} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
+import {stoppedHere} from "./attempts.mjs";
+import {holder} from "./conversations.mjs";
 import {slugOf} from "./findings.mjs";
 import {fieldName} from "./fields.mjs";
 import {foundation} from "./accepted-work.mjs";
@@ -63,11 +65,12 @@ export async function openJobs(env,{kind,subject,paper}={}){
   return list.filter(j=>(!only || j.paper && slugOf(j.paper)===only || j.other && slugOf(j.other)===only) && words.every(w=>[j.title,j.other_title,j.field,j.subject,j.paper].join(" ").toLowerCase().includes(w)))
     .sort((a,b)=>Number(b.confirmed||0)-Number(a.confirmed||0) || b.weight-a.weight || a.id.localeCompare(b.id));
 }
-// Work that somebody has handed in and that is not yet decided, and everything this person has handed in before.
+// Work that somebody has handed in and that is not yet decided, and everything this person has handed in before or has just given up.
 async function taken(env,owner){
-  if(!await present(env,"drafts"))return new Set();
-  return new Set((await all(env,`SELECT DISTINCT json_extract(proposal,'$.job.id') AS id FROM drafts WHERE json_type(proposal,'$.job')='object'
-    AND owner<>? AND (${await inTurn(env,"drafts")} OR owner=? AND status<>'withdrawn')`,plantAccount,owner||"")).map(r=>r.id));
+  const given=await stoppedHere(env,owner);
+  if(!await present(env,"drafts"))return given;
+  return new Set([...given,...(await all(env,`SELECT DISTINCT json_extract(proposal,'$.job.id') AS id FROM drafts WHERE json_type(proposal,'$.job')='object'
+    AND owner<>? AND (${await inTurn(env,"drafts")} OR owner=? AND status<>'withdrawn')`,plantAccount,owner||"")).map(r=>r.id)]);
 }
 // A private hold of an hour keeps two people from doing the same task at once. It is a suggestion, not a lock.
 async function hold(env,person,id){
@@ -81,7 +84,7 @@ const shuffled=list=>list.map(x=>[crypto.getRandomValues(new Uint32Array(1))[0],
 // What follows from a confirmed error comes first. Then one kind of work at random, and in it the task most depends on.
 export async function nextJob(env,who,{kind,subject,paper}={},fetcher=fetch,mayOpen=async()=>{}){
   let refused=null;
-  const busy=await taken(env,who?.id),person=who ? await sha("suggestion:"+who.id+(who.chat?.id?":"+who.chat.id:"")) : null,lists=new Map();
+  const busy=await taken(env,who?.id),person=who ? await holder(who) : null,lists=new Map();
   const listed=async k=>lists.get(k) || lists.set(k,(await openJobs(env,{kind:k,subject,paper})).filter(j=>!busy.has(j.id))).get(k);
   const take=async j=>{
     if(!j.id){
