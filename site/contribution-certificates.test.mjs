@@ -32,7 +32,7 @@ test("only independently qualified work creates an entitlement for the submittin
   await appointField(env,{reviewer:"first",field:"Statistics: multiple testing",standing:"Recorded field qualification"});
   assert.deepEqual([await coveredFields(env),await coveredFields({...env,STRIPE_IDENTITY_MODE:"live"})],[["Statistics"],[]]);
   assert.match(await (await proposePage({id:"a"},null,null,null,await coveredFields(env))).text(),/Research field\. Referees cover Statistics\. Add detail after a colon/,"the form names the fields that have a referee now");
-  const draft={id:"draft",nonce:"draft-revision"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
+  const draft={id:"draft",nonce:"draft-revision",proposal:"{}"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
   const author={id:"author",role:"contributor"};
   async function publish(target=record,round={revision:draft.nonce}){await env.DB.batch((await contributionAward(env,draft,target,round)).write("publication"));}
   await publish({...record,content:{field:"Chemistry"}});

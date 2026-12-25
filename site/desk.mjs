@@ -1438,7 +1438,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   }
   const time = now(),
     id = () => crypto.randomUUID();
-  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id) : [];
+  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,(f.milestone.prerequisites || []).map(p=>p.milestone)) : [];
   insist(canonical(prerequisites)===canonical(f.milestone?.prerequisites || []),
     "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
   const earlier = await earlierResults(env, f.builds_on, resolveTarget);

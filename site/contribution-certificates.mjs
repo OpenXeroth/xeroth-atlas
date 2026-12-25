@@ -3,7 +3,7 @@ import {reviewSeats} from "./paired-review.mjs";
 import { all, first, insist, sha, sql, words } from "./record.mjs";
 import {applicationSchema,reviewEligibility,waiverMethod} from "./referee-eligibility.mjs";
 import { identitySchema } from "./referee-identity.mjs";
-import { broadField, broadFields } from "./referee-fields.mjs";
+import { broadField, broadFields, fieldOf } from "./referee-fields.mjs";
 
 const fields = `CREATE TABLE IF NOT EXISTS reviewer_fields(
   reviewer TEXT NOT NULL REFERENCES desk_accounts(id), field TEXT NOT NULL COLLATE NOCASE,
@@ -101,7 +101,9 @@ export async function contributionAward(env,draft,record,round) {
         ${founding?.owner_ruling?`AND s.standing='${foundingRuling}' AND (${activeFounder("a.id")})`:""}
         WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL ${independentOfGap}
           AND f.appointed_at<=s.assigned_at AND i.verified_at<=s.assigned_at AND json_extract(s.body,'$.verdict')='accept'))`;
-  const args=[draft.id,draft.nonce,broadField(field),mode,broadField(field),mode];
+  // The reviewers were drawn in this field. A mission filed under "Papers" has its subject beside its number.
+  const drawn=broadField(fieldOf(JSON.parse(draft.proposal).target?.id,field));
+  const args=[draft.id,draft.nonce,drawn,mode,drawn,mode];
   if (!await first(env,"SELECT 1 "+eligible,...args)) return none;
   if(founding){
     await sql(env,`CREATE TABLE IF NOT EXISTS founding_publications(

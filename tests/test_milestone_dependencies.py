@@ -59,3 +59,20 @@ class MilestonePrerequisites(unittest.TestCase):
         verify_prerequisites(db, result(revision))
         with self.assertRaisesRegex(ValueError, "differ from the fixed mission"):
             verify_prerequisites(db, result("f"*64))
+        # An answer signed before the lock was taken off names both results, and each is checked.
+        both = result(revision)
+        both["milestone"]["pack"]["body"]["depends_on"] = ["m1", "m2"]
+        with self.assertRaisesRegex(ValueError, "differ from the fixed mission"):
+            verify_prerequisites(db, both)
+        both["milestone"]["prerequisites"].append({"id":"second","revision":"d","milestone":"m2"})
+        both["relations"].append({"id":"second","revision":"d","type":"requires","role":"accepted completion of prerequisite m2"})
+        with self.assertRaisesRegex(ValueError, "earlier accepted"):
+            verify_prerequisites(db, both)
+        record("second","d","investigation",{"milestone":{"id":"m2"}},3)
+        record("decision","e","review_decision",{"target":{"id":"second","revision":"d"},"referee_round":{"verdict":"accept"}},3)
+        db.execute("INSERT INTO relations VALUES('second','d',?,?,'explores','revision investigated')", (mission,revision))
+        verify_prerequisites(db, both)
+        both["milestone"]["prerequisites"].reverse()
+        both["relations"].reverse()
+        with self.assertRaisesRegex(ValueError, "differ from the fixed mission"):
+            verify_prerequisites(db, both)

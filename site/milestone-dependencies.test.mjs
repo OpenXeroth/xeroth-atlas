@@ -37,5 +37,19 @@ test("a dependent milestone consumes the archived acceptance for each exact prer
     {milestone:"sample",id:"observations",revision:"rev-observations"},
     {milestone:"method",id:"protocol",revision:"rev-protocol"}]);
   assert.equal(await completed(),2);
+  // Atlas takes the second lock off this step. An answer signed before still names both results, and one signed after
+  // names only the first. A lock that still holds is asked for whatever the answer names.
+  const {default:{steps}}=await import("../schemas/freed-steps-v1.json",{with:{type:"json"}});
+  const freed=steps.find(s=>s.step==="m3" && s.from.join()==="m2");
+  const unlocked={id:freed.mission,revision:freed.revision,content:{opportunity:{},mission:{milestones:[{id:"m1"},{id:"m2"},{id:"m3",depends_on:["m1","m2"]}]}}};
+  for(const [id,milestone] of [["first","m1"],["second","m2"]]){
+    lodge(id,milestone);
+    db.prepare("UPDATE relations SET target=?,consumed=? WHERE id=?").run(freed.mission,freed.revision,id);
+  }
+  const first={milestone:"m1",id:"first",revision:"rev-first"},second={milestone:"m2",id:"second",revision:"rev-second"};
+  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3"),[first]);
+  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",["m1","m2"]),[first,second]);
+  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",["m2"]),[first,second]);
+  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",["m1","elsewhere"]),[first]);
   db.close();
 });

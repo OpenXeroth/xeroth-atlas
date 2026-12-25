@@ -44,8 +44,8 @@ import { myCertificates, reviewMode } from "./contribution-certificates.mjs";
 import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
-import { milestonePack } from "./milestone-pack.mjs";
-import { earlierLines, evidenceKinds, missionView, publicSources, sourceNotices, statementLines } from "./missions.mjs";
+import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
+import { earlierLines, evidenceKinds, locksTakenOff, missionView, publicSources, sourceNotices, statementLines } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, insist, sha, sql } from "./record.mjs";
 import { machineChecked, requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
@@ -392,7 +392,10 @@ async function revise(env,researcher,{id:legacy,submission_id,...args},via){
   // The submission id pins the mission, revision, milestone and evidence kind, so a revision need not repeat them. A published
   // result about a source has no milestone. It is pinned to its source.
   const fixed={target:was.target.id,revision:was.target.revision,...(was.milestone?{milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind}:{mode:"investigation"})};
-  const d=was.milestone ? assistedInput({...fixed,...(was.milestone.pack?.sha256?{pack_sha256:was.milestone.pack.sha256}:{}),...args}) : {...fixed,evidence:was.source,...args};
+  // Its task is pinned too, unless that task names a lock which was taken off since. The correction then answers the step as it stands.
+  const task=was.milestone?.pack,moved=task?.sha256 && locksTakenOff(was.target,was.milestone.id,task.body?.depends_on).length;
+  const pack_sha256=moved ? (await readMilestonePack(env,{record:was.target.id,revision:was.target.revision,milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind})).sha256 : task?.sha256;
+  const d=was.milestone ? assistedInput({...fixed,...(pack_sha256?{pack_sha256}:{}),...args}) : {...fixed,evidence:was.source,...args};
   for(const [field,old] of Object.entries(fixed))demand(field==="mode" && !args.mode || d[field]===old,"revision_pin_changed",field,null);
   // Sending the revision a second time finds the stored revision made from the one before it and returns its receipt.
   const earlier=await first(env,"SELECT nonce FROM draft_versions WHERE draft=? ORDER BY rowid DESC LIMIT 1",row.id);
