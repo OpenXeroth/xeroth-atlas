@@ -125,6 +125,7 @@ const builders={connection,argument,still,repair,reading,error};
 export async function jobInputs(env,id,fetcher=fetch){
   refuse(isJob(id),"task_unknown","task","This is not a task Atlas has given. Call next_task.");
   const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher);
+  built.inputs=JSON.parse(JSON.stringify(built.inputs));
   const words={paper:built.papers.paper.version,other:built.papers.other?.version,result:built.inputs.result,...built.words};
   const question=pack.question.replace(/\{(\w+)\}/g,(m,k)=>words[k]??m);
   return {id,kind,pack,question,...built,inputs_sha256:await sha(canonical(built.inputs)),instructions:await instructionsOf(kind)};
