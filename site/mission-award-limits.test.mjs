@@ -20,12 +20,13 @@ test("racing completions and a sixth mission roll back, historic rows and UTC bo
   for(const id of ["a","b"])await checkMissionAwardLimits(env,{id},milestone);
   accept("a");
   assert.throws(()=>accept("b"),/already has an accepted completion/);
-  await assert.rejects(checkMissionAwardLimits(env,{id:"b"},milestone),{status:409});
+  await assert.rejects(checkMissionAwardLimits(env,{id:"b"},milestone),{status:409,taken:/^This answer passed\. Another answer to this milestone was accepted first/});
   const gapItem={target:{id:"other"},milestone:{id:"m1"}};
   add("firstGap",{...gapItem,gap:{reason:"missing_material"}});add("otherGap",{...gapItem,gap:{reason:"resource_limit"}});
   add("finished",gapItem);
   accept("firstGap");
   assert.throws(()=>accept("otherGap"),/already has a confirmed gap/);
+  await assert.rejects(checkMissionAwardLimits(env,{id:"otherGap"},{...gapItem,gap:{}}),{status:409,taken:/^This report passed\. Another report of a gap/});
   await checkMissionAwardLimits(env,{id:"finished"},gapItem);accept("finished");
   const proposal={mode:"mission"};
   for(let i=0;i<6;i++){
@@ -39,7 +40,8 @@ test("racing completions and a sixth mission roll back, historic rows and UTC bo
   for(const id of ["fifth","sixth"])await checkMissionAwardLimits(env,{id},proposal);
   accept("fifth");
   assert.throws(()=>accept("sixth"),/five published missions/);
-  await assert.rejects(checkMissionAwardLimits(env,{id:"sixth"},proposal),{status:409});
+  // The monthly limit passes with the month, so nobody's work ends there.
+  await assert.rejects(checkMissionAwardLimits(env,{id:"sixth"},proposal),e=>e.status===409 && !e.taken);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id='sixth'").get().status,"received");
   db.close();
 });
