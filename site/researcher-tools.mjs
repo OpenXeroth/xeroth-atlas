@@ -1,4 +1,4 @@
-import {formalTargets,statementReport,statementsOf} from "./formal-statement.mjs";
+import {formalTargets,linked,statementReport,statementsOf} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
 import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField} from "./founding-review.mjs";
 import {ownerTools} from "./owner-tools.mjs";
@@ -454,6 +454,7 @@ function milestoneDetails(m){
     "Dependencies: "+(m.depends_on?.join(", ")||"none"),"Evidence kinds: "+m.evidence.join(", "),
     fixed?.source ? "Fixed Lean statement "+fixed.theorem+":\n"+fixed.source+
       (fixed.example?"\nWorked example: "+fixed.example:"") : m.evidence.includes("lean_proof") ? "The Lean statement of this step will be written and reviewed on its own." : "No fixed Lean statement is stored.",
+    ...linked(m),
     ...(m.calculation_interface?["Calculation interface: "+JSON.stringify(m.calculation_interface)]:[])];
 }
 

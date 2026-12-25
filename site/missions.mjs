@@ -117,13 +117,13 @@ export async function readMilestones(d) {
       }
       fidelity=await sourceFidelity(d[prefix+"_fidelity"]);
     }
-    // Records whose definitions the fixed statement proves to be the same object, or one a special case of the other.
+    // Records whose definitions the proof of this step shows to be the same object, or one a special case of the other.
     const links=String(d[prefix+"_links"]||"").split(/\n+/).map(l=>l.trim()).filter(Boolean).map(l=>{
       const k=/^(equivalent_to|reduces_to)\s+(urn:xeroth-atlas:[a-z_]+:[a-f0-9-]{36})$/.exec(l);
       insist(k,"Each linked record is a line: equivalent_to or reduces_to, then an Atlas record id");
       return {type:k[1],id:k[2]};
     });
-    insist(!links.length || fixed,"Linked definitions require a fixed Lean statement");
+    insist(!links.length || evidence.includes("lean_proof"),"Only a step that accepts a Lean proof can link definitions");
     insist(links.length<=4,"Name at most four linked records");
     out.push({
       ...(fixed ? {formal_challenge:fixed} : {}),
@@ -1328,9 +1328,10 @@ export async function proposePage(a, anchor, suggestion=null, raised=null) {
               '<label>Start after milestones (optional, for example 1, 2)<input name="milestone' +
               n +
               '_after"></label>' +
-              '<details><summary>Fix a Lean theorem for this milestone</summary><p>The statement and environment become part of the reviewed mission. Submit the proof separately.</p>'+
+              '<details><summary>For a step that accepts a Lean proof (optional)</summary>'+
+              '<label>Definitions that the proof links: one line each, equivalent_to or reduces_to, then the Atlas record id<textarea name="milestone'+n+'_links" rows="2"></textarea></label>'+
+              '<p>Leave the rest empty, and the Lean statement of this step is written and reviewed later as work of its own. If you give it here, it becomes part of the reviewed mission.</p>'+
               '<label>Fully qualified theorem name<input name="milestone'+n+'_theorem"></label>'+
-              '<label>Linked definitions (optional): one line each, equivalent_to or reduces_to, then the Atlas record id whose definition the statement links<textarea name="milestone'+n+'_links" rows="2"></textarea></label>'+
               '<label>Environment<select name="milestone'+n+'_profile"><option value="standard">Lean standard library</option><option value="mathlib">Lean with Mathlib</option></select></label>'+
               '<label>Worked example: a Lean proof that every assumption can hold at once<textarea name="milestone'+n+'_example" maxlength="8192"></textarea></label>'+
               '<label>Other Lean names or prefixes to search for earlier proofs<input name="milestone'+n+'_search_names" maxlength="965"></label>'+

@@ -1152,7 +1152,7 @@ async function acceptProof(env,draft,ctx){
     next_inference:"Read the statement, its blind reading and its two reviews. Then see what rests on this step.",
     relations:[edge(t,"explores","revision investigated"),...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
       ...(step.statement?[edge(step.statement,"requires","accepted statement that this proof establishes")]:[]),
-      ...(step.links||[]).map(l=>({id:l.id,revision:l.revision,type:l.type,role:"definitions linked by the accepted proof of the fixed statement of milestone "+step.id}))]});
+      ...(step.links||[]).map(l=>({id:l.id,revision:l.revision,type:l.type,role:"definitions linked by the accepted proof of milestone "+step.id}))]});
   const decision=await make("review_decision","urn:xeroth-atlas:review_decision:"+crypto.randomUUID(),{...common,title:("Check of "+title).slice(0,200),body:"Both proof checkers accepted the proof of the fixed statement.",artifacts:[],
     authors:[{name:checkers.credit,role:checkers.role}],relations:[edge(result,"interprets","scope of acceptance")],target:pin(result),reviewer:{name:checkers.credit,role:checkers.role},basis:"proof_checkers",referee_round:round,
     inspected:["The submitted Lean file and Atlas's copy of the statement"],conclusion:"The proof is complete.",reasons:"A machine checked every step, so no reviewer was asked."});

@@ -13,13 +13,15 @@ export function formalTargets(proposal){
   if(proposal.formal_statement)return [proposal.formal_statement.target];
   return proposal.mode==="mission" ? proposal.milestones||[] : [];
 }
+// What a proof of the step will say about definitions in other records.
+export const linked=step=>(step.links||[]).map(l=>"Once it is proved, Atlas records that the definition is "+(l.type==="equivalent_to" ? "the same as" : "a special case of")+" the one in "+l.id+", revision "+l.revision+".");
 // What a statement stands for, in words: the passage of the paper, or the step of the mission.
 export async function standsFor(env,statement){
   const passage=statement.target.source_fidelity;
   if(passage)return ["It stands for this passage of "+passage.paper+" ("+passage.file+", byte "+passage.offset+"):",passage.quote];
   const row=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",statement.claim.id,statement.claim.revision),q=JSON.parse(row.body).content;
   const step=q.mission.milestones.find(m=>m.id===statement.target.id);
-  return ["It stands for step "+step.id+" of the mission “"+q.title+"”: "+step.title,"The step: "+step.task,"Done when: "+step.done_when,"The mission: "+q.body];
+  return ["It stands for step "+step.id+" of the mission “"+q.title+"”: "+step.title,"The step: "+step.task,"Done when: "+step.done_when,...linked(step),"The mission: "+q.body];
 }
 // Each Lean statement of a submission with its tests, for the people and assistants who review it.
 export async function statementReport(env,p,checks){
@@ -34,7 +36,7 @@ export async function statementReport(env,p,checks){
     const fixed=target.formal_challenge,c=checks?.find(x=>x.milestone===target.id);
     if(!fixed || !c)continue;
     lines.push("","THE LEAN STATEMENT "+fixed.theorem,fixed.source,"",
-      ...(p.formal_statement ? await standsFor(env,p.formal_statement) : ["It stands for step "+target.id+": "+target.title,"The step: "+target.task,"Done when: "+target.done_when]));
+      ...(p.formal_statement ? await standsFor(env,p.formal_statement) : ["It stands for step "+target.id+": "+target.title,"The step: "+target.task,"Done when: "+target.done_when,...linked(target)]));
     const fault=statementFault(c),read=c.blind_readback;
     if(fault){lines.push("","IT FAILED A TEST. "+fault);continue;}
     if(c.worked_instance)lines.push("","THE WORKED EXAMPLE. Both checkers accept it as a proof that every assumption can hold at once:",fixed.example);

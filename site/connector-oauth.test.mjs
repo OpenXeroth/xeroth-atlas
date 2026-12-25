@@ -1185,10 +1185,12 @@ test("a mission that began from a question of the map says so, and the question 
   const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}}),asked=await (await worker.fetch(new Request(origin+"/missions/propose?question="+encodeURIComponent(id),{headers:{cookie:await signedIn(env,0,"a")}}),env,ctx)).text();
   for(const part of ['name="raised_by" value="stands:M-1"','value="https://arxiv.org/abs/2606.27014v2"',"arXiv 2606.27014v2, Theorem 4.1"])assert.ok(asked.includes(part),"the form holds: "+part);
   await assert.rejects(action(author,env,"mission-preview",{...proposalForm,raised_by:"stands:M-9"},ctx),{code:"question_closed"});
-  const form={...proposalForm,raised_by:id},{data:previewed}=await action(author,env,"mission-preview",form,ctx),{data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
+  // Its second step can be settled by a Lean proof, which will show that two records define the same thing.
+  const form={...proposalForm,raised_by:id,milestone2_evidence:"argument, lean_proof",milestone2_links:"equivalent_to "+missionId},{data:previewed}=await action(author,env,"mission-preview",form,ctx),{data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
   for(const referee of [await assistantFor(env,"b"),await assistantFor(env,"c")]){
     const text=(await referee("next_review")).content[0].text;
     assert.match(text,/The map raised this question: An error is reported in Theorem 4\.1/);
+    assert.ok(text.includes("Once it is proved, Atlas records that the definition is the same as the one in "+missionId));
     const sealed=await referee("submit_review",proposalVerdict(pinOf(text)));
     assert.ok(!sealed.isError,JSON.stringify(sealed));
   }
@@ -1196,6 +1198,7 @@ test("a mission that began from a question of the map says so, and the question 
   env.db.exec("UPDATE publications SET archived=1");
   const again=(await anyone("find_questions",{raised:id})).structuredContent;
   assert.deepEqual(again.missions.map(m=>[m.title,m.state]),[[proposalForm.title,"available"]]);
+  assert.deepEqual(JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE id=?").get(again.missions[0].id).body).content.mission.milestones[1].links,[{type:"equivalent_to",id:missionId,revision:missionRevision}]);
   assert.ok(!(await anyone("find_questions",{q:"planning"})).structuredContent.raised.some(q=>q.id===id),"a question with a mission is no longer offered");
   const page=await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(again.missions[0].id)),env,ctx)).text();
   assert.match(page,/<strong>The map raised this question\.<\/strong> An error is reported in Theorem 4\.1 of “A theory of planning”, and 2 recorded results rest on it/);
@@ -3098,7 +3101,8 @@ const proofReport=(row,receipt)=>({draft:row.id,revision:row.nonce,build:crypto.
 test("a mission step is stated, tested and reviewed first, and then its proof is settled by the two checkers alone",async()=>{
   const {env,db,claude,codex,author}=await pairedSession();
   const [{receiveOpening},{receiveProof},{processScienceDecisions},{milestoneCompletion},{missionView},{showRecord},{query:read}]=await Promise.all(["proof-opening","proof-admission","desk","milestone-dependencies","missions","views","api"].map(m=>import("./"+m+".mjs")));
-  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].evidence',json('[\"argument\",\"lean_proof\"]')) WHERE id=?").run(missionId);
+  const linked={type:"equivalent_to",id:missionId,revision:missionRevision};
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].evidence',json('[\"argument\",\"lean_proof\"]'),'$.content.mission.milestones[0].links',json(?)) WHERE id=?").run(JSON.stringify([linked]),missionId);
   const real=globalThis.fetch,{square,double}=statements,pin={record:missionId,revision:missionRevision,milestone:"m1"},text=r=>r.content[0].text;
   // A private installation looks up earlier proofs on the public site.
   globalThis.fetch=async(...a)=>String(a[0].url||a[0]).startsWith("https://atlas.xeroth.ai/api/v1/library/current") ? Response.json({index_current:true,snapshot:"b".repeat(40),results:[],more:false}) : real(...a);
@@ -3154,7 +3158,7 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
     assert.ok(!revised.isError,text(revised));
     assert.equal((await claude("next_review",{id:first,models:"unavailable",effort:"unavailable"})).structuredContent.code,"review_checks_pending");
     await receiveOpening(env,{draft:first,revision:row(first).nonce,results:[report]});
-    await reviewed(first,faithful,["THE LEAN STATEMENT OddSum.eq_square","It stands for step m1 of the mission “A sample mission”: Base case","The step: Prove the base case n=1.","THE WORKED EXAMPLE","THE BLIND READING","d1 adds up the first n odd numbers","fidelity_confirmed"]);
+    await reviewed(first,faithful,["THE LEAN STATEMENT OddSum.eq_square","It stands for step m1 of the mission “A sample mission”: Base case","The step: Prove the base case n=1.","Atlas records that the definition is the same as the one in "+linked.id,"THE WORKED EXAMPLE","THE BLIND READING","d1 adds up the first n odd numbers","fidelity_confirmed"]);
     const [statement]=bodies(),fixed={id:statement.id,revision:statement.revision};
     const releases=[],keep=()=>{const {id,payload}=db.prepare("SELECT id,payload FROM publications ORDER BY seq DESC LIMIT 1").get();releases.push({release_id:id,event:JSON.parse(payload),records:bodies()});};
     keep();
@@ -3181,6 +3185,7 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
     assert.deepEqual([round.decided_by,round.commitments,round.prior_proof_qualification.statement,decision.content.basis,decision.content.reviewer.name,round.kernel_replay.checks[0].solution_sha256],["proof_checkers",[],fixed,"proof_checkers","Lean and Nanoda",square.proof_receipt.solution_sha256]);
     assert.ok(!JSON.stringify(result).includes("nobody read"),"the author's own words stay private");
     assert.ok(result.content.relations.some(e=>e.id===fixed.id && e.type==="requires"));
+    assert.ok(result.content.relations.some(e=>e.id===linked.id && e.type==="equivalent_to"));
     assert.equal(JSON.parse(db.prepare("SELECT status FROM revisions WHERE id=?").get(result.id).status).review,"mechanically_checked");
     assert.deepEqual((await author("get_submission",{submission_id:right})).structuredContent.referees,{outcome:"accept",status:"settled",note:row(right).feedback});
     assert.equal((await milestoneCompletion(env,{id:missionId,revision:missionRevision},"m1")).id,result.id);

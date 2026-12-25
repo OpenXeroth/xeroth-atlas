@@ -107,7 +107,7 @@ test("a mission can reach every milestone even with forward references",async()=
   await assert.rejects(readMilestones({...form,milestone1_evidence:"constructor"}),/evidence kinds/);
 });
 
-test("a Lean milestone can name the records whose definitions its fixed statement links",async()=>{
+test("a step that accepts a Lean proof can name the records whose definitions the proof links, before anybody has stated it",async()=>{
   const form={milestone2_title:"Compare",milestone2_task:"Compare them",milestone2_evidence:"argument",milestone2_done:"Reviewed"};
   const statement="namespace Atlas.Scout\ntheorem same (n : Nat) : n + 0 = n := by sorry\nend Atlas.Scout\n";
   const lean={milestone1_title:"Prove the link",milestone1_task:"Prove it",milestone1_evidence:"lean_proof",milestone1_done:"The proof checks",
@@ -116,7 +116,9 @@ test("a Lean milestone can name the records whose definitions its fixed statemen
   const [m]=await readMilestones({...form,...lean,milestone1_links:"equivalent_to "+id+"\nreduces_to "+id});
   assert.deepEqual(m.links,[{type:"equivalent_to",id},{type:"reduces_to",id}]);
   await assert.rejects(readMilestones({...form,...lean,milestone1_links:"same_as "+id}),/linked record is a line/);
-  await assert.rejects(readMilestones({...form,...lean,milestone1_challenge:"",milestone1_theorem:"",milestone1_example:"",milestone1_links:"equivalent_to "+id}),/fixed Lean statement/);
+  const [later]=await readMilestones({...form,...lean,milestone1_challenge:"",milestone1_theorem:"",milestone1_example:"",milestone1_links:"equivalent_to "+id});
+  assert.deepEqual([later.links,later.formal_challenge],[[{type:"equivalent_to",id}],undefined]);
+  await assert.rejects(readMilestones({...form,milestone1_title:"Argue",milestone1_task:"Argue it",milestone1_evidence:"argument",milestone1_done:"Read",milestone1_links:"equivalent_to "+id}),/accepts a Lean proof/);
 });
 
 // Every field the server insists on is a visible, labelled control: not a hidden input and not inside a closed details block.
