@@ -21,6 +21,7 @@ import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
 import {accepted,isJob,jobReview,recordedKinds,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
+import {writePacketsWith} from "./known-failures.mjs";
 import {limits,outcomes,reviewInstructions,reviewLimits,reviewText} from "./review-instructions.mjs";
 import {compareAgain,finishedTask,giveAgain,givenAgain} from "./repeated-tasks.mjs";
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
@@ -453,6 +454,7 @@ function milestoneDetails(m){
     ...(m.calculation_interface?["Calculation interface: "+JSON.stringify(m.calculation_interface)]:[])];
 }
 
+writePacketsWith(reviewPack);
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work or with what help.
 // The two reports of a pair are written on one text. A pair opened before 25 December 2026 keeps the text it was given,
 // which still carried the author's note on assistance.

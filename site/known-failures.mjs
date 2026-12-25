@@ -17,24 +17,25 @@ const sources={
     FROM upheld_scientific_challenges u JOIN revisions r ON r.id=u.source AND r.revision=u.revision JOIN publications p ON p.seq=r.seq JOIN drafts d ON d.publication=p.id
       JOIN publications q ON q.id=u.publication JOIN revisions e ON e.seq=q.seq AND e.kind='investigation'`},
 };
+// The review tools hand over how they write a packet. They load the owner's pages, so this file cannot load them.
+let packet=null;
+export const writePacketsWith=write=>{packet=write;};
 // What the reviewer was shown. A task is kept without the text of its instructions, which are added when a case is read again.
 async function shown(env,row,p){
   if(p.job){
     const {inputs,sha256,...job}=p.job,show=await plantedShow(env,row.id,row.nonce) || (await jobInputs(env,job.id)).show;
     return {job,show};
   }
-  // Loaded here because the review tools load the owner's pages.
-  const {reviewPack}=await import("./researcher-tools.mjs");
-  return {given:await reviewPack(env,row,p)};
+  return {given:await packet(env,row,p)};
 }
 export async function knownFailures(env){
   const tables=new Set((await all(env,"SELECT name FROM sqlite_master WHERE type='table'")).map(t=>t.name)),list=[];
   for(const [source,{needs,why,query}] of Object.entries(sources)){
     if(!needs.every(t=>tables.has(t)))continue;
     for(const r of await all(env,query)){
-      const p=JSON.parse(r.proposal),packet=await shown(env,r,p).catch(()=>null);
-      if(packet)list.push({id:source+"-"+r.nonce.slice(0,12),set:p.job?.kind||"review",field:r.field||p.field||"",source,why,found:r.at,...(r.missed_by?{missed_by:JSON.parse(r.missed_by)}:{}),
-        fault:{...(r.kind?{kind:r.kind}:{}),...(r.mark?{mark:r.mark}:{}),...(r.sentence?{sentence:r.sentence}:{}),because:r.because},...packet});
+      const p=JSON.parse(r.proposal),given=await shown(env,r,p).catch(()=>null);
+      if(given)list.push({id:source+"-"+r.nonce.slice(0,12),set:p.job?.kind||"review",field:r.field||p.field||"",source,why,found:r.at,...(r.missed_by?{missed_by:JSON.parse(r.missed_by)}:{}),
+        fault:{...(r.kind?{kind:r.kind}:{}),...(r.mark?{mark:r.mark}:{}),...(r.sentence?{sentence:r.sentence}:{}),because:r.because},...given});
     }
   }
   return list.sort((a,b)=>b.found.localeCompare(a.found));
