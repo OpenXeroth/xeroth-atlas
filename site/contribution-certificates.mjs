@@ -46,6 +46,13 @@ export async function appointField(env, data) {
   return appointment;
 }
 
+// One statement is proved once, whatever its file calls it.
+export async function onceProved(env,round) {
+  const declaration=round.prior_proof_qualification?.declaration_sha256;
+  if(!declaration)return () => [];
+  await sql(env,"CREATE TABLE IF NOT EXISTS proved_statements(declaration TEXT PRIMARY KEY, publication TEXT NOT NULL REFERENCES publications(id))").run();
+  return publication => [sql(env,"INSERT INTO proved_statements(declaration,publication) VALUES(?,?)",declaration,publication)];
+}
 // The science writer calls this in its publication transaction. It owes one certificate
 // to the owner of this independently accepted submission, even without a connected wallet.
 export async function contributionAward(env,draft,record,round) {
@@ -104,8 +111,8 @@ export async function contributionAward(env,draft,record,round) {
       VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
       draft.id,publication,...args,publication,round.gap_return.sha256)]};
   }
-  const hold=round.plan_approval ? "approved_plan_target_open" : round.proof_award_status;
-  if (hold && hold!=="qualified_before_opening") {
+  const hold=round.plan_approval && "approved_plan_target_open";
+  if (hold) {
     // Recheck the same identities inside the publication transaction, including when no certificate is due.
     await sql(env,`CREATE TABLE IF NOT EXISTS reviewed_proof_awards(
       draft TEXT PRIMARY KEY REFERENCES drafts(id),publication TEXT NOT NULL REFERENCES publications(id),
@@ -114,11 +121,6 @@ export async function contributionAward(env,draft,record,round) {
       (draft,publication,researcher,reason) VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?)`,
       draft.id,publication,...args,publication,hold)]};
   }
-  const declaration=round.prior_proof_qualification?.declaration_sha256;
-  if (declaration) {
-    await sql(env,`CREATE TABLE IF NOT EXISTS proved_statements(
-      declaration TEXT PRIMARY KEY, publication TEXT NOT NULL REFERENCES publications(id))`).run();
-  }
   if (mode === "human") {
     // Keep the same transactional eligibility guard even without an entitlement.
     await sql(env,`CREATE TABLE IF NOT EXISTS independent_publications(
@@ -126,19 +128,18 @@ export async function contributionAward(env,draft,record,round) {
       researcher TEXT NOT NULL REFERENCES desk_accounts(id))`).run();
     return {qualified:true,contribution:null,write:publication=>[
       sql(env,`INSERT INTO independent_publications VALUES(?,?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?))`,
-        draft.id,publication,...args,publication),
-      ...(declaration ? [sql(env,"INSERT INTO proved_statements(declaration,publication) VALUES(?,?)",declaration,publication)] : [])]};
+        draft.id,publication,...args,publication)]};
   }
   return {qualified:true,contribution, write:publication=>[sql(env,`INSERT INTO contribution_certificates
     (contribution,account,draft,draft_revision,record,revision,publication,field,mode)
     VALUES(?,(SELECT d.owner ${eligible} AND d.status='accepted' AND d.publication=?),?,?,?,?,?,?,?)`,
-    contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode),...(declaration ? [sql(env,"INSERT INTO proved_statements(declaration,publication) VALUES(?,?)",declaration,publication)] : [])]};
+    contribution,...args,publication,draft.id,draft.nonce,record.id,record.revision,publication,field,mode)]};
 
 }
 export const proofOnHoldSQL = `json_extract(r.body,'$.content.milestone.evidence_kind')='lean_proof'
     AND NOT EXISTS (SELECT 1 FROM revisions d WHERE d.seq=r.seq AND d.kind='review_decision'
       AND json_extract(d.body,'$.content.target.id')=r.id AND json_extract(d.body,'$.content.target.revision')=r.revision
-      AND json_extract(d.body,'$.content.referee_round.proof_award_status')='qualified_before_opening')`;
+      AND json_extract(d.body,'$.content.referee_round.decided_by')='proof_checkers')`;
 
 export async function myCertificates(env,account) {
   insist(account && account.role!=="mission_reader","Sign in to your contribution account",401);

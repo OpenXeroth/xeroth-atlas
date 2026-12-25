@@ -40,7 +40,7 @@ A certificate-bearing publication commits the contribution identifier in its eve
 
 The current reader at `/api/v1/certificates/{contribution}/manifest.json` reconstructs the same bytes. The response supplies `X-Atlas-Sha256`. The owner's certificate page links both the manifest and its publication.
 
-A new Lean proof milestone or port requires each accepting referee to open its two-kernel result before sealing. The private queue returns the receipt under `proof_replay` and its canonical digest under `proof_replay_sha256`. Include that digest in the accepting assessment. A referee can reject a submission while a replay is pending. The accepted result carries `proof_review_version` 1. The public decision and its entitlement manifest retain `proof_reviews`, identifying the receipt and the two accepting commitments. In a split round one is the senior referee’s commitment. Archived decisions made before this change retain their original fields.
+Where reviewers rely on a Lean file (a disproof, the counterexample of an error report, a port of a proof), each one who accepts opens the result of both checkers before sealing. The private queue returns the receipt under `proof_replay` and its canonical digest under `proof_replay_sha256`. Include that digest in the accepting assessment. The accepted result carries `proof_review_version` 1, and the public decision keeps `proof_reviews`, which names the receipt and the two accepting commitments. In a split round one is the senior referee’s commitment.
 
 ## What a review decision records
 
@@ -117,13 +117,23 @@ An answer with `gap` says why the task could not be done. The task stays open. A
 
 An answer of the kind `still` can concern an accepted result of a mission. `job.paper` is then absent, and `job.target` pins the result. When its verdict is `falls` or `stands in part`, the result no longer completes its step.
 
+## Lean statements and their proofs
+
+A `formal_statement` stands for a claim of a paper or for a step of a mission. `claim` pins the record it stands for, `claim_sha256` the exact words, and `target.formal_challenge` the Lean: `source`, `theorem`, `profile`, `toolchain_image` and the author's `example`. `target.id` is `claim` or the id of the step.
+
+`referee_round.proof_opening.checks` of its decision holds the tests. `status` is `closure_unestablished` when standard tactics did not prove the statement, and `candidate_sha256` is the digest of the attempt. `worked_instance` has the receipt of the example. `blind_readback` has the text that was read (`declaration`), the digest of the instructions and the report. `prior_search` lists the names looked up. `atlas/lean_statement.py` makes each of these texts again from the statement, so anyone can compare them without running Lean.
+
+A proof of such a statement is decided by the two checkers. Its decision has `basis` and `decided_by` set to `proof_checkers`, no commitments, and `kernel_replay` with the receipt. `prior_proof_qualification` names the decision that fixed the statement and six digests of its tests. The publication event carries `uncertified_review`. A restore checks the statement, the digests and the receipt again (`atlas/statement_checks.py`). A step has one standing statement at a time and one accepted proof.
+
+A `target_disproof` pins the statement and carries `counterexample`: the Lean text that says the statement is false, which Atlas builds from the statement. `referee_round.disproof_reviews` gives for each reviewer whether the claim is false (`claim_false`) or the Lean says something else (`statement_wrong`). After it, the statement no longer stands.
+
 ## Errors, challenges and divided proofs
 
 An `error_report` pins one passage of one revision. Its `kind` is `reasoned_argument`, `numerical_recheck` or `lean_counterexample`. The last carries `counterexample`: the Lean statement that the printed claim is false. `referee_round.kernel_replay.error_report` binds the replay of its proof to the report, and `referee_round.error_reviews` gives under `lean` what each reviewer found when they compared the conditions with the source.
 
 `scientific_challenge` and `replication` name the acceptance they concern. That is `contribution` or `original_contribution` where a certificate was issued. Elsewhere it is `publication` or `original_publication`, and `manifest_sha256` is the SHA-256 of the canonical `uncertified_review` in that publication.
 
-`completed_proof_plan` records that a proof divided into lemmas is complete: the plan, its approval, the accepted lemmas and the final proof. It also completes the step from which the proof was divided. A lemma carries `contribution` only where a certificate was issued for it.
+`completed_proof_plan` records that a proof divided into lemmas is complete: the plan, its approval, the accepted lemmas and the final proof. It is published with that proof, and it also completes the step from which the proof was divided. A lemma carries `contribution` only where a certificate was issued for it.
 
 ## Faults that reviewers confirmed
 

@@ -25,9 +25,9 @@ import {askAuthor,answerAuthor,prepareResponse,compareResponse,responseAward} fr
 import {prepareMetadata,metadataReview,metadataAward} from "./metadata-correction.mjs";
 import {prepareCalculator,acceptCalculator} from "./calculator-trial.mjs";
 import {preparePort,acceptPort} from "./contributor-proof-port.mjs";
-import {prepareDisproof,acceptDisproof} from "./target-disproof.mjs";
+import {prepareDisproof,acceptDisproof,disproofReview} from "./target-disproof.mjs";
 import {drawBlindWork,submitBlindReading,selectedBlindReading} from "./blind-contributor.mjs";
-import {formalStatement,acceptFormalStatement} from "./formal-statement.mjs";
+import {formalStatement,acceptFormalStatement,statedBefore,statementsOf} from "./formal-statement.mjs";
 import {publishSeniorCredits} from "./senior-service.mjs";
 import {preparePriorWork,rerunPriorWork,reviewPriorWork,searchAward,omissionStatement} from "./prior-work-search.mjs";
 import {codeReviewInput,publishCodeReviews} from "./calculation-review.mjs";
@@ -47,21 +47,20 @@ import {prepareExplanation,readExplanation,explanationAward} from "./record-expl
 import {technicalReturn} from "./technical-return.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
-import {priorQualification} from "./worked-instance.mjs";
-import {needsComparison} from "./blind-readback.mjs";
+import {needsComparison,priorQualification,provedBefore} from "./statement-checks.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { gapPack, milestonePack } from "./milestone-pack.mjs";
 import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
 import {modelReport,stamp} from "./ai-disclosure.mjs";
 import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
-import { openingForAcceptance } from "./proof-opening.mjs";
+import { openingFaults, openingForAcceptance } from "./proof-opening.mjs";
 import {printedNumber,reproductionAward} from "./printed-number.mjs";
 import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistered-experiment.mjs";
 import { requiredCalculation } from "./calculation-admission.mjs";
-import { requiredProof, reviewedProofDigest } from "./proof-admission.mjs";
+import { byCheckers, machineChecked, proofFault, requiredProof, reviewedProofDigest } from "./proof-admission.mjs";
 import { claimAction } from "./certificate-claim.mjs";
-import { contributionAward,identityMode,reviewMode } from "./contribution-certificates.mjs";
+import { contributionAward,identityMode,onceProved,reviewMode } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
 import { recuse } from "./review-recusal.mjs";
 import { drawRounds, prepareRounds, sealReview } from "./referee-round.mjs";
@@ -74,7 +73,7 @@ import { questionReview } from "./question-review.mjs";
 import { currentLibrary } from "./reference.mjs";
 import { publicMission } from "./public-mission.mjs";
 import { formalTarget, libraryRecord } from "./library.mjs";
-import { attachments, stage, admit } from "./attachments.mjs";
+import { attachments, proofFile, stage, admit } from "./attachments.mjs";
 import {
   sha,
   first,
@@ -315,13 +314,18 @@ export async function prepared(env, d, a, recorded=false) {
   if(d.task_type==="32")fields.replication=await prepareReplication(env,d,fields,target,a);
   if(d.task_type==="40")fields.calculator=await prepareCalculator(d,fields);
   if(d.task_type==="13")fields.proof_port=await preparePort(env,d,fields,target);
-  if(d.task_type==="11")fields.target_disproof=await prepareDisproof(env,d,fields,target);
+  if(d.task_type==="11"){
+    const made=await prepareDisproof(env,d,fields,target),file=await proofFile(made.file);
+    insist(!files.length,"Send only the disproof. Atlas builds the file from it.");
+    files.push(file);
+    Object.assign(fields,{target_disproof:made.record,artifacts:[file.meta]});
+  }
   if(d.task_type==="21")fields.author_response=await prepareResponse(env,a,d,fields);
   if(d.task_type==="35")fields.metadata_correction=await prepareMetadata(env,d,fields,target);
   if(d.task_type==="5"){
-    fields.formal_statement=await formalStatement(d,fields,target);
+    fields.formal_statement=await formalStatement(env,d,fields,target);
     const recorded=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='recorded_source_claims'");
-    insist(recorded && await first(env,`SELECT 1 FROM revisions r JOIN publications p ON p.seq=r.seq
+    insist(target.kind==="question" || recorded && await first(env,`SELECT 1 FROM revisions r JOIN publications p ON p.seq=r.seq
       JOIN recorded_source_claims c ON c.publication=p.id WHERE r.id=? AND r.revision=? AND p.archived=1`,target.id,target.revision),
       "The source claim needs its published acceptance before formalisation",409);
   }
@@ -348,16 +352,15 @@ export async function prepared(env, d, a, recorded=false) {
   if(claim) fields.source_claim=claim;
   const buildsOn = await recordPins(env, d.builds_on, "earlier Atlas result");
   if (buildsOn.length) fields.builds_on = buildsOn;
-  const milestone = submittedMilestone(target, d);
+  const statements=await statementsOf(env,target), milestone = submittedMilestone(target, d, statements);
   if (milestone) {
     insist(
       fields.mode === "investigation",
       "Submit milestone evidence as an investigation",
     );
-    const pack = await milestonePack(target,milestone.id,milestone.evidence_kind,await publicSources(env,target));
+    const pack = await milestonePack(target,milestone.id,milestone.evidence_kind,await publicSources(env,target),statements);
     demand(!d.pack_sha256 || d.pack_sha256===pack.sha256,"pack_sha256_changed","pack_sha256",null,409);
-    const fixed=target.content.mission?.milestones.find(m=>m.id===milestone.id)?.formal_challenge;
-    const gap=await gapReturn(d,milestone,Boolean(fixed));
+    const gap=await gapReturn(d,milestone,Boolean(pack.body.fixed_theorem));
     if (gap) {
       const contract=await gapPack(pack);
       insist(!d.gap_pack_sha256 || d.gap_pack_sha256===contract.sha256,"The fixed gap pack has changed",409);
@@ -397,8 +400,9 @@ export async function prepared(env, d, a, recorded=false) {
     insist(!d.gap_reason || fields.job,"Gap evidence requires a mission milestone");
     insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
-  if (fields.proof_port || fields.error_report?.counterexample || (!fields.gap && fields.milestone?.evidence_kind === "lean_proof"))
-    fields.proof_review_version = 1;
+  const judged=fields.proof_port || fields.error_report?.counterexample || fields.target_disproof;
+  if (byCheckers(fields)) demand(!await provedBefore(env,fields.milestone.pack.body.fixed_theorem),"statement_proved","milestone",null,409);
+  if (judged) fields.proof_review_version = 1;
   return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {
@@ -494,6 +498,10 @@ export async function action(req, env, path, d, ctx) {
     // Published evidence stays tied to its record when its author corrects it.
     const republishes=prior && JSON.parse(prior.proposal).republishes;
     if(republishes)fields.republishes=republishes;
+    // Lean is checked against a statement that Atlas has fixed. A file with a statement of its own proves only what its author chose to state.
+    // Published evidence keeps its files, and so does an account of what stopped the work.
+    insist(republishes || fields.gap || machineChecked(fields) || !files.some(f=>f.meta.purpose==="proof"),
+      "Lean is accepted as the proof of a statement that Atlas has fixed. To fix the statement of a mission step, call contribute with kind lean_statement.");
     // When only quoted sentences stood in the way, the new version may change those and nothing else.
     const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
     if(asked.length){
@@ -936,19 +944,10 @@ export async function assessDraft(env, ctx, a, draft, d) {
     if (needsComparison(opening?.checks)) {
       insist(d.readback_sha256===opening.sha256,"Read the current blinded statement before submitting a comparison",409);
       comparison={opening_sha256:opening.sha256,source_comparison:words(d.source_comparison,"comparison with the source claim",2400)};
-      if (JSON.parse(draft.proposal).target_disproof && d.verdict==="accept") {
-        const result=opening.checks[0]?.worked_conclusion;
-        insist(result?.status==="refuted_at_input" && d.counterexample_sha256===result.receipt.solution_sha256,
-          "Inspect the checked counterexample before accepting this disproof",409);
-        comparison.counterexample_sha256=result.receipt.solution_sha256;
-      }
-      if (opening.checks.some(c=>c.fidelity_sha256) && d.verdict==="accept") {
-        insist(d.fidelity_confirmed==="yes","Confirm the cited source supports the fixed statement",409);
-        comparison.fidelity_confirmed=true;
-        if (opening.checks.some(c=>c.prior_search)) {
-          insist(d.prior_search_confirmed==="yes","Compare the returned prior proofs before confirming this target",409);
-          comparison.prior_search_confirmed=true;
-        }
+      if (d.verdict==="accept") {
+        insist(d.fidelity_confirmed==="yes","Confirm that the fixed statement says what its source says",409);
+        insist(d.prior_search_confirmed==="yes","Compare the returned prior proofs before confirming this target",409);
+        Object.assign(comparison,{fidelity_confirmed:true,prior_search_confirmed:true});
       }
     }
   }
@@ -992,19 +991,15 @@ export async function assessDraft(env, ctx, a, draft, d) {
   }
   const plan=JSON.parse(draft.proposal).proof_plan;
   if (plan && isReferee(a)) insist(d.plan_sha256===plan.sha256,"Review the exact plan decomposition",409);
-  const step=JSON.parse(draft.proposal).milestone;
-  const rootPlan=step?.pack?.body.plan_root===step?.id && step?.pack?.body.approved_plan;
-  const planUse=rootPlan && isReferee(a) && d.verdict==="accept" ? {
-    approval:rootPlan,comparison:words(d.plan_use_comparison,"how the proved parent uses the accepted lemmas",2400)} : null;
   const body = canonical({
     ...(checkedProof ? {proof_replay_sha256:checkedProof} : {}),
-    ...(planUse ? {plan_use:planUse} : {}),
     ...(plan && isReferee(a) ? {plan_assessment:{sha256:plan.sha256,comparison:words(d.plan_comparison,"independent check of how the lemmas establish the target",2400)}} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).prior_work ? {prior_work_test:await reviewPriorWork(env,JSON.parse(draft.proposal).prior_work,d,a.id,draft.nonce)} : {}),
     ...(codeInput ? {code_review_test:codeInput.test} : {}),
     ...(missionInput ? {mission_review_test:missionInput.test} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).replication ? {replication_test:replicationReview(JSON.parse(draft.proposal).replication,d)} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).measurement ? {measurement_test:measurementReview(JSON.parse(draft.proposal).measurement,d)} : {}),
+    ...(isReferee(a) && JSON.parse(draft.proposal).target_disproof ? {disproof_test:await disproofReview(JSON.parse(draft.proposal).target_disproof,d,d.verdict==="accept")} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).author_response ? {response_test:compareResponse(JSON.parse(draft.proposal).author_response,d)} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).metadata_correction ? {metadata_test:metadataReview(JSON.parse(draft.proposal).metadata_correction,d)} : {}),
     ...(isReferee(a) && JSON.parse(draft.proposal).scientific_correction ? {correction_test:correctionAssessment(JSON.parse(draft.proposal).scientific_correction,d)} : {}),
@@ -1088,13 +1083,17 @@ export async function assessDraft(env, ctx, a, draft, d) {
 }
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
+  if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='senior_reviews'"))await prepareRounds(env);
   await settleScienceDecisions(env,async(draft,verdict)=>{
-    const {job,gap,republishes}=JSON.parse(draft.proposal);
-    if(verdict==="accept" && job && !gap && !republishes && await accepted(env,job.id)){
-      await sql(env,"UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND status=?",
-        "Another answer to this task was accepted first, so this one is not published. The reviewers found nothing wrong with it.",draft.id,draft.nonce,draft.status).run();
-      return;
-    }
+    const {job,gap,republishes,formal_statement,milestone}=JSON.parse(draft.proposal);
+    const beaten=words=>sql(env,"UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND status=?",words,draft.id,draft.nonce,draft.status).run();
+    if(verdict==="accept" && (job && !gap && !republishes && await accepted(env,job.id) || formal_statement && await statedBefore(env,formal_statement)))
+      return beaten("Another answer to this task was accepted first, so this one is not published. The reviewers found nothing wrong with it.");
+    if(verdict==="proved" && await provedBefore(env,milestone.pack.body.fixed_theorem))
+      return beaten("Another proof of this statement was accepted first, so this one is not published. Both checkers accepted it.");
+    if(verdict==="proved")return acceptProof(env,draft,ctx);
+    if(["unproved","untestable"].includes(verdict))
+      return decideDraft(env,draft,{decision:"revision requested",reason:await (verdict==="unproved"?proofFault:openingFaults)(env,draft)},checkers,ctx);
     const asked=verdict==="accept" ? await askedCorrections(env,draft.id,draft.nonce) : [];
     const outcome=asked.length ? {decision:"revision requested",reason:correctionRequest(asked)}
       : verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}
@@ -1127,6 +1126,43 @@ async function decideDraft(env,draft,d,actor,ctx){
     if(stored && stored.status===d.decision)return {data:stored};
     throw error;
   }
+}
+
+const checkers={id:"atlas:proof-checkers",credit:"Lean and Nanoda",role:"proof checkers"};
+// Both checkers accepted a proof of the exact text that Atlas had fixed. The judgement was made when the statement was accepted, so
+// nothing is left for a reviewer. The author's own words are not published, because nobody has read them.
+async function acceptProof(env,draft,ctx){
+  const f=JSON.parse(draft.proposal),receipt=await requiredProof(env,draft,f),{record:t,imports}=await submissionTarget(env,f);
+  const step=milestonesOf(t,await statementsOf(env,t)).find(m=>m.id===f.milestone.id),fixed=step?.formal_challenge;
+  insist(fixed && fixed.sha256===f.milestone.pack.body.fixed_theorem.sha256,"The statement that this proof belongs to no longer stands",409);
+  await checkMissionAwardLimits(env,draft,f);
+  const prerequisites=await milestoneDependencies(env,t,step.id),qualification=await priorQualification(env,f);
+  insist(canonical(prerequisites)===canonical(f.milestone.prerequisites||[]),"The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
+  insist(qualification,"The statement has no record of its tests and its two reviews",409);
+  const round={revision:draft.nonce,verdict:"accept",commitments:[],decided_by:"proof_checkers",kernel_replay:receipt,prior_proof_qualification:qualification,
+    ...(f.milestone.pack.body.task_type===12?{approved_lemma:await publishedLemma(env,f.milestone.pack.body)}:{})};
+  const artifacts=f.artifacts.filter(a=>a.purpose==="proof"),title=("Proof: "+step.title).slice(0,180),state={...status,atlas_proof_check:"replayed",review:"mechanically_checked"};
+  const common={created_at:now(),contributors:[],sources:[{url:f.source,version:f.locator,locator:f.locator,correspondence:"as submitted"}],
+    provenance:{origin:"native_atlas",snapshot:draft.nonce,locator:"Proof accepted by both checkers",tool_version:"xeroth-atlas/0.1",assistance:f.assistance},field:f.field||t.content.field,licensing:"CC-BY-4.0",supersedes:[]};
+  const proved="The fixed statement "+fixed.theorem+" is proved. It stands for this step: "+step.task;
+  await admit(env,draft.owner,artifacts);
+  const result=await make("investigation","urn:xeroth-atlas:investigation:"+crypto.randomUUID(),{...common,title,body:proved,outcome:proved,authors:[{name:f.credit,role:"investigation"}],artifacts,milestone:f.milestone,
+    method:"A Lean proof. Two separately built checkers, Lean and Nanoda, compared it with Atlas's own copy of the statement and accepted every step from Lean's three standard axioms.",
+    limits:"The checkers show that the statement holds. Whether it says what the step asks was judged when the statement was accepted.",
+    next_inference:"Read the statement, its blind reading and its two reviews. Then see what rests on this step.",
+    relations:[edge(t,"explores","revision investigated"),...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
+      ...(step.statement?[edge(step.statement,"requires","accepted statement that this proof establishes")]:[]),
+      ...(step.links||[]).map(l=>({id:l.id,revision:l.revision,type:l.type,role:"definitions linked by the accepted proof of the fixed statement of milestone "+step.id}))]});
+  const decision=await make("review_decision","urn:xeroth-atlas:review_decision:"+crypto.randomUUID(),{...common,title:("Check of "+title).slice(0,200),body:"Both proof checkers accepted the proof of the fixed statement.",artifacts:[],
+    authors:[{name:checkers.credit,role:checkers.role}],relations:[edge(result,"interprets","scope of acceptance")],target:pin(result),reviewer:{name:checkers.credit,role:checkers.role},basis:"proof_checkers",referee_round:round,
+    inspected:["The submitted Lean file and Atlas's copy of the statement"],conclusion:"The proof is complete.",reasons:"A machine checked every step, so no reviewer was asked."});
+  const plans=await completedPlans(env,t,result,round,identityMode(env),false),once=await onceProved(env,round);
+  await publish(env,[...imports,{r:result,base:null,status:state},{r:decision,base:null,status:state},...plans.map(plan=>({r:plan.r,base:null,status:state}))],[],await sha("accepted:"+draft.id+":"+draft.nonce),p=>[
+    sql(env,"UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')",draft.id,draft.nonce),
+    sql(env,"UPDATE drafts SET status='accepted',publication=?,feedback=? WHERE id=? AND nonce=? AND status='review'",p,"Both proof checkers accepted this proof. It is published with the statement and what was checked. Your own notes stay private.",draft.id,draft.nonce),
+    ...once(p),
+    ...plans.flatMap(plan=>plan.write(p))]);
+  ctx.waitUntil(flush(env));
 }
 
 async function writeDecision(env,draft,d,actor,ctx){
@@ -1212,9 +1248,6 @@ async function writeDecision(env,draft,d,actor,ctx){
   const f = JSON.parse(draft.proposal);
   if(f.text_correction)round.text_corrections=f.text_correction.changes;
   const opening = await openingForAcceptance(env,draft,f);
-  if (opening)
-    insist(f.mode!=="mission" || !opening.checks.some(c=>c.worked_conclusion?.status==="refuted_at_input"),
-      "A checked counterexample refutes this proposed proving milestone at the supplied input. Return it to the author.",409);
   await checkMissionAwardLimits(env,draft,f);
   if (opening) {
     if (needsComparison(opening.checks)) {
@@ -1224,7 +1257,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       insist(required.n===0 && (!adjudicated || JSON.parse(senior.body).readback_comparison?.opening_sha256===opening.sha256),
         "The sealed acceptance must compare this blinded reading with the source. Return the mission for a fresh revision.",409);
     }
-    if (opening.checks.some(c=>c.fidelity_sha256)) {
+    if (needsComparison(opening.checks)) {
       const matching=await first(env,`SELECT COUNT(*) AS n FROM ${reviewSeats} WHERE draft=? AND revision=?
         AND json_extract(body,'$.verdict')='accept' AND json_extract(body,'$.readback_comparison.fidelity_confirmed')=1`,draft.id,draft.nonce);
       round.fidelity_confirmed=matching.n===2 || (adjudicated && matching.n===1 && JSON.parse(senior.body).readback_comparison?.fidelity_confirmed===true);
@@ -1237,7 +1270,6 @@ async function writeDecision(env,draft,d,actor,ctx){
     }
     round.proof_opening=opening;
   }
-  const writeDisproof=f.target_disproof ? await acceptDisproof(env,f,round,evidenceReports) : null;
   const writeResponse=f.author_response ? await responseAward(env,f.author_response,draft.owner,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]) : null;
   if(f.author_response)insist(!d.disposition,"Record the reply beside the finding");
   const writeMetadata=f.metadata_correction ? await metadataAward(env,f.metadata_correction,draft.owner,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]) : null;
@@ -1314,6 +1346,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     round.calculation_replay=calculation.receipt;
   }
   const proofReceipt = f.gap ? null : await requiredProof(env,draft,f);
+  const writeDisproof=f.target_disproof ? await acceptDisproof(env,f.target_disproof,proofReceipt,round,evidenceReports,[...reports.map(r=>r.commitment),...(adjudicated?[senior.id]:[])]) : null;
   if(f.calculator)round.calculator_trial=await acceptCalculator(env,draft,f.calculator);
   const writePort=f.proof_port ? await acceptPort(env,f.proof_port,proofReceipt) : null;
   if (proofReceipt) {
@@ -1326,29 +1359,9 @@ async function writeDecision(env,draft,d,actor,ctx){
         "Two accepting referees must seal assessments of this exact kernel receipt", 409);
       round.proof_reviews = {receipt_sha256:digest, commitments:approvals};
     }
-    if (f.milestone?.evidence_kind==="lean_proof") {
-      const automatic=proofReceipt.checks.some(check=>check.automation?.status==="closed");
-      const qualification=!automatic && proofReceipt.checks.every(c=>c.automation?.status==="unestablished") ? await priorQualification(env,f) : null;
-      if (qualification) round.prior_proof_qualification=qualification;
-      if (f.milestone.pack?.body.task_type===12) round.approved_lemma=await publishedLemma(env,f.milestone.pack.body);
-      round.proof_award_status=automatic ? "closed_by_standard_automation" :
-        qualification ? "qualified_before_opening" : "awaiting_statement_qualification";
-    }
   }
   if (f.source_passage_sha256) round.source_passage_sha256=f.source_passage_sha256;
   if (f.numerical_receipt) round.numerical_receipt=f.numerical_receipt;
-  const pack=f.milestone?.pack?.body;
-  if (pack?.approved_plan && pack.milestone===pack.plan_root && round.proof_award_status==="qualified_before_opening") {
-    const seals=[...round.commitments,...(adjudicated ? [senior.id] : [])];
-    const comparisons=evidenceReports.flatMap((report,i)=>{
-      if (report.verdict!=="accept") return [];
-      insist(report.plan_use?.approval===pack.approved_plan && report.plan_use.comparison,
-        "Each accepting referee must explain how the final proof uses the approved lemmas",409);
-      return [{commitment:seals[i],comparison:report.plan_use.comparison}];
-    });
-    insist(comparisons.length===2,"Two accepting proof comparisons are required",409);
-    round.plan_use={approval:pack.approved_plan,comparisons};
-  }
   const decidingAssessment = adjudicated ? senior : await first(env,
     "SELECT id,body,reviewer FROM assessments WHERE id=? AND draft=? AND proposal_sha=?",
     reports[1].commitment,draft.id,draft.nonce);
@@ -1440,10 +1453,6 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.measurement ? [edge(t,"requires","prediction used for the measured comparison")] : []),
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
-      ...(f.milestone?.evidence_kind==="lean_proof" && !f.gap
-        ? (milestonesOf(t).find(m=>m.id===f.milestone.id)?.links||[]).map(l=>({id:l.id,revision:l.revision,type:l.type,
-            role:"definitions linked by the accepted proof of the fixed statement of milestone "+f.milestone.id}))
-        : []),
       ...earlier.records.filter(r=>!prerequisites.some(p=>p.id===r.id && p.revision===r.revision)).map((r) =>
         edge(r, "requires", "earlier result this evidence builds on"),
       ),
@@ -1536,7 +1545,6 @@ async function writeDecision(env,draft,d,actor,ctx){
       );
     }
   }
-  if(round?.proof_award_status==="qualified_before_opening") round.plan_settlement_version=1;
   const decision = await make(
     "review_decision",
     "urn:xeroth-atlas:review_decision:" + id(),
@@ -1575,7 +1583,6 @@ async function writeDecision(env,draft,d,actor,ctx){
     : null;
   const strikeWrites=await refutationWrites(env,f.gap_resolution);
   const award = await contributionAward(env,draft,investigation,round);
-  const finishedPlans=f.milestone && !f.gap && award.qualified ? await completedPlans(env,t,investigation,round,identityMode(env),!!award.contribution) : [];
   insist(award.qualified,"Two qualified independent assessments are required for acceptance",409);
   await publish(
     env,
@@ -1584,7 +1591,6 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...earlier.imports.filter((x) => !imports.some((y) => y.r.id === x.r.id)),
       { r: investigation, base, status: decided },
       { r: decision, base: null, status: decided },
-      ...finishedPlans.map(plan=>({r:plan.r,base:null,status:decided})),
       ...(outcome ? [outcome] : []),
     ],
     [],
@@ -1602,7 +1608,6 @@ async function writeDecision(env,draft,d,actor,ctx){
         draft.id,
       ),
       ...award.write(p),
-      ...finishedPlans.flatMap(plan=>plan.write(p)),
       ...strikeWrites(p),
       ...(writeMeasurement ? [writeMeasurement(p)] : []),
       ...(writeCorrection ? [writeCorrection(p)] : []),
@@ -1621,7 +1626,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(writeClaim ? [writeClaim(p)] : []),
       ...(writeJob ? [writeJob(p)] : []),
     ],
-    finishedPlans.length ? [award.contribution,...finishedPlans.map(plan=>plan.contribution)] : award.contribution,
+    award.contribution,
   );
   ctx.waitUntil(flush(env));
   return {data:await recordedDecision(env,draft.id,draft.nonce)};

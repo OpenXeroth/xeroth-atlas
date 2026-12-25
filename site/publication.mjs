@@ -89,12 +89,12 @@ async function publishOnce(
   }
   // Keep the complete evidence in the release even when there is no entitlement.
   // The archived result and decision are both immutable members of this event.
-  const decision=changes.find(({r})=>r.kind==="review_decision" && r.content.referee_round?.assistant_pair)?.r;
+  const decision=changes.find(({r})=>r.kind==="review_decision" && (r.content.referee_round?.assistant_pair || r.content.referee_round?.decided_by))?.r;
   let evidence;
   if(decision){
     const target=decision.content.target;
     const result=changes.find(({r})=>r.id===target.id && r.revision===target.revision)?.r;
-    insist(!contribution && result,"A paired decision requires its exact result and no entitlement",409);
+    insist(!contribution && result,"This decision requires its exact result and no entitlement",409);
     evidence=await reviewEvidence(result,decision);
   }
   const event = {

@@ -163,6 +163,12 @@
    "date": "2026-12-05",
    "sha256": "3d8bf37c237a875654e836e2aa995ed82f3bdef38ff2691dc30b967dacf00cae",
    "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "38c6c660cf1502888f7a151dd0e36f239962d5b67a74ebd9222f69980ffeb9cb",
+   "changed": "A statement can also stand for a mission step. The reviewer checks every definition and the worked example, not only the theorem."
   }
  ],
  "senior-review": [
@@ -275,6 +281,12 @@
    "date": "2026-12-05",
    "sha256": "8118389d59caec469011329ee128b21f9d7196c28054e22961a93b14d045bd9e",
    "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "fbf616452c07f8b6f83a83d242d22ccb28e6718392cac40c516b4761250740d9",
+   "changed": "The statement of a mission step is a task of its own. The worked example is a Lean proof that every assumption can hold, and no longer a list of whole numbers. Definitions are allowed."
   }
  ],
  "target-disproof": [
@@ -283,6 +295,12 @@
    "date": "2026-12-05",
    "sha256": "1c5ff0810d3e14ee4bc03830c23b57a9ea20e8262603d01fff6b174353ee5592",
    "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "f2ce6300b1f90e4c47d860df0f1440ee2bcb3cb51e45f8b23eb24a9a99cb4492",
+   "changed": "The disproof is a Lean proof of the negation, and no longer a list of whole numbers. The reviewers say whether the claim or only its Lean statement is false."
   }
  ],
  "proof-port": [
@@ -313,6 +331,12 @@
    "date": "2026-12-05",
    "sha256": "a00eb3f76298927ddfaa0340d538d214d603103e624a68121d2cc47e5c480a44",
    "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "896403905050a4541e9cf7b0074250334f118389f8d739f1261ce24e77be116b",
+   "changed": "The reader also describes the definitions, and names assumptions that can never hold. The automatic reader gets the same text."
   }
  ],
  "merged-document": [

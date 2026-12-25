@@ -1,4 +1,4 @@
-import {formalTargets} from "./formal-statement.mjs";
+import {formalTargets,statementReport,statementsOf} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
 import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField} from "./founding-review.mjs";
 import {ownerTools} from "./owner-tools.mjs";
@@ -43,9 +43,9 @@ import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack } from "./milestone-pack.mjs";
-import { earlierLines, evidenceKinds, missionView, publicSources, sourceNotices } from "./missions.mjs";
+import { earlierLines, evidenceKinds, missionView, publicSources, sourceNotices, statementLines } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, insist, sha, sql } from "./record.mjs";
-import { requiredProof } from "./proof-admission.mjs";
+import { machineChecked, requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
 import { checkResult } from "./submission-check.mjs";
 import { notOffered, refereeOutcome, submissionStatuses } from "./submission-history.mjs";
@@ -134,7 +134,8 @@ async function taskText(env,{record,revision,milestone},canSubmit,researcher,cho
   const sources=await publicSources(env,m.record);
   // Use the record and sources already checked for this revision. A separate
   // catalogue read per method could mix generations within one task.
-  const packs=await Promise.all(step.evidence.map(kind=>milestonePack(m.record,milestone,kind,sources)));
+  const statements=await statementsOf(env,m.record);
+  const packs=await Promise.all(step.evidence.map(kind=>milestonePack(m.record,milestone,kind,sources,statements)));
   const lines=[
     ...(number ? [number,""] : []),
     ...(canSubmit ? [] : ["DRAFT ONLY", "Prepare the work in chat for the researcher to review. Do not submit it.", ""]),
@@ -152,11 +153,12 @@ async function taskText(env,{record,revision,milestone},canSubmit,researcher,cho
     "DONE WHEN",step.done_when,"",rule,"",
     ...earlierLines(step),"",
   ];
-  if(!packs.length)return lines.concat("Submission locked until a fixed Lean statement is published.").join("\n");
+  lines.push(...statementLines(m,step),"");
+  if(!packs.length)return lines.join("\n");
   if(step.depends_on?.length)lines.push("EARLIER MILESTONES NEEDED: "+step.depends_on.join(", "),"");
   lines.push("PRESCRIBED INPUTS, EXAMPLES, REFERENCE VALUES AND TOLERANCE");
   const given=[];
-  if(step.formal_challenge)given.push("Fixed Lean statement "+step.formal_challenge.theorem+":\n"+step.formal_challenge.source+(step.formal_challenge.worked_values?"\nWorked values: "+step.formal_challenge.worked_values.join(", "):""));
+  if(step.formal_challenge)given.push("Fixed Lean statement "+step.formal_challenge.theorem+":\n"+step.formal_challenge.source+(step.formal_challenge.example?"\nIts worked example, which shows that the assumptions can hold: "+step.formal_challenge.example:""));
   const replay=packs.find(p=>p.body.calculation_interface)?.body.calculation_interface;
   if(replay)given.push("For calculation submissions only",interfaceText(replay));
   if(step.evidence.includes("calculation"))given.push("Language: a calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python)"+(replay?" that defines "+replay.function+".":". No function is prescribed. Atlas runs the file as a script. Print the result.")+" Atlas reruns Python only and refuses other languages. Print repeatable results only. Send timings to stderr. Attach saved text with purpose output.");
@@ -439,8 +441,7 @@ async function appointedReferee(env,researcher){
 
 // These task types ask the referee for more than a verdict and a reason. Their pack ends with the
 // fields of the website form, and submit_review takes the answers in fields.
-const needsFields=p=>extraKinds.some(k=>k!=="job" && p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge)) ||
-  Boolean(p.milestone?.pack?.body.approved_plan && p.milestone.pack.body.plan_root===p.milestone.id);
+const needsFields=p=>extraKinds.some(k=>k!=="job" && p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge));
 const sealable=p=>extraKinds.some(k=>p[k]) || Boolean(p.republishes && !p.milestone) || (
   p.milestone ? Boolean(p.milestone.pack?.body?.completion_test?.trim()) :
   missionTask(p)===24 && p.opportunity?.review_criteria?.trim() &&
@@ -452,7 +453,7 @@ function milestoneDetails(m){
   return ["- "+m.id+": "+m.title+" — task: "+m.task+" — done when: "+m.done_when,
     "Dependencies: "+(m.depends_on?.join(", ")||"none"),"Evidence kinds: "+m.evidence.join(", "),
     fixed?.source ? "Fixed Lean statement "+fixed.theorem+":\n"+fixed.source+
-      (fixed.worked_values?"\nWorked values: "+fixed.worked_values.join(", "):"") : "No fixed Lean statement is stored.",
+      (fixed.example?"\nWorked example: "+fixed.example:"") : m.evidence.includes("lean_proof") ? "The Lean statement of this step will be written and reviewed on its own." : "No fixed Lean statement is stored.",
     ...(m.calculation_interface?["Calculation interface: "+JSON.stringify(m.calculation_interface)]:[])];
 }
 
@@ -474,6 +475,7 @@ export async function reviewPack(env,row,p,notices=[],before=false){
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
   if(notices)notices.push(...await sourceNotices(env,p));
+  if(unchecked(p))notices.push("The attached Lean file has not been run by Atlas, and nobody has fixed or tested its statement. Read it as part of the argument. It is not a checked proof.");
   const proposing=missionTask(p)===24;
   if(proposing){
     const o=p.opportunity;
@@ -538,6 +540,7 @@ export async function reviewPack(env,row,p,notices=[],before=false){
     "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
 }
+const unchecked=p=>!machineChecked(p) && Boolean(p.artifacts?.some(a=>a.purpose==="proof"));
 const pairable=p=>Boolean(p.milestone || p.republishes || missionTask(p)===24 || extraKinds.some(k=>p[k]));
 // The same fields as the website form for this exact submission. Fixed values pin the evidence
 // the assistant has just read, and their digest must come back with the answers.
@@ -550,8 +553,8 @@ async function reviewForm(env,referee,row){
 }
 async function fieldsText(env,referee,row,senior){
   const {d,fields,digest}=await reviewForm(env,referee,row),p=d.proposal,lines=[];
-  for(const k of extraKinds)if(k!=="job" && p[k] && typeof p[k]==="object")lines.push("",k.replaceAll("_"," ").toUpperCase(),JSON.stringify(p[k],null,2));
-  if(d.proof_opening)lines.push("","THEOREM CHECKS",JSON.stringify(d.proof_opening,null,2));
+  for(const k of extraKinds)if(!["job","formal_statement","target_disproof"].includes(k) && p[k] && typeof p[k]==="object")lines.push("",k.replaceAll("_"," ").toUpperCase(),JSON.stringify(p[k],null,2));
+  lines.push(...await statementReport(env,p,d.proof_opening));
   if(d.contributor_readings?.length)lines.push("","CONTRIBUTOR TRANSLATIONS",JSON.stringify(d.contributor_readings,null,2));
   if(senior)lines.push("","YOU ARE THE SENIOR REFEREE. The two sealed reports disagree. Decide on the evidence, not on the number of reports.",JSON.stringify(d.round?.reports||[],null,2));
   if(p.prior_work?.review_method)lines.push("","Call rerun_prior_work first. Put its replay_receipt in search_replay.");
@@ -630,7 +633,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
       // Reserving before a check arrives would freeze an incomplete packet.
       const checks=[];
       if(needsCalculation(p))checks.push("milestone_calculation_receipts");
-      if(!p.gap && p.artifacts?.some(x=>x.purpose==="proof"))checks.push("milestone_proof_receipts");
+      if(p.proof_review_version===1)checks.push("milestone_proof_receipts");
       if(formalTargets(p).some(m=>m.formal_challenge))checks.push("mission_proof_openings");
       let ready=true;
       for(const table of checks)if(!await tableExists(env,table) ||

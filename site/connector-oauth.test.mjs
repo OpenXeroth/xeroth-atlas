@@ -6,6 +6,7 @@ import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
 import {gzipSync} from "node:zlib";
 import {published} from "./collection.fixture.mjs";
+import {checkerReport,statements} from "./lean-statement.fixture.mjs";
 import {emailLinks} from "./account-email.mjs";
 import {acceptedAnswer,acceptedWork,foundIn} from "./accepted-work.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
@@ -841,9 +842,12 @@ async function answeredSession(){
   db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.prerequisites',json('[]'),'$.content.opportunity.prior_work_search.queries',json('[]'),'$.content.relations',json('[]')) WHERE id=?").run(missionId);
   const question=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body);
   const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"mechanically_checked",novelty:"not_assessed"};
+  // The base case came with a Lean file of its own, as four published results did.
+  const lean=new TextEncoder().encode("theorem base : 1 = 1 := rfl\n"),leanSha=await sha(lean);
+  env.ARCHIVE={head:async()=>null,get:async key=>key.endsWith(leanSha)?{arrayBuffer:async()=>lean.buffer}:null};
   const evidence=(step,kind,title)=>make("investigation","urn:xeroth-atlas:investigation:"+uuid(),{created_at:"2026-11-29T10:00:00Z",title,body:title+" holds by direct substitution.",
     authors:[{name:"Alice Researcher",role:"investigation"}],contributors:[],sources:[{url:"https://example.org/paper",version:"Section 2",locator:"Section 2",correspondence:"as submitted"}],
-    relations:[edge(question,"explores","revision investigated")],artifacts:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
+    relations:[edge(question,"explores","revision investigated")],artifacts:kind==="lean_proof"?[{purpose:"proof",media_type:"text/plain",bytes:lean.length,sha256:leanSha,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+leanSha.slice(0,2)+"/"+leanSha}]:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
     field:"Mathematics",licensing:"CC-BY-4.0",supersedes:[],method:"Substitute and compare.",outcome:title,limits:"Only what is stated.",next_inference:"Go on to the next step.",milestone:{id:step,evidence_kind:kind}});
   // An editor's account in the same name does not leave Atlas unsure whose work it is.
   db.exec("INSERT INTO desk_accounts VALUES('editor','Alice Researcher','editor','ke',0)");
@@ -874,6 +878,7 @@ test("evidence published without referees is reviewed one step at a time, and on
   const [first,...more]=open();
   assert.equal(more.length,0,"the second step waits for the first");
   assert.deepEqual([first.owner,first.proposal.milestone.id,first.proposal.milestone.evidence_kind,first.proposal.republishes],["a","m1","argument",{id:base.id,revision:base.revision,type:"explores"}]);
+  assert.deepEqual(first.proposal.artifacts.map(a=>a.purpose),["proof"]);
   await decide("accept");
   const head=JSON.parse(db.prepare("SELECT r.body FROM revisions r JOIN heads USING(id,revision) WHERE r.id=?").get(base.id).body);
   assert.notEqual(head.revision,base.revision);
@@ -1487,7 +1492,8 @@ test("a copied task reads one mission revision and includes the exact pack for e
   assert.equal(reads,1);
   assert.doesNotMatch(html,/lean_proof/);
   const unsupported=new URLSearchParams({record:missionId,revision:missionRevision,milestone:"m1",evidence_kind:"lean_proof"});
-  assert.equal((await get("/api/v1/task-pack?"+unsupported)).status,404);
+  assert.equal((await get("/api/v1/task-pack?"+unsupported)).status,409);
+  assert.match(html,/THE LEAN STATEMENT COMES FIRST[\s\S]*contribute with kind lean_statement[\s\S]*give m1 as statement_milestone/);
   for(const evidence_kind of kinds){
     const params=new URLSearchParams({record:missionId,revision:missionRevision,milestone:"m1",evidence_kind});
     const pack=await (await get("/api/v1/task-pack?"+params)).json();
@@ -3087,6 +3093,127 @@ test("a counterexample checked in Lean is evidence of an error, once both checke
     evidence:JSON.parse(db.prepare("SELECT payload FROM publications ORDER BY seq DESC LIMIT 1").get().payload).uncertified_review}));
 });
 
+// The checker's report on a proof or a disproof, with the receipt that the pinned Lean and both checkers gave for it.
+const proofReport=(row,receipt)=>({draft:row.id,revision:row.nonce,build:crypto.randomUUID(),result_sha256:"ab".repeat(32),results:[receipt]});
+test("a mission step is stated, tested and reviewed first, and then its proof is settled by the two checkers alone",async()=>{
+  const {env,db,claude,codex,author}=await pairedSession();
+  const [{receiveOpening},{receiveProof},{processScienceDecisions},{milestoneCompletion},{missionView},{showRecord},{query:read}]=await Promise.all(["proof-opening","proof-admission","desk","milestone-dependencies","missions","views","api"].map(m=>import("./"+m+".mjs")));
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[0].evidence',json('[\"argument\",\"lean_proof\"]')) WHERE id=?").run(missionId);
+  const real=globalThis.fetch,{square,double}=statements,pin={record:missionId,revision:missionRevision,milestone:"m1"},text=r=>r.content[0].text;
+  // A private installation looks up earlier proofs on the public site.
+  globalThis.fetch=async(...a)=>String(a[0].url||a[0]).startsWith("https://atlas.xeroth.ai/api/v1/library/current") ? Response.json({index_current:true,snapshot:"b".repeat(40),results:[],more:false}) : real(...a);
+  env.PREVIEW_KEY="private";
+  try{
+    const row=id=>db.prepare("SELECT id,nonce,status,feedback,proposal FROM drafts WHERE id=?").get(id),problems=()=>JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all());
+    const settle=async id=>{await processScienceDecisions(env,ctx,id);db.exec("UPDATE publications SET archived=1");return row(id).status;};
+    const bodies=()=>db.prepare("SELECT body FROM revisions WHERE seq=(SELECT max(seq) FROM revisions) ORDER BY rowid").all().map(r=>JSON.parse(r.body));
+    const task=async()=>text(await author("get_task",pin));
+    const proof=async(proof_text,change={})=>author("submit",{...work(pin),pack_sha256:/lean_proof[\s\S]*?pack_sha256: ([a-f0-9]{64})/.exec(await task())?.[1],evidence_kind:"lean_proof",attachment1_purpose:"proof",attachment1_text:proof_text,...change});
+    const common={title:"The sum of odd numbers",finding:"The step in Lean.",method:"I wrote each quantity as the step has it.",limits:"None.",next:"Prove it.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An assistant wrote it."},signed={author_models:"Claude Sonnet 5.5",effort:"high"};
+    // The tool that reads the website's own forms, through the whole site.
+    const client=await register_client(env),code=new URL((await approve(env,client,{submit:true})).response.headers.get("location")).searchParams.get("code");
+    const {access_token}=await (await exchange(env,client,{grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:verifier,resource:origin+"/mcp"})).json();
+    let conversation;
+    const contribute=async args=>{
+      const r=(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+access_token},
+        body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"contribute",arguments:{...(conversation?{conversation}:{}),...args}}})}),env,ctx)).json()).result;
+      conversation??=/number is (C-\w{8})/.exec(r.structuredContent?.chat||"")?.[1];
+      return r;
+    };
+    const state=async(s,change={})=>contribute({kind:"lean_statement",record:missionId,revision:missionRevision,...signed,fields:{...common,statement_milestone:"m1",lean_theorem:s.formal_challenge.theorem,lean_source:s.formal_challenge.source,lean_environment:"standard",lean_example:s.formal_challenge.example,...change}});
+    const reviewed=async(id,answers,expected)=>{
+      for(const t of [claude,codex]){
+        const packet=text(await t("next_review",{id,models:"unavailable",effort:"unavailable"}));
+        for(const part of expected)assert.ok(packet.includes(part),"the reviewer sees: "+part+"\n"+packet.slice(0,400));
+        const sealed=await t("submit_review",{...formPin(packet),review_digest:/review_digest (\w+)/.exec(packet)[1],models:"claude-opus-4-6",effort:"high",verdict:"accept",reason:"I compared every condition.",fields:answers});
+        assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+      }
+      assert.equal(await settle(id),"accepted",problems());
+    };
+    const faithful={fidelity_milestone:"m1",fidelity_assumptions:"Both speak of n > 0.",fidelity_conclusion:"Both give the sum.",source_comparison:"Nothing was added or dropped.",prior_search_confirmed:"yes",fidelity_confirmed:"yes"};
+
+    // Nobody can prove the step before its statement has been fixed.
+    assert.match(await task(),/THE LEAN STATEMENT COMES FIRST[\s\S]*contribute with kind lean_statement[\s\S]*give m1 as statement_milestone/);
+    assert.equal((await proof(square.proof,{pack_sha256:"0".repeat(64)})).structuredContent.code,"statement_not_fixed");
+    const form=(await contribute({kind:"lean_statement",record:missionId,revision:missionRevision})).structuredContent;
+    assert.deepEqual(form.fields.find(f=>f.name==="statement_milestone").options,["m1"]);
+    assert.ok(["lean_theorem","lean_source","lean_environment","lean_example"].every(n=>form.fields.some(f=>f.name===n)));
+
+    // A statement that fails its tests goes back at once, with what Lean said.
+    const first=(await state(square,{lean_example:"fun h => h 0 (by decide)"})).structuredContent.submission_id;
+    assert.ok(first);
+    assert.match(await task(),/A statement is waiting for its reviews/);
+    const report=await checkerReport("square","m1"),{exampleFiles}=await import("./lean-statement.mjs"),bad=exampleFiles(square.formal_challenge.source,"fun h => h 0 (by decide)");
+    await receiveOpening(env,{draft:first,revision:row(first).nonce,results:[{...report,worked_instance:{...report.worked_instance,status:"unverified",receipt:undefined,solution_sha256:await sha(bad.solution),detail:"decide proved that 0 < 0 is false"}}]});
+    assert.equal(await settle(first),"revision requested");
+    assert.match(row(first).feedback,/worked example does not prove[\s\S]*0 < 0 is false/);
+    assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=?").get(first).n,0,"no reviewer spent time on it");
+
+    // The corrected one passes, and two reports accept it.
+    const revised=await contribute({kind:"lean_statement",submission_id:first,...signed,fields:{...common,revision_response:"The example now takes n = 1.",statement_milestone:"m1",lean_theorem:square.formal_challenge.theorem,lean_source:square.formal_challenge.source,lean_environment:"standard",lean_example:square.formal_challenge.example}});
+    assert.ok(!revised.isError,text(revised));
+    assert.equal((await claude("next_review",{id:first,models:"unavailable",effort:"unavailable"})).structuredContent.code,"review_checks_pending");
+    await receiveOpening(env,{draft:first,revision:row(first).nonce,results:[report]});
+    await reviewed(first,faithful,["THE LEAN STATEMENT OddSum.eq_square","It stands for step m1 of the mission “A sample mission”: Base case","The step: Prove the base case n=1.","THE WORKED EXAMPLE","THE BLIND READING","d1 adds up the first n odd numbers","fidelity_confirmed"]);
+    const [statement]=bodies(),fixed={id:statement.id,revision:statement.revision};
+    const releases=[],keep=()=>{const {id,payload}=db.prepare("SELECT id,payload FROM publications ORDER BY seq DESC LIMIT 1").get();releases.push({release_id:id,event:JSON.parse(payload),records:bodies()});};
+    keep();
+    assert.match(showRecord(await read(env,"records/"+encodeURIComponent(statement.id)+"/revisions/"+statement.revision,new URLSearchParams())),/The Lean statement<\/h2>[\s\S]*Its worked example[\s\S]*stands for its step m1/);
+
+    // Now the step is open for a proof. A wrong one comes back with the reason, and a right one is published without a reviewer.
+    const open=await task();
+    assert.match(open,/THE STATEMENT IS FIXED[\s\S]*Fixed Lean statement OddSum\.eq_square/);
+    assert.equal((await state(square)).structuredContent?.submission_id,undefined);
+    const wrong=(await proof(square.formal_challenge.source)).structuredContent.submission_id;
+    assert.ok(wrong,"the proof is taken in");
+    const file=JSON.parse(row(wrong).proposal).artifacts[0].sha256;
+    await receiveProof(env,proofReport(row(wrong),{solution_sha256:file,verdict:"uses_sorry"}));
+    assert.equal(await settle(wrong),"revision requested",problems());
+    assert.match(row(wrong).feedback,/it still contains sorry/);
+    const right=(await proof(square.proof,{title:"A proof that nobody read"})).structuredContent.submission_id;
+    const underway=(await proof(square.proof+"-- another way\n")).structuredContent.submission_id,other=JSON.parse(row(underway).proposal).artifacts[0].sha256;
+    assert.equal((await author("get_submission",{submission_id:right})).structuredContent.referees.status,"proof checkers");
+    await receiveProof(env,proofReport(row(right),square.proof_receipt));
+    await receiveProof(env,proofReport(row(underway),{...square.proof_receipt,solution_sha256:other}));
+    assert.equal(await settle(right),"accepted",problems());
+    assert.equal(db.prepare("SELECT count(*) n FROM referee_assignments WHERE draft IN (?,?)").get(wrong,right).n,0,"nobody was asked");
+    const [result,decision]=bodies(),round=decision.content.referee_round;
+    assert.deepEqual([round.decided_by,round.commitments,round.prior_proof_qualification.statement,decision.content.basis,decision.content.reviewer.name,round.kernel_replay.checks[0].solution_sha256],["proof_checkers",[],fixed,"proof_checkers","Lean and Nanoda",square.proof_receipt.solution_sha256]);
+    assert.ok(!JSON.stringify(result).includes("nobody read"),"the author's own words stay private");
+    assert.ok(result.content.relations.some(e=>e.id===fixed.id && e.type==="requires"));
+    assert.equal(JSON.parse(db.prepare("SELECT status FROM revisions WHERE id=?").get(result.id).status).review,"mechanically_checked");
+    assert.deepEqual((await author("get_submission",{submission_id:right})).structuredContent.referees,{outcome:"accept",status:"settled",note:row(right).feedback});
+    assert.equal((await milestoneCompletion(env,{id:missionId,revision:missionRevision},"m1")).id,result.id);
+    assert.match(await task(),/a proof accepted by both proof checkers/);
+    assert.match(showRecord(await read(env,"records/"+encodeURIComponent(decision.id)+"/revisions/"+decision.revision,new URLSearchParams())),/Accepted by the two proof checkers[\s\S]*no reviewer was asked/);
+    keep();
+    // Nobody can send another proof. One that was already on its way is not published.
+    assert.equal((await proof(square.proof+"-- again\n")).structuredContent.code,"statement_proved");
+    assert.equal(await settle(underway),"withdrawn",problems());
+    assert.match(row(underway).feedback,/Another proof of this statement was accepted first/);
+
+    // A false statement falls to a disproof, and its step can be stated again.
+    db.prepare("UPDATE revisions SET body=json_set(body,'$.content.mission.milestones[2].evidence',json('[\"calculation\",\"lean_proof\"]')) WHERE id=?").run(missionId);
+    const falsely=(await state(double,{statement_milestone:"m3"})).structuredContent.submission_id;
+    await receiveOpening(env,{draft:falsely,revision:row(falsely).nonce,results:[await checkerReport("double","m3")]});
+    await reviewed(falsely,{...faithful,fidelity_milestone:"m3"},["OddSum.eq_double"]);
+    const [claimed]=bodies();keep();
+    const steps=async()=>(await missionView(env,await read(env,"records/"+encodeURIComponent(missionId),new URLSearchParams()))).milestones;
+    assert.ok((await steps()).find(m=>m.id==="m3").evidence.includes("lean_proof"));
+    const attack=await contribute({kind:"counterexample",record:claimed.id,revision:claimed.revision,...signed,fields:{...common,title:"It fails for one term",finding:"For n = 1 the sum is 1 and not 2.",disproof:double.disproof,counterexample_origin:"I tried n = 1."}});
+    const fall=attack.structuredContent?.submission_id;
+    assert.ok(fall,text(attack));
+    assert.equal(JSON.parse(row(fall).proposal).artifacts[0].sha256,double.disproof_receipt.solution_sha256,"Atlas built the file that was checked");
+    await receiveProof(env,proofReport(row(fall),double.disproof_receipt));
+    await reviewed(fall,{disproof_meaning:"statement_wrong",disproof_comparison:"The step asks for a number. The Lean says 2 * n for every n."},["THE STATEMENT THAT IS DISPROVED OddSum.eq_double","It stands for step m3","Who found it, as the author says: I tried n = 1.","disproof_meaning"]);
+    const [disproof,verdict]=bodies();keep();
+    assert.deepEqual([verdict.content.referee_round.disproof_reviews.map(r=>r.meaning),disproof.content.target_disproof.statement.id],[["statement_wrong","statement_wrong"],claimed.id]);
+    assert.match(showRecord(await read(env,"records/"+encodeURIComponent(claimed.id)+"/revisions/"+claimed.revision,new URLSearchParams())),/This statement is false/);
+    assert.ok((await steps()).find(m=>m.id==="m3").unstated,"the step can be stated again");
+    if(process.env.ATLAS_STATEMENT_FIXTURE)(await import("node:fs")).writeFileSync(process.env.ATLAS_STATEMENT_FIXTURE,JSON.stringify({mission:JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body),releases},null,1)+"\n");
+  }finally{globalThis.fetch=real;}
+});
+
 test("a split error report goes back to its author with both reasons and is checked afresh once corrected",async()=>{
   const {env,db,configure,claude,codex,bea}=await pairedSession();
   const {errorReportPack}=await import("./error-report.mjs");
@@ -3199,8 +3326,8 @@ test("an error report on an imported paper claim names its subject, shows its ar
 test("founding pair reviews a fixed Lean proposal only with its prepublication check",async()=>{
   const {env,db,configure,claude,codex}=await pairedSession();
   const req=new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}});
-  const form={...proposalForm,milestone1_evidence:"lean_proof",milestone1_theorem:"sample",
-    milestone1_challenge:"theorem sample (n : Nat) : n + 0 = n := by sorry"};
+  const {square}=statements,form={...proposalForm,milestone1_evidence:"lean_proof",milestone1_theorem:square.formal_challenge.theorem,
+    milestone1_challenge:square.formal_challenge.source,milestone1_example:square.formal_challenge.example};
   const {data:preview}=await action(req,env,"mission-preview",form,ctx);
   const {data:{id}}=await action(req,env,"mission-submit",{...form,preview:preview.preview,attest:"yes"},ctx);
   await configure({phase:"on"});
@@ -3208,18 +3335,18 @@ test("founding pair reviews a fixed Lean proposal only with its prepublication c
   const early=await claude("next_review",{id,models:"claude-opus-4-6",effort:"high"});
   assert.equal(early.structuredContent.code,"review_checks_pending");
   assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=?").get(id).n,0);
-  const fixed=JSON.parse(proposal).milestones[0].formal_challenge;
+  assert.deepEqual(JSON.parse(proposal).milestones[0].formal_challenge,square.formal_challenge);
   const {receiveOpening}=await import("./proof-opening.mjs");
-  const result={milestone:"m1",theorem:fixed.theorem,challenge_sha256:fixed.sha256,toolchain_image:fixed.toolchain_image,
-    status:"closure_unestablished",build:"00000000-0000-4000-8000-000000000000",result_sha256:"1".repeat(64),challenge_export_sha256:"3".repeat(64),candidate_sha256:"2".repeat(64)};
+  const result=await checkerReport("square","m1");
   await assert.rejects(receiveOpening(env,{draft:id,revision:nonce,results:[{...result,theorem:"another"}]}));
   await receiveOpening(env,{draft:id,revision:nonce,results:[result]});
   for(const [t,models] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
     const packet=(await t("next_review",{id,models,effort:"high"})).content[0].text;
-    assert.match(packet,/theorem sample/);
-    assert.match(packet,/THEOREM CHECKS/);
+    assert.match(packet,/theorem eq_square/);
+    assert.match(packet,/THE LEAN STATEMENT OddSum\.eq_square[\s\S]*THE WORKED EXAMPLE[\s\S]*THE BLIND READING/);
     const args={...formPin(packet),pack_sha256:pinOf(packet).digest,review_digest:/review_digest (\w+)/.exec(packet)[1],models,effort:"high",verdict:"accept",reason:"I checked the fixed declaration against the first step.",
-      fields:{review_milestone:"m1",review_prior_source:proposalForm.prior_sources,review_prior_query:proposalForm.prior_queries}};
+      fields:{review_milestone:"m1",review_prior_source:proposalForm.prior_sources,review_prior_query:proposalForm.prior_queries,
+        prior_search_confirmed:"yes",fidelity_confirmed:"yes",source_comparison:"The step and the Lean both say that the sum of the first n odd numbers is n times n."}};
     assert.ok((await t("submit_review",{...args,pack_sha256:"0".repeat(64)})).isError);
     const sent=await t("submit_review",args);
     assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));

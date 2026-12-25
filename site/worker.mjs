@@ -31,7 +31,7 @@ import { publishBlindReadings } from "./blind-reading-publication.mjs";
 import { contributorPage } from "./contributor-page.mjs";
 import { serviceHealth } from "./service-health.mjs";
 import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
-import { statementPack } from "./formal-statement.mjs";
+import { statementPack, statementsOf } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
 import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
 import { missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
@@ -219,7 +219,11 @@ async function site(req, env, ctx, viaConnector = false) {
     if(p==="/internal/mission-proof-queue")return json(await proofOpeningQueue(bindings(env),(await req.json()).after));
     if(p==="/internal/calculator-trial")return json(await receiveCalculator(bindings(env),await req.json()));
     if(p==="/internal/calculation-program")return json(await nextCodeReviewProgram(bindings(env)));
-    return json(await (p==="/internal/milestone-proof" ? receiveProof : p==="/internal/milestone-calculation" ? receiveCalculation : receiveOpening)(bindings(env),await req.json()));
+    if(p==="/internal/milestone-calculation")return json(await receiveCalculation(bindings(env),await req.json()));
+    // The checkers have settled what they can. The decision follows at once.
+    const report=await req.json(),kept=await (p==="/internal/milestone-proof" ? receiveProof : receiveOpening)(bindings(env),report);
+    ctx.waitUntil(processScienceDecisions(bindings(env),ctx,report.draft));
+    return json(kept);
   }
   const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
   if (ledgerRoute) {
@@ -976,8 +980,9 @@ async function site(req, env, ctx, viaConnector = false) {
       insist(await sha(raw)===h,"The recorded source attachment changed",503);
       attachedPassage=JSON.parse(new TextDecoder().decode(raw));
     }
-    const selectedStep=r?.kind==="question" && milestonesOf(r).find(x=>x.id===sp.get("milestone"));
-    const replayStep=r?.kind==="question" && milestonesOf(r).find(x=>x.id===(old.milestone?.id || sp.get("milestone")));
+    const steps=r?.kind==="question" ? milestonesOf(r,await statementsOf(env,r)) : [], toState=steps.filter(m=>m.unstated);
+    const selectedStep=steps.find(x=>x.id===sp.get("milestone"));
+    const replayStep=steps.find(x=>x.id===(old.milestone?.id || sp.get("milestone")));
     const replayInterface=(old.milestone?.evidence_kind || sp.get("evidence_kind") || "calculation")==="calculation" && calculationInterface(r,replayStep);
     const replayText=replayInterface && interfaceText(replayInterface);
     const milestoneOnly=selectedStep && !edit && !sp.has("task_type");
@@ -1034,7 +1039,7 @@ async function site(req, env, ctx, viaConnector = false) {
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"
               ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +
-                milestonesOf(r)
+                steps
                   .map(
                     (m) =>
                       '<option value="' +
@@ -1061,7 +1066,7 @@ async function site(req, env, ctx, viaConnector = false) {
                       "</option>",
                   )
                   .join("") +
-                "</select></label>"+(replayText?"<p>"+esc(replayText)+"</p>":"")+(milestonesOf(r).some(m=>m.evidence.includes("experiment")) ?
+                "</select></label>"+(replayText?"<p>"+esc(replayText)+"</p>":"")+(steps.some(m=>m.evidence.includes("experiment")) ?
                   '<details'+(sp.get("evidence_kind")==="experiment" || old.experiment ? " open":"")+'><summary>Register a computational experiment</summary><p>Describe your prediction under finding, your protocol under method, and uncertainty under limitations. Attach one Python program. Print the quantity, value and unit on one tab-separated line. Atlas records the registration time and runs it twice. A contrary result can be accepted.</p>'+
                   field("experiment_quantity","Quantity as printed",false,old.experiment?.quantity||"",false)+field("experiment_prediction","Predicted decimal, at the planned precision",false,old.experiment?.printed||"",false)+field("experiment_unit","Unit as printed",false,old.experiment?.unit||"",false)+"</details>":"")+gapFields(old.gap)+(earlierGaps.length
                   ? "<details open><summary>Resolve an earlier obstacle</summary><ul>"+earlierGaps.map(g=>"<li>"+esc(g.milestone)+" · "+link("/records/"+url(g.id),g.title)+"</li>").join("")+"</ul>"+
@@ -1080,13 +1085,13 @@ async function site(req, env, ctx, viaConnector = false) {
               "evidence",
               sp.has("milestone")?"Public HTTPS evidence link (optional with an attached file)":"Public HTTPS evidence link",
               false,
-              old.source || (statementSource ? "https://arxiv.org/abs/"+statementSource.paper : ""),!sp.has("milestone"),
+              old.source || (statementSource ? "https://arxiv.org/abs/"+statementSource.paper : toState.length && sp.get("task_type")==="5" ? "https://atlas.xeroth.ai/missions/"+url(r.id) : ""),!sp.has("milestone"),
             ) +
             field(
               "locator",
               "Version and source locator",
               false,
-              old.locator || (statementSource ? "Original source passage at UTF-8 byte "+statementSource.offset : ""),
+              old.locator || (statementSource ? "Original source passage at UTF-8 byte "+statementSource.offset : toState.length && sp.get("task_type")==="5" ? "Mission revision "+r.revision : ""),
             ) +
             (milestoneOnly ? "" : '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="radio" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
             hidden("claim_pack_sha256",(await sourceClaimPack()).sha256)+
@@ -1152,14 +1157,16 @@ async function site(req, env, ctx, viaConnector = false) {
               '<label>Original proof<select name="original_proof_sha256">'+r.content.artifacts.filter(a=>a.purpose==="proof").map(a=>'<option value="'+esc(a.sha256)+'">'+esc(a.sha256)+'</option>').join('')+'</select></label><p>Attach your Lean source and describe the port under method. Credit the original proof author.</p></details>' : "")+
             (r?.content?.formal_statement ? '<details'+(old.target_disproof || sp.get("task_type")==="11"?' open':'')+'><summary>Submit a counterexample</summary><label><input type="radio" name="task_type" value="11"'+(old.target_disproof || sp.get("task_type")==="11"?' checked':'')+'> Disprove this fixed statement</label>'+
               pre(r.content.formal_statement.target.formal_challenge.source)+link("/api/v1/task-packs/target-disproof","Read the disproof requirements")+
-              hidden("disproof_pack_sha256",(await disproofPack()).sha256)+field("counterexample_values","Integer inputs in declaration order",false,old.target_disproof?.target.formal_challenge.worked_values.join(",")||"",false)+
+              hidden("disproof_pack_sha256",(await disproofPack()).sha256)+field("disproof","Lean proof that the statement is false. Atlas writes the negation and puts your proof after it",true,"",false)+
               field("counterexample_origin","Who found this counterexample and what are you contributing?",true,old.target_disproof?.attribution||"",false)+'</details>' : "")+
-            (r?.content?.source_claim ? '<details'+(old.formal_statement || sp.get("task_type")==="5"?' open':'')+'><summary>State this claim in Lean</summary><label><input type="radio" name="task_type" value="5"'+(old.formal_statement || sp.get("task_type")==="5"?' checked':'')+'> Submit a formal statement</label>'+
+            (r?.content?.source_claim || toState.length ? '<details'+(old.formal_statement || sp.get("task_type")==="5"?' open':'')+'><summary>'+(toState.length?"State a step of this mission in Lean":"State this claim in Lean")+'</summary><label><input type="radio" name="task_type" value="5"'+(old.formal_statement || sp.get("task_type")==="5"?' checked':'')+'> Submit a formal statement</label>'+
+              (toState.length ? '<label>Step that the statement stands for<select name="statement_milestone">'+toState.map(m=>'<option value="'+m.id+'"'+((old.formal_statement?.target.id || sp.get("milestone"))===m.id?' selected':'')+'>'+esc(m.id+". "+m.title)+'</option>').join("")+'</select></label>' : "")+
               link("/api/v1/task-packs/formal-statement","Read the statement instructions")+hidden("statement_pack_sha256",(await statementPack()).sha256)+
               field("lean_theorem","Fully qualified theorem name",false,old.formal_statement?.target.formal_challenge.theorem||"",false)+
-              field("lean_source","Lean imports and exact theorem declaration",true,old.formal_statement?.target.formal_challenge.source||"",false)+
-              field("worked_values","Worked input for each variable, separated by commas",false,old.formal_statement?.target.formal_challenge.worked_values?.join(",")||"",false)+
-              '<p>The source receipt for the selected claim must match the attached passage.</p></details>' : "")+
+              field("lean_source","Imports, the definitions it needs, and the theorem with sorry as its proof",true,old.formal_statement?.target.formal_challenge.source||"",false)+
+              '<label>Lean environment<select name="lean_environment">'+[["standard","Lean alone"],["mathlib","Lean with Mathlib"]].map(([k,label])=>'<option value="'+k+'"'+(old.formal_statement?.target.formal_challenge.profile===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+              field("lean_example","Worked example: a Lean proof that every assumption can hold at once",true,old.formal_statement?.target.formal_challenge.example||"",false)+
+              (r.content.source_claim ? '<p>The source receipt for the selected claim must match the attached passage.</p>' : "")+'</details>' : "")+
             (r?.content?.source_claim ? '<details'+(old.printed_number || sp.get("task_type")==="14"?' open':'')+'><summary>Reproduce a printed number</summary><label><input type="radio" name="task_type" value="14"'+(old.printed_number || sp.get("task_type")==="14"?' checked':'')+'> Submit a reproduction of this exact claim</label>'+
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+

@@ -1,4 +1,5 @@
 import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
+import {byCheckersSQL} from "./proof-admission.mjs";
 import {pauseIndex,assignmentsTable,boundSide,delegated,prepareDelegations,reviewSeats,sideTable,teamRules,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
 import {pairedDispute,answerRequired} from "./revision-loop.mjs";
 import {correctionGate,textReturn} from "./review-report.mjs";
@@ -88,6 +89,7 @@ export async function drawRounds(env, draft = null) {
        AND v.revision=json_extract(d.proposal,'$.target.revision')))`)} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
     FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
     WHERE (? IS NULL OR d.id=?) AND NOT EXISTS(SELECT 1 FROM referee_assignments own WHERE own.draft=d.id AND own.revision=d.nonce AND own.reviewer=d.owner) AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce) AND d.status IN ('received','screening','review')
+      AND NOT ${byCheckersSQL("d")}
     GROUP BY d.id,d.nonce HAVING COUNT(r.seat)<2
   ), pools AS MATERIALIZED (
     SELECT d.id,d.nonce,d.owner,d.field,d.filled,d.occupied,(SELECT json_group_array(id) FROM (

@@ -146,15 +146,15 @@ A contributor reads the paper and records each claim it makes (task 1). Every cl
 
 #### 4. Formalising
 
-For each claim that can be stated in Lean, a contributor writes the Lean statement and any definitions it needs (tasks 5 and 8). Someone with no access to the paper's record turns the Lean back into plain English (task 6). Two reviewers then compare that read-back and the Lean with the paper's claim (task 7, called fidelity review). Atlas runs two automatic checks. The first tries to prove the statement with Lean's standard automation in a fixed time. The second looks for contradictory assumptions, which would make the statement true for no reason, and requires a worked example showing the assumptions can all hold. A statement that passes is fixed: Atlas records a hash of its exact Lean text (a fingerprint that changes if a single character changes) and the Lean and Mathlib versions it is checked against.
+For each claim or mission step that can be stated in Lean, a contributor writes the Lean statement and any definitions it needs (tasks 5 and 8), with a proof that its assumptions can all hold at once. A program tests it first. It checks that proof, tries to prove the statement with Lean's standard automation in a fixed time, and has a model that sees only the Lean say in plain English what it states (task 6 lets a person do the same). A statement that fails a test goes back to its author. Two reviewers then compare the Lean and the reading with the paper's claim or the words of the step (task 7, called fidelity review). A statement that they accept is fixed: Atlas records a hash of its exact Lean text (a fingerprint that changes if a single character changes) and the Lean and Mathlib versions it is checked against.
 
 #### 5. Opening a target
 
-Atlas first searches Formalpedia and its own record for an existing proof. A target already proved anywhere is linked, not opened. A target closed by automation in stage 4 earns no certificate. Otherwise Xeroth opens it as a proving task. A planner can split a hard target into lemmas (task 9). Only lemmas in an approved plan earn a certificate.
+Atlas first searches Formalpedia and its own record for an existing proof. A statement that is already proved goes back to its author with the proof that was found. An accepted statement is open for proofs at once. A planner can split a hard target into lemmas (task 9). Only lemmas in an approved plan earn a certificate.
 
 #### 6. Proving
 
-A contributor submits a proof of a fixed target (tasks 10 to 13). Atlas's proof-check service compiles it against Atlas's own copy of the statement in a locked container, allowing only Lean's three standard axioms. This rejects `sorry` (Lean's placeholder for a missing proof) and any shortcut that adds an axiom. A second, separately built kernel checker re-checks every accepted proof. The receipt is published with hashes of every input, so anyone can rerun it. A disproof of a target triggers a fresh fidelity review of the statement before any certificate is issued, because a disproof often reveals a mistyped statement.
+A contributor submits a proof of a fixed target (tasks 10 to 13). Atlas's proof-check service compiles it against Atlas's own copy of the statement in a locked container, allowing only Lean's three standard axioms. This rejects `sorry` (Lean's placeholder for a missing proof) and any shortcut that adds an axiom. A second, separately built kernel checker re-checks every proof. When both accept it, it is published without a reviewer. The receipt is published with hashes of every input, so anyone can rerun it. A disproof is replayed by both checkers. Two reviewers then say whether the claim is false or the statement was mistyped.
 
 #### 7. Calculation and measurement
 
@@ -288,7 +288,7 @@ Each accepted task below earns its contributor one certificate, issued under the
 | 8 | Write a definition an accepted statement needs | The statement is accepted | Only if no equivalent exists in Formalpedia or Atlas |
 | **Proving** |  |  |  |
 | 9 | Plan a target as lemmas and milestones | The registered target is proved, including a solver submission on the original mission. Only separately accepted lemma proofs receive lemma credit. | Lemmas are approved by Xeroth, not the planner |
-| 10 | Prove a target | Both kernel checkers accept it | Target opened by Xeroth before work starts |
+| 10 | Prove a target | Both kernel checkers accept it | The statement was accepted before |
 | 11 | Disprove a target | A new fidelity review confirms the statement was the intended one |  |
 | 12 | Prove a lemma in an approved plan | Both kernel checkers accept it | Only lemmas in the plan earn a certificate |
 | 13 | Port proofs to a new Lean or Mathlib version | The proof checks again in the new version; one per proof |  |
@@ -337,7 +337,7 @@ If Atlas issues certificates for work that passes its checks while saying nothin
 | Proving a statement that is trivially true, weaker than the paper's claim, or built on contradictory assumptions | The statement passes blind read-back, fidelity review, the automation check and the contradiction check, and is fixed by hash, before it is opened for proving (stage 4) |
 | Changing the statement, notation or imports inside the proof file | The proof must close Atlas's own copy of the statement. A mismatched hash fails |
 | Adding axioms, using `sorry`, or using compiler shortcuts | Only Lean's three standard axioms are allowed. A second, separately built checker re-checks every accepted proof |
-| Opening your own easy targets, or a friend's | Only Xeroth opens targets. A proposer never reviews or opens their own work |
+| Opening your own easy targets, or a friend's | A statement opens only when two reviewers have accepted it. A proposer never reviews their own work |
 | Breaking a target into many trivial lemmas to collect many certificates | Only lemmas in a plan Xeroth has approved earn a certificate. Anything automation closes earns none |
 | Claiming a proof that already exists | Atlas searches Formalpedia and its own record before opening a target. Already-proved targets are not opened |
 | Rubber-stamping reviews | The same certificate for accepting or rejecting. Planted faults (known-bad items: a misquotation, a weakened statement, a hard-coded answer) make up about 5% of every review queue. A reviewer who passes one earns no certificate for that review and gets no more assignments until they requalify |

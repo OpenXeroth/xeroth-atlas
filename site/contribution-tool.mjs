@@ -12,8 +12,8 @@ const kinds={
   source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_(conditions|definitions|units|regime|pack_sha256)$/},
   claim_check:{title:"Check one public claim",task:"claim_check",own:/^claim_(number|outcome|field)$/},
   reading_gap:{title:"Record a reading gap",task:"2",own:/^reading_/},
-  lean_statement:{title:"State an accepted claim in Lean",task:"5",own:/^(lean_|worked_values$|statement_)/},
-  counterexample:{title:"Disprove a fixed statement",task:"11",own:/^(counterexample_|disproof_)/},
+  lean_statement:{title:"State an accepted claim or a mission step in Lean",task:"5",own:/^(lean_|statement_)/},
+  counterexample:{title:"Disprove a fixed statement",task:"11",own:/^(counterexample_|disproof)/},
   proof_port:{title:"Port an accepted proof",task:"13",own:/^(original_proof|port_)/},
   printed_number:{title:"Reproduce a printed number",task:"14",own:/^(printed_|reproduction_)/},
   measurement:{title:"Compare a claim with measured data",task:"16",own:/^measure/},
@@ -56,7 +56,7 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
 }
 
 export function contributionTool(server,env,via,{guarded,text,model,effort,number,receipt}){
-  server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report or challenge an error, state a claim in Lean and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
+  server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report or challenge an error, state a claim or a mission step in Lean, disprove a statement and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
     inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
       submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},

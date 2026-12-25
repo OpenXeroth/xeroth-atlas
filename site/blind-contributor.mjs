@@ -1,5 +1,5 @@
 import {modelReport} from "./ai-disclosure.mjs";
-import pack from "../schemas/blind-contributor-pack-v1.json" with {type:"json"};
+import pack from "../schemas/blind-contributor-pack-v2.json" with {type:"json"};
 import {all,canonical,first,insist,now,sha,sql,words} from "./record.mjs";
 import {independentReview} from "./review-independence.mjs";
 
@@ -26,14 +26,14 @@ export async function drawBlindWork(env,a){
  await sql(env,`UPDATE blind_contributor_readings AS b SET returned=? WHERE reader=? AND returned IS NULL AND submitted IS NULL
   AND NOT EXISTS(SELECT 1 FROM drafts d WHERE d.id=b.draft AND ${active})`,now(),a.id).run();
  if(!await first(env,"SELECT 1 FROM sqlite_master WHERE name='mission_proof_openings'"))return current;
- // Only a reviewed original claim has known authorship. The reader gets no target ID, original name,
+ // Only a statement of its own is offered. Its author is known. The reader gets no target ID, original name,
  // passage, source, referee assignment, or automated translation from the private selector.
  await sql(env,`INSERT OR IGNORE INTO blind_contributor_readings(token,reader,draft,revision,milestone,declaration,declaration_sha,opened)
-  SELECT ?,?,d.id,d.nonce,'claim',json_extract(c.value,'$.blind_readback.declaration'),
+  SELECT ?,?,d.id,d.nonce,json_extract(c.value,'$.milestone'),json_extract(c.value,'$.blind_readback.declaration'),
   json_extract(c.value,'$.blind_readback.declaration_sha256'),?
   FROM drafts d JOIN mission_proof_openings o ON o.draft=d.id AND o.revision=d.nonce, json_each(o.body) c
   WHERE d.status IN ('received','screening','review') AND d.owner<>? AND json_type(d.proposal,'$.formal_statement')='object'
-  AND json_extract(c.value,'$.milestone')='claim' AND json_extract(c.value,'$.status')='closure_unestablished'
+  AND json_extract(c.value,'$.status')='closure_unestablished'
   AND json_type(c.value,'$.challenge_export_sha256')='text' AND json_extract(c.value,'$.worked_instance.status')='verified'
   AND json_extract(c.value,'$.blind_readback.status')='read'
   AND NOT EXISTS(SELECT 1 FROM drafts own WHERE own.owner=? AND

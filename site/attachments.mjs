@@ -47,6 +47,12 @@ export async function attachments(d) {
   }
   return result;
 }
+// A Lean file that Atlas built from what the author sent.
+export async function proofFile(text) {
+  const data=bytes(text), sha256=await sha(data);
+  await allowedText("proof",text);
+  return {data,meta:{purpose:"proof",media_type:"text/plain",bytes:data.length,sha256,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+sha256.slice(0,2)+"/"+sha256}};
+}
 const staged = (owner, hash) => "drafts/" + owner + "/" + hash;
 export async function stage(env, owner, files) {
   for (const f of files)

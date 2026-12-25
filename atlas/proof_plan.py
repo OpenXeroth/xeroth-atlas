@@ -66,7 +66,7 @@ def verify_plan(db, question, round_):
     declarations = set()
     for c in opening["checks"]:
         if (c["challenge_sha256"] != by_id[c["milestone"]]["statement"] or c["status"] != "closure_unestablished"
-                or c["worked_instance"]["status"] != "verified" or c["worked_conclusion"]["status"] != "holds"
+                or c["worked_instance"]["status"] != "verified"
                 or c["blind_readback"]["status"] != "read" or c["prior_search"]["native_proof"] is not None):
             raise ValueError("Unqualified member of a proof plan")
         declarations.add(c["blind_readback"]["declaration_sha256"])
@@ -102,7 +102,7 @@ def verify_lemma(db, milestone, round_, acceptance):
     if (claimed != expected or acceptance.get("approved_lemma") != expected or pack.get("task_type") != 12
             or decision["referee_round"]["plan_approval"]["sha256"] != plan["sha256"] or step["milestone"] == plan["root"]
             or pack["approved_plan"] != plan["sha256"] or pack["fixed_theorem"]["sha256"] != step["statement"]
-            or round_.get("proof_award_status") != "qualified_before_opening"):
+            or round_.get("decided_by") != "proof_checkers"):
         raise ValueError("Lemma award differs from its approved plan or checked statement")
 
 
@@ -141,12 +141,12 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
     if direct:
         source, _ = accepted_question(db, pack["target"])
         sibling = source["mission"].get("proof_plan")
-        if pack["target"] == work["plan"] or final.get("plan_settlement_version") != 1:
-            raise ValueError("Direct settlement needs a different solver mission and a recorded policy")
+        if pack["target"] == work["plan"]:
+            raise ValueError("Direct settlement needs a different solver mission")
         coordinate = (pack["target"], step["id"])
         if sibling and step["id"] == sibling["root"]:
             coordinate = (sibling["target"], sibling["target_milestone"])
-        if coordinate != (plan["target"], plan["target_milestone"]) or work["lemmas"] or work["comparisons"]:
+        if coordinate != (plan["target"], plan["target_milestone"]) or work["lemmas"]:
             raise ValueError("Direct settlement must prove the original target without claiming separate lemma work")
     elif (step["id"] != plan["root"] or pack["task_type"] != 10 or pack["target"] != work["plan"]
             or pack.get("approved_plan") != plan["sha256"]):
@@ -155,18 +155,11 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
             or work["approval"] != plan["sha256"] or work["target"] != plan["target"]
             or work["root_milestone"] != plan["root"]
             or pack["fixed_theorem"]["sha256"] != root_statement or final.get("verdict") != "accept"
-            or final.get("proof_award_status") != "qualified_before_opening" or not final["kernel_replay"]["checks"]
+            or final.get("decided_by") != "proof_checkers" or not final["kernel_replay"]["checks"]
             or root_awards[0].get("schema") != (manifest and "atlas.acceptance/1") or root_awards[0]["kernel_replay"] != final["kernel_replay"]):
         raise ValueError("Planner award differs from the registered target or solver proof")
-    for name, earlier in (("approval", approval), ("completion", final)):
-        if work[name+"_commitments"] != earlier["commitments"] or work.get("senior_"+name) != earlier.get("senior_commitment"):
-            raise ValueError("Planner award refers to different sealed assessments")
-    seals = final["commitments"] + ([final["senior_commitment"]] if final.get("senior_commitment") else [])
-    compared = [v["commitment"] for v in work["comparisons"]]
-    if not direct and (len(compared) != 2 or len(set(compared)) != 2 or not set(compared).issubset(seals)
-            or seals[-1] not in compared or any(not v["comparison"].strip() for v in work["comparisons"])
-            or final.get("plan_use") != {"approval":plan["sha256"], "comparisons":work["comparisons"]}):
-        raise ValueError("Missing sealed explanations of how the approved plan was completed")
+    if work["approval_commitments"] != approval["commitments"] or work.get("senior_approval") != approval.get("senior_commitment"):
+        raise ValueError("Planner award refers to different sealed assessments")
 
     members = [s for s in plan["steps"] if s["milestone"] != plan["root"]]
     for member, lemma in zip([] if direct else members, work["lemmas"], strict=True):

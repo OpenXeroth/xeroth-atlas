@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import {statements} from "./lean-statement.fixture.mjs";
 import { readMilestones, milestonesOf, missionBrief, submittedMilestone } from "./missions.mjs";
 
 const opportunity = {
@@ -110,12 +111,12 @@ test("a Lean milestone can name the records whose definitions its fixed statemen
   const form={milestone2_title:"Compare",milestone2_task:"Compare them",milestone2_evidence:"argument",milestone2_done:"Reviewed"};
   const statement="namespace Atlas.Scout\ntheorem same (n : Nat) : n + 0 = n := by sorry\nend Atlas.Scout\n";
   const lean={milestone1_title:"Prove the link",milestone1_task:"Prove it",milestone1_evidence:"lean_proof",milestone1_done:"The proof checks",
-    milestone1_challenge:statement,milestone1_theorem:"Atlas.Scout.same"};
+    milestone1_challenge:statement,milestone1_theorem:"Atlas.Scout.same",milestone1_example:"fun h => h 0"};
   const id="urn:xeroth-atlas:source:532bfc19-041c-f875-6953-05277e71e210";
   const [m]=await readMilestones({...form,...lean,milestone1_links:"equivalent_to "+id+"\nreduces_to "+id});
   assert.deepEqual(m.links,[{type:"equivalent_to",id},{type:"reduces_to",id}]);
   await assert.rejects(readMilestones({...form,...lean,milestone1_links:"same_as "+id}),/linked record is a line/);
-  await assert.rejects(readMilestones({...form,...lean,milestone1_challenge:"",milestone1_theorem:"",milestone1_links:"equivalent_to "+id}),/fixed Lean statement/);
+  await assert.rejects(readMilestones({...form,...lean,milestone1_challenge:"",milestone1_theorem:"",milestone1_example:"",milestone1_links:"equivalent_to "+id}),/fixed Lean statement/);
 });
 
 // Every field the server insists on is a visible, labelled control: not a hidden input and not inside a closed details block.
@@ -147,24 +148,25 @@ test("the proposal page renders every required field visibly with a label", asyn
   }
 });
 
-test("only replayable Lean targets are offered, without editing a published mission",async()=>{
-  const {milestonePack}=await import("./milestone-pack.mjs");
-  const {default:receipt}=await import("../examples/benford-replay/receipt.json",{with:{type:"json"}});
+test("a step that accepts a Lean proof is open for one when its statement is fixed, without editing a published mission",async()=>{
+  const {milestonePack}=await import("./milestone-pack.mjs"),{square}=statements;
   const raw={id:"m1",title:"Check",task:"Prove the result",done_when:"Checked",evidence:["argument","lean_proof"]};
   const q={...question({milestones:[raw]}),id:"q",revision:"b".repeat(64)};
   q.content.sources=[];
   assert.ok(milestonesOf(question()).every(m=>!m.evidence.includes("lean_proof")));
-  assert.deepEqual(milestonesOf(q)[0].evidence,["argument"]);
+  assert.deepEqual([milestonesOf(q)[0].evidence,milestonesOf(q)[0].unstated],[["argument"],true]);
   assert.deepEqual(raw.evidence,["argument","lean_proof"]);
   const proof={milestone:"m1",evidence_kind:"lean_proof"};
-  assert.throws(()=>submittedMilestone(q,proof),{code:"evidence_kind_not_accepted"});
-  await assert.rejects(milestonePack(q,"m1","lean_proof"),{code:"evidence_kind_not_accepted"});
-  const before=await milestonePack(q,"m1","argument");
-  raw.evidence=["argument"];
-  assert.deepEqual(await milestonePack(q,"m1","argument"),before);
-  raw.evidence.push("lean_proof");
-  raw.task+=" https://atlas.xeroth.ai/checks/lean/challenges/"+receipt.challenge_sha256;
+  assert.throws(()=>submittedMilestone(q,proof),{code:"statement_not_fixed"});
+  await assert.rejects(milestonePack(q,"m1","lean_proof"),{code:"statement_not_fixed"});
+  await assert.rejects(milestonePack(q,"m1","calculation"),{code:"evidence_kind_not_accepted"});
+  // The statement is accepted on its own.
+  const statement={id:"urn:s",revision:"c".repeat(64)},accepted=new Map([["m1",{formal_challenge:square.formal_challenge,statement}]]);
+  assert.deepEqual(submittedMilestone(q,proof,accepted),{id:"m1",evidence_kind:"lean_proof"});
+  const {body}=await milestonePack(q,"m1","lean_proof",[],accepted);
+  assert.deepEqual([body.fixed_theorem.sha256,body.statement],[square.formal_challenge.sha256,statement]);
+  assert.match(body.checks.join(" "),/published without a reviewer/);
+  // Or it was fixed with the mission.
+  raw.formal_challenge=square.formal_challenge;
   assert.deepEqual(submittedMilestone(q,proof),{id:"m1",evidence_kind:"lean_proof"});
-  raw.task+=" https://atlas.xeroth.ai/checks/lean/challenges/"+"a".repeat(64);
-  assert.throws(()=>submittedMilestone(q,proof),{code:"evidence_kind_not_accepted"});
 });

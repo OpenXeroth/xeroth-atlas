@@ -230,7 +230,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     assert overview.index(b"/assistant?milestone=m1") < overview.index(b"What is already known")
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)
     assert m["revision"].encode() in handoff and b"Two-pixel bound" in handoff
-    assert b"evidence accepted by referees" in board
+    assert b"archived accepted evidence for" in board
     for kind in m["milestones"][0]["evidence"]:
         params = urlencode(dict(record=mission_id, revision=m["revision"], milestone="m1", evidence_kind=kind))
         pack = request("/api/v1/task-pack?" + params)

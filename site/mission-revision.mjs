@@ -24,7 +24,7 @@ export function missionInputs(p){
     const f=m.formal_challenge;
     const fields={title:m.title,task:m.task,evidence:m.evidence.join(", "),done:m.done_when,after:m.depends_on?.join(", ")||""};
     if(f)Object.assign(fields,{theorem:f.theorem,challenge:f.source,profile:f.profile,
-      search_names:f.search_names?.join(", ")||"",values:f.worked_values?.join(", ")||"",
+      search_names:f.search_names?.join(", ")||"",example:f.example||"",
       links:m.links?.map(l=>l.type+" "+l.id).join("\n")||"",
       fidelity:m.source_fidelity?JSON.stringify(m.source_fidelity.receipt):""});
     for(const [k,v] of Object.entries(fields))d["milestone"+(i+1)+"_"+k]=v;

@@ -17,13 +17,8 @@ export async function existingNativeProof(env,check){
       JOIN json_each(r.body,'$.content.referee_round.kernel_replay.checks') p
       WHERE ${later} AND json_extract(p.value,'$.challenge_sha256') IS NOT NULL`),
     sql(env,`INSERT OR IGNORE INTO proof_target_keys
-      SELECT 'declaration:'||json_extract(c.value,'$.blind_readback.declaration_sha256'),r.id,r.revision,r.seq
-      FROM revisions r JOIN revisions q ON q.id=json_extract(r.body,'$.content.referee_round.kernel_replay.target.id')
-      AND q.revision=json_extract(r.body,'$.content.referee_round.kernel_replay.target.revision')
-      JOIN revisions m ON m.seq=q.seq AND m.kind='review_decision' AND json_extract(m.body,'$.content.target.id')=q.id
-      AND json_extract(m.body,'$.content.target.revision')=q.revision JOIN json_each(m.body,'$.content.referee_round.proof_opening.checks') c
-      WHERE ${later} AND json_extract(c.value,'$.milestone')=json_extract(r.body,'$.content.referee_round.kernel_replay.milestone')
-        AND json_extract(c.value,'$.blind_readback.declaration_sha256') IS NOT NULL`),
+      SELECT 'declaration:'||json_extract(r.body,'$.content.referee_round.prior_proof_qualification.declaration_sha256'),r.id,r.revision,r.seq
+      FROM revisions r WHERE ${later} AND json_type(r.body,'$.content.referee_round.prior_proof_qualification')='object'`),
     sql(env,"UPDATE proof_index_cursor SET seq=COALESCE((SELECT MAX(seq) FROM revisions),0) WHERE singleton=1"),
   ]);
   return first(env,`SELECT id,revision FROM proof_target_keys WHERE key IN (?,?) ORDER BY seq,id LIMIT 1`,

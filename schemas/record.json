@@ -394,7 +394,47 @@
         "reading_gap": {"type":"object","additionalProperties":false,"required":["paper","item","locator","search","limit","quote","sha256","file_sha256","receipt_sha256","pack_sha256","protocol","kind","offset"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"item":{"type":"string","minLength":1,"maxLength":350},"locator":{"type":"string","minLength":1,"maxLength":500},"search":{"type":"string","minLength":1,"maxLength":2500},"limit":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"protocol":{"const":"atlas.reading-gap/1"},"kind":{"enum":["figure_only","undefined_symbol"]},"offset":{"type":"integer","minimum":0}}},
         "senior_review": {"type":"object","properties":{"task_type":{"const":27},"ordinary_assessments":{"type":"array","items":{"type":"string","pattern":"^[a-f0-9]{64}$"},"minItems":2,"maxItems":2,"uniqueItems":true},"field":{"type":"string","minLength":1,"maxLength":120},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"}},"required":["task_type","ordinary_assessments","field","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false},
         "blind_contributor_reading": {"type":"object","properties":{"task_type":{"const":6},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"declaration":{"type":"string","maxLength":16384},"report":{"type":"object","properties":{"declaration_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"reading":{"type":"string","minLength":1,"maxLength":2400},"assumptions":{"type":"string","minLength":1,"maxLength":2400},"conclusion":{"type":"string","minLength":1,"maxLength":2400},"limits":{"type":"string","minLength":1,"maxLength":2400},"disclosure":{"type":"string","minLength":1,"maxLength":2400},"basis":{"enum":["independent_person","second_model"]},"models":{"type":"array","items":{"type":"string","minLength":1,"maxLength":2400},"maxItems":8}},"required":["declaration_sha256","reading","assumptions","conclusion","limits","disclosure","basis","models"],"additionalProperties":false},"report_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"review":{"type":"object","properties":{"id":{"type":"string","pattern":"^urn:xeroth-atlas:"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["id","revision"],"additionalProperties":false},"submitted_at":{"type":"string","format":"date-time"}},"required":["task_type","pack_sha256","declaration","report","report_sha256","review","submitted_at"],"additionalProperties":false},
-        "mission_review": {"type":"object","properties":{"task_type":{"enum":[7,24,26]},"target":{"type":"object","properties":{"id":{"type":"string","pattern":"^urn:xeroth-atlas:"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["id","revision"],"additionalProperties":false},"field":{"type":"string","minLength":1,"maxLength":120},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"},"reference":{"type":"object","required":["paper","passage_sha256","challenge_sha256","declaration_sha256","readback_sha256"],"additionalProperties":false,"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"passage_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"challenge_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"declaration_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"contributor_reading_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"readback_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}},"required":["task_type","field","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false,"allOf":[{"if":{"properties":{"task_type":{"const":7}}},"then":{"required":["reference"]},"else":{"not":{"required":["reference"]}}}]},
+        "mission_review": {"type":"object","properties":{"task_type":{"enum":[7,24,26]},"target":{"type":"object","properties":{"id":{"type":"string","pattern":"^urn:xeroth-atlas:"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["id","revision"],"additionalProperties":false},"field":{"type":"string","minLength":1,"maxLength":120},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"},"reference":{"type":"object","required":[
+          "challenge_sha256",
+          "declaration_sha256",
+          "readback_sha256"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "paper",
+              "passage_sha256"
+            ],
+            "not": {
+              "required": [
+                "mission"
+              ]
+            }
+          },
+          {
+            "required": [
+              "mission",
+              "milestone",
+              "words_sha256"
+            ],
+            "not": {
+              "required": [
+                "paper"
+              ]
+            }
+          }
+        ],"additionalProperties":false,"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"passage_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "mission": {
+          "$ref": "#/properties/content/properties/formal_statement/properties/claim"
+        },
+        "milestone": {
+          "type": "string",
+          "pattern": "^m[1-9][0-9]?$"
+        },
+        "words_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },"challenge_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"declaration_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"contributor_reading_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"readback_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}},"required":["task_type","field","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false,"allOf":[{"if":{"properties":{"task_type":{"const":7}}},"then":{"required":["reference"]},"else":{"not":{"required":["reference"]}}}]},
         "calculation_review": {"type":"object","properties":{"task_type":{"const":15},"target":{"type":"object","properties":{"id":{"type":"string","pattern":"^urn:xeroth-atlas:"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["id","revision"],"additionalProperties":false},"field":{"type":"string","minLength":1,"maxLength":120},"program":{"type":"string","pattern":"^[a-f0-9]{64}$"},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"}},"required":["task_type","target","field","program","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false},
         "error_review": {"type":"object","properties":{"task_type":{"const":19},"target":{"type":"object","properties":{"id":{"type":"string","pattern":"^urn:xeroth-atlas:"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["id","revision"],"additionalProperties":false},"field":{"type":"string","minLength":1,"maxLength":120},"report_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"submitted_at":{"type":"string","format":"date-time"}},"required":["task_type","target","field","report_sha256","scope","assessment","pack_sha256","submitted_at"],"additionalProperties":false},
         "reading_review": {"type":"object","properties":{"attestation":{"type":"object"},"scope":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"reading_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"paper":{"type":"string","minLength":1,"maxLength":100},"offset":{"type":"integer","minimum":0},"length":{"type":"integer","minimum":1},"reading":{"enum":["claim","gap"]},"field":{"type":"string","minLength":1,"maxLength":120},"submitted_at":{"type":"string","format":"date-time"},"task_type":{"enum":[3,4]}},"required":["scope","assessment","pack_sha256","file_sha256","reading_sha256","paper","offset","length","reading","field","submitted_at","task_type"],"additionalProperties":false},
@@ -402,7 +442,39 @@
         "measurement": {"type":"object","required":["quote","quantity","unit","prediction","low","high","uncertainty","regime","dataset","version","origin","independence","report","locator","field","offset","target","pack_sha256","sha256","outcome"],"properties":{"quote":{"type":"string","minLength":1,"maxLength":2000},"quantity":{"type":"string","minLength":1,"maxLength":160},"unit":{"type":"string","minLength":1,"maxLength":120},"prediction":{"type":"string","minLength":1,"maxLength":50},"low":{"type":"string","minLength":1,"maxLength":50},"high":{"type":"string","minLength":1,"maxLength":50},"uncertainty":{"type":"string","minLength":1,"maxLength":1000},"regime":{"type":"string","minLength":1,"maxLength":1400},"dataset":{"type":"string","minLength":1,"maxLength":2000},"version":{"type":"string","minLength":1,"maxLength":300},"origin":{"type":"string","minLength":1,"maxLength":1400},"independence":{"type":"string","minLength":1,"maxLength":1800},"report":{"type":"string","minLength":1,"maxLength":2000},"locator":{"type":"string","minLength":1,"maxLength":500},"field":{"enum":["body","statement","scope","outcome","conclusion"]},"offset":{"type":"integer","minimum":0},"target":{"type":"object","additionalProperties":false,"required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"outcome":{"enum":["inside_reported_interval","outside_reported_interval"]}},"additionalProperties":false},
         "scientific_correction": {"type":"object","required":["report","original","error_sha256","pack_sha256","quote","statement","scope","derivation","sha256"],"properties":{"report":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"original":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"error_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"quote":{"type":"string","minLength":1,"maxLength":8000},"statement":{"type":"string","minLength":1,"maxLength":8000},"scope":{"type":"string","minLength":1,"maxLength":8000},"derivation":{"type":"string","minLength":1,"maxLength":8000},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},
         "error_report": {"type":"object","required":["target","field","quote","offset","kind","statement","argument","identity","pack_sha256","sha256"],"properties":{"target":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"field":{"type":"string","minLength":1,"maxLength":8000},"quote":{"type":"string","minLength":1,"maxLength":8000},"offset":{"type":"integer","minimum":0},"kind":{"enum":["reasoned_argument","numerical_recheck","lean_counterexample"]},"counterexample":{"$ref":"#/properties/content/properties/mission/properties/milestones/items/properties/formal_challenge"},"statement":{"type":"string","minLength":1,"maxLength":8000},"argument":{"type":"string","minLength":1,"maxLength":8000},"numerical_receipt":{"type":"string","pattern":"^[a-f0-9]{64}$"},"identity":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"prior_omission":{"type":"object","properties":{"search":{"type":"string","pattern":"^[a-f0-9]{64}$"},"prior":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"relevance":{"type":"string","minLength":1,"maxLength":2400}},"required":["search","prior","relevance"],"additionalProperties":false}},"additionalProperties":false},
-        "completed_proof_plan": {"type":"object","properties":{"task_type":{"const":9},"plan":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"plan_revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"approval":{"type":"string","pattern":"^[a-f0-9]{64}$"},"target":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"root":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"root_milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"lemmas":{"type":"array","items":{"type":"object","properties":{"milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"id":{"type":"string","pattern":"^urn:xeroth-atlas:investigation:[a-f0-9-]{36}$"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"contribution":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["milestone","id","revision"],"additionalProperties":false},"minItems":0,"maxItems":98,"uniqueItems":true},"approval_commitments":{"type":"array","items":{"type":"string","pattern":"^[a-f0-9]{64}$"},"minItems":2,"maxItems":2,"uniqueItems":true},"completion_commitments":{"type":"array","items":{"type":"string","pattern":"^[a-f0-9]{64}$"},"minItems":2,"maxItems":2,"uniqueItems":true},"comparisons":{"type":"array","items":{"type":"object","properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"comparison":{"type":"string","minLength":1,"maxLength":2400}},"required":["commitment","comparison"],"additionalProperties":false},"minItems":0,"maxItems":2,"uniqueItems":true},"senior_approval":{"type":"string","pattern":"^[a-f0-9]{64}$"},"senior_completion":{"type":"string","pattern":"^[a-f0-9]{64}$"},"basis":{"const":"original_target"}},"required":["task_type","plan","plan_revision","approval","target","root","root_milestone","lemmas","approval_commitments","completion_commitments","comparisons"],"additionalProperties":false,"allOf":[{"if":{"required":["basis"]},"then":{"properties":{"lemmas":{"maxItems":0},"comparisons":{"maxItems":0}}},"else":{"properties":{"lemmas":{"minItems":1},"comparisons":{"minItems":2}}}}]},
+        "completed_proof_plan": {"type":"object","properties":{"task_type":{"const":9},"plan":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"plan_revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"approval":{"type":"string","pattern":"^[a-f0-9]{64}$"},"target":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"root":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"root_milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"lemmas":{"type":"array","items":{"type":"object","properties":{"milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"id":{"type":"string","pattern":"^urn:xeroth-atlas:investigation:[a-f0-9-]{36}$"},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"contribution":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["milestone","id","revision"],"additionalProperties":false},"minItems":0,"maxItems":98,"uniqueItems":true},"approval_commitments":{"type":"array","items":{"type":"string","pattern":"^[a-f0-9]{64}$"},"minItems":2,"maxItems":2,"uniqueItems":true},"senior_approval":{"type":"string","pattern":"^[a-f0-9]{64}$"},"basis":{"const":"original_target"}},"required":[
+          "task_type",
+          "plan",
+          "plan_revision",
+          "approval",
+          "target",
+          "root",
+          "root_milestone",
+          "lemmas",
+          "approval_commitments"
+        ],"additionalProperties":false,"allOf":[
+          {
+            "if": {
+              "required": [
+                "basis"
+              ]
+            },
+            "then": {
+              "properties": {
+                "lemmas": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "lemmas": {
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        ]},
         "prior_work": {"type":"object","properties":{"target":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"scope":{"type":"string","minLength":1,"maxLength":1800},"queries":{"type":"array","items":{"type":"object","properties":{"schema":{"const":"atlas.prior-work-query/1"},"corpus":{"const":"atlas_publications"},"checkpoint":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sequence":{"type":"integer","minimum":1},"query":{"type":"string","minLength":1,"maxLength":120},"kind":{"enum":[null,"source","question","statement","investigation","proof"]},"results":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"title":{"type":"string","minLength":1,"maxLength":2000}},"required":["id","revision","title"],"additionalProperties":false},"maxItems":20},"truncated":{"type":"boolean"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["schema","corpus","checkpoint","sequence","query","kind","results","truncated","sha256"],"additionalProperties":false},"maxItems":6,"minItems":2},"considered":{"type":"array","items":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"maxItems":60},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"identity":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"review_method":{"const":"assigned_replay"},"term_order":{"const":"sqlite_ascii_codepoint"}},"required":["target","scope","queries","considered","pack_sha256","identity","sha256"],"additionalProperties":false},
         "claim_check": {"type":"object","additionalProperties":false,"required":["target","number","statement","outcome"],"properties":{"target":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"number":{"type":"integer","minimum":1},"statement":{"type":"string","minLength":1,"maxLength":8000},"outcome":{"enum":["supports","qualifies","contradicts"]}}},
         "explanation": {"type":"object","required":["target","pack_sha256","sha256","anchors"],"properties":{"target":{"type":"object","required":["id","revision"],"properties":{"id":{"type":"string","minLength":1,"maxLength":8000},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"anchors":{"type":"array","items":{"type":"object","required":["paragraph","field","quote","offset"],"properties":{"paragraph":{"type":"string","minLength":1,"maxLength":8000},"field":{"type":"string","minLength":1,"maxLength":8000},"quote":{"type":"string","minLength":1,"maxLength":8000},"offset":{"type":"integer","minimum":0}},"additionalProperties":false},"minItems":1,"maxItems":12}},"additionalProperties":false},
@@ -416,9 +488,79 @@
         "author_response": {"type":"object","properties":{"exchange":{"type":"string","pattern":"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},"report":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"original":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"error_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"question":{"type":"string","minLength":1,"maxLength":2000},"asked":{"type":"string","minLength":1,"maxLength":32},"reply":{"type":"string","minLength":1,"maxLength":5000},"answered":{"type":"string","minLength":1,"maxLength":32},"respondent":{"type":"string","minLength":1,"maxLength":120},"consent":{"const":"publish"},"attribution":{"const":"account of the recorded original author"},"pack_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"required":["exchange","report","original","error_sha256","question","asked","reply","answered","respondent","consent","attribution","pack_sha256","sha256"],"additionalProperties":false},
         "metadata_correction": {"type":"object","properties":{"target":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"field":{"enum":["title","author","contributor","locator"]},"index":{"type":"integer","minimum":0},"before":{"type":"string"},"value":{"type":"string","minLength":1,"maxLength":500},"previous":{"anyOf":[{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},{"type":"null"}]},"source":{"type":"string","minLength":1,"maxLength":4096},"locator":{"type":"string","minLength":1,"maxLength":2000},"reason":{"type":"string","minLength":1,"maxLength":2400},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"evidence_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["target","field","index","before","value","previous","source","locator","reason","pack_sha256","sha256","evidence_sha256"],"additionalProperties":false},
         "calculator": {"type":"object","additionalProperties":false,"required":["task_type","class_id","pack_sha256","source_sha256","casebook_sha256","program_sha256"],"properties":{"task_type":{"const":40},"class_id":{"type":"string","minLength":1},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"source_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"casebook_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"program_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
-        "proof_port": {"type":"object","additionalProperties":false,"required":["task_type","original","theorem","previous_image","toolchain_image","pack_sha256","previous_solution_sha256","contribution","config_sha256","challenge_sha256"],"properties":{"task_type":{"const":13},"original":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"theorem":{"type":"string","minLength":1},"previous_image":{"type":"string","pattern":"^.+@sha256:[a-f0-9]{64}$"},"toolchain_image":{"type":"string","pattern":"^.+@sha256:[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"previous_solution_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"contribution":{"type":"string","pattern":"^[a-f0-9]{64}$"},"config_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"challenge_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
-        "target_disproof": {"type":"object","additionalProperties":false,"required":["statement","target","pack_sha256","attribution"],"properties":{"statement":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"target":{"$ref":"#/properties/content/properties/formal_statement/properties/target"},"pack_sha256":{"$ref":"#/properties/content/properties/formal_statement/properties/pack_sha256"},"attribution":{"type":"string","minLength":1,"maxLength":1000}}},
-        "formal_statement": {"type":"object","additionalProperties":false,"required":["claim","claim_sha256","pack_sha256","target"],"properties":{"claim":{"type":"object","additionalProperties":false,"required":["id","revision"],"properties":{"id":{"type":"string","minLength":1},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},"claim_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"target":{"type":"object","additionalProperties":false,"required":["id","formal_challenge","source_fidelity"],"properties":{"id":{"const":"claim"},"formal_challenge":{"$ref":"#/properties/content/properties/mission/properties/milestones/items/properties/formal_challenge"},"source_fidelity":{"$ref":"#/properties/content/properties/mission/properties/milestones/items/properties/source_fidelity"}}}}},
+        "proof_port": {"type":"object","additionalProperties":false,"required":[
+          "task_type",
+          "original",
+          "theorem",
+          "previous_image",
+          "toolchain_image",
+          "pack_sha256",
+          "previous_solution_sha256",
+          "config_sha256",
+          "challenge_sha256"
+        ],"properties":{"task_type":{"const":13},"original":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"theorem":{"type":"string","minLength":1},"previous_image":{"type":"string","pattern":"^.+@sha256:[a-f0-9]{64}$"},"toolchain_image":{"type":"string","pattern":"^.+@sha256:[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"previous_solution_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"config_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"challenge_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
+        "target_disproof": {"type":"object","additionalProperties":false,"required":[
+          "statement",
+          "pack_sha256",
+          "attribution",
+          "counterexample"
+        ],"properties":{"statement":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"pack_sha256":{"$ref":"#/properties/content/properties/formal_statement/properties/pack_sha256"},"attribution":{"type":"string","minLength":1,"maxLength":1000},
+        "counterexample": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "theorem",
+            "source",
+            "profile",
+            "toolchain_image",
+            "sha256"
+          ],
+          "properties": {
+            "theorem": {
+              "const": "AtlasDisproof.statement_is_false"
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "profile": {
+              "$ref": "#/properties/content/properties/mission/properties/milestones/items/properties/formal_challenge/properties/profile"
+            },
+            "toolchain_image": {
+              "$ref": "#/properties/content/properties/mission/properties/milestones/items/properties/formal_challenge/properties/toolchain_image"
+            },
+            "sha256": {
+              "$ref": "#/properties/content/properties/mission/properties/milestones/items/properties/formal_challenge/properties/sha256"
+            }
+          }
+        }}},
+        "formal_statement": {"type":"object","additionalProperties":false,"required":["claim","claim_sha256","pack_sha256","target"],"properties":{"claim":{"type":"object","additionalProperties":false,"required":["id","revision"],"properties":{"id":{"type":"string","minLength":1},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},"claim_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"target":{"type":"object","additionalProperties":false,"required":[
+          "id",
+          "formal_challenge"
+        ],"properties":{"id":{
+          "type": "string",
+          "pattern": "^(claim|m[1-9][0-9]?)$"
+        },"formal_challenge":{"$ref":"#/properties/content/properties/mission/properties/milestones/items/properties/formal_challenge"},"source_fidelity":{"$ref":"#/properties/content/properties/mission/properties/milestones/items/properties/source_fidelity"}},
+        "if": {
+          "properties": {
+            "id": {
+              "const": "claim"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "source_fidelity"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "source_fidelity"
+            ]
+          }
+        }}}},
         "source_claim": {"type":"object","additionalProperties":false,"required":["paper","statement","conditions","definitions","units","regime","quote","sha256","file_sha256","receipt_sha256","pack_sha256","offset","protocol"],"properties":{"paper":{"type":"string","minLength":1,"maxLength":64},"statement":{"type":"string","minLength":1,"maxLength":2000},"conditions":{"type":"string","minLength":1,"maxLength":2000},"definitions":{"type":"string","minLength":1,"maxLength":2000},"units":{"type":"string","minLength":1,"maxLength":500},"regime":{"type":"string","minLength":1,"maxLength":2000},"quote":{"type":"string","minLength":1,"maxLength":160},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"receipt_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"pack_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"offset":{"type":"integer","minimum":0},"protocol":{"const":"atlas.source-claim/1"}}},
         "gap_resolution": {
           "type": "object",
@@ -897,8 +1039,6 @@
             "source_claim_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "source_passage_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "numerical_receipt": {"type":"string","pattern":"^[a-f0-9]{64}$"},
-            "plan_settlement_version": {"const":1},
-            "plan_use": {"type":"object","properties":{"approval":{"type":"string","pattern":"^[a-f0-9]{64}$"},"comparisons":{"type":"array","items":{"type":"object","properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"comparison":{"type":"string","minLength":1,"maxLength":2400}},"required":["commitment","comparison"],"additionalProperties":false},"minItems":2,"maxItems":2,"uniqueItems":true}},"required":["approval","comparisons"],"additionalProperties":false},
             "approved_lemma": {"type":"object","additionalProperties":false,"required":["plan","approval","milestone","statement"],"properties":{"plan":{"$ref":"#/properties/content/properties/formal_statement/properties/claim"},"approval":{"type":"string","pattern":"^[a-f0-9]{64}$"},"milestone":{"type":"string","pattern":"^m[1-9][0-9]?$"},"statement":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
             "plan_approval": {"type":"object","additionalProperties":false,"required":["sha256","opening_sha256","assessments"],"properties":{"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"opening_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"assessments":{"type":"array","items":{"type":"string","minLength":1,"maxLength":2400},"minItems":2,"maxItems":3}}},
             "proof_opening": {
@@ -1017,170 +1157,32 @@
                         ],
                         "additionalProperties": false
                       },
-                      "worked_conclusion": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                          "declaration_sha256": {
-                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/declaration_sha256"
-                          },
-                          "values": {
-                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/values"
-                          },
-                          "challenge": {
-                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/challenge"
-                          },
-                          "solution": {
-                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/solution"
-                          },
-                          "build": {
-                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/build"
-                          },
-                          "result_sha256": {
-                            "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/result_sha256"
-                          },
-                          "protocol": {
-                            "const": "atlas.worked-conclusion/1"
-                          },
-                          "status": {
-                            "enum": [
-                              "unsupported_values",
-                              "not_established",
-                              "holds",
-                              "refuted_at_input"
-                            ]
-                          },
-                          "receipt": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "properties": {
-                              "state": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/state"
-                              },
-                              "theorem": {
-                                "const": "AtlasWorked.conclusion"
-                              },
-                              "kernels": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/kernels"
-                              },
-                              "toolchain_image": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/toolchain_image"
-                              },
-                              "challenge_sha256": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/challenge_sha256"
-                              },
-                              "solution_sha256": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/solution_sha256"
-                              },
-                              "challenge_export_sha256": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/challenge_export_sha256"
-                              },
-                              "solution_export_sha256": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/solution_export_sha256"
-                              },
-                              "config_sha256": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/config_sha256"
-                              },
-                              "trusted_module_sha256": {
-                                "$ref": "#/properties/content/properties/referee_round/properties/proof_opening/properties/checks/items/properties/worked_instance/properties/receipt/properties/trusted_module_sha256"
-                              }
-                            },
-                            "required": [
-                              "state",
-                              "theorem",
-                              "kernels",
-                              "toolchain_image",
-                              "challenge_sha256",
-                              "solution_sha256",
-                              "challenge_export_sha256",
-                              "solution_export_sha256",
-                              "config_sha256",
-                              "trusted_module_sha256"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "protocol",
-                          "status"
-                        ],
-                        "oneOf": [
-                          {
-                            "properties": {
-                              "status": {
-                                "const": "unsupported_values"
-                              }
-                            },
-                            "maxProperties": 2
-                          },
-                          {
-                            "properties": {
-                              "status": {
-                                "const": "not_established"
-                              }
-                            },
-                            "required": [
-                              "declaration_sha256",
-                              "values",
-                              "challenge",
-                              "build",
-                              "result_sha256"
-                            ],
-                            "maxProperties": 7
-                          },
-                          {
-                            "properties": {
-                              "status": {
-                                "enum": [
-                                  "holds",
-                                  "refuted_at_input"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "declaration_sha256",
-                              "values",
-                              "challenge",
-                              "solution",
-                              "build",
-                              "result_sha256",
-                              "protocol",
-                              "status",
-                              "receipt"
-                            ]
-                          }
-                        ]
-                      },
                       "worked_instance": {
                         "type": "object",
                         "additionalProperties": false,
+                        "required": [
+                          "protocol",
+                          "status",
+                          "challenge_sha256",
+                          "solution_sha256",
+                          "build",
+                          "result_sha256",
+                          "receipt"
+                        ],
                         "properties": {
                           "protocol": {
-                            "const": "atlas.arithmetic-instance/1"
+                            "const": "atlas.lean-example/1"
                           },
                           "status": {
                             "const": "verified"
                           },
-                          "declaration_sha256": {
+                          "challenge_sha256": {
                             "type": "string",
                             "pattern": "^[0-9a-f]{64}$"
                           },
-                          "values": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": 12,
-                            "items": {
-                              "type": "integer",
-                              "minimum": -1000000,
-                              "maximum": 1000000
-                            }
-                          },
-                          "challenge": {
+                          "solution_sha256": {
                             "type": "string",
-                            "minLength": 1
-                          },
-                          "solution": {
-                            "type": "string",
-                            "minLength": 1
+                            "pattern": "^[0-9a-f]{64}$"
                           },
                           "build": {
                             "type": "string",
@@ -1198,7 +1200,7 @@
                                 "const": "checked"
                               },
                               "theorem": {
-                                "const": "AtlasWorked.assumptions"
+                                "const": "AtlasExample.assumptions_hold"
                               },
                               "kernels": {
                                 "const": [
@@ -1247,32 +1249,19 @@
                               "trusted_module_sha256"
                             ]
                           }
-                        },
-                        "required": [
-                          "protocol",
-                          "status",
-                          "declaration_sha256",
-                          "values",
-                          "challenge",
-                          "solution",
-                          "build",
-                          "result_sha256",
-                          "receipt"
-                        ]
-                      },
-                      "fidelity_sha256": {
-                        "type": "string",
-                        "pattern": "^[0-9a-f]{64}$"
+                        }
                       },
                       "blind_readback": {
                         "type": "object",
                         "additionalProperties": false,
                         "properties": {
                           "protocol": {
-                            "const": "atlas.blind-arithmetic-readback/1"
+                            "const": "atlas.blind-reading/2"
                           },
                           "model": {
-                            "const": "gemini-4-hydrogen"
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
                           },
                           "status": {
                             "enum": [
@@ -1400,9 +1389,43 @@
               "additionalProperties": false
             },
             "challenge_reviews": {"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","properties":{"commitment":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"consequence":{"type":"string","minLength":1,"maxLength":3000}},"required":["commitment","sha256","consequence"],"additionalProperties":false}},
+            "disproof_reviews": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "commitment",
+                  "sha256",
+                  "comparison"
+                ],
+                "properties": {
+                  "commitment": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "meaning": {
+                    "enum": [
+                      "claim_false",
+                      "statement_wrong"
+                    ]
+                  },
+                  "comparison": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2400
+                  }
+                }
+              }
+            },
             "response_reviews": {"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","properties":{"commitment":{"type":"string","pattern":"^[0-9a-f]{64}$"},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"comparison":{"type":"string","minLength":1,"maxLength":2400}},"required":["commitment","sha256","comparison"],"additionalProperties":false}},
             "metadata_reviews": {"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"comparison":{"type":"string","minLength":1,"maxLength":2400},"source_check":{"type":"string","minLength":1,"maxLength":2400}},"required":["commitment","sha256","comparison","source_check"],"additionalProperties":false}},
-            "counterexample_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
             "prior_search_confirmed": {
               "type": "boolean"
             },
@@ -1481,29 +1504,17 @@
             "prior_proof_qualification": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "statement",
+                "opening_sha256",
+                "challenge_sha256",
+                "declaration_sha256",
+                "worked_proof_sha256",
+                "prior_search_sha256"
+              ],
               "properties": {
-                "declaration_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
-                "prior_search_sha256": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
-                },
-                "mission": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "revision": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "revision"
-                  ]
+                "statement": {
+                  "$ref": "#/properties/content/properties/formal_statement/properties/claim"
                 },
                 "opening_sha256": {
                   "type": "string",
@@ -1513,24 +1524,20 @@
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 },
-                "source_sha256": {
+                "declaration_sha256": {
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 },
                 "worked_proof_sha256": {
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
+                },
+                "prior_search_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
                 }
-              },
-              "required": [
-                "mission",
-                "opening_sha256",
-                "challenge_sha256",
-                "source_sha256",
-                "worked_proof_sha256"
-              ]
+              }
             },
-            "proof_award_status": {"enum":["closed_by_standard_automation","awaiting_statement_qualification","qualified_before_opening"]},
             "calculation_reviews":{"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","additionalProperties":false,"properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"comparison":{"type":"string","minLength":1,"maxLength":2400}},"required":["commitment","comparison"]}},
             "calculation_replay": {
               "type": "object",
@@ -1662,6 +1669,9 @@
                 },
                 "proof_port": {"type":"string","pattern":"^[a-f0-9]{64}$"},
                 "error_report": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+                "disproof": {
+                  "$ref": "#/properties/content/properties/formal_statement/properties/claim"
+                },
                 "prerequisite_replays": {
                   "type": "array",
                   "minItems": 1,
@@ -1790,51 +1800,6 @@
                           "proof_theorems": {"$ref":"#/$defs/directReferenceList"}
                         }
                       },
-                      "automation": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                          "method": {
-                            "const": "atlas.standard-automation/1"
-                          },
-                          "status": {
-                            "enum": [
-                              "closed",
-                              "unestablished"
-                            ]
-                          },
-                          "source": {
-                            "type": "string",
-                            "maxLength": 20000
-                          },
-                          "solution_sha256": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "solution_export_sha256": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          }
-                        },
-                        "required": [
-                          "method",
-                          "status"
-                        ],
-                        "if": {
-                          "properties": {
-                            "status": {
-                              "const": "closed"
-                            }
-                          }
-                        },
-                        "then": {
-                          "required": [
-                            "source",
-                            "solution_sha256",
-                            "solution_export_sha256"
-                          ]
-                        }
-                      },
                       "theorem": {
                         "type": "string",
                         "minLength": 1
@@ -1902,16 +1867,70 @@
                 "target",
                 "checks"
               ],
-              "oneOf":[{"required":["milestone"]},{"required":["proof_port"]},{"required":["error_report"]}]
+              "oneOf":[
+                {
+                  "required": [
+                    "milestone"
+                  ]
+                },
+                {
+                  "required": [
+                    "proof_port"
+                  ]
+                },
+                {
+                  "required": [
+                    "error_report"
+                  ]
+                },
+                {
+                  "required": [
+                    "disproof"
+                  ]
+                }
+              ]
             },
             "revision": {"type":"string","pattern":"^[a-f0-9]{64}$"},
             "verdict": {"const":"accept"},
             "senior_commitment": {"type":"string","pattern":"^[a-f0-9]{64}$"},
-            "commitments": {"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,
-              "items":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+            "commitments": {
+              "type": "array",
+              "maxItems": 2,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "decided_by": {
+              "const": "proof_checkers"
+            }
           },
           "required": ["revision","verdict","commitments"],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "if": {
+            "required": [
+              "decided_by"
+            ]
+          },
+          "then": {
+            "required": [
+              "kernel_replay",
+              "prior_proof_qualification"
+            ],
+            "properties": {
+              "commitments": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "commitments": {
+                "minItems": 2
+              }
+            }
+          }
         },
         "reviewer": {
           "type": "object",
@@ -1937,6 +1956,7 @@
             "operator",
             "second_model",
             "independent_person",
+            "proof_checkers",
             "unknown"
           ]
         },
@@ -2222,7 +2242,6 @@
                         "minItems": 1,
                         "maxItems": 4
                       },
-                      "worked_values": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "integer", "minimum": -1000000, "maximum": 1000000}},
                       "theorem": {
                         "type": "string",
                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
@@ -2232,6 +2251,11 @@
                         "type": "string",
                         "maxLength": 16384,
                         "minLength": 1
+                      },
+                      "example": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8192
                       },
                       "profile": {
                         "enum": [

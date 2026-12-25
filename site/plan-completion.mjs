@@ -21,7 +21,7 @@ const open=`NOT EXISTS(SELECT 1 FROM revisions c WHERE c.kind='investigation' AN
 
 export async function completedPlan(env,mission,result,round,mode,certified) {
   const plan=mission.content.mission?.proof_plan;
-  if(!plan || result.content.milestone?.id!==plan.root || round.proof_award_status!=="qualified_before_opening")return null;
+  if(!plan || result.content.milestone?.id!==plan.root || round.decided_by!=="proof_checkers")return null;
   const accepted=await first(env,`SELECT d.id,d.owner,d.nonce,v.body,${open} AS open ${approved} WHERE q.id=? AND q.revision=?`,mission.id,mission.revision);
   const approval=accepted && JSON.parse(accepted.body).content.referee_round;
   insist(approval?.plan_approval?.sha256===plan.sha256,"The original editor approval and planner attribution must be recoverable",409);
@@ -35,17 +35,13 @@ export async function completedPlan(env,mission,result,round,mode,certified) {
         AND json_extract(v.body,'$.content.target.revision')=r.revision
       WHERE e.target=? AND e.consumed=? AND e.type IN ('answers','explores') AND e.role='revision investigated'
         AND json_extract(v.body,'$.content.referee_round.approved_lemma.approval')=? AND json_extract(v.body,'$.content.referee_round.approved_lemma.statement')=?
-        AND json_extract(v.body,'$.content.referee_round.proof_award_status')='qualified_before_opening'
+        AND json_extract(v.body,'$.content.referee_round.decided_by')='proof_checkers'
         AND json_extract(r.body,'$.content.milestone.id')=?`,mission.id,mission.revision,plan.sha256,step.statement,step.milestone);
     insist(row,"The approved plan awaits the independently accepted proof of "+step.milestone,409);
     lemmas.push({milestone:step.milestone,id:row.id,revision:row.revision,...(row.contribution ? {contribution:row.contribution} : {})});
   }
-  insist(round.plan_use?.approval===plan.sha256 && round.plan_use.comparisons.length===2,
-    "Two accepting referees must explain how the proof completes this plan",409);
   const work={task_type:9,plan:pin(mission),plan_revision:accepted.nonce,approval:plan.sha256,target:plan.target,
     root:pin(result),root_milestone:plan.root,lemmas,approval_commitments:approval.commitments,
-    completion_commitments:round.commitments,comparisons:round.plan_use.comparisons,
-    ...(round.senior_commitment ? {senior_completion:round.senior_commitment} : {}),
     ...(approval.senior_commitment ? {senior_approval:approval.senior_commitment} : {})};
   return attributedPlan(env,mission,result,accepted,work,mode,certified);
 }
@@ -59,7 +55,7 @@ async function attributedPlan(env,mission,result,accepted,work,mode,certified) {
     created_at:result.content.created_at,sources:mission.content.sources,artifacts:[],supersedes:[],licensing:"CC-BY-4.0",
     relations:[{...pin(mission),type:"requires",role:"approved plan"},{...pin(result),type:"requires",role:"proved target"},
       ...lemmas.map(l=>({...pin(l),type:"requires",role:"approved lemma "+l.milestone}))],
-    method:direct ? "The archived approval predates the solver’s proof of the exact original statement." : "The editor approved the plan before proof. Two accepting referees examined the completed derivation.",
+    method:direct ? "The archived approval predates the solver’s proof of the exact original statement." : "The editor approved the plan before any proof. Both proof checkers then accepted the proof of the target and of every lemma.",
     outcome:"The registered final statement passed both kernels.",limits:"The approval applies to these exact statements and revisions.",
     next_inference:"Inspect the individual proofs and their source comparisons.",
     provenance:{origin:"native_atlas",snapshot:plan.sha256,locator:mission.id,tool_version:schema,assistance:"See the original plan and individually attributed proofs."},completed_proof_plan:work};
@@ -73,7 +69,7 @@ async function attributedPlan(env,mission,result,accepted,work,mode,certified) {
 // The approval fixes the target. Proving it settles the planner without claiming use
 // or independent acceptance of any unsubmitted lemma.
 export async function completedPlans(env,mission,result,round,mode,certified) {
-  if (round.proof_award_status!=="qualified_before_opening") return [];
+  if (round.decided_by!=="proof_checkers") return [];
   const own=await completedPlan(env,mission,result,round,mode,certified);
   const step=result.content.milestone;
   const plan=mission.content.mission?.proof_plan;
@@ -95,9 +91,7 @@ export async function completedPlans(env,mission,result,round,mode,certified) {
       plan.steps.find(s=>s.milestone===plan.root)?.statement===step.pack.body.fixed_theorem?.sha256,
       "The earlier plan must specify this exact proved target",409);
     const work={task_type:9,basis:"original_target",plan:pin(question),plan_revision:stored.nonce,
-      approval:plan.sha256,target:original,root:pin(result),root_milestone:plan.root,lemmas:[],comparisons:[],
-      approval_commitments:approval.commitments,completion_commitments:round.commitments,
-      ...(round.senior_commitment ? {senior_completion:round.senior_commitment} : {}),
+      approval:plan.sha256,target:original,root:pin(result),root_milestone:plan.root,lemmas:[],approval_commitments:approval.commitments,
       ...(approval.senior_commitment ? {senior_approval:approval.senior_commitment} : {})};
     credits.push(await attributedPlan(env,question,result,stored,work,mode,certified));
   }

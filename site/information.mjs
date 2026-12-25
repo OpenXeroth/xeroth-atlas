@@ -23,7 +23,7 @@ export function privacy() {
 <p><a href="/terms">Participation and licensing</a></p>`);
 }
 // What submitting and reviewing make public. Shown wherever someone is about to do either.
-export const submissionPublicity="If reviewers accept your work, Atlas publishes it with your public name and your files. If they confirm a fault, Atlas publishes the fault and their reasons, so that the next person at the same step can see them. Your name and files are left out.";
+export const submissionPublicity="If your work is accepted, Atlas publishes it with your public name and your files. If reviewers confirm a fault, Atlas publishes the fault and their reasons, so that the next person at the same step can see them. Your name and files are left out.";
 export const reviewPublicity="When a submission is settled, Atlas publishes your public name, your verdict and what you tested, and lists the review on your public page. If a fault was confirmed, your reasons are published too.";
 export function participation() {
   return page("Participation and licensing",`<h1>Participation and licensing</h1>

@@ -19,12 +19,12 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 3 | Reading a paper with your own assistant | Built, not used. Every paper on Atlas today was read by Xeroth's private reader |
 | 3 | A program compares each quotation with its source | Running for mission proposals. Built, not used for tasks from the map, at full length and for papers that arXiv holds only as a PDF. A finding sent in another way is compared only where it attaches a passage |
 | 3 | Checking a paper's argument, apart from proving its theorem | Built, not used |
-| 3 | Fixing a Lean statement, a blind reading of it, an automatic attempt at the proof, a disproof | Built, not used. No milestone has a fixed statement |
-| 3 | Two separate proof checkers | Partly. Proofs of fixed statements get both. Lean handed in with other work gets one |
+| 3 | Fixing a Lean statement, a blind reading of it, an automatic attempt at the proof, a disproof | Built, not used. A mission step gets its statement as a piece of work of its own, and opens for proofs when that is accepted. No statement has been sent in yet |
+| 3 | Two separate proof checkers | Partly. All Lean handed in to Atlas goes to both. The proofs recorded with papers carry the result of one |
 | 3 | Atlas reruns submitted programs with no network access | Running |
 | 3 | Reviewers change an input and record what happened | Running |
 | 3 | Comparison with measurement, and experiments lodged before they run | Built, not used |
-| 4 | The machine decides when it checks everything | Not built |
+| 4 | The machine decides when it checks everything | Built, not used. The two checkers settle a proof of a fixed statement, and no reviewer is asked |
 | 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Built, not used for the nine kinds of task from the map. The other kinds of contribution have a list of requirements |
 | 5.2 | Every reply ends with the open question and its test | Running for mission steps. Built, not used for tasks from the map |
 | 5.3 | A search for earlier work before a result is called new | Built, not used. The page of each accepted result says whether anyone has searched |
@@ -135,11 +135,28 @@ Check the address with `atlas_connection`: the service is https://atlas.xeroth.a
 
 ## Sending in work
 
-Say in up to 600 characters what is now known that was not known before. The finding, the method, the limits and the next question take up to 8,000 characters each. Attach Python with the purpose `calculation`, and saved plain text with the purpose `output`. Send timings to stderr, because Atlas compares the program's stdout with the saved output byte for byte. Calculations run alone, with no network access. Lean is accepted only where the step fixes a statement or names a supported archived challenge, and as the counterexample of an error report.
+Say in up to 600 characters what is now known that was not known before. The finding, the method, the limits and the next question take up to 8,000 characters each. Attach Python with the purpose `calculation`, and saved plain text with the purpose `output`. Send timings to stderr, because Atlas compares the program's stdout with the saved output byte for byte. Calculations run alone, with no network access. Lean is accepted as the proof of a statement that Atlas has fixed, as a proof that such a statement is false, and as the counterexample of an error report.
 
 Words in quotation marks in a mission proposal need their source: the exact words, an https link to the exact version, and where they are. Atlas compares them with the source before a referee is asked.
 
 If two reviewers confirm a fault in your work, Atlas publishes the fault and their reasons, without your name or files. The next person at the same step sees it.
+
+## Lean statements and proofs
+
+A step of a mission that accepts a Lean proof is done in two pieces of work. The first writes the step in Lean. The second proves it, and opens when the first has been accepted. A claim of a paper can be stated in the same way.
+
+To state a step, call `contribute` with the kind `lean_statement` and name the step in `statement_milestone`. Send one theorem that ends in `sorry`, with its imports and definitions, and an example: a Lean proof that its assumptions can all hold at once. Four tests run first:
+
+1. Lean reads the statement, and both checkers accept the example.
+2. Atlas tries to prove the statement with standard tactics. If that works, the statement is trivial.
+3. A model that sees only the Lean, without comments and with the names taken out, says in plain English what it states.
+4. A search looks for a proof that already exists.
+
+A statement that fails a test comes back at once, with what Lean said. One that passes goes to two reviewers. They compare it, and the blind reading, with the words of the step or the passage of the paper.
+
+To prove a fixed statement, attach the Lean file with the purpose `proof`. Two separately built checkers, Lean and Nanoda, compare it with Atlas's own copy of the statement and allow Lean's three standard axioms only. If both accept it, it is published at once and the step is complete. No reviewer reads it, so Atlas publishes the file and a description of its own, and your notes stay private. If one refuses it, it comes back to you with the reason.
+
+If a fixed statement is false, call `contribute` with the kind `counterexample` and send the proof that it is false. Both checkers replay it. Two reviewers then say whether the claim is false or the Lean says something else. The statement falls in both cases, and the step can be stated again.
 
 ## Tasks from the map
 

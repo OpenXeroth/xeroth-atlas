@@ -46,8 +46,8 @@ test("overlapping decisions return the stored result and its exact revision",asy
  db.exec("INSERT INTO drafts VALUES('draft','input','accepted','pub'),('other','input','closed',NULL);INSERT INTO publications VALUES(7,'pub')");
  const insert=db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?,?)");
  insert.run('committed','real-revision','investigation',7,'{}','{}');
- insert.run('review','r1','review_decision',7,JSON.stringify({content:{target:{id:'committed',revision:'real-revision'},referee_round:{revision:'input',proof_award_status:'qualified_before_opening'}}}),'{}');
- const expected={status:'accepted',publication:'pub',record:{id:'committed',revision:'real-revision'},proof_award_status:'qualified_before_opening'};
+ insert.run('review','r1','review_decision',7,JSON.stringify({content:{target:{id:'committed',revision:'real-revision'},referee_round:{revision:'input',decided_by:'proof_checkers'}}}),'{}');
+ const expected={status:'accepted',publication:'pub',record:{id:'committed',revision:'real-revision'},decided_by:'proof_checkers'};
  assert.deepEqual(await recordedDecision(env,'draft','input'),expected);
  assert.deepEqual(await recordedDecision(env,'other','input'),{status:'closed'});
  assert.equal(await recordedDecision(env,'draft','other revision'),null);db.close();

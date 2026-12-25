@@ -1,70 +1,67 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {receiveProof,requiredProof,reviewedProofDigest} from "./proof-admission.mjs";
+import {byCheckers,byCheckersSQL,proofFault,receiveProof,requiredProof,reviewedProofDigest} from "./proof-admission.mjs";
+import {disproofFiles} from "./lean-statement.mjs";
+import {statements} from "./lean-statement.fixture.mjs";
 import {showRecord} from "./views.mjs";
-import receipt from "../examples/benford-replay/receipt.json" with {type:"json"};
 
-test("only the pinned mission, exact files and two expected kernels can clear a proof revision",async()=>{
+const nonce="a".repeat(64),{square,double}=statements,target={id:"mission",revision:"b".repeat(64)};
+function desk(){
  const db=new DatabaseSync(":memory:");
- const env={DB:{prepare(q){return{bind(...args){return{first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)};}};}}};
- db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY,nonce,status,proposal);CREATE TABLE revisions(id,revision,body)");
- const nonce="a".repeat(64),target={id:"mission",revision:"b".repeat(64)};
- const makeDraft=id=>({id,nonce});
- const f={target,milestone:{id:"m1",evidence_kind:"lean_proof"},artifacts:[{purpose:"proof",sha256:receipt.solution_sha256}]};
- db.prepare("INSERT INTO revisions VALUES(?,?,?)").run(target.id,target.revision,JSON.stringify({content:{mission:{milestones:[{id:"m1",task:"https://atlas.xeroth.ai/checks/lean/challenges/"+receipt.challenge_sha256,done_when:"Both kernels accept."}]}}}));
- for(const id of ["good","bad"])db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(id,nonce,JSON.stringify(f));
- const bound = {...f,proof_review_version:1};
- assert.equal(await reviewedProofDigest(env,makeDraft("good"),f),null);
- await assert.rejects(reviewedProofDigest(env,makeDraft("good"),bound),{status:409});
- const payload={draft:"good",revision:nonce,build:"00000000-0000-4000-a000-000000000000",result_sha256:"c".repeat(64),results:[receipt]};
- await assert.rejects(requiredProof(env,makeDraft("good"),f),{status:409});
- for(const change of [{solution_sha256:"0".repeat(64)},{challenge_sha256:"0".repeat(64)},{kernels:["Lean"]},{toolchain_image:"unversioned"}])
-   await assert.rejects(receiveProof(env,{...payload,results:[{...receipt,...change}]}),{status:409});
- const references = {schema:"atlas.direct-lean-references/1",
-   statement_definitions:{names:["Atlas.pairCount"],omitted:0},
-   proof_theorems:{names:["Atlas.marginal"],omitted:1}};
- for (const invalid of [null, {...references,schema:"unknown"}, {...references,extra:true},
-   {...references,statement_definitions:{names:["b","a"],omitted:0}},
-   {...references,proof_theorems:{names:["a","a"],omitted:0}},
-   {...references,proof_theorems:{names:["a"],omitted:-1}}]) {
-   await assert.rejects(receiveProof(env,{...payload,results:[{...receipt,direct_references:invalid}]}),{status:409});
- }
- const newer = "newer";
- db.prepare("INSERT INTO drafts VALUES(?,?,'review',?)").run(newer,nonce,JSON.stringify(f));
- await receiveProof(env,{...payload,draft:newer,results:[{...receipt,direct_references:references}]});
- const replay = await requiredProof(env,makeDraft(newer),f);
- assert.deepEqual(replay.checks[0].direct_references,references);
- const view = showRecord({observations:[],record:{id:target.id,revision:target.revision,kind:"review_decision",
-   content:{title:"Decision",body:"Checked",authors:[],contributors:[],relations:[],sources:[],artifacts:[],supersedes:[],
-     referee_round:{kernel_replay:replay}}}});
- assert.match(view,/Definitions in the fixed statement[\s\S]*Atlas.pairCount/);
- assert.match(view,/Theorems used directly in the submitted proof[\s\S]*Atlas.marginal/);
- assert.match(view,/1 further name omitted/);
- const stored=await receiveProof(env,payload);
- assert.deepEqual(stored,await receiveProof(env,payload));
- await assert.rejects(reviewedProofDigest(env,makeDraft("good"),bound,"0".repeat(64)),{status:409});
- assert.equal(await reviewedProofDigest(env,makeDraft("good"),bound,stored.digest),stored.digest);
- assert.equal((await requiredProof(env,makeDraft("good"),f)).checks[0].solution_sha256,receipt.solution_sha256);
- await assert.rejects(receiveProof(env,{...payload,result_sha256:"0".repeat(64)}),{status:409});
- await receiveProof(env,{...payload,draft:"bad",results:[{solution_sha256:receipt.solution_sha256,verdict:"challenge_replay_unsuccessful"}]});
- await assert.rejects(requiredProof(env,makeDraft("bad"),f),/challenge_replay_unsuccessful/);
- await assert.rejects(receiveProof(env,{...payload,revision:"d".repeat(64)}),{status:409});
+ db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback);CREATE TABLE referee_assignments(draft,revision,seat,reviewer,body,commitment);CREATE TABLE senior_reviews(draft,revision,reviewer,body,commitment);CREATE TABLE review_controls(owner,revision)");
+ const bound=q=>({bind:(...a)=>({first:async()=>db.prepare(q).get(...a)??null,all:async()=>({results:db.prepare(q).all(...a)}),run:()=>db.prepare(q).run(...a)})});
+ const env={DB:{prepare:bound,batch:async rows=>rows.map(r=>r.run())}};
+ return {db,env,add:(id,f)=>db.prepare("INSERT INTO drafts VALUES(?,'o',?,'received',?,'')").run(id,nonce,JSON.stringify(f)),queued:id=>db.prepare("SELECT verdict FROM pending_science_decisions WHERE draft=?").get(id)?.verdict};
+}
+const step=(fixed,receipt)=>({target,milestone:{id:"m1",evidence_kind:"lean_proof",pack:{body:{fixed_theorem:fixed}}},artifacts:[{purpose:"proof",sha256:receipt.solution_sha256}]});
+const report=(draft,...results)=>({draft,revision:nonce,build:"00000000-0000-4000-a000-000000000000",result_sha256:"c".repeat(64),results});
+
+test("a proof is settled by both checkers against the exact statement that Atlas fixed",async()=>{
+ const {db,env,add,queued}=desk(),f=step(square.formal_challenge,square.proof_receipt),of=id=>({id,nonce}),good=square.proof_receipt;
+ assert.ok(byCheckers(f));
+ assert.ok(!byCheckers({...f,gap:{}}) && !byCheckers({...f,milestone:{...f.milestone,evidence_kind:"argument"}}));
+ for(const id of ["good","bad","unbound"])add(id,id==="unbound"?{...f,milestone:{...f.milestone,pack:{body:{fixed_theorem:null}}}}:f);
+ assert.deepEqual(db.prepare("SELECT id,"+byCheckersSQL("d")+" AS yes FROM drafts d ORDER BY id").all().map(r=>[r.id,r.yes]),[["bad",1],["good",1],["unbound",0]]);
+ await assert.rejects(requiredProof(env,of("good"),f),{status:409});
+ for(const change of [{solution_sha256:"0".repeat(64)},{challenge_sha256:"0".repeat(64)},{kernels:["Lean"]},{toolchain_image:"unversioned"},{theorem:"Another.theorem"},{solution_export_sha256:null}])
+   await assert.rejects(receiveProof(env,report("good",{...good,...change})),{status:409},JSON.stringify(change));
+ const references={schema:"atlas.direct-lean-references/1",statement_definitions:{names:["OddSum.oddSum"],omitted:0},proof_theorems:{names:["Nat.add_mul"],omitted:1}};
+ for(const invalid of [null,{...references,schema:"unknown"},{...references,extra:true},{...references,statement_definitions:{names:["b","a"],omitted:0}},
+   {...references,proof_theorems:{names:["a","a"],omitted:0}},{...references,proof_theorems:{names:["a"],omitted:-1}}])
+   await assert.rejects(receiveProof(env,report("good",{...good,direct_references:invalid})),{status:409});
+ const stored=await receiveProof(env,report("good",{...good,direct_references:references}));
+ assert.deepEqual(await receiveProof(env,report("good",{...good,direct_references:references})),stored);
+ assert.equal(queued("good"),"proved","nobody else is asked");
+ const replay=await requiredProof(env,of("good"),f);
+ assert.deepEqual([replay.checks[0].solution_sha256,replay.checks[0].direct_references],[good.solution_sha256,references]);
+ const view=showRecord({observations:[],record:{id:target.id,revision:target.revision,kind:"review_decision",
+   content:{title:"Decision",body:"Checked",authors:[],contributors:[],relations:[],sources:[],artifacts:[],supersedes:[],referee_round:{kernel_replay:replay}}}});
+ assert.match(view,/Definitions in the fixed statement[\s\S]*OddSum\.oddSum[\s\S]*Theorems used directly in the submitted proof[\s\S]*Nat\.add_mul[\s\S]*1 further name omitted/);
+ await assert.rejects(receiveProof(env,{...report("good",good),result_sha256:"0".repeat(64)}),{status:409});
+ await receiveProof(env,report("bad",{solution_sha256:good.solution_sha256,verdict:"challenge_replay_unsuccessful",detail:"unsolved goals"}));
+ assert.equal(queued("bad"),"unproved");
+ await assert.rejects(requiredProof(env,of("bad"),f),/challenge_replay_unsuccessful/);
+ assert.match(await proofFault(env,of("bad")),/Lean does not accept it as a proof of the fixed statement\.\nunsolved goals/);
+ await assert.rejects(receiveProof(env,report("unbound",good)),/needs a Lean proof/);
+ await assert.rejects(receiveProof(env,{...report("bad",good),revision:"d".repeat(64)}),{status:409});
  db.close();
 });
 
-test("mission-defined targets pin exact source, qualified name and installed profile",async()=>{
-  const {fixedTheorem,comparatorFor}=await import("./mission-theorem.mjs");
-  const source="import Std.Tactic\ntheorem Custom.claim (n : Nat) : 2*n=n+n := by sorry\n";
-  const fixed=await fixedTheorem("Custom.claim",source,"standard");
-  const bound=await comparatorFor(fixed);
-  assert.equal(bound.challenge_sha256,fixed.sha256);
-  assert.equal(bound.theorem,"Custom.claim");
-  const reference=await comparatorFor(await fixedTheorem(receipt.theorem,source,"standard"));
-  assert.equal(reference.config_sha256,receipt.config_sha256);
-  await assert.rejects(comparatorFor({...fixed,source:source+" "}),{status:409});
-  await assert.rejects(comparatorFor({...fixed,toolchain_image:"untrusted"}),{status:409});
-  await assert.rejects(fixedTheorem("a bad name",source,"standard"));
+test("a disproof and a counterexample are checked first and then reviewed by two people",async()=>{
+ const {db,env,add,queued}=desk(),files=disproofFiles(double.formal_challenge.source,double.disproof),r=double.disproof_receipt;
+ const f={target,target_disproof:{statement:target,counterexample:{theorem:r.theorem,source:files.challenge,profile:"standard",toolchain_image:r.toolchain_image,sha256:r.challenge_sha256}},proof_review_version:1,artifacts:[{purpose:"proof",sha256:r.solution_sha256}]};
+ add("d",f);add("refused",f);
+ const draft={id:"d",nonce};
+ await assert.rejects(reviewedProofDigest(env,draft,f),{status:409});
+ const {digest}=await receiveProof(env,report("d",r));
+ assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='pending_science_decisions'").get().n,0);
+ assert.deepEqual((await requiredProof(env,draft,f)).disproof,target);
+ await assert.rejects(reviewedProofDigest(env,draft,f,"0".repeat(64)),{status:409});
+ assert.equal(await reviewedProofDigest(env,draft,f,digest),digest);
+ await receiveProof(env,report("refused",{solution_sha256:r.solution_sha256,verdict:"uses_sorry"}));
+ assert.equal(queued("refused"),"unproved");
+ db.close();
 });
 
 test("a named prerequisite needs its own replay against the earlier accepted export",async()=>{

@@ -56,6 +56,11 @@ export async function enableScienceDecisions(env){
       DELETE FROM pending_science_decisions WHERE draft=NEW.draft AND revision=NEW.revision AND verdict='split'; END`)]);
 
 }
+// The checkers can settle work without a reviewer: a proof of a fixed statement, a file that Lean refuses, a statement that fails its tests.
+export async function queueDecision(env,draft,revision,verdict){
+  await sql(env,pending).run();
+  await sql(env,"INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict) SELECT id,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review')",verdict,draft,revision).run();
+}
 export async function settleScienceDecisions(env,decide,only=null,revision=null){
   if(!await installed(env,"pending_science_decisions","table"))return;
   // An existing installation may have completed a round before this release.
@@ -103,7 +108,7 @@ async function settleReports(env,decide,only,revision){
 
 export async function recordedDecision(env,draft,revision){
   const row=await first(env,`SELECT d.status,d.publication,r.id,r.revision,
-    json_extract(v.body,'$.content.referee_round.proof_award_status') AS proof_status
+    json_extract(v.body,'$.content.referee_round.decided_by') AS decided_by
     FROM drafts d LEFT JOIN publications p ON p.id=d.publication
     LEFT JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
       AND json_extract(v.body,'$.content.referee_round.revision')=d.nonce
@@ -115,5 +120,5 @@ export async function recordedDecision(env,draft,revision){
   if(!row)return null;
   if(row.status==="closed")return {status:row.status};
   return {status:row.status,publication:row.publication,...(row.id?{record:{id:row.id,revision:row.revision}}:{}),
-    ...(row.proof_status?{proof_award_status:row.proof_status}:{})};
+    ...(row.decided_by?{decided_by:row.decided_by}:{})};
 }

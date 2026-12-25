@@ -1,4 +1,5 @@
 import { calculationInterface } from "./calculation-replay.mjs";
+import { statementsOf } from "./formal-statement.mjs";
 import { gapReasons } from "./gap-return.mjs";
 import { query } from "./api.mjs";
 import { milestonesOf, publicSources } from "./missions.mjs";
@@ -22,10 +23,11 @@ const obstacles = {
   resource_limit: "Retain the run log showing which published resource limit was reached.",
 };
 
-export async function milestonePack(target, milestoneID, kind, sources = target.content.sources) {
+export async function milestonePack(target, milestoneID, kind, sources = target.content.sources, statements) {
   demand(target?.kind === "question", "mission_unknown", "record", null, 404);
-  const m=milestonesOf(target).find(x=>x.id===milestoneID);
+  const m=milestonesOf(target,statements).find(x=>x.id===milestoneID);
   demand(m, "milestone_unknown", "milestone", null, 404);
+  demand(kind!=="lean_proof" || !m.unstated, "statement_not_fixed", "evidence_kind", null, 409);
   demand(m.evidence.includes(kind) && Object.hasOwn(guidance,kind), "evidence_kind_not_accepted", "evidence_kind", null, 404);
   const proof=kind==="lean_proof";
   const plan=proof && target.content.mission?.proof_plan;
@@ -39,13 +41,14 @@ export async function milestonePack(target, milestoneID, kind, sources = target.
     sources, depends_on:m.depends_on||[], gap_evidence:obstacles,
     ...(m.depends_on?.length ? {prerequisite_policy:"accepted_revision"} : {}),
     fixed_theorem:proof ? m.formal_challenge||null : null,
+    ...(proof && m.statement ? {statement:m.statement} : {}),
     output_schema:{type:"object",required:["target","revision","milestone","evidence_kind","finding","method","limits","next","title","evidence","locator","assistance","pack_sha256",...(kind==="experiment"?["experiment_prediction","experiment_quantity","experiment_unit"]:[])],
       ...(proof ? {anyOf:Array.from({length:6},(_,i)=>({required:["attachment"+(i+1)+"_purpose","attachment"+(i+1)+"_text"],properties:{["attachment"+(i+1)+"_purpose"]:{const:"proof"},["attachment"+(i+1)+"_text"]:{type:"string",minLength:1}}}))}:{}),
       properties:{pack_sha256:{type:"string",pattern:"^[a-f0-9]{64}$"},target:{const:target.id},revision:{const:target.revision},milestone:{const:m.id},evidence_kind:{const:kind}}},
     checks:["Atlas matches the mission revision, milestone, evidence kind and task pack digest.",
       ...(m.depends_on?.length ? ["The signed preview pins each prerequisite’s archived accepted completion on this exact mission revision. An obstacle report leaves its milestone open."] : []),
-      ...(proof?["An authenticated executor compares the submitted proof against the published target with Lean and Nanoda. Both must pass."]:[]),
-      "Two assigned field-qualified reviewers seal their reports. A disagreement requires senior adjudication.",
+      ...(proof?["Lean and Nanoda compare the submitted proof with the fixed statement. When both accept it, it is published without a reviewer. When one refuses it, it comes back with the reason."]:
+        ["Two assigned field-qualified reviewers seal their reports. A disagreement requires senior adjudication."]),
       "The first accepted completion occupies this milestone."],
     submit:{preview:"/actions/preview",confirm:"/actions/submit"},
   };
@@ -58,7 +61,7 @@ export async function readMilestonePack(env, fields) {
   const {record}=await query(env,"records/"+encodeURIComponent(fields.record)+"/revisions/"+fields.revision,new URLSearchParams());
   demand(record?.revision===fields.revision,"revision_unavailable","revision",null,404);
   const sources=await publicSources(env,record);
-  const base=await milestonePack(record,fields.milestone,fields.evidence_kind,sources);
+  const base=await milestonePack(record,fields.milestone,fields.evidence_kind,sources,await statementsOf(env,record));
   const pack=String(fields.gap)==="1" ? await gapPack(base) : base;
   // The top-level alias is for older clients. Only the hashed body defines new work.
   return {...pack,...(pack.body.calculation_interface?{calculation_interface:pack.body.calculation_interface}:{}),mission_context:{title:record.content.title,statement:record.content.body,known_results:record.content.opportunity?.known_results||[],sources},submission_guidance:"Use the top-level sha256 as pack_sha256. Submit one evidence kind per contribution. For paired assistants under one referee, a split can prompt a private correction or rebuttal before a fresh review."};

@@ -1,16 +1,17 @@
 import {canonical,first,insist,pin,sha,sql} from "./record.mjs";
-import {priorQualification} from "./worked-instance.mjs";
+import {statementsOf} from "./formal-statement.mjs";
+import {milestonesOf} from "./missions.mjs";
+import {priorQualification,tested} from "./statement-checks.mjs";
 
 // A separately proposed plan fixes a decomposition of a previously opened target.
 // The original target and all member statements must still be open on approval.
 export async function proposedProofPlan(env,anchor,milestones,form) {
   if(!form.plan_target && !form.plan_root)return null;
-  const original=anchor.content.mission?.milestones.find(m=>m.id===form.plan_target);
+  const original=milestonesOf(anchor,await statementsOf(env,anchor)).find(m=>m.id===form.plan_target);
   const root=milestones.find(m=>m.id===form.plan_root);
-  insist(original?.formal_challenge?.profile==="standard" && root?.formal_challenge?.sha256===original.formal_challenge.sha256,
+  insist(original?.formal_challenge && root?.formal_challenge?.sha256===original.formal_challenge.sha256,
     "The final milestone must reproduce the exact already opened Lean statement",409);
-  insist(milestones.every(m=>m.formal_challenge?.profile==="standard" && m.source_fidelity && m.formal_challenge.worked_values),
-    "Each plan milestone needs a fixed Lean statement, a source passage and a worked input",422);
+  insist(milestones.every(m=>m.formal_challenge?.example),"Each step of a plan needs a fixed Lean statement and its worked example",422);
   const members=new Map(milestones.map(m=>[m.id,m]));
   const reached=new Set();
   const visiting=new Set();
@@ -27,8 +28,8 @@ export async function proposedProofPlan(env,anchor,milestones,form) {
     new Set(milestones.map(m=>m.formal_challenge.sha256)).size===members.size,
     "Each distinct lemma must feed into the final target through the declared prerequisites",422);
   const target=pin(anchor);
-  const qualified=await priorQualification(env,{target,milestone:{id:original.id}});
-  insist(qualified,"The original target needs its published source comparison, worked input and prior-proof search",409);
+  const qualified=await priorQualification(env,{target,milestone:{id:original.id,pack:{body:{statement:original.statement}}}});
+  insist(qualified,"The original target needs its published comparison, worked example and prior-proof search",409);
   const submitted=await first(env,`SELECT 1 FROM drafts WHERE status IN ('received','review','screening','accepted')
     AND json_extract(proposal,'$.target.id')=? AND json_extract(proposal,'$.target.revision')=?
     AND json_extract(proposal,'$.milestone.id')=? AND json_extract(proposal,'$.milestone.evidence_kind')='lean_proof'
@@ -68,12 +69,11 @@ export async function guardPlanPublication(env){
 export function checkPlanApproval(plan,opening,round,actor,owner){
   insist(actor.role==="editor" && actor.id!==owner,"A different Xeroth editor must approve the proof plan",403);
   insist(round.fidelity_confirmed && round.prior_search_confirmed && opening?.checks.length===plan.steps.length,
-    "The referees must compare the sources and prior proofs for this entire plan",409);
+    "The referees must compare every statement and the prior proofs for this entire plan",409);
   const declarations=new Set();
   for(const s of plan.steps){
     const c=opening.checks.find(v=>v.milestone===s.milestone);
-    insist(c?.challenge_sha256===s.statement && c.status==="closure_unestablished" && c.worked_instance?.status==="verified" &&
-      c.worked_conclusion?.status==="holds" && c.blind_readback?.status==="read" && c.prior_search && !c.prior_search.native_proof,
+    insist(c?.challenge_sha256===s.statement && tested(c) && !c.prior_search.native_proof,
       "Every plan statement must pass the prospective formal opening checks",409);
     declarations.add(c.blind_readback.declaration_sha256);
   }

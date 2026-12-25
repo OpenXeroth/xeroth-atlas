@@ -6,6 +6,7 @@ import {applicationSchema,waiverMethod} from "./referee-eligibility.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {delegated,workingAssistant} from "./paired-review.mjs";
 import {broadSQL} from "./referee-fields.mjs";
+import {byCheckersSQL} from "./proof-admission.mjs";
 
 const waiver=`SELECT applicant FROM referee_applications WHERE method='${waiverMethod}'
  AND verifier IS NULL AND decision IS NULL AND decided IS NOT NULL`;
@@ -68,7 +69,7 @@ export async function foundDraw(env,draft){
   if(reviewMode(env)!=="human")return;
   await sql(env,`INSERT INTO referee_draw_input(draft,revision,owner,field,mode,members,picks,previous_seat)
     SELECT d.id,d.nonce,d.owner,${phaseField},'human',json_array(d.owner),json_array(d.owner),NULL
-    FROM drafts d WHERE ${delegated("d.owner")} AND (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
+    FROM drafts d WHERE ${delegated("d.owner")} AND (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review') AND NOT ${byCheckersSQL("d")}
     AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.republishes')='object'
       OR ${extraKinds.map(k=>"json_type(d.proposal,'$."+k+"')='object'").join(" OR ")})
     AND ${activeFounder("d.owner")}

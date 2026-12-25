@@ -5,7 +5,9 @@ import {effortField} from "./ai-disclosure.mjs";
 import {correctionNote} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {missionTask,missionReviewPack,originalTerms} from "./mission-review.mjs";
-import {needsComparison} from "./blind-readback.mjs";
+import {needsComparison,tested} from "./statement-checks.mjs";
+import {statementReport} from "./formal-statement.mjs";
+import {meanings} from "./target-disproof.mjs";
 import {replicationReviewForm} from "./independent-replication.mjs";
 import {measurementReviewForm} from "./measurement.mjs";
 import {fixedTerms} from "./evidence-context.mjs";
@@ -19,7 +21,7 @@ import {isReferee} from "./referee-fields.mjs";
 import {query} from "./api.mjs";
 import {all,first,insist} from "./record.mjs";
 import {activityFor,shortTime} from "./desk-activity.mjs";
-import {dl,entry,esc,field,form,heading,hidden,link,page,pre,prerequisiteChecks,richText,url,workedConclusions} from "./views.mjs";
+import {dl,entry,esc,field,form,heading,hidden,link,page,pre,prerequisiteChecks,richText,url} from "./views.mjs";
 
 const privately={"cache-control":"private,no-store"};
 const choices=values=>values.map(v=>'<option value="'+esc(v)+'">'+esc(v.replaceAll("_"," "))+'</option>').join("");
@@ -35,15 +37,15 @@ function codeAssessmentFields(d) {
     field("code_observed","Observed output or source-level consequence",true);
 }
 function fidelityFields(d,pack) {
-  const checked=d.proof_opening.filter(c=>c.fidelity_sha256 && c.worked_instance?.status==="verified" && c.blind_readback?.status==="read");
+  const checked=d.proof_opening.filter(c=>tested(c) && (d.proposal.formal_statement || d.proposal.milestones?.find(m=>m.id===c.milestone)?.source_fidelity));
   if(!checked.length || d.round?.senior_assignment)return "";
   return '<fieldset><legend>Statement fidelity assessment</legend>'+link("/api/v1/task-packs/fidelity-review","Read the fidelity referee instructions")+
-    hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone">'+(d.proposal.formal_statement || d.proposal.target_disproof?'':'<option value="">General mission review</option>')+
+    hidden("fidelity_pack",pack.sha256)+'<label>Statement examined<select name="fidelity_milestone">'+(d.proposal.formal_statement?'':'<option value="">General mission review</option>')+
     checked.map(c=>'<option value="'+esc(c.milestone)+'">'+esc(c.theorem)+'</option>').join("")+'</select></label>'+
     (d.contributor_readings?.length ? d.contributor_readings.map(r=>'<details><summary>Contributor translation</summary>'+dl({reading:r.report.reading,assumptions:r.report.assumptions,conclusion:r.report.conclusion,limits:r.report.limits})+
       '<label><input type="radio" name="contributor_reading" value="'+esc(r.digest)+'"> I used this contributor’s translation in my comparison</label></details>').join("")+
       '<label><input type="checkbox" name="reading_faithful" value="yes"> The selected translation faithfully describes the Lean statement</label>' : '')+
-    field("fidelity_assumptions","Compare assumptions and quantifiers with the paper",true,"",false)+
+    field("fidelity_assumptions","Compare the assumptions and quantifiers with the passage or the step it stands for",true,"",false)+
     field("fidelity_conclusion","Compare conclusions and identify any change of scope",true,"",false)+'</fieldset>';
 }
 function missionAssessmentFields(p) {
@@ -83,7 +85,9 @@ export function assessmentForm(d,a,fidelityPack){
     (d.proposal.error_report.counterexample ? "<h3>The counterexample in Lean</h3>"+pre(d.proposal.error_report.counterexample.source)+field("error_lean","Say what each condition of this Lean statement means, and where the source prints it. Name any condition that was added, dropped or changed",true,"",false) : "")+
     field("error_check","Independent check of the exact claim and its assumptions",true,"",false)+field("error_alternative","Strongest alternative explanation and your finding",true,"",false)+field("error_prior","Earlier reports you checked",true,"",false) : "")+
     (isReferee(a) && (d.proposal.source_claim || d.proposal.reading_gap) ? "<p>Your assessment is recorded separately from the result. Live certificate issuance is off. The public receipt identifies the paper, source passage and sealed assessment. Your private assessment text stays in the desk.</p>" : "")+
-    (isReferee(a) && d.proposal.milestone?.pack?.body.approved_plan && d.proposal.milestone.pack.body.plan_root===d.proposal.milestone.id ? field("plan_use_comparison","Trace the completed proof through the accepted lemmas, including the inference where each is used",true,"",false) : "")+
+    (isReferee(a) && d.proposal.target_disproof ? hidden("disproof_sha256",d.disproof_sha256)+'<label>What does the disproof mean? (needed to accept)<select name="disproof_meaning"><option value="">Choose</option>'+
+      Object.entries(meanings).map(([k,v])=>'<option value="'+k+'">'+esc(v)+"</option>").join("")+"</select></label>"+
+      field("disproof_comparison","Compare the Lean statement again with the passage or the step it stands for, condition by condition. Say which of the two is false",true,"",false) : "")+
     (isReferee(a) && d.proposal.proof_plan ? hidden("plan_sha256",d.proposal.proof_plan.sha256)+pre(d.proposal.proof_plan.steps)+field("plan_comparison","Check how each lemma contributes to the fixed target",true,"",false) : "")+
     (isReferee(a) && d.proposal.replication ? replicationReviewForm(d.proposal.replication) : "")+
     (isReferee(a) && d.proposal.measurement ? measurementReviewForm(d.proposal.measurement) : "")+
@@ -109,9 +113,9 @@ export function assessmentForm(d,a,fidelityPack){
     (isReferee(a) && d.proposal.gap ? hidden("gap_sha256",d.proposal.gap.sha256)+
     field("gap_test","Record the result of your test. "+d.proposal.gap.review_test,true) : "")+
     (isReferee(a) && needsComparison(d.proof_opening)
-    ? hidden("readback_sha256",d.proof_opening_sha)+(d.proposal.target_disproof && d.proof_opening[0]?.worked_conclusion?.status==="refuted_at_input" ? '<label><input type="checkbox" name="counterexample_sha256" value="'+esc(d.proof_opening[0].worked_conclusion.receipt.solution_sha256)+'"> I compared this exact counterexample, including every assumption, with the registered statement and its source.</label>' : "")+fidelityFields(d,fidelityPack)+(d.proof_opening.some(c=>c.prior_search) ?
-    '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+(d.proof_opening.some(c=>c.fidelity_sha256)
-    ? '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The verified passage supports the formal statement under its recorded assumptions.</label>' : "")+field("source_comparison","Compare the blind reading with the cited source. Give the passage and any change of assumptions or conclusion.",true)
+    ? hidden("readback_sha256",d.proof_opening_sha)+fidelityFields(d,fidelityPack)+(d.proof_opening.some(c=>c.prior_search) ?
+    '<label><input type="checkbox" name="prior_search_confirmed" value="yes"> I checked the Atlas and Formalpedia search results and the researcher’s prior-work search. Detail any close match in the comparison below.</label>' : "")+
+      '<label><input type="checkbox" name="fidelity_confirmed" value="yes"> The Lean statement says what it stands for. No condition was added, dropped or changed, apart from those I name below.</label>'+field("source_comparison","Compare the Lean statement and its blind reading with the passage or the step. Name every change of assumptions or conclusion.",true)
     : "") +
     (isReferee(a) ? '<label>Verdict<select name=verdict required><option value="">Choose a verdict</option><option value=accept>Accept</option><option value=reject>Reject</option><option value=correct_text>Accept once a quoted sentence is corrected</option><option value=cannot_judge>I cannot settle one step</option></select></label>'+
       "<details><summary>If a sentence beside the finding is wrong</summary>"+field("wrong_sentence","The wrong sentence, copied exactly from the method, limits, next step or an attached explanation",true,"",false)+field("wrong_because","Why it is wrong",true,"",false)+"</details>"+
@@ -175,6 +179,7 @@ export function checkSummary(d){
   if(d.proof_replay)return d.proof_replay.objections?.length?{ok:false,text:"Lean proof failed"}:{ok:true,text:"Lean proof checked"};
   if(d.proof_opening)return {ok:null,text:"Lean statement checks ready"};
   if((d.proposal.artifacts||[]).some(x=>x.purpose==="calculation")||d.proposal.proof_review_version)return {ok:null,text:"Atlas check pending"};
+  if((d.proposal.artifacts||[]).some(x=>x.purpose==="proof"))return {ok:null,text:"The Lean file has not been run"};
   return {ok:null,text:"None needed"};
 }
 export function stateOf(d,a){
@@ -258,13 +263,14 @@ function checks(d){
       return "<h3>File "+(i+1)+": "+esc(c.status.replaceAll("_"," "))+(c.exit!=null?", exit "+esc(c.exit):"")+"</h3>"+(why?"<p>"+esc(why)+"</p>":"")+
         (out.stdout_tail?'<details><summary>Output</summary>'+pre(out.stdout_tail)+"</details>":"");
     }).join(""):"")+
-    (d.proof_opening?workedConclusions(d.proof_opening)+"<details><summary>Theorem checks</summary>"+pre(d.proof_opening)+"</details>":"")+
+    (d.statement_report?.length?pre(d.statement_report.join("\n")):"")+
     (d.proof_replay?prerequisiteChecks(d.proof_replay.prerequisite_replays)+"<details><summary>Kernel receipt and checked files</summary>"+pre(d.proof_replay)+"</details>":
       d.proposal.proof_review_version?"<p>Awaiting the two-kernel receipt. An accepting assessment requires the checked proof.</p>":"");
 }
 export async function submissionPage(env,a,id){
   const d=(await reviewPage(env,a,true,"",1,id)).results[0];
   insist(d,"This submission is not on your review desk",404);
+  d.statement_report=await statementReport(env,d.proposal,d.proof_opening);
   const p=d.proposal,referee=isReferee(a),check=checkSummary(d),body=d.assessment?.body,seat=referee&&!d.assessment&&!d.paired;
   const time=(await sealTimes(env,[d])).get(d.assessment?.id);
   const mission=p.milestone && await first(env,

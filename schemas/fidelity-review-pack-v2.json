@@ -1,0 +1,12 @@
+{
+  "version": "atlas.fidelity-review/2",
+  "task_type": 7,
+  "title": "Statement fidelity review",
+  "receipt": "The assigned referee compared a fixed Lean statement and its blind reading with the claim it stands for: a verified passage of the paper, or the words of a mission step.",
+  "requirements": [
+    "Identify the assumptions, quantifiers and conclusion in the Lean declaration. Compare them with the original passage or the step, and with the blind reading. Record any strengthening, weakening or missing condition.",
+    "Check that each definition in the file says what its name says. A definition that is empty, trivial or always true makes the theorem say nothing about the claim.",
+    "Look at the worked example. An assumption that holds only in a degenerate case is a sign that the statement is not the claim.",
+    "Submit the comparison under your assigned account and seal your verdict. A completed comparison can earn one certificate for the referee on this claim and statement. A missed planted fault earns none."
+  ]
+}

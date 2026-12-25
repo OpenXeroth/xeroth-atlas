@@ -10,6 +10,7 @@ import { esc, dl, heading, link, page, url } from "./views.mjs";
 import { explorerTx } from "./certificate-ledger.mjs";
 import { prepareRounds } from "./referee-round.mjs";
 import { checkResult } from "./submission-check.mjs";
+import { byCheckers } from "./proof-admission.mjs";
 
 // What a program offers for review stands under the founder's account. It is not his work, and his list leaves it out.
 export const notOffered = async (env, d) => await first(env, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_records'") ? `AND NOT EXISTS(SELECT 1 FROM offered_records o WHERE o.draft=${d}.id)` : "";
@@ -36,6 +37,8 @@ export async function submissionHistory(env, account, after, limit, desk = false
 export async function refereeOutcome(env, row) {
   const decision = row.publication && await first(env, `SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict FROM revisions r
     JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`, row.publication);
+  // A proof of a fixed statement has no referees.
+  if (byCheckers(typeof row.proposal === "string" ? JSON.parse(row.proposal) : row.proposal)) return { state: decision?.verdict ? "settled" : "proof checkers", verdict: decision?.verdict || null, senior: null };
   await prepareRounds(env);
   const sealed = (await all(env, `SELECT s.body FROM ${reviewSeats} s
     JOIN drafts d ON d.id=s.draft AND d.nonce=s.revision
@@ -81,6 +84,7 @@ export async function submissionStatuses(env, account, after, limit) {
 const outcomeText = o => o.state === "settled" ? "Settled: " + o.verdict
   : o.state === "correction" ? "The referees accept the work. Correct the quoted sentences first."
   : o.state === "split" ? "The two verdicts differ. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "Check your submission status and feedback for the next step.")
+  : o.state === "proof checkers" ? "None needed. Two proof checkers, Lean and Nanoda, decide a proof of a fixed statement."
   : "Pending: the referees have not both finished";
 const certificateText = c => c.state === "none" ? "None owed"
   : c.state === "owed" ? "Owed. " : c.state === "claimed" ? "Claimed. The claim is under way. " : "Minted";

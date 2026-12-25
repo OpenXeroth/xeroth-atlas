@@ -10,13 +10,13 @@ import {canonical,make} from "./record.mjs";
 
 const hex=c=>c.repeat(64);
 const spec=(id,sha,depends_on=[])=>({id,depends_on,title:id,task:"Prove "+id,done_when:"Both kernels accept.",
-  evidence:["lean_proof"],formal_challenge:{profile:"standard",theorem:"Atlas."+id,sha256:sha,worked_values:[2]},source_fidelity:{sha256:hex("8")}});
+  evidence:["lean_proof"],formal_challenge:{profile:"standard",theorem:"Atlas."+id,sha256:sha,example:"fun h => h"}});
 const steps=[spec("m1",hex("1")),spec("m2",hex("2"),["m1"])];
 const pin={id:"urn:xeroth-atlas:question:1",revision:hex("a")};
 const plan={target:pin,target_milestone:"m7",root:"m2",sha256:hex("b"),steps:steps.map(m=>({milestone:m.id,statement:m.formal_challenge.sha256}))};
 const original={...pin,kind:"question",content:{sources:[],mission:{milestones:[{...steps[1],id:"m7"}]}}};
 const opening={sha256:hex("c"),checks:steps.map(m=>({milestone:m.id,challenge_sha256:m.formal_challenge.sha256,
-  status:"closure_unestablished",worked_instance:{status:"verified"},worked_conclusion:{status:"holds"},
+  status:"closure_unestablished",challenge_export_sha256:hex("f"),worked_instance:{status:"verified"},
   prior_search:{native_proof:null},blind_readback:{status:"read",declaration_sha256:m.formal_challenge.sha256}}))};
 
 test("an editor and distinct prospective statements are required for plan approval",async()=>{
@@ -98,19 +98,19 @@ test("a divided proof is completed from accepted results alone and settles the s
  const divided=n=>accept(n,"question",{field:"Mathematics",mission:{milestones:steps,proof_plan:{...fixed,sha256:hex(String(n))},proposed_by:{name:"Ada"}}},{plan_approval:{sha256:hex(String(n)),assessments:["a","b"]}});
  const plans=[await divided(2),await divided(3)];
  const replay={checks:[{status:"verified"}]},proof=(n,q,step,round)=>accept(n,"investigation",{milestone:{id:step.id,pack:{body:{target:q.target,milestone:step.id,task_type:step.id==="m2"?10:12,approved_plan:q.content.mission.proof_plan.sha256,plan_root:"m2",evidence_kind:"lean_proof",fixed_theorem:{sha256:step.formal_challenge.sha256}}}}},
-   {proof_award_status:"qualified_before_opening",kernel_replay:replay,...round},[{...q.target,type:"explores",role:"revision investigated"}]);
+   {kernel_replay:replay,...round},[{...q.target,type:"explores",role:"revision investigated"}]);
  const [q]=plans,approval=q.content.mission.proof_plan.sha256;
- const lemma=await proof(4,q,steps[0],{approved_lemma:{plan:q.target,approval,milestone:"m1",statement:hex("1")}});
- const seals=["5a","5b"].map(x=>x.padStart(64,"0")),round={plan_settlement_version:1,plan_use:{approval,comparisons:seals.map(commitment=>({commitment,comparison:"The base case is the lemma."}))}};
+ const lemma=await proof(4,q,steps[0],{decided_by:"proof_checkers",commitments:[],approved_lemma:{plan:q.target,approval,milestone:"m1",statement:hex("1")}});
+ const round={decided_by:"proof_checkers",commitments:[]};
  const done=(t,m)=>db.prepare("SELECT id FROM ("+completionsSQL+") WHERE target=? AND consumed=? AND milestone=?").all(t.id,t.revision,m).map(r=>r.id);
  assert.deepEqual([done(q.target,"m1"),done(mission.target,"m7")],[[lemma.id],[]]);
  // The final proof is prepared, and what it completes is written in the same publication.
  const draft=await make("investigation","urn:xeroth-atlas:investigation:"+uuid(5),{title:"Result 5",body:"Body 5",sources:[],created_at:"2026-12-25T00:00:00Z",relations:[{...q.target,type:"explores",role:"revision investigated"}],milestone:{id:"m2",pack:{body:{target:q.target,milestone:"m2",task_type:10,approved_plan:approval,plan_root:"m2",evidence_kind:"lean_proof",fixed_theorem:{sha256:hex("2")}}}}});
- const full={verdict:"accept",revision:hex("d"),commitments:seals,proof_award_status:"qualified_before_opening",kernel_replay:replay,...round};
+ const full={verdict:"accept",revision:hex("d"),kernel_replay:replay,...round};
  const credits=await completedPlans(env,q,draft,full,"human",false);
  assert.deepEqual(credits.map(c=>[c.r.content.completed_proof_plan.plan.id,c.r.content.completed_proof_plan.lemmas,c.r.content.completed_proof_plan.basis,c.write("x")]),
   [[q.id,[{milestone:"m1",...lemma.target}],undefined,[]],[plans[1].id,[],"original_target",[]]]);
- const root=await accept(5,"investigation",{milestone:draft.content.milestone},{proof_award_status:"qualified_before_opening",kernel_replay:replay,...round},draft.content.relations,credits.map(c=>c.r));
+ const root=await accept(5,"investigation",{milestone:draft.content.milestone},{kernel_replay:replay,...round},draft.content.relations,credits.map(c=>c.r));
  assert.equal(root.revision,draft.revision);
  // The step it was divided from is complete, and so is the last step of the other division of it.
  assert.deepEqual([done(mission.target,"m7"),done(q.target,"m2"),done(plans[1].target,"m2"),done(plans[1].target,"m1")],[[root.id,root.id],[root.id],[root.id],[]]);

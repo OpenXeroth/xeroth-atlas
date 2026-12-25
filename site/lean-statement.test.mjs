@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {automaticProof,blindText,disproofFiles,exampleFiles,readStatement} from "./lean-statement.mjs";
+import {comparatorFor,fixedTheorem,passed} from "./mission-theorem.mjs";
+import {checkedExample,checkedReading} from "./statement-checks.mjs";
+import {checkerReport,statements} from "./lean-statement.fixture.mjs";
+import {sha} from "./record.mjs";
+
+test("the texts that Atlas makes from a statement are the ones that Lean and both checkers ran",async()=>{
+  for(const [key,s] of Object.entries(statements)){
+    const {source,profile,example,theorem}=s.formal_challenge;
+    assert.equal(readStatement(source).theorem,theorem,key);
+    assert.equal(await sha(automaticProof(source,profile)),s.check.candidate_sha256,key);
+    if(s.blind)assert.equal(blindText(source),s.blind,key);
+    if(s.check.worked_instance){
+      const files=exampleFiles(source,example);
+      assert.deepEqual([await sha(files.challenge),await sha(files.solution)],[s.check.worked_instance.challenge_sha256,s.check.worked_instance.solution_sha256],key);
+    }
+    if(s.disproof){
+      const files=disproofFiles(source,s.disproof);
+      assert.deepEqual([await sha(files.challenge),await sha(files.solution)],[s.disproof_receipt.challenge_sha256,s.disproof_receipt.solution_sha256],key);
+    }
+    if(s.proof)assert.ok(passed(s.proof_receipt,await comparatorFor(s.formal_challenge)),key);
+  }
+  assert.match(statements.means.formal_challenge.source,/ℝ/,"one of them is about real numbers");
+});
+
+test("a blind reader sees neither comments nor the author's names, and every change of meaning shows",()=>{
+  const source=statements.square.formal_challenge.source,blind=blindText(source);
+  for(const hidden of ["Lemma","odd","OddSum","eq_square","--","/-"])assert.ok(!blind.includes(hidden),hidden);
+  assert.match(blind,/theorem target \(n : Nat\) \(hn : 0 < n\) : d1 n = n \* n/);
+  assert.equal(blindText(source.replaceAll("oddSum","anything")),blind);
+  for(const [before,after] of [["0 < n","0 ≤ n"],["n * n","n * n + 1"],["2 * n + 1","2 * n"]])assert.notEqual(blindText(source.replace(before,after)),blind,before);
+});
+
+test("a statement can hold definitions and one open theorem, and nothing that changes its own meaning",()=>{
+  const ok="theorem T (n : Nat) (h : 2 < n) : 0 < n * n := by sorry\n";
+  assert.equal(readStatement(ok).theorem,"T");
+  for(const [bad,why] of [
+    ["axiom cheat : False\n"+ok,/axiom/],["notation x \" + \" y => 0\n"+ok,/quotation marks/],["macro foo : term => 0\n"+ok,/macro/],["#eval 1\n"+ok,/commands that begin with #/],
+    ["set_option debug.skipKernelTC true\n"+ok,/autoImplicit/],[ok.replace("sorry","omega"),/exactly one sorry/],[ok+"theorem U : True := by sorry\n",/exactly one sorry/],
+    [ok+"def after : Nat := 1\n",/end with the theorem/],["/- open\n"+ok,/does not end/],["end X\n"+ok,/did not open/]])
+    assert.throws(()=>readStatement(bad),why,bad);
+});
+
+test("the worked example and the blind reading are bound to the exact statement",async()=>{
+  const {formal_challenge:fixed}=statements.square,report=await checkerReport("square"),w=report.worked_instance,r=report.blind_readback;
+  assert.equal((await checkedExample(w,fixed)).receipt.theorem,"AtlasExample.assumptions_hold");
+  for(const change of [{challenge_sha256:"0".repeat(64)},{solution_sha256:"0".repeat(64)},{protocol:"another"},{receipt:{...w.receipt,config_sha256:"0".repeat(64)}},{receipt:{...w.receipt,kernels:["Lean"]}}])
+    await assert.rejects(checkedExample({...w,...change},fixed),{status:409},JSON.stringify(change).slice(0,60));
+  await assert.rejects(checkedExample(w,{...fixed,example:"fun h => h 2 (by decide)"}),{status:409});
+  assert.deepEqual(await checkedExample({...w,status:"unverified",receipt:undefined,detail:"type mismatch"},fixed),
+    {protocol:w.protocol,status:"unverified",challenge_sha256:w.challenge_sha256,solution_sha256:w.solution_sha256,build:w.build,result_sha256:w.result_sha256,detail:"type mismatch"});
+  const reading=await checkedReading(r,fixed.source);
+  assert.equal(reading.declaration,statements.square.blind);
+  await assert.rejects(checkedReading(r,statements.double.formal_challenge.source),{status:409});
+  await assert.rejects(checkedReading({...r,instructions_sha256:"0".repeat(64)},fixed.source),{status:409});
+  await assert.rejects(checkedReading({...r,report:{reading:"Only a part"}},fixed.source),{status:409});
+});
+
+test("a fixed statement names its theorem, its environment and an example",async()=>{
+  const {theorem,source,profile,example}=statements.means.formal_challenge;
+  assert.deepEqual(await fixedTheorem(theorem,source,profile,example),statements.means.formal_challenge);
+  await assert.rejects(fixedTheorem("Means.other",source,profile,example),/ends with Means\.harmonic_le_arithmetic/);
+  await assert.rejects(fixedTheorem("a bad name",source,profile,example),/fully qualified/);
+  await assert.rejects(fixedTheorem(theorem,source,"another",example),/environment/);
+  await assert.rejects(fixedTheorem(theorem,source,profile,""),/worked example/);
+  const bound=await comparatorFor(statements.square.formal_challenge);
+  await assert.rejects(comparatorFor({...statements.square.formal_challenge,source:source+" "}),{status:409});
+  await assert.rejects(comparatorFor({...statements.square.formal_challenge,toolchain_image:"untrusted"}),{status:409});
+  assert.equal(bound.theorem,"OddSum.eq_square");
+});
