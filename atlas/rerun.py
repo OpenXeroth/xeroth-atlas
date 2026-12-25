@@ -1,6 +1,6 @@
 """Repeat a check of the record from a copy of the public archive, with no account anywhere.
 
-    python -m atlas rerun list|calculation|proof|quotations [WHICH] --copy FOLDER
+    python -m atlas rerun list|calculation|proof|proofs|quotations [WHICH] --copy FOLDER
 
 FOLDER is what `scripts/verify_archive.py` writes: `public.sqlite` and `objects/`. A program or a proof runs in a container that
 has no network. Docker builds the container from the recipes in `scripts/` the first time, from public sources only.
@@ -25,6 +25,7 @@ from urllib.request import Request, urlopen
 from . import archive, collections
 
 ROOT = Path(__file__).resolve().parents[1]
+UNREPEATED = "invalid replay evidence"
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
@@ -142,7 +143,7 @@ def desk_proof(copy, key, result, fixed):
         done = subprocess.run(["bash", str(ROOT / "scripts/lean-replay/check.sh"), exact, fixed["theorem"], str(challenge), str(solution)],
                               cwd=folder, capture_output=True, text=True, env={**os.environ, "ATLAS_LEAN_PROFILE": profile})
     if done.returncode:
-        return dict(result=key, title=result["title"], outcome=f"not accepted (status {done.returncode}): " + done.stderr[-1500:])
+        return dict(result=key, title=result["title"], outcome=refusal(done))
     return dict(result=key, title=result["title"], outcome="accepted by Lean and Nanoda", receipt=json.loads(done.stdout))
 
 
@@ -154,19 +155,35 @@ def papers(copy, paper=None):
             yield group, {row["key"]: row for _, part, _ in group["parts"] for row in copy.collection(part)}
 
 
+def stands(row):
+    """A recorded proof that nobody has withdrawn. One whose earlier check cannot be repeated is given to the checkers too."""
+    return row["kind"] == "proof" and bool(row["fields"].get("replay_bundle")) and row["fields"].get("withdrawal", UNREPEATED).startswith(UNREPEATED)
+
+
 def recorded_proofs(copy, paper=None):
     """Proofs that are recorded with the papers, as (paper, rows, result)."""
     for group, rows in papers(copy, paper):
         for row in rows.values():
-            if row["kind"] == "proof" and row["fields"].get("replay_bundle") and "withdrawal" not in row["fields"]:
+            if stands(row):
                 yield group["slug"], rows, row
+
+
+def shared(copy, name, memo={}):
+    """The records of the paper that holds a definition used by the proofs of another paper."""
+    if copy not in memo:
+        memo[copy] = {row["key"].removeprefix("lean/"): group["slug"] for group, rows in papers(copy) for row in rows.values() if row["key"].startswith("lean/Def_")}
+    if name not in memo[copy]:
+        raise ValueError("The record does not publish " + name)
+    return next(papers(copy, memo[copy][name]))[1]
 
 
 def job(copy, rows, row):
     """What the checkers need: the fixed statement, the submitted file, and every definition and earlier proof they import."""
     judge = script("paper-proofs/judge.py")
 
-    def text(key):
+    def text(key, rows=rows):
+        if key not in rows and key.startswith("lean/Def_"):
+            rows = shared(copy, key.removeprefix("lean/"))
         held = rows.get(key, {}).get("file") or {}
         if "object" not in held and "text" not in held:
             raise ValueError("The record does not publish " + key)
@@ -183,7 +200,7 @@ def job(copy, rows, row):
         return receipt, text(folder + "/Solution.lean")
 
     proved = {"Theorems.Thm_" + r["fields"]["theorem"].replace(".", "_"): r for r in rows.values()
-              if r["kind"] == "proof" and r["fields"].get("replay_bundle") and r["fields"].get("theorem") and "withdrawal" not in r["fields"]}
+              if stands(r) and r["fields"].get("theorem")}
     modules = {}
 
     def add(names):
@@ -207,6 +224,16 @@ def job(copy, rows, row):
     return {**{k: receipt[k] for k in ("theorem", "preamble", "statement")}, "submitted": submitted, "modules": modules}
 
 
+def refusal(done):
+    """Status 22 is an answer. Any other says that the machine could not finish, and nothing about the proof."""
+    return ("refused: " if done.returncode == 22 else f"no answer (status {done.returncode}): ") + done.stderr[-1500:]
+
+
+def second(rows, row):
+    """What two checkers found of a recorded proof before, where the record says it."""
+    return rows.get(row["fields"]["replay_bundle"] + "/checkers.json", {}).get("fields", {})
+
+
 def recorded_proof(copy, paper, rows, row):
     lean = image("paper-proofs")
     with tempfile.TemporaryDirectory() as folder:
@@ -220,9 +247,9 @@ def recorded_proof(copy, paper, rows, row):
         subprocess.run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "--volume", f"{scratch}:/tmp", lean, "sh", "-c", "rm -rf /tmp/* /tmp/.[!.]*"], capture_output=True)
     name = paper + "/" + row["key"].split("/")[1]
     if done.returncode:
-        return dict(result=name, theorem=row["fields"]["theorem"], outcome=f"not accepted (status {done.returncode}): " + done.stderr[-1500:])
+        return dict(result=name, theorem=row["fields"]["theorem"], outcome=refusal(done))
     report = json.loads(done.stdout)
-    earlier = rows.get(row["fields"]["replay_bundle"] + "/checkers.json", {}).get("fields", {})
+    earlier = second(rows, row)
     same = {"outcome": "accepted by Lean and Nanoda"}
     if earlier:
         same["same_exports_as_recorded"] = (earlier["statement_export_sha256"], earlier["proof_export_sha256"]) == (report["challenge_export_sha256"], report["solution_export_sha256"])
@@ -242,6 +269,23 @@ def proof(copy, which=None):
         raise ValueError("The copy holds no recorded proof " + (which or ""))
     size = lambda found: (found[1].get(found[2]["fields"]["replay_bundle"] + "/Solution.lean", {}).get("file") or {}).get("bytes", 1 << 30)
     return recorded_proof(copy, *min(held, key=size))
+
+
+def proofs(copy, part="1/1", waiting=False):
+    """Every proof recorded with a paper, or one part of them, or those that only one checker has accepted so far."""
+    place, parts = (int(n) for n in part.split("/"))
+    if not 1 <= place <= parts:
+        raise ValueError("Give a part such as 2/20")
+    number = 0
+    for paper, rows, row in recorded_proofs(copy):
+        if waiting and second(rows, row):
+            continue
+        number += 1
+        if number % parts == place % parts:
+            try:
+                yield recorded_proof(copy, paper, rows, row)
+            except ValueError as err:
+                yield dict(result=paper + "/" + row["key"].split("/")[1], theorem=row["fields"]["theorem"], outcome=f"refused: {err}")
 
 
 # ---- Quotations ----
@@ -301,13 +345,21 @@ def quotations(copy, paper, given=None):
 def listed(copy):
     return dict(calculations=[dict(result=k, title=r["title"]) for k, r, _ in calculations(copy)],
                 proofs=[dict(result=k, title=r["title"]) for k, r, _ in desk_proofs(copy)] +
-                       [dict(result=p + "/" + r["key"].split("/")[1], theorem=r["fields"]["theorem"]) for p, _, r in recorded_proofs(copy)])
+                       [dict(result=p + "/" + r["key"].split("/")[1], theorem=r["fields"]["theorem"], checkers=2 if second(rows, r) else 1) for p, rows, r in recorded_proofs(copy)])
 
 
 def main(args):
     copy = Copy(args.copy)
     if args.what == "list":
         return listed(copy)
+    if args.what == "proofs":
+        # One line for each, as soon as it is done. The run can take a day on one computer.
+        count = {"accepted": 0, "other": 0}
+        for found in proofs(copy, args.part, args.waiting):
+            count["accepted" if "report" in found else "other"] += 1
+            print(json.dumps(found, ensure_ascii=False), flush=True)
+        print(f"{count['accepted']} accepted by both checkers, {count['other']} not", file=sys.stderr)
+        raise SystemExit(1 if count["other"] else 0)
     if args.what == "quotations":
         return quotations(copy, args.which, args.source)
     return (calculation if args.what == "calculation" else proof)(copy, args.which)

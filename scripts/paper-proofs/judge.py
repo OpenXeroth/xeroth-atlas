@@ -44,6 +44,11 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def modules_digest(job):
+    """The definitions and earlier proofs that a statement and its proof are built on."""
+    return sha(json.dumps(job["modules"], sort_keys=True, separators=(",", ":")))
+
+
 def imports_of(text):
     return set(re.findall(r"^import\s+(\S+)\s*$", text, re.M))
 
@@ -69,8 +74,8 @@ def sides(job):
     """The recorded statement and the submitted proof of it, as two files that declare the same name."""
     preamble = imports_of(job["preamble"])
     namespace, name = job["theorem"].rsplit(".", 1)
-    target = job["statement"].replace("theorem " + name + " ", "theorem aetherExpected ", 1)
-    if target == job["statement"]:
+    target, found = re.subn(r"\btheorem " + re.escape(name) + r"(?![\w'!?₀-₉])", "theorem aetherExpected", job["statement"], count=1)
+    if not found:
         raise ValueError("unsupported target declaration")
 
     def side(extra, value):
@@ -129,7 +134,7 @@ def judged(job, tools, stage):
     if "nanoda kernel accepts the solution" not in text or "Lean default kernel accepts the solution" not in text:
         raise Refused(text[-3000:])
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-    return dict(schema=SCHEMA, theorem=job["theorem"], solution_sha256=sha(job["submitted"]), kernels=["Lean", "Nanoda"], judge=version(tools, stage),
+    return dict(schema=SCHEMA, theorem=job["theorem"], solution_sha256=sha(job["submitted"]), modules_sha256=modules_digest(job), kernels=["Lean", "Nanoda"], judge=version(tools, stage),
         challenge_sha256=sha(challenge), challenge_export_sha256=digest(exports["challenge"]), solution_export_sha256=digest(exports["solution"]),
         checked_at=time.strftime("%Y-%m-%d", time.gmtime()))
 

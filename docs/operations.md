@@ -138,6 +138,12 @@ The recovery job does this after its own refresh when it runs with `--outside NU
 
 To begin, put a token of the owner’s Zenodo account with the scopes `deposit:write` and `deposit:actions` into Secret Manager, mount it as `ZENODO_TOKEN`, and run the job once with `--outside new`. Its result gives the number for the schedule. Give the job memory for the archive twice over. Try a change to this script with `ZENODO=https://sandbox.zenodo.org` first.
 
+## Rebuild the record without Xeroth
+
+The workflow [rebuild.yml](../.github/workflows/rebuild.yml) runs every week on GitHub’s machines, with no secret. It rebuilds the record from the public files, runs a calculation, gives a proof to both checkers and looks up one paper’s quotations. Proofs that are recorded with papers and that one checker alone has accepted go to both, divided among up to twenty machines. Started by hand with **every_proof**, it takes them all.
+
+Its artifacts `proofs-*` hold one line for each proof. In the research repository, `python3 aether/second_checker.py RESULTS.jsonl` compares each line with the recorded statement, file and definitions, and writes what the checkers said beside the receipt. Send that as a pull request. A proof that was refused is printed with the reason and needs somebody to look at it.
+
 ## Recover the research collections
 
 Run `python scripts/verify_archive.py --directory /path/to/recovery` from a checkout with the project dependencies. The command reconstructs published revisions in SQLite and checks the compressed research manifests, record chunks, search indexes and current theorem observations. It follows the linked snapshot history and advances the local collection pointer after verification. The same recovery reads the licensed historical proof partitions, their licence and the submission lookup. It reconstructs the lookup from the frozen theorem register and each original submission, and verifies it byte for byte. A pre-cutover recovery bundle without these objects needs one online refresh before this full offline check can pass. Files with unchanged content share the same hash across snapshots. To exercise recovery with the network disconnected, pass `--archive /path/to/recovery/objects` and a fresh destination directory.

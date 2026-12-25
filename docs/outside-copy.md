@@ -34,6 +34,10 @@ The last command fetches the paper's LaTeX from arXiv and looks for every quotat
 
 A calculation prints the same bytes on most machines. Where the last digits differ, the command says by how much. A proof is accepted by two separate checkers, Lean and Nanoda, or it is refused.
 
+`rerun proofs` takes every proof that is recorded with a paper, one after another, and can take a day. `--part 2/20` takes one part of twenty, so that several computers can share them.
+
+GitHub can do all of this on its own machines, without charge. Copy the [repository](https://github.com/OpenXeroth/xeroth-atlas) to your account, open Actions, choose **Rebuild the record without Xeroth** and run it. It uses no secret and nothing of Xeroth’s but the public files. Atlas runs it every week, and [the results are public](https://github.com/OpenXeroth/xeroth-atlas/actions/workflows/rebuild.yml).
+
 ## Run the website
 
 `docs/operations.md` says how to start the site on your own computer and how to load a record into it.

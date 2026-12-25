@@ -88,10 +88,12 @@ def main():
         "--profile", help="Allocated isolated Linux checker configuration"
     )
     rerun = subs.add_parser("rerun", help="Repeat a proof, a calculation or a comparison of quotations from a copy of the public archive")
-    rerun.add_argument("what", choices=["list", "calculation", "proof", "quotations"])
+    rerun.add_argument("what", choices=["list", "calculation", "proof", "proofs", "quotations"])
     rerun.add_argument("which", nargs="?", help="a record's id, PAPER/RESULT for a proof recorded with a paper, or the arXiv number of a paper for its quotations")
     rerun.add_argument("--copy", required=True, help="the folder that scripts/verify_archive.py wrote")
     rerun.add_argument("--source", help="for quotations: the paper's source as you downloaded it from arXiv")
+    rerun.add_argument("--part", default="1/1", help="for proofs: one part of them, such as 2/20")
+    rerun.add_argument("--waiting", action="store_true", help="for proofs: only those that one checker alone has accepted so far")
     args = p.parse_args()
     if args.action == "rerun":
         from .rerun import main as run_again

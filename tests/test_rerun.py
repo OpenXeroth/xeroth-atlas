@@ -31,6 +31,9 @@ if sys.argv[1] == "run" and (here / "job").exists() and "sh" not in sys.argv:
     job = next(v for v in sys.argv if v.endswith(":/job.json:ro")).split(":")[0]
     (here / "seen.json").write_text(Path(job).read_text())
 if sys.argv[1] == "run":
+    if (here / "status").exists() and "sh" not in sys.argv:
+        sys.stderr.write("Illegal axiom detected")
+        sys.exit(int((here / "status").read_text()))
     sys.stdout.buffer.write((here / "output").read_bytes())
 """
 
@@ -143,7 +146,38 @@ class Rerun(unittest.TestCase):
         self.assertEqual((job["theorem"], job["submitted"], list(job["modules"])), ("A.c", later, ["Definitions.Def_A", "Theorems.Thm_A_b"]), "what is imported stands first")
         self.assertIn("theorem _root_.A.b : A.x := rfl", job["modules"]["Theorems.Thm_A_b"])
         self.assertIn("namespace AetherPremise_p001", job["modules"]["Theorems.Thm_A_b"])
+        # All of them, a part of them, or those that one checker alone has accepted.
+        run = lambda *args: [(f["result"], f["outcome"]) for f in rerun.proofs(copy, *args)]
+        self.assertEqual(run(), [("2601.00001/p001", "accepted by Lean and Nanoda"), ("2601.00001/p002", "accepted by Lean and Nanoda")])
+        self.assertEqual([p["checkers"] for p in rerun.listed(copy)["proofs"]], [1, 2])
+        self.assertEqual([r for r, _ in run("1/2")] + [r for r, _ in run("2/2")], ["2601.00001/p001", "2601.00001/p002"])
+        self.assertEqual([r for r, _ in run("1/1", True)], ["2601.00001/p001"])
+        (self.stub / "status").write_text("22")
+        self.assertEqual(run("1/2"), [("2601.00001/p001", "refused: Illegal axiom detected")])
+        (self.stub / "status").write_text("137")
+        self.assertEqual(run("1/2"), [("2601.00001/p001", "no answer (status 137): Illegal axiom detected")])
+        with self.assertRaisesRegex(ValueError, "Give a part"):
+            run("3/2")
         # A file that is not the published one stops the run.
         rows[1]["file"]["sha256"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "has changed"):
             rerun.job(copy, {r["key"]: r for r in rows}, next(r for r in rows if r["key"] == "results/p002"))
+
+    def test_a_proof_whose_earlier_check_cannot_be_repeated_goes_to_the_checkers_too(self):
+        texts = {"replay/p004/x/Solution.lean": "import Definitions.Def_B\ntheorem solution : B.y := rfl", "lean/Def_B.lean": "import Mathlib\ndef y := 1"}
+        held = self.collection(texts)
+        file = lambda key: {"key": key, "kind": "paper artifact", "suffix": key, "fields": {}, "file": {"object": held, "sha256": archive.digest(texts[key].encode()), "bytes": len(texts[key])}}
+        rows = [file("replay/p004/x/Solution.lean"),
+                {"key": "results/p004", "kind": "proof", "suffix": "p", "fields": {"theorem": "A.e", "replay_bundle": "replay/p004/x", "withdrawal": "invalid replay evidence: unresolved definition imports"}},
+                {"key": "replay/p004/x/receipt.json", "kind": "proof receipt", "suffix": "r", "fields": {"theorem": "A.e", "preamble": "import Mathlib", "statement": "theorem e.{u} : B.y := by sorry"}}]
+        # The definition stands with the paper that made it.
+        groups = [{"slug": slug, "parts": [["z", self.collection(part), len(part)]]} for slug, part in (("2601.00001", rows), ("2601.00002", [file("lean/Def_B.lean")]))]
+        self.files.put("collections/aether/current.json", json.dumps({"snapshot": self.collection({"groups": groups})}).encode())
+        copy = rerun.Copy(self.root / "copy")
+        self.assertEqual([p["result"] for p in rerun.listed(copy)["proofs"]], ["2601.00001/p004"])
+        job = rerun.job(copy, {r["key"]: r for r in rows}, rows[1])
+        self.assertEqual(job["modules"], {"Definitions.Def_B": texts["lean/Def_B.lean"]})
+        self.assertIn("theorem aetherExpected.{u} : B.y", rerun.script("paper-proofs/judge.py").sides(job)[0])
+        job["statement"] = "theorem e' : B.y := by sorry"
+        with self.assertRaisesRegex(ValueError, "unsupported target"):
+            rerun.script("paper-proofs/judge.py").sides(job)

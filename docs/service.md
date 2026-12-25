@@ -20,7 +20,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 3 | A program compares each quotation with its source | Running for mission proposals. Built, not used for tasks from the map, at full length and for papers that arXiv holds only as a PDF. A finding sent in another way is compared only where it attaches a passage |
 | 3 | Checking a paper's argument, apart from proving its theorem | Built, not used |
 | 3 | Fixing a Lean statement, a blind reading of it, an automatic attempt at the proof, a disproof | Built, not used. A mission step gets its statement as a piece of work of its own, and opens for proofs when that is accepted. No statement has been sent in yet |
-| 3 | Two separate proof checkers | Partly. All Lean handed in to Atlas goes to both. The proofs recorded with papers carry the result of one |
+| 3 | Two separate proof checkers | Partly. All Lean handed in to Atlas goes to both. A [public workflow](https://github.com/OpenXeroth/xeroth-atlas/actions/workflows/rebuild.yml) gives them the proofs recorded with papers, and each proof says whether both have accepted it |
 | 3 | Atlas reruns submitted programs with no network access | Running |
 | 3 | Reviewers change an input and record what happened | Running |
 | 3 | Comparison with measurement, and experiments lodged before they run | Built, not used |
