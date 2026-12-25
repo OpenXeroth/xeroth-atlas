@@ -2,7 +2,7 @@
 // parts of the Worker holds 32 MiB at most, so the document goes through private storage. Both ends read and write it row by row.
 import {sha256} from "@noble/hashes/sha2.js";
 import {bytesToHex} from "@noble/hashes/utils.js";
-import {enc, insist} from "./record.mjs";
+import {enc, Failure, insist} from "./record.mjs";
 
 export const copyKey = digest => "backups/native/writer/" + digest + ".json";
 const page = 50;
@@ -81,21 +81,30 @@ export async function fingerprint(schema, entries) {
   hash.update(enc.encode(JSON.stringify([schema, [...each.keys()].sort().map(table => [table, bytesToHex(each.get(table).digest())])])));
   return bytesToHex(hash.digest());
 }
-// Writes the document to private storage under its own SHA-256, and says where it is.
-export async function store(bucket, state) {
-  const hash = sha256.create();
-  let bytes = 0;
-  for (const piece of pieces(state())) { hash.update(piece); bytes += piece.length; }
-  const digest = bytesToHex(hash.digest()), key = copyKey(digest);
-  if ((await bucket.head(key))?.size !== bytes) {
-    const upload = await bucket.createMultipartUpload(key), sent = [];
-    try {
-      for (const piece of pieces(state())) sent.push(await upload.uploadPart(sent.length + 1, piece));
-      await upload.complete(sent);
-    } catch (error) {
-      await upload.abort().catch(() => {});
-      throw error;
+// Writes the document to private storage under its own SHA-256, and says where it is. Everything else in the writer waits for it, and
+// the runtime restarts a writer that lets others wait for 30 seconds, with every request that waits. So the copy gives up before that.
+export async function store(bucket, state, patience = 20000) {
+  let clock;
+  const late = new Promise((_, stop) => { clock = setTimeout(() => stop(new Failure(503, "Private storage took too long for the copy of the writer")), patience); });
+  late.catch(() => {});
+  const soon = work => Promise.race([work, late]);
+  try {
+    const hash = sha256.create();
+    let bytes = 0;
+    for (const piece of pieces(state())) { hash.update(piece); bytes += piece.length; }
+    const digest = bytesToHex(hash.digest()), key = copyKey(digest);
+    if ((await soon(bucket.head(key)))?.size !== bytes) {
+      const upload = await soon(bucket.createMultipartUpload(key)), sent = [];
+      try {
+        for (const piece of pieces(state())) sent.push(await soon(upload.uploadPart(sent.length + 1, piece)));
+        await soon(upload.complete(sent));
+      } catch (error) {
+        await soon(upload.abort()).catch(() => {});
+        throw error;
+      }
     }
+    return {digest, key, bytes};
+  } finally {
+    clearTimeout(clock);
   }
-  return {digest, key, bytes};
 }

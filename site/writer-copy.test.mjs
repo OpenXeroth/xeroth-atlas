@@ -7,8 +7,20 @@ import test from "node:test";
 register("data:text/javascript,"+encodeURIComponent(`import {readFileSync} from "node:fs";
 export async function resolve(s,c,next){return s==="cloudflare:workers"?{url:"data:text/javascript,export class DurableObject{}",shortCircuit:true}:next(s,c)}
 export async function load(u,c,next){return u.endsWith(".json")?{format:"json",source:readFileSync(new URL(u)),shortCircuit:true}:next(u,c)}`));
-const {localStorage,localWriter}=await import("./writer.fixture.mjs"),{copyKey}=await import("./writer-copy.mjs");
+const {localStorage,localWriter}=await import("./writer.fixture.mjs"),{copyKey,store}=await import("./writer-copy.mjs");
 const sha=b=>createHash("sha256").update(b).digest("hex");
+
+test("a writer gets the current views and indexes at its first call, whichever of them it already has",()=>{
+  for(const missing of ["DROP INDEX revisions_by_publication","DROP VIEW qualified_heads; CREATE VIEW qualified_heads AS SELECT id,revision FROM heads WHERE 0",""]){
+    const db=new DatabaseSync(":memory:"),held=()=>db.prepare("SELECT name,sql FROM sqlite_master WHERE name IN ('qualified_heads','revisions_by_publication') ORDER BY name").all();
+    for(const name of ["public","desk"])db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
+    const whole=held();
+    assert.equal(whole.length,2);
+    db.exec(missing);
+    localWriter(db,localStorage()).exec([{query:"SELECT 1",args:[]}]);
+    assert.deepEqual(held(),whole,missing);
+  }
+});
 
 test("a writer larger than one message is copied and restored whole, and a damaged copy changes nothing",async()=>{
   const db=new DatabaseSync(":memory:"),bucket=localStorage(),writer=localWriter(db,bucket);
@@ -45,4 +57,9 @@ test("a writer larger than one message is copied and restored whole, and a damag
     assert.equal(empty.prepare("SELECT count(*) AS n FROM sqlite_master").get().n,0,"nothing of a damaged copy stays");
   }
   assert.match((await target.load("missing")).problem.message,/does not hold this copy/);
+
+  // Storage that does not answer: the writer is let go, and the half copy is taken back.
+  const aborted=[],stuck={head:async()=>null,createMultipartUpload:async()=>({uploadPart:()=>new Promise(()=>{}),abort:async()=>{aborted.push(1);}})};
+  await assert.rejects(store(stuck,()=>({schema:[],tables:["t"],rows:()=>[{a:1}]}),50),{status:503,message:/took too long/});
+  assert.equal(aborted.length,1);
 });
