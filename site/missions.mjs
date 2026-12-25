@@ -198,8 +198,9 @@ function searchedAt(value) {
 // A research field stated by the proposer; the collection a source sits in is not one.
 function researchField(value) {
   const f = words(value, "research field", 120);
+  const subject = f.split(":")[0].trim();
   insist(
-    !/^(papers?|sources?|records?|collections?)$/i.test(f.trim()),
+    subject && !/^(papers?|sources?|records?|collections?)$/i.test(subject),
     "Name the research field, for example Machine learning theory",
   );
   return f;
