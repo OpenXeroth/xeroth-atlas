@@ -2,6 +2,7 @@
 // all of them. The page, an assistant and the data address answer from the same two objects.
 import { catalogue, object, paperRows } from "./aether.mjs";
 import { paperText } from "./atlas-copy.mjs";
+import { TIE } from "./findings.mjs";
 import { insist } from "./record.mjs";
 
 // How one result uses another, seen from each end.
@@ -80,7 +81,7 @@ export function reach(map, starts, direction, limit = 400) {
 // The reported errors in anything a claim rests on, nearest first.
 export function errorsBelow(map, starts) {
   return reach(map, starts, "out").filter((f) => f.how !== DEFINITION && map.errors[f.node])
-    .map((f) => ({ ...nodeOf(map, f.node), depth: f.depth, how: f.how, errors: map.errors[f.node], ...(f.through !== null ? { through: nodeOf(map, f.through) } : {}) }));
+    .map((f) => ({ ...nodeOf(map, f.node), depth: f.depth, how: f.how, errors: map.errors[f.node].map(([id, basis]) => ({ id, tie: TIE[basis] })), ...(f.through !== null ? { through: nodeOf(map, f.through) } : {}) }));
 }
 
 // The links at one end of some claims, one entry for each result at the other end.

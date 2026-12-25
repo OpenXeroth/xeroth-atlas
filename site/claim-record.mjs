@@ -3,14 +3,9 @@
 import { checkStatus, evidenceIndex, evidenceKind, sourceLink } from "./evidence.mjs";
 import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach } from "./connections.mjs";
-import { CHECKS, SEVERITY } from "./findings.mjs";
+import { CHECKS, SEVERITY, TIE } from "./findings.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
-const TIE = {
-  read: "A reader matched this error to this claim.",
-  named: "The report’s own evidence names this claim.",
-  number: "Atlas matched the two by the number of the result. No reader has yet confirmed that the error concerns this claim.",
-};
 const NAMES = { proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
   research_run: "Experiment", instrument: "Experiment", result: "Result", claim: "Claim", error: "Error" };
 const day = (d) => d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
@@ -61,7 +56,7 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     part_of: r.part_of && { key: r.part_of, url: own(r.part_of) },
     errors_in_what_it_rests_on: node === undefined ? undefined : errorsBelow(map, [node]).map(({ errors, through, ...e }) => ({ ...e, url: address(e.key, e.paper),
       ...(through ? { through: { ...through, url: address(through.key, through.paper) } } : {}),
-      errors: errors.map((id) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), severity: SEVERITY[report.get(id)?.severity], headline: report.get(id)?.headline })) })),
+      errors: errors.map(({ id, tie }) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), severity: SEVERITY[report.get(id)?.severity], headline: report.get(id)?.headline, tie })) })),
     rests_on: outward.filter((l) => l.rests),
     also_names: outward.filter((l) => !l.rests),
     found: {
@@ -159,7 +154,7 @@ export function claimHtml(p, { root }) {
   const missions = p.found.missions.map((m) => (m.kind === "mission" ? "Mission: " : "Published result: ") + link(m.url, m.title) + (m.kind === "mission" ? " · " + esc(m.state) : ""));
   const found = [...errors, ...checks, ...missions];
   const below = (p.errors_in_what_it_rests_on || []).slice(0, 6).map((e) => (e.how === "proof" ? "Its proof refers to " : "It rests on ") + link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) +
-    (e.through ? " through " + link(e.through.url, e.through.result || e.through.key.split("/")[1]) : "") + ". " + e.errors.slice(0, 1).map((x) => esc(x.severity || "Error reported") + ". " + (x.headline ? mathText(x.headline) + " " : "") + link(x.url, "Read the evidence")).join("") +
+    (e.through ? " through " + link(e.through.url, e.through.result || e.through.key.split("/")[1]) : "") + ". " + e.errors.slice(0, 1).map((x) => esc(x.severity || "Error reported") + ". " + (x.headline ? mathText(x.headline) + " " : "") + link(x.url, "Read the evidence") + (x.tie === TIE.number ? ". " + esc(TIE.number) : "")).join("") +
       (e.errors.length > 1 ? " " + (e.errors.length - 1) + " more " + (e.errors.length === 2 ? "is" : "are") + " reported there." : ""));
   const more = (p.errors_in_what_it_rests_on || []).length - below.length;
   return (below.length ? "<div class=notice role=note><p><strong>An error is reported in something this claim rests on.</strong></p>" + list(below) + (more ? "<p>" + more + " more are in this record’s data.</p>" : "") + "</div>" : "") +

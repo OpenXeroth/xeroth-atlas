@@ -234,5 +234,6 @@ def graph(links, rows, groups):
         papers=papers,
         nodes=[[index[slug], key, label(rows[slug][key]["fields"].get("location", "")), brief(rows[slug][key]["title"])] for slug, key in nodes],
         edges=[[number[a], number[b], account] for (a, b), (_, account) in sorted(best.items(), key=lambda e: (number[e[0][0]], number[e[0][1]]))],
-        errors={str(number[n]): [e["key"].split("/")[1] for e in rows[n[0]][n[1]]["errors"]] for n in nodes if rows[n[0]][n[1]].get("errors")},
+        # Each error with how it was tied to the claim, so that an unconfirmed match is never passed on as a fact.
+        errors={str(number[n]): [[e["key"].split("/")[1], e["basis"]] for e in rows[n[0]][n[1]]["errors"]] for n in nodes if rows[n[0]][n[1]].get("errors")},
     )

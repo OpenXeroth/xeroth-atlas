@@ -13,6 +13,12 @@ export const CHECKS = {
   one_ai_session: "one AI reading",
   moderator: "a moderator",
 };
+// How an error was tied to the claim it concerns.
+export const TIE = {
+  read: "A reader matched this error to this claim.",
+  named: "The report’s own evidence names this claim.",
+  number: "Atlas matched the two by the number of the result. No reader has yet confirmed that the error concerns this claim.",
+};
 // How serious each reported error is, most serious first. The reader grades it against the paper.
 export const SEVERITY = {
   "headline result": "The paper’s main result is wrong as printed",

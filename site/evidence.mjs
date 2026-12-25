@@ -25,9 +25,11 @@ export function artifactName(r) {
 export function outcome(text) {
   let reproduced = 0, rounding = 0, failed = 0;
   for (const [, not, rest] of (text || "").matchAll(/^[\w.() -]+: (NOT[ _])?REPRODUCED\b(.*)$/gm)) {
-    const v = /computed (\S+) printed (\S+) .*?tolerance (\S+)/.exec(rest)?.slice(1).map((x) => Number(x.replaceAll(",", "")));
+    const shown = /computed (\S+) printed (\S+) .*?tolerance (\S+)/.exec(rest)?.slice(1).map((x) => x.replaceAll(",", ""));
+    // The tolerance is half a unit of the last printed digit. One whole unit means little when only one digit is printed.
+    const allowed = shown && (shown[1].replace(/e.*$/i, "").replace(/\D/g, "").replace(/^0+/, "").length > 1 ? 2 : 1) * Number(shown[2]) * (1 + 1e-6);
     if (!not) reproduced++;
-    else if (v && Math.abs(v[0] - v[1]) <= 2 * v[2] * (1 + 1e-6)) rounding++;
+    else if (shown && Math.abs(Number(shown[0]) - Number(shown[1])) <= allowed) rounding++;
     else failed++;
   }
   return reproduced + rounding + failed ? {reproduced, last_digit: rounding, not_reproduced: failed} : null;
