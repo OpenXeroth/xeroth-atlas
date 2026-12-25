@@ -3720,3 +3720,36 @@ test("start offers a review first, then what follows from a confirmed error, the
   const page=await (await worker.fetch(new Request(origin+"/tasks"),env,ctx)).text();
   for(const part of ["Open work","Arguments to check","Connections between papers","Papers to read","Read part 1 of 1 of Range of a radar"])assert.ok(page.includes(part),"the page shows: "+part);
 });
+
+test("one wrong sentence in an answer is put right without a new review of the rest",async t=>{
+  const {env,author,bea,cal,task,pins,who}=await mapSession(t),{processScienceDecisions}=await import("./desk.mjs");
+  await author("add_paper",{paper:"2501.01234"});
+  const text=await task("get_task",{task:"reading:2501.01234v2:1"});
+  const claim={location:"Theorem 1",kind:"theorem",statement:"The range is bounded by the least visible power.",quote:"If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$.",premises:"The echo falls with the square of the range.",covers:["R1"]};
+  const answer={claims:[claim],skipped:[{items:"E1 T1",why:"The model of the echo and an unnamed table."}]},send={...pins(text),learned:"The paper bounds the range.",answer,...who};
+  const {submission_id}=(await author("submit",send)).structuredContent;
+  await processScienceDecisions(env,ctx);
+  const chats=[await bea.fresh(),await cal.fresh()],wrong=sentence=>[{sentence,because:"The paper says that the power falls with the fourth power of the range."}];
+  const first=(await chats[0]("next_review")).content[0].text;
+  assert.equal((await chats[0]("submit_review",verdict(pinOf(first),{verdict:"correct_text",corrections:wrong(claim.quote)}))).structuredContent.code,"sentence_not_found_once","a quotation is evidence and is not open to this");
+  assert.ok((await chats[0]("submit_review",verdict(pinOf(first),{verdict:"correct_text",corrections:wrong(claim.premises)}))).structuredContent.sealed);
+  assert.ok((await chats[1]("submit_review",verdict(pinOf((await chats[1]("next_review")).content[0].text)))).structuredContent.sealed);
+  await processScienceDecisions(env,ctx);
+  const {status,feedback}=env.db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(submission_id);
+  assert.equal(status,"revision requested");
+  assert.match(feedback,/In answer\.claims\[1\]\.premises: “The echo falls with the square of the range\.”/);
+  const fixed={...claim,premises:"The echo falls with the fourth power of the range."},again=change=>author("revise",{submission_id,learned:send.learned,...who,...change});
+  assert.equal((await again({answer:{...answer,claims:[{...fixed,statement:"The range is at most 41 km."}]}})).structuredContent.code,"only_quoted_sentences_may_change");
+  const revised=await again({answer:{...answer,claims:[fixed]}});
+  assert.ok(!revised.isError,JSON.stringify(revised));
+  await processScienceDecisions(env,ctx);
+  for(const chat of chats){
+    const pack=(await chat("next_review")).content[0].text;
+    assert.match(pack,/TEXT CORRECTION/);
+    assert.ok((await chat("submit_review",verdict(pinOf(pack)))).structuredContent?.sealed);
+  }
+  await processScienceDecisions(env,ctx);
+  assert.equal(env.db.prepare("SELECT status FROM drafts WHERE id=?").get(submission_id).status,"accepted");
+  const kept=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body).content.referee_round.text_corrections;
+  assert.deepEqual(kept.map(c=>[c.place,c.before,c.after]),[["answer.claims[1].premises",claim.premises,fixed.premises]]);
+});

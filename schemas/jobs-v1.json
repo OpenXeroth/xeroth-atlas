@@ -54,12 +54,12 @@
       }},
       "failure": {"optional": true, "help": "Only when the verdict is fails", "of": {
         "quote": {"quote": "paper", "help": "The exact words or formula of the step that fails"},
-        "why": {"text": [40, 3000], "help": "Why it does not follow"},
-        "case": {"text": [20, 3000], "help": "A case in which the step fails, with its numbers"},
+        "why": {"text": [40, 3000], "core": true, "help": "Why it does not follow"},
+        "case": {"text": [20, 3000], "core": true, "help": "A case in which the step fails, with its numbers"},
         "result": {"choice": ["false", "true", "open"], "help": "The result as printed: false, true for another reason, or not known"},
-        "because": {"text": [30, 3000], "help": "The counterexample to the result, the other argument for it, or what is missing"}
+        "because": {"text": [30, 3000], "core": true, "help": "The counterexample to the result, the other argument for it, or what is missing"}
       }},
-      "corrected": {"text": [30, 3000], "optional": true, "help": "A corrected statement, complete with its conditions, if you have one"},
+      "corrected": {"text": [30, 3000], "core": true, "optional": true, "help": "A corrected statement, complete with its conditions, if you have one"},
       "notes": {"text": [10, 2000], "optional": true, "help": "Misprints and other remarks"}
     },
     "checks": [
@@ -84,8 +84,8 @@
       "verdict": {"choice": ["stands", "stands in part", "falls", "not used"], "help": "What is left of the result as printed"},
       "quote": {"quote": "paper", "help": "The exact words where the result uses the faulty one, or that show it does not"},
       "because": {"text": [60, 4000], "help": "What you did and what came out"},
-      "left": {"text": [20, 3000], "optional": true, "help": "The statement that stands, complete with its conditions. Needed for stands in part"},
-      "case": {"text": [20, 3000], "optional": true, "help": "A case that meets the printed conditions and breaks the result. Needed for falls, unless only its proof is lost"}
+      "left": {"text": [20, 3000], "core": true, "optional": true, "help": "The statement that stands, complete with its conditions. Needed for stands in part"},
+      "case": {"text": [20, 3000], "core": true, "optional": true, "help": "A case that meets the printed conditions and breaks the result. Needed for falls, unless only its proof is lost"}
     },
     "checks": [
       "A program finds the quotation in the paper's own source.",
@@ -106,7 +106,7 @@
       "Search for an earlier correction with search_prior_work and name it if there is one."
     ],
     "answer": {
-      "statement": {"text": [40, 4000], "help": "The corrected statement, complete with its conditions"},
+      "statement": {"text": [40, 4000], "core": true, "help": "The corrected statement, complete with its conditions"},
       "changed": {"text": [20, 2000], "help": "What differs from the printed statement"},
       "argument": {"text": [100, 8000], "help": "Why it holds, step by step"},
       "cases": {"text": [40, 4000], "help": "The cases you tried, with their numbers. The first is the case that broke the original"},

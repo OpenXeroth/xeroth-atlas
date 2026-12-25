@@ -19,3 +19,18 @@ function rows(spec,value,name,depth){
 // The answer in words, by the same form the assistant filled in.
 export const answerRows=job=>Object.entries(packs[job.kind].answer).flatMap(([k,s])=>rows(s,job.answer[k],k,0));
 export const answerLines=job=>answerRows(job).map(r=>"  ".repeat(r.depth)+r.label+(r.value===undefined?"":": "+(r.quote?"“"+r.value+"”":r.value)));
+
+// The texts of an answer that can be put right without a new review of the whole: each stands beside the finding and is not
+// the finding itself. Choices, records, quotations and the core of a result are closed.
+function open(spec,value,path,found){
+  if(value===undefined)return value;
+  if(spec.list)return value.map((v,i)=>open({of:spec.of},v,path+"["+(i+1)+"]",found));
+  if(spec.of)return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,open(spec.of[k],v,path+"."+k,found)]));
+  if(!spec.text || spec.core)return value;
+  found.set(path,value);
+  return "";
+}
+export function answerTexts(job){
+  const texts=new Map(),closed=open({of:packs[job.kind].answer},job.answer,"answer",texts);
+  return {texts,closed};
+}

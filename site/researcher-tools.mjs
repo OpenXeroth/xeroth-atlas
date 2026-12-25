@@ -98,7 +98,7 @@ const reviewHelp={
   sentence_required:"Quote the whole sentence exactly as it stands in the submission.",
   because_required:"Say why the sentence is wrong.",
   sentence_is_the_finding:"This sentence is part of the title or the finding. If it is wrong, the work is wrong, so reject it.",
-  sentence_not_found_once:"This text must appear exactly once in the method, limits, next step or an attached explanation. Quote it exactly, with enough around it to be unique.",
+  sentence_not_found_once:"This text must appear exactly once in the method, limits, next step or an attached explanation, or for a task from the map in one text of the answer. Its verdict, records, quotations and result itself are not open to this. Quote it exactly, with enough around it to be unique.",
   correct_text_unavailable:"A mission proposal goes back to its author with your objections. Reject it and say what to change.",
   only_quoted_sentences_may_change:"Something other than the quoted sentences changed. Change only those, or send full_review yes for two full reviews.",
   ...Object.fromEntries(Object.entries(probes).map(([k,v])=>[k+"_required",v])),
