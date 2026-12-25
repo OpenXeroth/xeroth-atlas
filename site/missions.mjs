@@ -869,7 +869,7 @@ export function missionsPage(list, sp, next, signedIn) {
     "Missions",
     heading("Missions") +
       "<p>Choose an available research question and work on one milestone. You can contribute a proof, calculation, counterexample, literature search or experiment. Published work carries your credit.</p>" +
-      "<p>“Answer proposed” means that an answer is published and referees have not accepted the evidence for it. “Answered” means that they have. The milestone count includes only evidence accepted by referees and archived for this exact version.</p>" +
+      "<p>“Answer proposed” means that an answer is published and referees have not accepted the evidence for it. “Answered” means that they have. The milestone count includes only accepted evidence that is archived for this exact version. Referees accept it, and the two proof checkers accept a proof of a fixed statement.</p>" +
       "<p>" +
       link("/missions/questions", "Questions that the map raises") +
       " · " +
