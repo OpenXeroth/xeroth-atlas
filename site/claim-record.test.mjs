@@ -3,7 +3,7 @@ import test from "node:test";
 import { collection, paperPage, papersPage } from "./public.mjs";
 import { dependencies } from "./connections.mjs";
 import { searchAll, searchPage } from "./search.mjs";
-import { syncCorpus } from "./aether.mjs";
+import { aetherRecord, syncCorpus } from "./aether.mjs";
 import { couldNot, outcome } from "./evidence.mjs";
 import { published, row, sha } from "./collection.fixture.mjs";
 
@@ -60,11 +60,18 @@ test("each paper's formulas are drawn with its own commands, on the page and for
     [{ "\\loss": "\\mathcal{L}" }, [undefined, undefined]], "a list of papers leaves them out");
 });
 
-test("a saved address opens a research file of an earlier collection, and the papers of today leave it out", async (t) => {
+test("an address opens the records of papers and nothing else, whichever collection it names", async (t) => {
   t.mock.method(console, "error", () => {});
-  const env = published({ family: "Research collections" }), { snapshot } = (await env.ARCHIVE.head("current.json")).customMetadata;
-  assert.match(await read(paperPage(env, "2606.27014", new URLSearchParams({ record: "claims/c072", snapshot }))), /Saved collection .*Regret is at most B \+ D\./s);
-  await assert.rejects(paperPage(env, "2606.27014", new URLSearchParams()), { status: 404 });
+  const other = { slug: "other", family: "Other", title: "Other", count: 1, parts: [] };
+  const env = published({ family: "Other" }, {}, (put) => ({ previous: put({ version: 1, commit: "b".repeat(40), groups: [other] }) }));
+  const { snapshot } = (await env.ARCHIVE.head("current.json")).customMetadata, at = new URLSearchParams({ record: "claims/c072", snapshot });
+  await assert.rejects(paperPage(env, "2606.27014", at), { status: 404 });
+  await assert.rejects(collection(env, at, "2606.27014"), { status: 404 });
+  const id = ("a".repeat(24) + sha("claims/c072").slice(0, 8)).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+  assert.equal(await aetherRecord(env, "urn:xeroth-atlas:source:" + id, null, snapshot), null);
+  const list = await collection(env, new URLSearchParams({ snapshot })), changes = await collection(env, new URLSearchParams({ snapshot, view: "changes" }));
+  assert.deepEqual([list.total, list.families, list.results.map((g) => g.slug)], [1, { Papers: 1 }, ["2701.00001"]]);
+  assert.deepEqual(changes.results.map((g) => [g.slug, g.change]), [["2701.00001", "added"]]);
 });
 
 test("a record that was replaced says so first", async (t) => {

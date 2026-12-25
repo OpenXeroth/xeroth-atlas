@@ -1,4 +1,4 @@
-"""Restore the published research collections and theorem observations from public objects."""
+"""Restore the published paper collections and theorem observations from public objects."""
 
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
@@ -11,6 +11,8 @@ from .archive import HEX, digest
 PREFIX = "collections/aether/"
 HEAD = PREFIX + "current.json"
 FEED = "feeds/aether-proofs.json"
+# The collections of papers begin with this one, on 17 December 2026.
+FIRST = "0769ad0a77b8de60355f6dcca8a61157716db214dba9b9fe2b66f925f3276474"
 
 
 def restore(upstream, disk):
@@ -46,6 +48,8 @@ def restore(upstream, disk):
             manifest = read_object(snapshot)
             if manifest["version"] != 1:
                 raise ValueError("Unknown corpus manifest version")
+            if any(group["family"] != "Papers" for group in manifest["groups"]):
+                raise ValueError("Collection " + snapshot + " does not hold papers alone")
             parts = {}
             texts = {}
             total = empty = 0
@@ -140,33 +144,12 @@ def restore(upstream, disk):
                     records=total,
                     locator_only=empty,
                 )
-            snapshot = manifest.get("previous")
+            snapshot = None if snapshot == FIRST else manifest.get("previous")
     feed_bytes = upstream.get(FEED)
     feed = json.loads(feed_bytes)
     ids = [r["id"] for r in feed["rows"]]
     if not ids or len(set(ids)) != len(ids) or not feed["checked_at"]:
         raise ValueError("Invalid theorem feed")
-    cloud_pointer = upstream.get("collections/cloud/current.json")
-    cloud = json.loads(cloud_pointer)
-    if cloud["snapshot"] not in cloud["versions"]:
-        raise ValueError("Missing cloud source snapshot")
-    for version in cloud["versions"]:
-        if not HEX.fullmatch(version):
-            raise ValueError("Invalid cloud source version")
-        key = "collections/cloud/" + version + ".json"
-        data = disk.get(key) if disk.path(key).exists() else upstream.get(key)
-        if digest(data) != version:
-            raise ValueError("Cloud source inventory digest mismatch")
-        if version == cloud["snapshot"]:
-            groups = json.loads(data)["groups"]
-            if (
-                sum(g["objects"] for g in groups) != cloud["objects"]
-                or sum(g["bytes"] for g in groups) != cloud["bytes"]
-            ):
-                raise ValueError("Cloud research inventory totals differ")
-        disk.put(key, data)
-    replace("collections/cloud/current.json", cloud_pointer)
-    stats["cloud_objects"] = cloud["objects"]
     event = feed.get("event")
     seen_events = set()
     while event:

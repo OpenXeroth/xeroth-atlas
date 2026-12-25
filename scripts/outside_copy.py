@@ -70,7 +70,10 @@ def build(folder, objects, commit):
     if not re.fullmatch("[a-f0-9]{40}", commit):
         raise ValueError("Give the full commit of the software")
     folder.mkdir(parents=True, exist_ok=False)
-    packed(objects, "objects", folder / "record.tar.gz")
+    # What is published there stays there, so the copy holds what a rebuild reads and nothing else.
+    with tempfile.TemporaryDirectory() as place:
+        verify(Path(place) / "record", objects)
+        packed(Path(place) / "record" / "objects", "objects", folder / "record.tar.gz")
     with urlopen(Request(SOFTWARE + commit, headers={"User-Agent": AGENT}), timeout=300) as reply, open(folder / "software.tar.gz", "wb") as out:
         shutil.copyfileobj(reply, out)
     shutil.copyfile(ROOT / "docs/outside-copy.md", folder / "README.md")

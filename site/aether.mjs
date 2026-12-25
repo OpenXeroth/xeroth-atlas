@@ -5,7 +5,7 @@ import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
 import { ledger } from "./findings.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
-import { esc, link, page, url } from "./views.mjs";
+import { url } from "./views.mjs";
 import { insist, sha, hex, make } from "./record.mjs";
 
 const prefix = "collections/aether/";
@@ -168,6 +168,8 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
   });
   return Response.json({ stored: m[1] });
 }
+// The public record holds the records of papers, so no address opens anything else.
+const isPaper = (g) => g.family === "Papers";
 export async function catalogue(env, pin) {
   const head = pin
     ? null
@@ -264,7 +266,7 @@ export async function aetherRecord(env, id, revision, pin) {
   if (!id.startsWith(idPrefix)) return null;
   const s = id.slice(idPrefix.length).replaceAll("-", "");
   const cat = await catalogue(env, pin);
-  const g = cat?.m.groups.find((g) => g.identity === s.slice(0, 24));
+  const g = cat?.m.groups.find((g) => isPaper(g) && g.identity === s.slice(0, 24));
   if (!g) return null;
   const r = await rowAt(env, g, s.slice(24));
   if (!r || sourceId(g, r) !== id) return null;
@@ -275,7 +277,7 @@ export async function aetherRecord(env, id, revision, pin) {
 export async function replacementClaim(env,id,snapshot){
   const cat=await catalogue(env,snapshot);
   const identity=id.slice(idPrefix.length).replaceAll("-","");
-  const g=cat?.m.groups.find(x=>x.family==="Papers" && x.identity===identity.slice(0,24));
+  const g=cat?.m.groups.find(x=>isPaper(x) && x.identity===identity.slice(0,24));
   if(!g)return null;
   let row=await rowAt(env,g,identity.slice(24));
   const seen=new Set();
@@ -374,13 +376,13 @@ export async function sourceView(g, r, snapshot, revision) {
 // Every paper Atlas has read, as the published corpus describes it.
 export async function paperGroups(env) {
   const c = await catalogue(env);
-  return c ? c.m.groups.filter((g) => g.family === "Papers").map(groupInfo) : [];
+  return c ? c.m.groups.filter(isPaper).map(groupInfo) : [];
 }
-// One paper's group and all of its records. A saved address can also name a research file of an earlier collection.
+// One paper's group and all of its records.
 export async function paperRows(env, slug, pin = null) {
   if (pin !== null) insist(hex(pin), "Invalid corpus snapshot", 400);
   const c = await catalogue(env, pin);
-  const g = c?.m.groups.find((x) => x.slug === slug && (pin || x.family === "Papers"));
+  const g = c?.m.groups.find((x) => x.slug === slug && isPaper(x));
   if (!g) return null;
   const parts = await Promise.all(g.parts.map(([, hash]) => object(env, hash)));
   return { group: g, rows: parts.flat(), snapshot: c.snapshot };
@@ -398,10 +400,10 @@ export async function corpus(env, params, slug) {
     return { snapshot, commit: m.commit, sources: m.theorem_sources || {} };
   if (!slug && params.get("view") === "changes") {
     const before = m.previous && (await object(env, m.previous, true));
-    const prior = new Map((before?.groups || []).map((g) => [g.slug, g]));
+    const prior = new Map((before?.groups || []).filter(isPaper).map((g) => [g.slug, g]));
     const changes = [];
     if (before) {
-      for (const g of m.groups) {
+      for (const g of m.groups.filter(isPaper)) {
         const old = prior.get(g.slug);
         prior.delete(g.slug);
         if (!old || JSON.stringify(old.parts) !== JSON.stringify(g.parts))
@@ -455,14 +457,16 @@ export async function corpus(env, params, slug) {
             ),
         );
     }
+    // The index counts places in the whole list, so the papers are chosen after it.
+    groups = groups.filter(isPaper);
     if (params.get("kind"))
       groups = groups.filter((g) =>
-        Object.hasOwn(g.counts, params.get("kind")) || (params.get("kind") === "gap" && g.family === "Papers" && g.withdrawn_claims == null),
+        Object.hasOwn(g.counts, params.get("kind")) || (params.get("kind") === "gap" && g.withdrawn_claims == null),
       );
     if (params.get("family"))
       groups = groups.filter((g) => g.family === params.get("family"));
     const families = {};
-    for (const g of m.groups)
+    for (const g of m.groups.filter(isPaper))
       families[g.family] = (families[g.family] || 0) + 1;
     return {
       available: true,
@@ -484,21 +488,21 @@ export async function corpus(env, params, slug) {
       next: offset + 35 < groups.length ? offset + 35 : null,
     };
   }
-  const g = m.groups.find((x) => x.slug === slug);
+  const g = m.groups.find((x) => x.slug === slug && isPaper(x));
   insist(g, "Unknown collection", 404);
   const common = {
     available: true,
     snapshot,
-    commit: g.family === "Aether1 archive" ? m.archive : m.commit,
+    commit: m.commit,
     group: groupInfo(g),
   };
   if (params.has("record")) {
     const key = params.get("record");
     const row = await rowAt(env, g, (await sha(key)).slice(0, 8));
     insist(row && row.key === key, "Unknown source record", 404);
-    const paper = g.family === "Papers" ? sourceLink(g) : null;
+    const paper = sourceLink(g);
     const linked = {};
-    if (g.family === "Papers" && (row.kind === "claim" || row.evidence?.length)) {
+    if (row.kind === "claim" || row.evidence?.length) {
       const index = evidenceIndex((await Promise.all(g.parts.map(([, h]) => object(env,h)))).flat());
       linked.linked_checks = (index.tests.get(key) || [row]).map(x => ({
         ...item(g,x,snapshot),
@@ -590,46 +594,4 @@ export async function corpus(env, params, slug) {
     }
   }
   return { ...common, results, next: position < g.count ? position : null };
-}
-function familyLabel(family) {
-  return (
-    {
-      "Aether1 archive": "Historical collections",
-      "Captain reviews": "Mission reviews",
-    }[family] || family
-  );
-}
-export function coverage(d) {
-  if (!d.available) return "";
-  return (
-    "<p>" +
-    link("/collections?view=changes", "Latest research changes") +
-
-    "</p><p>" +
-    Object.entries(d.families)
-      .map(([s, n]) =>
-        link(
-          "/collections?family=" + url(s),
-          n.toLocaleString() + " " + familyLabel(s).toLowerCase(),
-        ),
-      )
-      .join(" · ") +
-    "</p><p>" +
-    d.counts.claims_files.toLocaleString() +
-    " claim-register entries and " +
-    d.counts.results_files.toLocaleString() +
-    " result-register entries, including withdrawn work.</p>" +
-    (d.coverage
-      ? "<p>" +
-        d.coverage.records.toLocaleString() +
-        " indexed entries. " +
-        d.coverage.locator_only.toLocaleString() +
-        " provide a file location and digest only.</p>"
-      : "") +
-    (d.checked_at
-      ? "<p class=dim>Last checked on " +
-        esc(new Date(d.checked_at).toUTCString()) +
-        "</p>"
-      : "")
-  );
 }

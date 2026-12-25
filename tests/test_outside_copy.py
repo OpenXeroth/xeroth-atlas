@@ -112,6 +112,7 @@ class OutsideCopy(unittest.TestCase):
         def verified(output, objects):
             (output / "objects").mkdir(parents=True)
             text = (objects / "one.txt").read_text()
+            (output / "objects/one.txt").write_text(text)
             (output / "public.sqlite").write_text(text)
             return dict(release=text, collections=3, records=7)
 
@@ -124,12 +125,15 @@ class OutsideCopy(unittest.TestCase):
         objects, folder = self.root / (name + "-objects"), self.root / name
         objects.mkdir()
         (objects / "one.txt").write_text(text)
+        (objects / "not-read.txt").write_text("a file that no rebuild reads")
         outside_copy.build(folder, objects, "a" * 40)
         return folder
 
     def test_each_version_is_rebuilt_from_what_arrived_outside(self):
         first = outside_copy.publish(self.made("first", "one"), None, TOKEN)
         self.assertEqual((first["record"], first["version"]), (1, 2))
+        with tarfile.open(self.root / "first/record.tar.gz") as tar:
+            self.assertEqual(tar.getnames(), ["objects/one.txt"], "what is published there stays there")
         back = outside_copy.rebuild(self.root / "back", record=1)
         self.assertEqual((back["version"], back["release"], back["software"]), (2, "one", "a" * 40))
         self.assertEqual((self.root / "back/public.sqlite").read_text(), "one")
@@ -179,7 +183,10 @@ class OutsideCopy(unittest.TestCase):
         blob.download_to_filename.side_effect = lambda path, **_: shutil.copyfile(packed, path)
         bucket = mock.MagicMock()
         bucket.get_blob.return_value = blob
-        checked = lambda output, objects: dict(release="one", collections=3, records=7)
+        def checked(output, objects):
+            (output / "objects").mkdir(parents=True, exist_ok=True)
+            return dict(release="one", collections=3, records=7)
+
         with mock.patch.object(preserve_public, "verify", checked), mock.patch.object(preserve_public, "urlopen", lambda *_, **__: io.BytesIO(json.dumps({"software_commit": "a" * 40}).encode())):
             run = lambda *args: preserve_public.recover(bucket, False, *args).get("outside")
             self.assertIsNone(run("", TOKEN), "a token alone publishes nothing")

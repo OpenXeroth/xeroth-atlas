@@ -72,7 +72,7 @@ import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
-import { syncCorpus, corpus, coverage } from "./aether.mjs";
+import { syncCorpus, corpus } from "./aether.mjs";
 import { proofPage, proofReturns } from "./proof-returns.mjs";
 import { formalTarget } from "./library.mjs";
 import { currentLibrary } from "./reference.mjs";
