@@ -1109,6 +1109,32 @@ test("an answer that names a lock Atlas has taken off since is published with ev
   assert.deepEqual(published.relations.filter(r=>r.role.startsWith("accepted completion of prerequisite ")).map(r=>[r.id,r.revision]),results.map(r=>[r.id,r.revision]));
 });
 
+test("an answer signed before a lock was taken off can be corrected without knowing about the lock",async()=>{
+  const {env,db,author}=await pairedSession();
+  const {canonical}=await import("./record.mjs");
+  const freed=JSON.parse(readFileSync(new URL("../schemas/freed-steps-v1.json",import.meta.url),"utf8")).steps.find(x=>x.step==="m3");
+  const content=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body).content;
+  content.mission.milestones[2]={id:"m3",title:"Both cases",task:"Compare the two cases.",evidence:["argument"],done_when:"Both are compared.",depends_on:freed.from};
+  db.prepare("INSERT INTO revisions VALUES(?,?,'question','Unlocked',?,?,1)").run(freed.mission,freed.revision,JSON.stringify({id:freed.mission,revision:freed.revision,kind:"question",title:"Unlocked",content}),JSON.stringify({question_disposition:"available"}));
+  db.prepare("INSERT INTO heads VALUES(?,?)").run(freed.mission,freed.revision);
+  const pin={record:freed.mission,revision:freed.revision,milestone:"m3"};
+  const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+  const id=(await author("submit",{...work(pin),pack_sha256})).structuredContent.submission_id;
+  // What the version before the unlocking stored: a task that names the lock, with the fingerprint of that task.
+  const proposal=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  assert.equal(proposal.milestone.pack.sha256,pack_sha256);
+  const body={...proposal.milestone.pack.body,depends_on:freed.from,prerequisite_policy:"accepted_revision"};
+  proposal.milestone.pack={sha256:await sha(canonical(body)),body};
+  proposal.milestone.prerequisites=freed.from.map(milestone=>({milestone,id:"urn:xeroth-atlas:investigation:"+missionId.slice(-36),revision:"2".repeat(64)}));
+  db.prepare("UPDATE drafts SET proposal=?,status='revision requested' WHERE id=?").run(JSON.stringify(proposal),id);
+  const {target,revision,milestone,evidence_kind,...corrected}=work(pin);
+  const sent=await author("revise",{submission_id:id,...corrected,finding:"Both cases agree. The second is now worked out in full.",revision_response:"The second case is worked out."});
+  assert.ok(!sent.isError,JSON.stringify(sent.structuredContent));
+  const now=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).milestone;
+  assert.equal(now.pack.sha256,pack_sha256,"the correction is made for the step as it stands now");
+  assert.equal(now.prerequisites,undefined);
+});
+
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
   const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();

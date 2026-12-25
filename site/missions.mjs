@@ -65,6 +65,8 @@ function withoutIdleLocks(q,m) {
   const {depends_on=[],...rest}=m,left=depends_on.filter(id=>!x.from.includes(id));
   return {...rest,...(left.length?{depends_on:left}:{}),freed:{from:x.from,date:x.date,why:x.why}};
 }
+// The locks named in the task of a signed answer that Atlas has taken off its step since.
+export const locksTakenOff = (target,step,named=[]) => (free.get([target.id,target.revision,step].join(" "))?.from || []).filter(id=>named.includes(id));
 const freedNote = m => m.freed ? "Atlas unlocked this step on "+m.freed.date+". It no longer waits for "+m.freed.from.join(", ")+". "+m.freed.why : "";
 
 // Questions published before missions existed have no milestone list. Their
