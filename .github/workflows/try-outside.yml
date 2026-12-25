@@ -1,0 +1,50 @@
+name: Try the containers
+on:
+  push:
+    branches: [claude/try-outside]
+permissions: {}
+jobs:
+  calculation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet uv
+      - run: uv run --locked python scripts/verify_archive.py --directory copy
+      - run: |
+          for which in $(uv run --locked python -m atlas rerun list --copy copy | python3 -c "import json,sys;[print(c['result']) for c in json.load(sys.stdin)['calculations']]"); do
+            uv run --locked python -m atlas rerun calculation "$which" --copy copy
+          done
+  recorded-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - run: docker build --tag atlas-paper-proofs scripts/paper-proofs && df -h / && docker images
+      - run: |
+          mkdir scratch && chmod 1777 scratch
+          time docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 12g --volume "$PWD/try/job.json:/job.json:ro" --volume "$PWD/scratch:/tmp" atlas-paper-proofs
+      - run: |
+          python3 - <<'P'
+          import json
+          job = json.load(open("try/job.json"))
+          job["submitted"] = job["submitted"].replace("theorem solution", "axiom made_up : False\ntheorem solution", 1) + "\n-- changed\n"
+          job["submitted"] = job["submitted"].split(":= by", 1)[0] + ":= by exact made_up.elim\n"
+          json.dump(job, open("try/wrong.json", "w"))
+          P
+          rm -rf scratch; mkdir scratch && chmod 1777 scratch
+          code=0; docker run --rm --network none --read-only --cap-drop ALL --memory 12g --volume "$PWD/try/wrong.json:/job.json:ro" --volume "$PWD/scratch:/tmp" atlas-paper-proofs || code=$?
+          echo "exit $code"; test "$code" = 22
+  fixed-statement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - run: docker build --tag atlas-lean scripts/lean-replay && docker build --tag atlas-mathlib --file scripts/lean-replay/Dockerfile.mathlib --build-arg LEAN=atlas-lean scripts/lean-replay && df -h / && docker images
+      - run: |
+          id() { docker image inspect --format '{{.Id}}' "$1"; }
+          time bash scripts/lean-replay/check.sh "$(id atlas-lean)" OddSum.eq_square try/square.challenge.lean try/square.solution.lean
+          code=0; bash scripts/lean-replay/check.sh "$(id atlas-lean)" OddSum.eq_square try/square.challenge.lean try/square.challenge.lean || code=$?; echo "exit $code"; test "$code" = 22
+          time ATLAS_LEAN_PROFILE=mathlib bash scripts/lean-replay/check.sh "$(id atlas-mathlib)" Means.harmonic_le_arithmetic try/means.challenge.lean try/means.solution.lean
