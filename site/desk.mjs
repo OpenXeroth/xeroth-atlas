@@ -396,7 +396,7 @@ async function prepared(env, d, a, recorded=false) {
     insist(!d.gap_reason || fields.job,"Gap evidence requires a mission milestone");
     insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
-  if (fields.proof_port || (!fields.gap && fields.milestone?.evidence_kind === "lean_proof"))
+  if (fields.proof_port || fields.error_report?.counterexample || (!fields.gap && fields.milestone?.evidence_kind === "lean_proof"))
     fields.proof_review_version = 1;
   return { target, fields, files };
 }

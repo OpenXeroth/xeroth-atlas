@@ -1,6 +1,7 @@
 import {founderActive} from "./founding-review.mjs";
 import {priorOmission} from "./prior-work-search.mjs";
-import pack from "../schemas/error-report-pack-v1.json" with {type:"json"};
+import {fixedTheorem} from "./mission-theorem.mjs";
+import pack from "../schemas/error-report-pack-v2.json" with {type:"json"};
 import {bytes,canonical,first,insist,sha,sql,words} from "./record.mjs";
 
 export async function errorReportPack() {
@@ -24,12 +25,15 @@ export async function prepareErrorReport(env,form,target,fields,owner,challenge=
   insist(pack.evidence.includes(kind),"Choose how the error can be checked");
   if(kind==="numerical_recheck")
     insist(fields.numerical_receipt && fields.numerical_input.expected==="incompatible","A numerical error requires a reproduced incompatible calculation");
+  // The theorem says that the printed claim is false. Its proof is replayed by both checkers before anybody reviews it.
+  const lean=kind==="lean_counterexample" ? await fixedTheorem(form.error_lean_theorem,form.error_lean_statement,form.error_lean_environment||"standard") : null;
+  insist((fields.artifacts||[]).filter(a=>a.purpose==="proof").length===(lean?1:0),lean ? "Attach the one Lean file that proves this theorem" : "Choose the evidence “counterexample checked in Lean” for a Lean file");
   const statement=words(form.error_statement,"the specific claim alleged to be wrong",2000);
   const identity=await sha(canonical([fields.target,field,quote,normalized(statement)]));
   const missing=await priorOmission(env,form,target);
   const body={...(missing ? {prior_omission:missing} : {}),target:fields.target,field,quote,offset:bytes(source.slice(0,at)).length,kind,statement,
     argument:words(form.error_argument,"reasoning that establishes the contradiction",6000),
-    ...(kind==="numerical_recheck"?{numerical_receipt:fields.numerical_receipt}:{}),pack_sha256:contract.sha256,identity};
+    ...(kind==="numerical_recheck"?{numerical_receipt:fields.numerical_receipt}:{}),...(lean?{counterexample:lean}:{}),pack_sha256:contract.sha256,identity};
   const table=challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
   await sql(env,refusalTable(table)).run();
   const previous=await first(env,`SELECT COUNT(*) AS n FROM ${table} WHERE owner=?`,owner);
@@ -44,9 +48,10 @@ export function errorAssessment(report,form) {
   insist(["confirmed","refuted","unresolved","duplicate"].includes(outcome) &&
     ((outcome==="confirmed") === (form.verdict==="accept")),"Accept needs the conclusion confirmed. Reject needs refuted, unresolved or duplicate. Nothing has been sealed.",
     422,{code:"error_outcome_mismatch",field:"error_outcome",limit:null});
-  return {sha256:report.sha256,outcome,check:words(form.error_check,"independent test of the contested statement",4000),
-    alternative:words(form.error_alternative,"strongest alternative explanation and its outcome",2500),
-    prior:words(form.error_prior,"earlier reports considered",2000)};
+  return {sha256:report.sha256,outcome,check:words(form.error_check,"independent test of the contested statement",4000,"error_check"),
+    ...(report.counterexample ? {lean:words(form.error_lean,"what each condition of the Lean statement means and where the source prints it",4000,"error_lean")} : {}),
+    alternative:words(form.error_alternative,"strongest alternative explanation and its outcome",2500,"error_alternative"),
+    prior:words(form.error_prior,"earlier reports considered",2000,"error_prior")};
 }
 
 export async function errorAward(env,spec) {

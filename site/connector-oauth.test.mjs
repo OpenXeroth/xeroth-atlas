@@ -2922,6 +2922,47 @@ test("founding pair seals two substantive error checks on the original quoted st
   assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
 });
 
+test("a counterexample checked in Lean is evidence of an error, once both checkers have replayed it and reviewers have compared its statement",async()=>{
+  const {env,db,configure,claude,codex}=await pairedSession();
+  const [{errorReportPack},{receiveProof},{comparatorFor},{showRecord},{query}]=await Promise.all(["error-report","proof-admission","mission-theorem","views","api"].map(m=>import("./"+m+".mjs")));
+  const req=new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}}),{milestone,evidence_kind,...base}=work({record:missionId,revision:missionRevision,milestone:"m1"});
+  const statement="theorem Atlas.printed_claim_fails : ¬ (∀ n : Nat, n = 1) := by sorry\n",proof="theorem Atlas.printed_claim_fails : ¬ (∀ n : Nat, n = 1) := by\n  intro h\n  exact absurd (h 0) (by decide)\n";
+  const form={...base,task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"body",error_research_field:"Mathematics",error_quote:"sample claim",error_kind:"lean_counterexample",
+    error_statement:"The claim holds for every n.",error_argument:"It fails at n = 0.",error_lean_theorem:"Atlas.printed_claim_fails",error_lean_statement:statement,error_lean_environment:"standard"};
+  await assert.rejects(action(req,env,"preview",form,ctx),/Attach the one Lean file/);
+  const file={attachment1_purpose:"proof",attachment1_text:proof};
+  await assert.rejects(action(req,env,"preview",{...form,...file,error_kind:"reasoned_argument"},ctx),/checked in Lean/);
+  const {data:preview}=await action(req,env,"preview",{...form,...file},ctx),{data:{id}}=await action(req,env,"submit",{...form,...file,preview:preview.preview,attest:"yes"},ctx);
+  await configure({phase:"on"});
+  const open=t=>t("next_review",{id,models:"unavailable",effort:"unavailable"});
+  assert.match(JSON.stringify(await open(claude)),/check/i);
+  const row=()=>db.prepare("SELECT nonce,status,proposal FROM drafts WHERE id=?").get(id),p=JSON.parse(row().proposal);
+  assert.equal(p.error_report.counterexample.source,statement);
+  // The private proof worker replays the attached file against the reporter's own theorem.
+  const target=await comparatorFor(p.error_report.counterexample),solution=p.artifacts.find(a=>a.purpose==="proof").sha256,h="ab".repeat(32);
+  const receipt={state:"checked",verdict:"verified",...target,solution_sha256:solution,challenge_export_sha256:h,solution_export_sha256:h,kernels:["Lean","Nanoda"]};
+  await assert.rejects(receiveProof(env,{draft:id,revision:row().nonce,build:crypto.randomUUID(),result_sha256:h,results:[{...receipt,challenge_sha256:"0".repeat(64)}]}),/differs from the fixed target/);
+  await receiveProof(env,{draft:id,revision:row().nonce,build:crypto.randomUUID(),result_sha256:h,results:[receipt]});
+  const checks={error_check:"At n = 0 the claim says 0 = 1.",error_alternative:"The author may mean n = 1 only.",error_prior:"No previous report.",error_outcome:"confirmed"};
+  for(const t of [claude,codex]){
+    const packet=(await open(t)).content[0].text;
+    for(const part of ["THE COUNTEREXAMPLE IN LEAN (Atlas.printed_claim_fails)",statement,proof,"error_lean","kernel receipt"])assert.ok(packet.includes(part),"the reviewer sees: "+part);
+    const args={...formPin(packet),review_digest:/review_digest (\w+)/.exec(packet)[1],models:"claude-opus-4-6",effort:"high",verdict:"accept",reason:"The printed claim has no condition on n, and neither has the statement."};
+    assert.equal((await t("submit_review",{...args,fields:checks})).structuredContent.field,"error_lean");
+    const sealed=await t("submit_review",{...args,fields:{...checks,error_lean:"For every natural number n, n = 1. The source prints no condition on n."}});
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx,id);
+  assert.equal(row().status,"accepted",JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all()));
+  const bodies=kind=>db.prepare("SELECT body FROM revisions WHERE kind=? AND seq=(SELECT max(seq) FROM revisions)").all(kind).map(r=>JSON.parse(r.body)),[found]=bodies("investigation"),[decision]=bodies("review_decision");
+  const round=decision.content.referee_round;
+  assert.deepEqual([found.content.error_report.kind,found.content.proof_review_version,round.kernel_replay.error_report,round.kernel_replay.checks[0].solution_sha256,round.error_reviews.map(r=>!!r.lean)],["lean_counterexample",1,found.content.error_report.sha256,solution,[true,true]]);
+  db.exec("UPDATE publications SET archived=1");
+  assert.match(showRecord(await query(env,"records/"+encodeURIComponent(found.id)+"/revisions/"+found.revision,new URLSearchParams())),/The counterexample in Lean<\/h3>[\s\S]*Atlas\.printed_claim_fails/);
+  if(process.env.ATLAS_LEAN_FIXTURE)(await import("node:fs")).writeFileSync(process.env.ATLAS_LEAN_FIXTURE,JSON.stringify({records:[...bodies("source"),...bodies("question"),found,decision],target:JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(found.content.error_report.target.id,found.content.error_report.target.revision).body),
+    evidence:JSON.parse(db.prepare("SELECT payload FROM publications ORDER BY seq DESC LIMIT 1").get().payload).uncertified_review}));
+});
+
 test("a split error report goes back to its author with both reasons and is checked afresh once corrected",async()=>{
   const {env,db,configure,claude,codex,bea}=await pairedSession();
   const {errorReportPack}=await import("./error-report.mjs");

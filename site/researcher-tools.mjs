@@ -498,6 +498,7 @@ async function reviewPack(env,row,p,notices=[],before=false){
       "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p));
   }
   if(p.republishes && !step && !p.job)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
+  if(p.error_report?.counterexample)lines.push("","THE COUNTEREXAMPLE IN LEAN ("+p.error_report.counterexample.theorem+")","This theorem says that the printed claim is false. Two proof checkers have replayed its proof, so the proof is not in question. What you have to judge is whether the Lean statement is the printed claim: the same conditions, none added and none dropped.",p.error_report.counterexample.source);
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
     "Send your observations in gap_test. Acceptance confirms the obstacle and leaves the milestone open.");
@@ -769,7 +770,7 @@ async function submitReview(env,researcher,args,via){
     const r=await first(env,"SELECT digest FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
     if(r)form.calculation_sha256=r.digest;
   }
-  if(step && p.proof_review_version===1){
+  if(p.proof_review_version===1){
     const receipt=await requiredProof(env,draft,p);
     if(receipt)form.proof_replay_sha256=await sha(canonical(receipt));
   }
