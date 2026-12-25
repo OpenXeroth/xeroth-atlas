@@ -130,7 +130,7 @@ Atlas ranks screened papers by:
 4. **Signs of trouble:** unresolved reviewer objections, published corrections, dependence on retracted work, failed reproductions reported elsewhere.
 5. **Fit with open missions:** papers that supply a milestone's missing step move up.
 
-The mission scout works from the same ranked pool, so new missions come from the papers most likely to support them.
+The mission scout starts from resolved missions and from the questions that the map raises: which results still hold after an error, what the strongest true version of a false theorem is, what a small departure from an assumed condition costs, and whether a wrong rule has reached software. It also reads the papers and formalisations that Atlas holds. Anyone can propose a mission on one of these questions, and the mission names the question it began from.
 
 **Keeping every field supplied**
 

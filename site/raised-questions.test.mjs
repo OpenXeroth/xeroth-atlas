@@ -28,6 +28,9 @@ test("the questions can be searched by subject and paper, on the page and as dat
   const env = published();
   assert.deepEqual([(await raisedApi(env, "", asked("kind=software"))).total, (await raisedApi(env, "", asked("q=planning"))).total, (await raisedApi(env, "", asked("q=radar"))).total, (await raisedApi(env, "", asked("paper=2606.27014"))).total], [1, 4, 0, 4]);
   await assert.rejects(raisedApi(env, "", asked("kind=other")), { status: 400 });
+  // The scout reads a question again when the results or the reports it is about change.
+  assert.deepEqual((await raisedApi(env, "", asked(""))).results.map((q) => [q.concerns, q.errors]), [[["Theorem 4.2 of 2606.27014v2", "Theorem 7 of 2701.00001v1"], ["M-1"]], [["Theorem 4.2 of 2606.27014v2"], ["M-2"]],
+    [["Theorem 4.1 of 2606.27014v2"], []], [["Theorem 4.1 of 2606.27014v2"], ["M-1"]]]);
   const html = await (await raisedPage(env, "", asked(""))).text();
   for (const part of ["Which results still hold?", "Has a wrong rule reached software?", "What does a small departure cost?", "What is the strongest true version?", 'href="/missions/questions/stands%3AM-1"']) assert.ok(html.includes(part), "the page shows: " + part);
   const one = await (await raisedPage(env, "stands:M-1", asked(""))).text();

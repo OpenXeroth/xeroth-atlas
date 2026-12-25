@@ -1,5 +1,5 @@
 // The questions that the map raises. Each one starts from something Atlas has recorded and is too large for a single task,
-// so it needs a mission. The scout reads these first, and anybody can propose a mission on one.
+// so it needs a mission. Atlas's scout looks into them, and anybody can propose a mission on one.
 import {paperText} from "./atlas-copy.mjs";
 import {linksOf, paperLinks, wholeMap} from "./connections.mjs";
 import {fieldName} from "./fields.mjs";
@@ -90,11 +90,13 @@ const material={
   },
 };
 const shown=({entry,...q})=>q;
+// The results and the reports that a question is about. While these stay the same, so does the question.
+const about=({entry:e})=>({concerns:(e.rests || (e.needed ? e.needed.map(([label])=>[e.paper,label]) : [[e.paper,e.result]])).map(([version,label])=>label+" of "+version),errors:e.errors||(e.error?[e.error]:[])});
 export async function raisedQuestion(env,id){
   const q=(await raised(env)).find(q=>q.id===id);
   insist(q,"The map does not raise this question any more",404);
   const records=[],papers=new Set(),lines=await material[q.kind](q.entry,{env,open:opener(env),map:await wholeMap(env),add:(a,rows)=>{papers.add(a.version);records.push(...rows.map(r=>[a.group.slug,r.key]));}});
-  return {...shown(q),papers:[...papers],records,text:["QUESTION: "+q.question,"",...lines].join("\n")};
+  return {...shown(q),...about(q),papers:[...papers],records,text:["QUESTION: "+q.question,"",...lines].join("\n")};
 }
 // What a mission keeps of the question it began from. A proposal that is being revised keeps it even when the map has changed.
 export async function raisedBy(env,id,revised){
@@ -113,7 +115,7 @@ export async function raisedApi(env,id,params){
   insist(!kind || raisedKinds.includes(kind),"Choose one of "+raisedKinds.join(", "),400);
   insist(Number.isSafeInteger(offset) && offset>=0 && Number.isSafeInteger(limit) && limit>0,"Invalid page",400);
   const list=await raised(env,{kind,subject:params.get("q")||undefined,paper:params.get("paper")||undefined});
-  return {total:list.length,results:list.slice(offset,offset+limit).map(shown),next:offset+limit<list.length?String(offset+limit):null};
+  return {total:list.length,results:list.slice(offset,offset+limit).map(q=>({...shown(q),...about(q)})),next:offset+limit<list.length?String(offset+limit):null};
 }
 const onMissions=q=>q.missions.length?"<br><span class=dim>Mission: "+q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+"</span>":"";
 export async function raisedPage(env,id,params){

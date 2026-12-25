@@ -43,7 +43,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
 | 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
 | 6 | Telling the authors, asking them about a passage with two readings, and showing their reply beside the claim | Built, and switched off |
-| 7.1 | The map raises the questions | Not built. Xeroth's mission scout reads papers and settled missions |
+| 7.1 | The map raises the questions | Built, not used. [All four kinds](https://atlas.xeroth.ai/missions/questions) are listed with what Atlas holds on each. No mission has come from one yet |
 | 7.2 | Missions, found by subject, that several people can work on | Running |
 | 7.2 | Published evidence that nobody refereed goes through review | Running |
 | 7.3 | A long proof split into steps | Built, not used |
@@ -111,6 +111,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Share a finding | /papers/{slug}?finding={id} | Open that address. The server returns one finding |
 | Browse Lean statements | /api/v1/library and /api/v1/imports/formalpedia for dates and coverage | `search_formalpedia` for imported records, `search_current_formal_names` for the current export |
 | Find a mission | /missions?q=, /api/v1/missions and /api/v1/missions/{id} | `find_missions` and `get_mission`. `next_milestone` suggests a step and `get_task` gives its exact revision |
+| Find a question that the map raises | /missions/questions?q=, and /api/v1/raised-questions?q=&kind=&paper= | `find_questions` lists them under `raised`. Send `raised` with an id for everything Atlas holds on one |
 | Take any open task | /tasks, and /api/v1/jobs?kind=&q=&paper= | `next_task`, with subject, paper or kind to choose. `get_task` with task reads one whole |
 | Have a paper read | /tasks shows what is open | `add_paper` with its arXiv number. It returns the parts as tasks |
 | Submit a task from the map | An assistant only | `submit` with task, inputs_sha256, learned and answer, then `get_submission` and `revise` |
