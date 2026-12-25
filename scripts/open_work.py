@@ -69,7 +69,8 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
     finished = {(a["job"]["kind"], paper_slug(a["job"].get("paper", "")), a["job"].get("result"), a["job"]["inputs"].get("error", {}).get("id")) for a in answers if not a.get("gap")}
     weights, claims = defaultdict(int), defaultdict(set)
     for n, (slug, key) in enumerate(nodes):
-        if slug in versions:
+        # A result whose every record was withdrawn cannot be checked before somebody records it again.
+        if slug in versions and not rows[slug][key]["fields"].get("withdrawal"):
             weights[slug, name(slug, key)] = max(weights[slug, name(slug, key)], weight.get(n, 0))
             claims[slug, name(slug, key)].add(key)
     for slug in versions:
@@ -99,11 +100,11 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
             argument.append([versions[slug], result, n])
         if wrong and not all(rows[slug]["errors/" + e].get("detail", {}).get("corrected_statement") for e in wrong):
             repair.append([versions[slug], result, n, *([1] if any(ties[e].get("review") == "confirmed" for e in wrong) else [])])
-    known = {(slug, result): {e for k in keys for e in faults(slug, k)} for (slug, result), keys in claims.items()}
+    known = defaultdict(set, {(slug, result): {e for k in keys for e in faults(slug, k)} for (slug, result), keys in claims.items()})
     relied = set()
     for a, b, how in graph["edges"]:
         (slug, key), (other, below) = nodes[a], nodes[b]
-        if carried((a, b, how)) and slug in versions and other in versions and (slug, name(slug, key)) != (other, name(other, below)):
+        if carried((a, b, how)) and (slug, name(slug, key)) in claims and other in versions and (slug, name(slug, key)) != (other, name(other, below)):
             relied |= {(slug, name(slug, key), e) for e in known[other, name(other, below)]}
     for slug, result, e in relied:
         if ("still", slug, result, e) not in finished and e not in known[slug, result]:

@@ -224,7 +224,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
 }
 
 // What stopped the checks. Results that lack the same thing in the same table or figure stand together.
-const WANTS = { missing_material: "the data or code is not published", missing_premise: "a step, definition or condition is missing", ambiguous_source: "the passage can be read in two ways" };
+const WANTS = { missing_material: "the paper does not print the data that a check needs", figure_only: "the values stand only in a figure", missing_premise: "a step, definition or condition is missing", ambiguous_source: "the passage can be read in two ways" };
 function gapSection(gaps, needs, record) {
   const told = new Set(needs.flatMap((i) => i.gaps)), rest = gaps.filter((r) => !told.has(r.key) && couldNot(r)[0] === "gap");
   const total = needs.reduce((n, i) => n + i.results, 0) + rest.length;

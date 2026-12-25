@@ -68,7 +68,8 @@ export function evidenceIndex(rows) {
 // Why Atlas could not check a claim. The first five are the accepted reasons. The others are not reasons, so the claim is
 // still to be checked by other means.
 const REASONS = {
-  missing_material: ["gap", "Could not check · the data or code is not published"],
+  missing_material: ["gap", "Could not check · the paper does not print the data that the check needs"],
+  figure_only: ["gap", "Could not check · the value stands only in a figure"],
   missing_premise: ["gap", "Could not check · a step, definition or condition is missing"],
   ambiguous_source: ["gap", "Could not check · the passage can be read in two ways"],
   missing_library: ["gap", "Could not check · Lean’s library lacks what it needs"],

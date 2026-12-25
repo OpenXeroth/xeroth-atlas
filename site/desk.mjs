@@ -5,7 +5,7 @@ import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revis
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
 import {publishFaults} from "./confirmed-faults.mjs";
 import {publicJob} from "./job-form.mjs";
-import {acceptJob,numberToRun,prepareJob} from "./jobs.mjs";
+import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -1086,6 +1086,12 @@ export async function assessDraft(env, ctx, a, draft, d) {
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
   await settleScienceDecisions(env,async(draft,verdict)=>{
+    const {job,gap}=JSON.parse(draft.proposal);
+    if(verdict==="accept" && job && !gap && await accepted(env,job.id)){
+      await sql(env,"UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND status=?",
+        "Another answer to this task was accepted first, so this one is not published. The reviewers found nothing wrong with it.",draft.id,draft.nonce,draft.status).run();
+      return;
+    }
     const asked=verdict==="accept" ? await askedCorrections(env,draft.id,draft.nonce) : [];
     const outcome=asked.length ? {decision:"revision requested",reason:correctionRequest(asked)}
       : verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}

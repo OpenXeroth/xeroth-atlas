@@ -194,17 +194,26 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual((rows[A]["results/g001"]["why"], rows[A]["results/g001"]["found"]["address"], rows[A]["results/g002"]["searched"]), ("open", "https://example.org/scores.csv", "not public"))
         self.assertEqual((jobs["missing"], jobs["number"], manifest["groups"][0].get("needs")), ([], [[A + "v1", "c001", 0, 1, "Theorem 1"]], None), "what was found can now be computed")
 
+    def test_a_value_in_a_figure_is_not_called_missing_and_a_withdrawn_result_is_no_task(self):
+        results = {A: [dict(id="g001", claim="c001", type="calculation", reason="The coefficient is printed inside a figure only."), dict(id="g002", claim="c002", type="calculation", reason="No uncertainty is reported for this value.")]}
+        rows, _, jobs, _, manifest, objects = self.project(results=results)
+        self.assertEqual([i["why"] for i in objects[manifest["groups"][0]["needs"]]], ["figure_only", "missing_material"])
+        self.assertIn("Theorem 1", [a[1] for a in jobs["argument"]])
+        papers = {**self.PAPERS, A: [dict(self.PAPERS[A][0], withdrawal="the reader cannot support it"), *self.PAPERS[A][1:]]}
+        self.assertNotIn("Theorem 1", [a[1] for a in self.project(papers=papers)[2]["argument"]])
+
     def test_a_number_that_misses_is_recomputed_and_the_answer_says_why(self):
-        check = "acc: NOT REPRODUCED computed 0.952 printed 0.914 difference 0.038 tolerance 0.0005\nf1: NOT REPRODUCED computed 0.9155 printed 0.915 difference 0.0005 tolerance 0.0005\nk: REPRODUCED computed 5 printed 5 tolerance 0.5"
+        check = "n: NOT REPRODUCED computed 14 printed 13 difference 1 tolerance 0.5\nacc: NOT REPRODUCED computed 0.952 printed 0.914 difference 0.038 tolerance 0.0005\nf1: NOT REPRODUCED computed 0.9155 printed 0.915 difference 0.0005 tolerance 0.0005\nk: REPRODUCED computed 5 printed 5 tolerance 0.5"
         results = {A: [dict(id="o001", claim="c002", type="calculation", title="Accuracy")]}
         rows, _, jobs, _, _, _ = self.project(results=results, checks={A: {"o001": check}})
-        self.assertEqual(rows[A]["claims/c002"]["misses"], [dict(name="acc", computed="0.952", printed="0.914", program="results/o001")], "one unit in the last digit is rounding")
-        self.assertEqual(jobs["number"], [[A + "v1", "c002", 1, 1, "acc in Theorem 2"]])
+        self.assertEqual(rows[A]["claims/c002"]["misses"], [dict(name="n", computed="14", printed="13", program="results/o001"), dict(name="acc", computed="0.952", printed="0.914", program="results/o001")],
+                         "one unit in the last digit is rounding, and a count is not rounded")
+        self.assertEqual(jobs["number"], [[A + "v1", "c002", n, 1, name + " in Theorem 2"] for n, name in ((1, "n"), (2, "acc"))])
         given = dict(verdict="does not follow", quantity="accuracy", unit="1", printed="0.914", quote="0.914", computed="0.952", inputs="Table 1", conditions="Set A", control="Half the data", cause="an input was rounded or changed", because="Table 1 rounds.")
         recomputed = answer("number", A + "v1", revision="8", result="Theorem 2", inputs=dict(claims=named("c002")), given=given)
-        recomputed["job"]["id"] = f"number:{A}v1:c002:1"
+        recomputed["job"]["id"] = f"number:{A}v1:c002:2"
         rows, _, jobs, findings, _, _ = self.project([recomputed], results=results, checks={A: {"o001": check}})
-        self.assertEqual((jobs["number"], rows[A]["checks/8888888888"]["kind"], rows[A]["checks/8888888888"]["status"][0]), ([], "recomputed", "error"))
+        self.assertEqual((jobs["number"], rows[A]["checks/8888888888"]["kind"], rows[A]["checks/8888888888"]["status"][0]), ([[A + "v1", "c002", 1, 1, "n in Theorem 2"]], "recomputed", "error"))
         self.assertEqual((findings["J-8888888888"]["severity"], findings["J-8888888888"]["headline"]), ("number", "The paper prints 0.914 for accuracy. Its own inputs give 0.952."))
 
     def test_an_answer_about_a_result_of_atlas_leaves_the_papers_as_they_are(self):

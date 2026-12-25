@@ -71,7 +71,7 @@ A claim stays when only the record of something it rests on was replaced, becaus
 
 A report that two reviewers confirmed carries `review` with the value `confirmed`, or `own` when both reports came from the author's own assistants. A refuted report keeps its row, with a withdrawal and the reviewers' reason, and leaves the list of errors.
 
-A gap says in `why` which of the five accepted reasons it gives: `missing_material`, `missing_premise`, `ambiguous_source`, `missing_library` or `resource_limit`. `nothing_printed`, `wrong` and `open` are not among the five, and leave the claim open. The reader wrote each reason in words, and a program sorted them. `found` or `searched` says what a later search came to. `needs` in a paper's group lists what the paper leaves out, by place.
+A gap says in `why` which of the five accepted reasons it gives: `missing_material`, `missing_premise`, `ambiguous_source`, `missing_library` or `resource_limit`. `nothing_printed`, `figure_only`, `wrong` and `open` are not among the five, and leave the claim open. `missing_material` says that the paper does not print what a check needs, and not that it cannot be had elsewhere. The reader wrote each reason in words, and a program sorted them. `found` or `searched` says what a later search came to. `needs` in a paper's group lists what the paper leaves out, by place.
 
 In the manifest `errors` is the list of reported errors as it was read, `findings` the same list as the reviews leave it, `jobs` the open tasks by kind, and `accepted` the reviewed answers that the collection was built with. `find` is the index behind the search.
 
@@ -103,7 +103,7 @@ Both ends are the exact versions Atlas read. A citation often gives the number a
 
 ## Answers to tasks from the map
 
-An investigation with `job` answers one task from the map of papers. `job.kind` and `job.id` name the task, `job.inputs` holds everything the author was given, and `job.instructions` is the SHA-256 of the instructions in `schemas/jobs-v1.json` at the time. `job.answer` follows the form published there. `job.found_in` names the source file in which a program found each quotation.
+An investigation with `job` answers one task from the map of papers. `job.kind` and `job.id` name the task, `job.inputs` holds everything the author was given, and `job.instructions` is the SHA-256 of the instructions in `schemas/jobs-v1.json` at the time. `job.answer` follows the form published there. `job.found_in` names the source file in which a program found each quotation. `job.not_compared` lists the quotations from works that a program could not open. The reviewers compare those.
 
 Reviewers read every quotation whole. Where the paper's licence does not let Atlas print a long passage, the public record keeps one sentence of it and lists the place in `job.shortened`. `job.sha256` is the fingerprint of the answer the reviewers read.
 

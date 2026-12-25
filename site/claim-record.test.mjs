@@ -82,7 +82,7 @@ test("a results table is one claim that holds its values, and rounding is not a 
   assert.match(html, /id=table-1>.*2 values · 1 checked/s);
   assert.doesNotMatch(html, /id=c010>/);
   const { claim } = (await collection(env, new URLSearchParams({ record: "claims/table-1" }), "2606.27014")).record;
-  assert.deepEqual(claim.values.map((v) => [v.key, v.checks[0]?.status]), [["claims/c010", "Differs only in the last printed digit"], ["claims/c011", "Could not check · the data or code is not published"]]);
+  assert.deepEqual(claim.values.map((v) => [v.key, v.checks[0]?.status]), [["claims/c010", "Differs only in the last printed digit"], ["claims/c011", "Could not check · the paper does not print the data that the check needs"]]);
   assert.deepEqual(outcome("x: NOT REPRODUCED computed 5.2 printed 5.0 difference 0.2 tolerance 0.05\ny: REPRODUCED computed 1 printed 1 difference 0 tolerance 0.5"), { reproduced: 1, last_digit: 0, not_reproduced: 1 });
   // A count is not rounded. One unit is all of a printed 1. It counts as rounding from two printed digits on.
   assert.deepEqual(outcome("a: NOT REPRODUCED computed 2 printed 3 difference 1 tolerance 0.5\nb: NOT REPRODUCED computed 0.001 printed 1 difference 0.999 tolerance 0.5\nc: NOT REPRODUCED computed 14 printed 13 difference 1 tolerance 0.5\ne: NOT REPRODUCED computed 24.3 printed 25 difference 0.7 tolerance 0.5\nd: NOT REPRODUCED computed 0.0004 printed 0.000 difference 0.0004 tolerance 0.0005"),
@@ -97,7 +97,7 @@ test("a claim that could not be checked says why in one of five ways, and what w
   // These two are not reasons. The claim is still to be checked.
   for (const r of [{ why: "open" }, { why: "missing_material", found: { address: "https://example.org/a.csv" } }]) assert.equal(couldNot({ key: "results/g001", fields: {}, ...r })[0], "none");
   const html = await read(paperPage(published(), "2606.27014"));
-  assert.match(html, /What Atlas could not check \(2\)<\/summary>.*next_task<\/code> with kind missing.*<strong>Table 1<\/strong>, 1 result: the data or code is not published\. The scores of set B are not published\. <a href="[^"]*g001[^"]*">The record/s);
+  assert.match(html, /What Atlas could not check \(2\)<\/summary>.*next_task<\/code> with kind missing.*<strong>Table 1<\/strong>, 1 result: the paper does not print the data that a check needs\. The scores of set B are not published\. <a href="[^"]*g001[^"]*">The record/s);
 });
 
 test("one search finds claims, errors and checks by every word and by a result's number", async (t) => {
