@@ -11,6 +11,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import accepted_work  # noqa: E402
 import gaps  # noqa: E402
+import open_work  # noqa: E402
 import sync_aether as corpus  # noqa: E402
 
 A, B, C = "2701.00001", "2702.00002", "2703.00003"
@@ -48,6 +49,30 @@ def named(*ids):
 
 def error(n, paper, result, severity="main result", **more):
     return dict(id=f"M-{n}", kind="error", paper=paper + "v1", result=result, severity=severity, headline="It fails.", checks=[], records=[], **more)
+
+
+class IdealConditions(unittest.TestCase):
+    """Conditions as the records of held papers state them."""
+
+    def test_a_question_starts_from_what_a_condition_asks_of_data_noise_or_a_medium(self):
+        for kind, said in dict(
+                gaussian=("Gaussian i.i.d. data with known sigma;", "Assumption 1 (Jointly Gaussian behavior distribution: z_t ~ N(0,I_d));", "Assumption 5 (zero-mean Gaussian white noise; independent across receivers);"),
+                uniform=("D_+ above Gamma filled with a homogeneous medium;", "Finite communicating stationary controlled Markov decision process.", "a single stationary target at v_X with prior p_i = Pr(X = i);"),
+                exact=("noise-free observation.", "real wave numbers k_+, k_- > 0 (lossless media).", "Population objective (exact expectations, exact minimizers), no finite-sample or optimization effects."),
+                independent=("X_n i.i.d. from P; X_n in [0,1].", "The learner receives only n iid labeled ID examples.", "observations conditionally independent over time given the actions;", "Section 9 setting: independent streams X~P, Y~Q with sizes a,b;"),
+                infinite=("infinitely many points x spread evenly on a manifold M;",), linear=("Linear model y = Z beta + eps with E[eps]=0;",)).items():
+            for condition in said:
+                self.assertTrue(open_work.asked(kind, condition), (kind, condition))
+        self.assertEqual(open_work.asked("independent", "X_n i.i.d. from P; X_n in [0,1]."), ["X_n i.i.d. from P;"], "the abbreviation does not cut the condition")
+
+    def test_the_same_words_elsewhere_raise_no_question(self):
+        for condition in ("both sub-Gaussian with variance process V_t;", "Sub-Gaussian case;", "Borel probability distribution on the unit sphere, t>0, Gaussian kernel exp(-t|u-v|^2).", "Gaussian correlation inequality (Royen 2014);",
+                          "no independence or identical distribution assumed", "Homogeneous Simes-like local tests of level alpha;", "the generator obeys the homogeneous product identity (57) for every input.", "Homogeneous independence permits a constant linear combination.",
+                          "the formation of a stationary shock wave at x_0 = 0", "Even fc>=128 and stationary interpolating coefficients for the squared Fejer kernel.", "B = 1 without loss of generality;", "Classical C^k exact solution, C^k initial data;", "Both reconstructions have zero bias.",
+                          "the noise-free data follow P_M with a smooth positive density on M;", "ties broken by independent uniforms;", "Independent Bernoulli mask with p=m/M<1 as printed.", "Landmarks Z_i are iid marginal draws independent of the test triple.", "any linearly independent y_1,...,y_d;"):
+            for kind in open_work.IDEAL:
+                self.assertEqual(open_work.asked(kind, condition), [], (kind, condition))
+        self.assertEqual(open_work.asked("gaussian", "1-sub-Gaussian i.i.d. rewards;"), [])
 
 
 class AcceptedWork(unittest.TestCase):
