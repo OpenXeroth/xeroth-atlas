@@ -1070,6 +1070,45 @@ test("a second accepted answer to one step ends with the reason, and is not trie
   assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0,"nothing waits to be published");
 });
 
+test("an answer that names a lock Atlas has taken off since is published with every result it names",async()=>{
+  const {env,db,claude,codex,author,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const freed=JSON.parse(readFileSync(new URL("../schemas/freed-steps-v1.json",import.meta.url),"utf8")).steps.find(x=>x.step==="m3");
+  assert.deepEqual(freed.from,["m2"]);
+  const content=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body).content;
+  content.mission.milestones[2]={id:"m3",title:"Both cases",task:"Compare the two cases.",evidence:["argument"],done_when:"Both are compared.",depends_on:["m1","m2"]};
+  db.prepare("INSERT INTO revisions VALUES(?,?,'question','Unlocked',?,?,1)").run(freed.mission,freed.revision,JSON.stringify({id:freed.mission,revision:freed.revision,kind:"question",title:"Unlocked",content}),JSON.stringify({question_disposition:"available"}));
+  db.prepare("INSERT INTO heads VALUES(?,?)").run(freed.mission,freed.revision);
+  const results=["m1","m2"].map((milestone,i)=>({milestone,id:"urn:xeroth-atlas:investigation:"+missionId.slice(-36).replaceAll("1",String(i+2)),revision:String(i+2).repeat(64)}));
+  results.forEach((r,i)=>{
+    db.prepare("INSERT INTO publications VALUES(?,?,?,1)").run(i+2,"p"+(i+2),JSON.stringify({parent:"p"+(i+1)}));
+    db.prepare("INSERT INTO revisions VALUES(?,?,'investigation',?,?,'{}',?)").run(r.id,r.revision,r.milestone,JSON.stringify({id:r.id,revision:r.revision,kind:"investigation",content:{milestone:{id:r.milestone}}}),i+2);
+    db.prepare("INSERT INTO heads VALUES(?,?)").run(r.id,r.revision);
+    db.prepare("INSERT INTO relations VALUES(?,?,'explores',?,?,'revision investigated')").run(r.id,r.revision,freed.mission,freed.revision);
+    db.prepare("INSERT INTO revisions VALUES(?,'d','review_decision','Decision',?,'{}',?)").run("decision-"+r.milestone,JSON.stringify({content:{target:{id:r.id,revision:r.revision},referee_round:{verdict:"accept"}}}),i+2);
+  });
+  const pin={record:freed.mission,revision:freed.revision,milestone:"m3"};
+  const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+  const id=(await author("submit",{...work(pin),pack_sha256})).structuredContent.submission_id;
+  // What the version before the unlocking stored: the answer names both results.
+  const proposal=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  assert.deepEqual(proposal.milestone.prerequisites,results.slice(0,1),"a new answer waits for the first step only");
+  proposal.milestone.prerequisites=results;
+  proposal.milestone.pack.body.depends_on=["m1","m2"];
+  db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(proposal),id);
+  for(const tool of [claude,codex]){
+    const text=(await tool("next_review",{id,models:"unavailable",effort:"unavailable"})).content[0].text;
+    const sealed=await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"accept"}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  await processScienceDecisions(env,ctx,id);
+  const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+  const published=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation' ORDER BY rowid DESC LIMIT 1").get().body).content;
+  assert.deepEqual(published.milestone.prerequisites,results);
+  assert.deepEqual(published.relations.filter(r=>r.role.startsWith("accepted completion of prerequisite ")).map(r=>[r.id,r.revision]),results.map(r=>[r.id,r.revision]));
+});
+
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
   const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
