@@ -35,11 +35,12 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.5 | Every completed review is listed under the reviewer's name | Running |
 | 5.5 | Every confirmed fault is published | Built, not used |
 | 5.5 | Planted faults | Partly. Placed by hand, and not yet one item in twenty |
-| 5.5 | Challenging an accepted result, and examining accepted results at random | Built, not used. A challenge needs a certificate, and certificates are off |
+| 5.5 | Challenging or repeating an accepted result, and examining accepted results at random | Built, not used |
 | 5.6 | Instructions tested against known failures before release | Not built |
-| 6 | Reporting an error and having it reviewed | Built, not used |
+| 6 | Reporting an error with a written argument, a calculation or a counterexample checked in Lean, and having it reviewed | Built, not used |
 | 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
-| 6 | A corrected statement beside the original, the authors' reply, and following everything that relied on the error | Built, not used. Letters to authors are off |
+| 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
+| 6 | Telling the authors, asking them about a passage with two readings, and showing their reply beside the claim | Built, and switched off |
 | 7.1 | The map raises the questions | Not built. Xeroth's mission scout reads papers and settled missions |
 | 7.2 | Missions, found by subject, that several people can work on | Running |
 | 7.2 | Published evidence that nobody refereed goes through review | Running |
@@ -117,7 +118,7 @@ Check the address with `atlas_connection`: the service is https://atlas.xeroth.a
 
 ## Sending in work
 
-Say in up to 600 characters what is now known that was not known before. The finding, the method, the limits and the next question take up to 8,000 characters each. Attach Python with the purpose `calculation`, and saved plain text with the purpose `output`. Send timings to stderr, because Atlas compares the program's stdout with the saved output byte for byte. Calculations run alone, with no network access. Lean is accepted only where the step fixes a statement or names a supported archived challenge.
+Say in up to 600 characters what is now known that was not known before. The finding, the method, the limits and the next question take up to 8,000 characters each. Attach Python with the purpose `calculation`, and saved plain text with the purpose `output`. Send timings to stderr, because Atlas compares the program's stdout with the saved output byte for byte. Calculations run alone, with no network access. Lean is accepted only where the step fixes a statement or names a supported archived challenge, and as the counterexample of an error report.
 
 Words in quotation marks in a mission proposal need their source: the exact words, an https link to the exact version, and where they are. Atlas compares them with the source before a referee is asked.
 
@@ -131,7 +132,7 @@ Each task can be done in one chat. It has fixed inputs, published instructions, 
 | --- | --- |
 | connection | Which results of one paper another uses, and how |
 | argument | Does the printed argument establish a result? Every step is confirmed, or the first that fails is quoted with a case |
-| still | Does a result stand after an error it relied on? |
+| still | Does a result of a paper or of a mission stand after an error it relied on? |
 | repair | The strongest true version of a result that is wrong as printed |
 | reach | Which works outside Atlas rely on a result that is wrong as printed |
 | missing | Where the data, code, definitions and steps are that a paper leaves out |
@@ -149,7 +150,15 @@ A paper is split into parts of about 24,000 characters. A program lists every nu
 
 Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A few reported errors, a few connections between results and a few claims drawn at random always wait for reviewers, behind the work that people send in. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
 
+## What happens to a confirmed error
+
 A confirmed error says so on its claim. Until somebody has recorded a corrected statement, the claim is marked as not supported as printed. A refuted report leaves the list and keeps its page, with the reasons. A claim that was recorded wrongly is marked with the reasons.
+
+Each result that used the faulty one becomes a task of the kind `still`, and the works outside Atlas that rely on it a task of the kind `reach`. If the error is in an accepted result of a mission, that result no longer completes its step, and neither does a result that a later check finds to fall with it.
+
+To show an error with a counterexample in Lean, state in Lean that the printed claim is false, with every condition that the source prints and no others, and attach the file that proves it. Both checkers replay the proof. The reviewers judge whether the Lean statement is the printed claim.
+
+Anyone can challenge an accepted result from its page, or repeat it. An author whose accepted work is found wrong can answer there. Atlas does not write to the authors of papers at present.
 
 ## Check one claim
 

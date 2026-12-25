@@ -69,11 +69,13 @@ A reported error is keyed `errors/` and its number. Each of its `claims` says ho
 
 A claim stays when only the record of something it rests on was replaced, because the paper still says it. A check made under the replaced premise is withdrawn, unless the replacement says exactly the same.
 
-A report that two reviewers confirmed carries `review` with the value `confirmed`, or `own` when both reports came from the author's own assistants. A refuted report keeps its row, with a withdrawal and the reviewers' reason, and leaves the list of errors.
+A report that two reviewers confirmed carries `review` with the value `confirmed`, or `own` when both reports came from the author's own assistants. `disputed` means that each pair of reviewers so far has disagreed. A refuted report keeps its row, with a withdrawal and the reviewers' reason, and leaves the list of errors. `told` says when the authors were written to, whether they replied and whether they agree. `authors_reply` holds their own words, if they asked for them to be shown. `detail.reach` lists the works outside Atlas that were checked after the error.
+
+A claim whose record reviewers examined carries `examined` when it says what the paper says, and `misread` with their reasons when it does not. `survives` gives, for each error in something the claim rests on, what an accepted answer says is left of it.
 
 A gap says in `why` which of the five accepted reasons it gives: `missing_material`, `missing_premise`, `ambiguous_source`, `missing_library` or `resource_limit`. `nothing_printed`, `wrong` and `open` are not among the five, and leave the claim open. The reader wrote each reason in words, and a program sorted them. `found` or `searched` says what a later search came to. `needs` in a paper's group lists what the paper leaves out, by place.
 
-In the manifest `errors` is the list of reported errors as it was read, `findings` the same list as the reviews leave it, `jobs` the open tasks by kind, and `accepted` the reviewed answers that the collection was built with. `find` is the index behind the search.
+In the manifest `errors` is the list of reported errors as it was read, `findings` the same list as the reviews leave it, `jobs` the open tasks by kind, and `accepted` the reviewed answers that the collection was built with. Its last object holds what was refuted, what is disputed and what the authors were told. `find` is the index behind the search.
 
 ## Links between results
 
@@ -108,6 +110,16 @@ An investigation with `job` answers one task from the map of papers. `job.kind` 
 Reviewers read every quotation whole. Where the paper's licence does not let Atlas print a long passage, the public record keeps one sentence of it and lists the place in `job.shortened`. `job.sha256` is the fingerprint of the answer the reviewers read.
 
 An answer with `gap` says why the task could not be done. The task stays open. An answer in which a fault was confirmed later is left out of the collections, and its task opens again.
+
+An answer of the kind `still` can concern an accepted result of a mission. `job.paper` is then absent, and `job.target` pins the result. When its verdict is `falls` or `stands in part`, the result no longer completes its step.
+
+## Errors, challenges and divided proofs
+
+An `error_report` pins one passage of one revision. Its `kind` is `reasoned_argument`, `numerical_recheck` or `lean_counterexample`. The last carries `counterexample`: the Lean statement that the printed claim is false. `referee_round.kernel_replay.error_report` binds the replay of its proof to the report, and `referee_round.error_reviews` gives under `lean` what each reviewer found when they compared the conditions with the source.
+
+`scientific_challenge` and `replication` name the acceptance they concern. That is `contribution` or `original_contribution` where a certificate was issued. Elsewhere it is `publication` or `original_publication`, and `manifest_sha256` is the SHA-256 of the canonical `uncertified_review` in that publication.
+
+`completed_proof_plan` records that a proof divided into lemmas is complete: the plan, its approval, the accepted lemmas and the final proof. It also completes the step from which the proof was divided. A lemma carries `contribution` only where a certificate was issued for it.
 
 ## Faults that reviewers confirmed
 

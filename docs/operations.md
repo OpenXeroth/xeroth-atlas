@@ -64,6 +64,10 @@ The additional test builds both Workers with Wrangler in dry-run mode. It record
 
 This covers synthetic state, a code-only rollback and an offline archive round trip. It does not qualify a destructive migration, cloud resource bindings, the raw inbound mail object store, an external inbox or production traffic switching. Never promote the rehearsal containers or test records.
 
+### Letters to authors
+
+The Worker refuses every first letter unless its variable `AUTHOR_LETTERS` is `on`. Only the owner turns it on, and it is not set in production. The job then writes about errors that two reviewers confirmed or a machine check established, and about passages that two reviewers found to have two readings, up to `AUTHOR_MAIL_DAILY` first letters a day. Replies are received and answered whether or not first letters are on. The public record says that the authors were written to, when they replied and whether they agree. It shows their words only when the reply has the single word publish on a line of its own.
+
 ### Protect opt-outs during recovery
 
 The native snapshot includes author threads, recipients, messages and suppressions together once present. They contain personal correspondence and unsubscribe tokens. Keep snapshots in restricted private storage. The recovery ZIP includes draft attachments. Raw inbound mail referenced by `raw_key` needs separate protection and retention controls. Account sign-in mail now logs only a generic delivery result and sender. Treat historical logs and their backups as sensitive.
