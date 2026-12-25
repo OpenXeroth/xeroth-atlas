@@ -3,7 +3,7 @@
 import { checkStatus, evidenceIndex, evidenceKind, sourceLink } from "./evidence.mjs";
 import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
-import { CHECKS, REVIEWED, SEVERITY, TIE } from "./findings.mjs";
+import { CHECKS, REVIEWED, SEVERITY, TIE, unsupported } from "./findings.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
 const NAMES = { argument: "Printed argument", survival: "After an error", recomputed: "Recomputed number", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
@@ -79,6 +79,10 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     also_named_by: inward.filter((l) => !l.rests),
     history: (r.history || []).map((h) => ({ ...h, ...(h.record ? { url: recordAddress(h.record) } : h.key ? { url: h.key.startsWith("errors/") ? "/papers/" + url(g.slug) + "?finding=" + url(h.key.split("/")[1]) : own(h.key) } : {}) })),
     withdrawn: f.withdrawal,
+    // What reviewers made of the record itself, as opposed to the claim.
+    record_reviewed: r.misread ? { outcome: "wrong", reasons: r.misread.reasons, by: r.misread.own ? "Xeroth’s own assistants" : "Two reviewers", url: recordAddress(r.misread.record), day: r.misread.day } :
+      r.examined ? { outcome: "right", by: r.examined.own ? "Xeroth’s own assistants" : "Two reviewers", url: recordAddress(r.examined.record), day: r.examined.day } : undefined,
+    not_supported: errors.some(([e]) => unsupported(e.fields, e.detail)) || undefined,
   };
   return JSON.parse(JSON.stringify(parts));
 }
@@ -172,7 +176,8 @@ export function claimHtml(p, { root }) {
     "<dl class=finding-detail id=record>" +
     part("Source", (p.source.authors ? esc(names(p.source.authors)) + ", " : "") + "<em>" + mathText(p.source.title) + "</em>" + (p.source.url ? ", " + link(p.source.url, "arXiv " + p.source.version) : "") +
       (p.source.location ? ", " + mathText(p.source.location) : "")) +
-    part("What it says", "<p>" + mathText(p.says || "") + "</p>" + ownWords(p.own_words) + (p.part_of ? "<p>One value of " + link(p.part_of.url, "the paper’s " + p.part_of.key.split("/")[1].replace("-", " ")) + ".</p>" : "") + (p.values ? valuesTable(p.values) : "")) +
+    part("What it says", "<p>" + mathText(p.says || "") + "</p>" + (p.record_reviewed ? "<p>" + (p.record_reviewed.outcome === "right" ? p.record_reviewed.by + " compared this record with the paper and found it right." :
+      "<strong>" + p.record_reviewed.by + " found that this record does not say what the paper says.</strong> " + mathText(p.record_reviewed.reasons[0])) + " " + link(p.record_reviewed.url, "Read the review") + "</p>" : "") + ownWords(p.own_words) + (p.part_of ? "<p>One value of " + link(p.part_of.url, "the paper’s " + p.part_of.key.split("/")[1].replace("-", " ")) + ".</p>" : "") + (p.values ? valuesTable(p.values) : "")) +
     (p.comment ? part("Atlas’s comment", mathText(p.comment)) : "") +
     part("Conditions", conditions.length ? conditions.map((t) => "<p>" + t + "</p>").join("") : "Atlas has recorded none.") +
     part("What it rests on", picture(p, (p.source.location || "").replace(/^.*?((?:Theorem|Lemma|Proposition|Corollary|Definition|Table|Equation|Algorithm)\s*\(?[\w.]+\)?).*$/, "$1").slice(0, 24) || "This claim") +
@@ -180,7 +185,8 @@ export function claimHtml(p, { root }) {
     part("What was found", found.length ? list(found) : "Nobody has checked this claim yet.") +
     part("Where the proof fails", p.fails_at ? paragraphs(p.fails_at) : p.found.errors.length ? "Atlas has not yet written this part. The evidence of each error is linked above." : "No failure is recorded.") +
     part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? paragraphs(p.corrected.checked) : "") + (p.corrected.accepted_in ? "<p>" + link(p.corrected.accepted_in, "The accepted correction") + "</p>" : "") +
-      list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : "None is recorded.") +
+      list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : "None is recorded." +
+      (p.not_supported ? " Reviewers confirmed the error, so this claim is not supported as printed. " + link("/tasks?kind=repair&paper=" + url(p.paper), "Its repair is open work") + "." : "")) +
     part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
     part("What relied on it", (p.relied_on_by.account ? paragraphs(p.relied_on_by.account) : "") + (p.relied_on_by.reported || []).map((t) => "<p>" + mathText(t) + "</p>").join("") +
       (p.relied_on_by.claims.length ? linkList(p.relied_on_by.claims, "in") : p.relied_on_by.account || p.relied_on_by.reported?.length ? "" : "<p>Atlas has recorded nothing that rests on this claim.</p>") +

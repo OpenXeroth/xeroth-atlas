@@ -1,5 +1,6 @@
 import {disputedRevision,ownDispute,queuedDispute,reportDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
+import {seats} from "./accepted-work.mjs";
 import {all,first,sql} from "./record.mjs";
 
 // These packs already have a publication rule for the exact scientific evidence. A milestone submission
@@ -12,7 +13,6 @@ const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
   attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, problem TEXT,
   PRIMARY KEY(draft,revision))`;
 const installed=(env,name,type)=>first(env,"SELECT 1 FROM sqlite_master WHERE name=? AND type=?",name,type);
-const seats="(SELECT draft,revision,body,commitment FROM referee_assignments UNION ALL SELECT draft,revision,body,commitment FROM referee_companions)";
 function enqueue(table,senior){
   const outcome=senior?"json_extract(NEW.body,'$.verdict')":"min(json_extract(peer.body,'$.verdict'))";
   return `CREATE TRIGGER IF NOT EXISTS science_decision_v9_${table} AFTER UPDATE OF commitment ON ${table}

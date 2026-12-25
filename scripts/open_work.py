@@ -148,5 +148,8 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         missing=sorted(missing, key=lambda e: (-e[1], e[0])),
         number=sorted(number, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
         reading=sorted(reading, key=lambda e: (-e[2], e[0])),
+        # What a reader named and nobody has judged. A use that a proof needs comes first, then the more depended on.
+        link=sorted(([versions[slug], l["id"], (1000 if l["kind"] == "requires" else 0) + max((weight.get(at.get((slug, k)), 0) for k in l["from"][1]), default=0)]
+                     for slug in versions for l in links.get(slug, []) if l["state"] == "read" and l.get("id") and l["from"][0] == slug), key=order),
         error=[[e["id"], readings(e)] for e in sorted(waiting, key=lambda e: (GRADES.get(e.get("severity"), 9), readings(e), e["id"]))],
     )

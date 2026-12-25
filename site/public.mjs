@@ -2,7 +2,7 @@ import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, cla
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { claimHtml, claimParts, newerNotice, ownWords } from "./claim-record.mjs";
 import { KINDS as USES, STATES, account, linkedPapers, paperLinks, recordAddress as exact, wholeMap } from "./connections.mjs";
-import { CHECKS, REVIEWED, SEVERITY, findings, machineChecked, reportedErrors, slugOf, weight } from "./findings.mjs";
+import { CHECKS, REVIEWED, SEVERITY, errorStatus, findings, machineChecked, reportedErrors, slugOf, weight } from "./findings.mjs";
 import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
 import { fieldName } from "./fields.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
@@ -174,7 +174,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     const tests = index.tests.get(c.key) || [];
     const flagged = errors.filter((f) => f.claims.some((k) => k.key === c.key));
     const states = tests.map((r) => checkStatus(r, proofs.get(r.key.split("/")[1]), index));
-    const lead = c.cells ? tableStatus(c) : claimStatus(c, flagged.length && (SEVERITY[flagged[0].severity] || true), states);
+    const lead = c.cells ? tableStatus(c) : claimStatus(c, flagged.length && errorStatus(flagged[0], flagged[0].detail), states);
     return "<li class=claim data-status=" + lead[0] + " id=" + esc(id) + "><details><summary class=claim-status>" +
       esc(paperText(c.fields.location || id)) + " <span>" + esc(lead[1]) + "</span></summary>" +
       "<p class=claim-text>" + mathText(paperText(c.fields.statement || c.title)) + "</p>" + (c.words && c.cells ? ownWords(c.words) : "") +

@@ -19,7 +19,7 @@ import {author,numberForWork,recordWork,reviewer,startConversation,workedOn,your
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
-import {isJob,jobReview,taskOf} from "./jobs.mjs";
+import {isJob,jobReview,recordedKinds,taskOf} from "./jobs.mjs";
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
@@ -188,6 +188,9 @@ async function nextTask(env,researcher,{kind,subject,paper},via){
   const missions=async()=>paper ? null : nextMilestone(env,who,subject).catch(e=>{if(e.code==="no_open_milestone")return null;throw e;});
   const step=async pin=>pin && taskText(env,pin,via.submit,researcher,chosen);
   const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper});return job && mapTask(env,researcher,job.id,via,chosen);};
+  // To judge what Atlas's own reader recorded is one kind of work among the others.
+  if(!kind && !subject && !paper && via.review && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+2)===0 && await reviewWaiting(env,researcher,true))
+    return "SOMETHING ATLAS RECORDED IS WAITING FOR A REVIEW: an error it reported, a connection between two results or a claim drawn at random. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
   // Missions are one kind of work among the others.
   const first=kind==="mission" || !kind && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+1)===0;
   const found=kind==="mission" ? await step(await missions()) : kind ? await map(kind) : first ? await step(await missions()) || await map() : await map() || await step(await missions());
@@ -557,6 +560,8 @@ async function reviewPacket(env,referee,row,p,paired,notices=[],fixed=null){
   return await sha(before)===fixed ? before : packet;
 }
 
+// What Atlas's own reader recorded waits behind the work that people send in.
+const recordedJob=d=>`COALESCE(json_extract(${d}.proposal,'$.job.kind') IN (${recordedKinds.map(k=>"'"+k+"'").join(",")}),0)`;
 async function assignedTo(env,researcher,chat){
   const human=reviewMode(env)==="human";
   return all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,c.draft AS reserved,
@@ -567,15 +572,15 @@ async function assignedTo(env,researcher,chat){
     WHERE a.reviewer=? AND d.status IN ('received','screening','review')
       AND (d.owner<>a.reviewer OR ((${human?activeFounder("a.reviewer"):"0"}) AND (c.draft IS NOT NULL OR (${pairCandidate}))))
       AND (a.commitment IS NULL OR c.draft IS NOT NULL AND c.commitment IS NULL)
-    ORDER BY c.draft IS NULL,a.assigned_at,a.rowid`,Number(human),chat,researcher.id);
+    ORDER BY c.draft IS NULL,${recordedJob("d")},a.assigned_at,a.rowid`,Number(human),chat,researcher.id);
 }
 // Whether a review waits that this chat may take. Nothing is opened for the chat.
-async function reviewWaiting(env,researcher){
+async function reviewWaiting(env,researcher,recorded=false){
   try{
     if(!await isAppointed(env,researcher.id))return false;
     await drawRounds(env);
     const {id}=await reviewer(env,researcher),states=await pairStates(env,researcher);
-    return (await assignedTo(env,researcher,id)).some(r=>!r.own_work && !["done","aside","paused","taken"].includes(r.reserved && states.get(r.id)));
+    return (await assignedTo(env,researcher,id)).some(r=>recorded===recordedKinds.includes(JSON.parse(r.proposal).job?.kind) && !r.own_work && !["done","aside","paused","taken"].includes(r.reserved && states.get(r.id)));
   }catch(e){
     // Work can go on when the review desk has a problem.
     console.error("Waiting reviews could not be counted:",e.code||e.name);

@@ -55,8 +55,8 @@ class AcceptedWork(unittest.TestCase):
         B: [claim(1, "Theorem 7"), claim(2, "Corollary 8", depends_on=f"{B}/claims/c001")],
     }
 
-    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES, results=None, checks=None):
-        accepted = dict(answers=list(answers), refuted=list(refuted))
+    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES, results=None, checks=None, disputed=()):
+        accepted = dict(answers=list(answers), refuted=list(refuted), disputed=list(disputed))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             records = root / "aether2/records"
@@ -131,7 +131,7 @@ class AcceptedWork(unittest.TestCase):
         confirmed = answer("error", A + "v1", revision="c", result="Theorem 1", inputs=dict(claims=named("c001"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
         repair = answer("repair", A + "v1", revision="d", result="Theorem 1", inputs=dict(claims=named("c001"), errors=[dict(id="M-1")]),
                         given=dict(statement="It holds for n > 1.", changed="n > 1", argument="Because.", cases="n = 0", quality="No smaller bound works."))
-        refuted = dict(error="M-2", record=dict(id="urn:xeroth-atlas:fault:1", revision="f" * 64), day="2026-12-27", reasons=["The paper corrects it."])
+        refuted = dict(job="error:M-2", record=dict(id="urn:xeroth-atlas:fault:1", revision="f" * 64), day="2026-12-27", reasons=["The paper corrects it."])
         rows, _, jobs, findings, manifest, objects = self.project([confirmed, repair], [refuted], reported)
         self.assertEqual((list(findings), findings["M-1"]["review"], rows[A]["errors/M-1"]["claims"][0]["basis"]), (["M-1"], "confirmed", "reviewed"))
         self.assertEqual((rows[A]["errors/M-1"]["detail"]["corrected_statement"], jobs["repair"], jobs["error"]), ("It holds for n > 1.", [], []))
@@ -140,6 +140,26 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual((rows[B]["claims/c001"].get("errors"), [h["event"] for h in rows[B]["claims/c001"]["history"]][-2:]), (None, ["error reported", "report refuted"]))
         self.assertEqual(len(objects[manifest["errors"]]), 2, "the reports as they came in are kept")
         self.assertEqual(self.project(errors=reported)[2]["error"], [["M-1", 0], ["M-2", 0]], "the most serious report waits first")
+        split = self.project(errors=reported, disputed=[["error:M-1", 1]])
+        self.assertEqual((split[3]["M-1"]["review"], split[2]["error"]), ("disputed", [["M-2", 0]]))
+
+    def test_what_a_reader_of_atlas_recorded_carries_the_reviewers_ruling(self):
+        words = "By Theorem 1 of~\\cite{a} it holds."
+        uses = {B: [{"in": "proof", "from": ["c001"], "paper": A, "names": "Theorem 1", "file": "b.tex", "as": "\\cite{a}", "words": words}]}
+        table = "\t".join(["x0001", "requires", f"{B}v1/claims/c001", f"{A}v1/claims/c001", "It applies the bound.", "", B + "v1", "b.tex", words, "x"]) + "\n"
+        self.assertEqual(self.project(uses=uses, table=table)[2]["link"], [[B + "v1", "x0001", 1001]])
+        right = {**answer("link", B + "v1", revision="a", other=A + "v1"), "own": True}
+        right["job"]["id"] = f"link:{B}v1:x0001"
+        _, links, jobs, *_ = self.project([right], uses=uses, table=table)
+        self.assertEqual([(l["state"], l["kind"], l["own"], l["record"]["revision"]) for l in links[B] if l.get("id")], [("reviewed", "requires", True, "a" * 64)])
+        self.assertEqual(jobs["link"], [])
+        wrong = lambda job: dict(job=job, record=dict(id="urn:xeroth-atlas:fault:1", revision="f" * 64), day="2026-12-27", reasons=["The paper says n > 1."])
+        _, links, jobs, *_ = self.project(refuted=[wrong(f"link:{B}v1:x0001")], uses=uses, table=table)
+        self.assertEqual(([l["state"] for l in links[B] if l["to"][0] == A], jobs["link"], len(jobs["connection"])), (["found"], [], 1), "the passage waits for a reader again")
+        kept = answer("claim", A + "v1", revision="b")
+        kept["job"]["id"] = f"claim:{A}v1:c002"
+        rows = self.project([kept], refuted=[wrong(f"claim:{A}v1:c001")])[0][A]
+        self.assertEqual((rows["claims/c001"]["misread"]["reasons"], rows["claims/c002"]["examined"]["record"]["revision"], "misread" in rows["claims/c002"]), (["The paper says n > 1."], "b" * 64, False))
 
     def test_a_reviewed_connection_replaces_what_was_found_and_read(self):
         words = "By Theorem 1 of~\\cite{a} it holds."

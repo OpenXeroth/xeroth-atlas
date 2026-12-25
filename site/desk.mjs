@@ -6,6 +6,7 @@ import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./p
 import {publishFaults} from "./confirmed-faults.mjs";
 import {publicJob} from "./job-form.mjs";
 import {acceptJob,numberToRun,prepareJob} from "./jobs.mjs";
+import {offerRecorded} from "./offered-work.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -260,8 +261,8 @@ async function submissionTarget(env, f) {
       : [{ r, base: null, status: { ...status, review: "unreviewed" } }],
   };
 }
-async function prepared(env, d, a) {
-  const job=d.task_type==="50" ? await prepareJob(env,d) : null;
+async function prepared(env, d, a, recorded=false) {
+  const job=d.task_type==="50" ? await prepareJob(env,d,recorded) : null;
   if(job)d={...d,...job.fields};
   const assistance=words(d.assistance,"assistance",fieldLimits.assistance);
   const evidence = external(d.evidence || (d.milestone && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && Object.keys(d).some(k=>/^attachment[1-6]_text$/.test(k)&&d[k]) ? "https://atlas.xeroth.ai/missions/"+encodeURIComponent(d.target) : ""),"evidence");
@@ -1097,7 +1098,10 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
   await publishFaults(env,(env,p)=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
-  if(!only)await offerPublishedEvidence(env,prepared);
+  if(!only){
+    await offerPublishedEvidence(env,prepared);
+    await offerRecorded(env,prepared);
+  }
 }
 
 async function decideDraft(env,draft,d,actor,ctx){

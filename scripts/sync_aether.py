@@ -287,7 +287,7 @@ def version_read(pid, rows):
     return next((name + m[1] for m in found if m), None)
 
 
-NOTHING_ACCEPTED = dict(answers=[], refuted=[])
+NOTHING_ACCEPTED = dict(answers=[], refuted=[], disputed=[])
 
 
 def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None, accepted=NOTHING_ACCEPTED, written=None):
@@ -759,6 +759,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             hidden=hidden,
         )
         accepted_work.place(rows[slug], record, slug, accepted["answers"])
+        accepted_work.examined(rows[slug], slug, accepted)
         gaps.settle(rows[slug], [a for a in accepted_work.done(accepted["answers"], "missing") if claim_record.paper_slug(a["job"]["paper"]) == slug])
         gaps.misses(rows[slug])
         if left := gaps.left_out(rows[slug]):
@@ -768,7 +769,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             if "suffix" not in row:
                 row["suffix"] = digest(row["key"].encode())[:8]
                 totals[row["kind"]] += 1
-    links, graph = connections.link_papers(rows, record, *connections.load(root), groups, hidden, accepted_work.links(accepted["answers"]))
+    links, graph = connections.link_papers(rows, record, *connections.load(root), groups, hidden, accepted_work.links(accepted["answers"]), accepted_work.ruled(accepted))
     findings = [e for e in judged if e.get("review") != "refuted"]
     jobs = open_work.open_work(groups, rows, links, graph, findings, open_work.table(root / "aether2/papers.tsv"), open_work.table(root / "aether2/wanted.tsv"), accepted["answers"])
     packed = []
@@ -876,9 +877,9 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
 
 
 def accepted_pages(accepted, store):
-    """The accepted answers fifty to an object, so that a new answer changes one object. The last object holds the refuted reports."""
+    """The accepted answers fifty to an object, so that a new answer changes one object. The last holds what was refuted or is disputed."""
     answers = accepted["answers"]
-    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"]))]
+    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"], disputed=accepted["disputed"]))]
 
 
 PUBLISHED = "https://archive.atlas.xeroth.ai/collections/aether/"
@@ -907,7 +908,7 @@ def published_errors(head):
 def published_accepted(head):
     """The accepted answers that the published collections were made from."""
     pages = [published(key) for key in head.get("accepted", [])]
-    return dict(answers=[a for page in pages[:-1] for a in page], refuted=pages[-1]["refuted"]) if pages else NOTHING_ACCEPTED
+    return dict(answers=[a for page in pages[:-1] for a in page], **pages[-1]) if pages else NOTHING_ACCEPTED
 
 
 def unchanged(head, commit, version, errors, titles, accepted):
@@ -953,7 +954,7 @@ def service(origin, headers):
 def inputs(head, request):
     """The reported errors, the paper details and the accepted answers that a projection needs besides the research revision."""
     listed, known = json.loads(request("accepted")), {a["revision"]: a for a in published_accepted(head)["answers"]}
-    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"])
+    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"], disputed=listed["disputed"])
     try:
         errors = json.loads(request("errors"))["errors"]
     except OSError as err:

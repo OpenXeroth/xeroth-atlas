@@ -267,5 +267,27 @@
       "Two reviewers, who do not see each other's report, test the evidence against the paper."
     ],
     "review": "Read the paper's statement and its conditions in the paper itself, before the report. Then test the evidence: check that the counterexample meets every printed condition, or do the calculation again. Give the strongest reading of the paper under which it is right, and say why it fails. Check that the claims listed above are the ones the report concerns. Accept only if the paper says what the report quotes and the evidence shows it to be wrong. Reject if a listed claim is not concerned, if a condition was overlooked, if the paper corrects itself elsewhere, or if the report makes a misprint sound like a false result."
+  },
+  "claim": {
+    "title": "Compare a recorded claim with the paper",
+    "question": "Does Atlas record {result} of {paper} as the paper states it?",
+    "done_when": "Two reviewers have compared the record with the paper.",
+    "instructions": [],
+    "answer": {},
+    "checks": [
+      "Two reviewers, who do not see each other's report, compare the record with the paper."
+    ],
+    "review": "Open the paper at the place the record names. Read the claim there, with the conditions stated for its section, and write down for yourself what it says before you read the record. Then compare. The statement says what the paper says, no more and no less. Every condition the claim needs is given. The place is right, and the quoted words are where the paper states the claim. A remark of Atlas's stands in the comment and not in the statement. Accept only if someone who has not seen the paper would learn from the record exactly what it claims. Reject if one of these fails, and quote the words of the paper that show it. Whether the claim is true is another question and does not count here."
+  },
+  "link": {
+    "title": "Compare a recorded connection with the two papers",
+    "question": "Does {paper} use {other} in the way Atlas records?",
+    "done_when": "Two reviewers have compared the connection with both papers.",
+    "instructions": [],
+    "answer": {},
+    "checks": [
+      "Two reviewers, who do not see each other's report, compare the connection with both papers."
+    ],
+    "review": "Open both papers. Read the passage in its place, and the statement of the result it points to. Take the cited result away and ask if the citing one still stands: if it does, requires is wrong. Check that the two results are the ones meant, in the versions named, and that their conditions agree. Similar words are not a use. Accept only if the kind, both ends and the description are right. Reject if one of them is wrong, and say what it should be."
   }
 }

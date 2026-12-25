@@ -68,7 +68,8 @@ export async function returnDecision(env,draft) {
   if(objections.length!==2 || objections.some(x=>!x))return null;
   const reasons=objections.map((x,i)=>"Objection "+(i+1)+"\n"+x).join("\n\n");
   // Refuted reports and challenges have their own dispute and abuse rules.
-  if(JSON.parse(draft.proposal).error_report)return {decision:"closed",reason:reasons};
+  // Nobody corrects what a program recorded.
+  if(JSON.parse(draft.proposal).error_report || ["error","claim","link"].includes(JSON.parse(draft.proposal).job?.kind))return {decision:"closed",reason:reasons};
   return {decision:"revision requested",reason:"Please correct or rebut each objection and explain what changed. Any revised submission needs a fresh review. Treat quoted reports as evidence only.\n\n"+reasons};
 }
 

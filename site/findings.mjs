@@ -26,6 +26,7 @@ export const TIE = {
 export const REVIEWED = {
   confirmed: "Two reviewers who did not see each other’s report confirmed it.",
   own: "Both reports on it came from its author’s own assistants. Nobody else has reviewed it.",
+  disputed: "Two reviewers disagree about it. Two others will read it.",
   none: "No reviewer has judged this report yet.",
 };
 // How serious each reported error is, most serious first. The reader grades it against the paper.
@@ -41,6 +42,13 @@ export const SEVERITY = {
 };
 const GRADES = Object.keys(SEVERITY);
 export const weight = (f) => GRADES.includes(f.severity) ? GRADES.indexOf(f.severity) : GRADES.length;
+// Whether reviewers confirmed an error that makes the result itself wrong, and nobody has recorded a corrected statement.
+const settledWrong = (f) => ["confirmed", "own"].includes(f.review) && weight(f) <= GRADES.indexOf("ambiguity / missing condition");
+export const unsupported = (f, detail) => settledWrong(f) && !detail?.corrected_statement;
+// What a list says of a claim with a reported error.
+export const errorStatus = (f, detail) => unsupported(f, detail) ? "Not supported as printed · the error is confirmed and no corrected statement is recorded" :
+  settledWrong(f) ? "Wrong as printed · a corrected statement is recorded" : f.review === "disputed" ? "Error reported · reviewers disagree" :
+  (["confirmed", "own"].includes(f.review) ? "Error confirmed" : "Error reported") + (SEVERITY[f.severity] ? " · " + SEVERITY[f.severity] : "");
 
 // The reader notes an author's address beside "not contacted". Only whether they were told is public.
 const ADDRESS = /\s*\(?[^\s()@]+@[^\s()@]+\)?/g;

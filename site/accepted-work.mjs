@@ -12,12 +12,24 @@ export const standing=`p.archived=1 AND NOT EXISTS(SELECT 1 FROM relations e JOI
 export const foundation=`v.kind='investigation' AND json_type(v.body,'$.content.milestone')='object' AND json_type(v.body,'$.content.gap') IS NULL AND json_extract(v.status,'$.review') IN ('editorially_reviewed','self_reviewed','mechanically_checked') AND ${standing}`;
 const answers=`FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.kind='investigation' AND json_type(v.body,'$.content.job')='object' AND ${standing}`;
 
-// Every standing answer by its exact revision, and every reported error that two reviewers found to be wrong.
+// Whether two sealed reports on a submission came to different verdicts.
+export const seats="(SELECT draft,revision,body,commitment FROM referee_assignments UNION ALL SELECT draft,revision,body,commitment FROM referee_companions)";
+export const splitOn=d=>`(SELECT COUNT(DISTINCT json_extract(s.body,'$.verdict')) FROM ${seats} s WHERE s.draft=${d}.id AND s.revision=${d}.nonce AND s.commitment IS NOT NULL)>1`;
+// What reviewers disagree about, with the number of pairs that have read it. The last pair counts.
+async function disputes(env){
+  if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_records'"))return [];
+  return (await all(env,`SELECT o.job,o.round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE d.status='withdrawn' AND ${splitOn("d")}
+    AND NOT EXISTS(SELECT 1 FROM offered_records n JOIN drafts e ON e.id=n.draft WHERE n.job=o.job AND n.round>o.round AND e.status IN ('accepted','closed','withdrawn')) ORDER BY o.job`)).map(r=>[r.job,r.round]);
+}
+
+// Every standing answer by its exact revision, everything Atlas had recorded that two reviewers found to be wrong, and what
+// reviewers disagree about.
 export async function acceptedWork(env){
   const faults=await all(env,`SELECT v.id,v.revision,json_extract(v.body,'$.content.created_at') AS at,json_extract(v.body,'$.content.fault') AS fault FROM revisions v JOIN publications p ON p.seq=v.seq AND p.archived=1
-    WHERE v.kind='fault' AND json_extract(v.body,'$.content.fault.job') LIKE 'error:%' ORDER BY v.seq`);
+    WHERE v.kind='fault' AND (json_extract(v.body,'$.content.fault.job') LIKE 'error:%' OR json_extract(v.body,'$.content.fault.job') LIKE 'claim:%' OR json_extract(v.body,'$.content.fault.job') LIKE 'link:%') ORDER BY v.seq`);
   return {answers:(await all(env,`SELECT v.id,v.revision ${answers} ORDER BY v.seq`)).map(r=>[r.id,r.revision]),
-    refuted:faults.map(({id,revision,at,fault})=>{const f=JSON.parse(fault);return {error:f.job.slice(6),record:{id,revision},day:at.slice(0,10),...(f.author_pair?{own:true}:{}),reasons:f.reports.map(r=>r.reason)};})};
+    refuted:faults.map(({id,revision,at,fault})=>{const f=JSON.parse(fault);return {job:f.job,record:{id,revision},day:at.slice(0,10),...(f.author_pair?{own:true}:{}),reasons:f.reports.map(r=>r.reason)};}),
+    disputed:await disputes(env)};
 }
 // One answer as its public record holds it.
 export async function acceptedAnswer(env,revision){

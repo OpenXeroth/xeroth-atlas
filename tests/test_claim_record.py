@@ -148,7 +148,7 @@ class Projection(unittest.TestCase):
 
     def test_a_new_error_or_an_old_look_at_the_paper_publishes_again(self):
         errors, now = [dict(id="M-1")], corpus.today()
-        none, one = corpus.NOTHING_ACCEPTED, dict(answers=[dict(revision="a")], refuted=[])
+        none, one = corpus.NOTHING_ACCEPTED, dict(answers=[dict(revision="a")], refuted=[], disputed=[])
         head = dict(commit="c", exporter="e", errors=corpus.packed(errors)[0], accepted=corpus.accepted_pages(none, lambda o: corpus.packed(o)[0]))
         seen = {"2606.27014v2": dict(source_checked=now)}
         self.assertTrue(corpus.unchanged(head, "c", "e", errors, seen, none))

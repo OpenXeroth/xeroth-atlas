@@ -106,7 +106,8 @@ export function checkStatus(r, proof, index) {
 // removes it from the current list.
 export function claimStatus(claim, flagged, states) {
   if (claim.fields.withdrawal) return ["withdrawn", "Withdrawn by Atlas"];
-  if (flagged) return ["error", typeof flagged === "string" ? "Error reported · " + flagged : "Error reported"];
+  if (claim.misread) return ["open", "Atlas recorded this claim wrongly"];
+  if (flagged) return ["error", typeof flagged === "string" ? flagged : "Error reported"];
   const current = states.filter(([kind]) => kind !== "withdrawn" && kind !== "none");
   if (!current.length) return ["none", states.length && states.every(([kind]) => kind === "withdrawn") ? "No current check · prior checks withdrawn" : "Not yet checked"];
   return current.find(([kind]) => kind === "error") ||

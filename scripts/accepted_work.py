@@ -146,12 +146,34 @@ def found_wrong(answers, title_of):
         ), "result": label(job["result"]) or job["result"][:80]}, names(job), {}
 
 
+def found_false(accepted, kind):
+    """What two reviewers found to be wrong in Atlas's own records of one kind: {its number: the fault}."""
+    return {r["job"].split(":")[-1]: r for r in accepted["refuted"] if r["job"].startswith(kind + ":")}
+
+
+def examined(rows, slug, accepted):
+    """Mark the claims that were drawn at random, or named in a report, with what two reviewers made of the record itself."""
+    for a in done(accepted["answers"], "claim"):
+        if claim_record.paper_slug(a["job"]["paper"]) == slug and (row := rows.get("claims/" + a["job"]["id"].split(":")[-1])):
+            row["examined"] = dict(record=pin(a), day=a["day"], **({"own": True} if a.get("own") else {}))
+    for r in accepted["refuted"]:
+        kind, paper, *rest = r["job"].split(":")
+        if kind == "claim" and claim_record.paper_slug(paper) == slug and (row := rows.get("claims/" + rest[0])) and not row["fields"].get("withdrawal"):
+            row["misread"] = dict(record=r["record"], day=r["day"], reasons=r["reasons"], **({"own": True} if r.get("own") else {}))
+
+
+def ruled(accepted):
+    """What reviewers decided about each use that a reader of Atlas named: {its number: the record, or None if it is wrong}."""
+    return {a["job"]["id"].split(":")[-1]: dict(record=pin(a), own=bool(a.get("own"))) for a in done(accepted["answers"], "link")} | dict.fromkeys(found_false(accepted, "link"))
+
+
 def apply_reviews(errors, accepted, title_of):
     """The reported errors as the reviews leave them.
 
     Returns the list the site shows, the reviews by error id, the claims each reviewed error concerns and the worked
     parts that an accepted answer gave. A refuted report stays on its paper, and leaves the list."""
-    answers, refuted = accepted["answers"], {r["error"]: r for r in accepted["refuted"]}
+    answers, refuted = accepted["answers"], found_false(accepted, "error")
+    disputed = {job.split(":", 1)[1] for job, _ in accepted["disputed"] if job.startswith("error:")}
     confirmed = {a["job"]["inputs"]["error"]["id"]: a for a in done(answers, "error")}
     out, tied, worked = [], {}, {}
     for e in errors:
@@ -162,6 +184,8 @@ def apply_reviews(errors, accepted, title_of):
         elif e["id"] in refuted:
             r = refuted[e["id"]]
             e = {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": "Two reviewers found that this report is wrong. " + r["reasons"][0]}
+        elif e["id"] in disputed:
+            e = {**e, "review": "disputed"}
         out.append(e)
     for e, claims, detail in found_wrong(answers, title_of):
         out.append(e)

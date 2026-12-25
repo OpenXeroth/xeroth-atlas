@@ -49,7 +49,7 @@ test("anyone who opens a claim is told of an error in what it rests on, through 
   assert.match(await page("2606.27014", "claims/c076"), /An error is reported in something this claim rests on.*It rests on <a[^>]*>Theorem 4\.1<\/a>\. A main result is wrong as printed\. The bound fails\./s);
   assert.match(await page("2701.00001", "claims/c002"), /It rests on <a[^>]*>Theorem 4\.1<\/a> of 2606\.27014 through <a[^>]*>Theorem 4\.2<\/a>/);
   assert.doesNotMatch(await page("2606.27014", "claims/c072"), /An error is reported in something/, "a mention is not support");
-  assert.match(await page("2701.00001", "claims/c001"), /It rests on <a[^>]*>Theorem 4\.2<\/a> of 2606\.27014\. Error reported\. <a[^>]*>Read the evidence<\/a>\. Atlas matched the two by the number of the result\. No reader has yet confirmed/, "an unconfirmed match is not passed on as a fact");
+  assert.match(await page("2701.00001", "claims/c001"), /It rests on <a[^>]*>Theorem 4\.2<\/a> of 2606\.27014\. A misprint\. A wrong index\. <a[^>]*>Read the evidence<\/a>\. Atlas matched the two by the number of the result\. No reader has yet confirmed/, "an unconfirmed match is not passed on as a fact");
   const html = await page("2606.27014", "claims/c076");
   assert.match(html, /<figure class=links>.*class="faulty".*Each arrow points to what a result rests on/s);
   assert.match(html, /Theorem 7<\/a><\/strong> of Other, <em>Safe planning<\/em>.*That result requires this.*Safety follows from the bound on each step\./s);

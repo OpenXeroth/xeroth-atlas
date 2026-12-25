@@ -3639,7 +3639,7 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   assert.equal((await author("submit",{...send,learned:"Once more."})).structuredContent.code,"task_closed");
   // The job that publishes the collections reads the answer from its public record.
   const listed=await acceptedWork(env);
-  assert.deepEqual(listed,{answers:[[id,revision]],refuted:[]});
+  assert.deepEqual(listed,{answers:[[id,revision]],refuted:[],disputed:[]});
   const handed=await acceptedAnswer(env,revision);
   assert.deepEqual([handed.job.id,handed.job.inputs.claims[0].record,handed.gap,handed.day],[c.job.id,"c076",undefined,c.created_at.slice(0,10)]);
   // A fault that is confirmed in it later takes it off the map and opens the task again.
@@ -3757,6 +3757,63 @@ test("nobody calls an accepted result new before someone has searched for it, an
   assert.match(await shown(),/Known in part before Atlas accepted it\. <a href="[^"]+">Read the search of 20/);
   assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job LIKE 'earlier:%'").get().kind,"earlier");
   assert.match(await task("next_task",{kind:"earlier"}),/no_open_task/);
+});
+
+test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at a time, and a disagreement goes to another pair",async t=>{
+  const x=await foundingSession(),{env,db}=x,held=published();
+  await x.phase("on");
+  db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002')");
+  env.ARCHIVE=held.ARCHIVE;arxiv(t);
+  const {processScienceDecisions}=await import("./desk.mjs"),{acceptedAnswer}=await import("./accepted-work.mjs");
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  await pass();
+  const waiting=()=>db.prepare("SELECT o.job,o.kind,o.round,d.id,d.nonce,d.owner,json_extract(d.proposal,'$.credit') AS credit FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE d.status IN ('received','screening','review') ORDER BY o.kind,o.job").all().map(r=>({...r}));
+  const first=waiting();
+  assert.deepEqual([...new Set(first.map(r=>r.kind+":"+r.round+":"+r.owner+":"+r.credit))],["claim:1:b:Xeroth Atlas","error:1:b:Xeroth Atlas","link:1:b:Xeroth Atlas"]);
+  assert.deepEqual(first.filter(r=>r.kind!=="claim").map(r=>r.job),["error:M-2","link:2701.00001v1:x0001"]);
+  assert.equal(first.filter(r=>r.kind==="claim").length,2,"two claims drawn at random");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_records WHERE problem IS NOT NULL").get().n,0);
+  await pass();
+  assert.equal(waiting().length,first.length,"no more wait than Atlas offers at once");
+
+  const reviewer=()=>x.claude.fresh();
+  const judge=async(id,verdicts)=>{
+    const texts=[];
+    for(const v of verdicts){
+      const tool=await reviewer();await tool("review");const opened=await tool("next_review",{id,models:"unavailable",effort:"unavailable"});
+      assert.ok(!opened.isError,JSON.stringify(opened));
+      const text=opened.content[0].text;texts.push(text);
+      const sealed=await tool("submit_review",x.input(text,"claude-opus-4-6",{verdict:v,reason:"Read both places in the source and compared them, "+v+"."}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await pass();
+    return texts;
+  };
+  const by=kind=>waiting().find(r=>r.kind===kind);
+  // A confirmed report is published as the work of Xeroth's reader, and the exporter reads it.
+  const [text]=await judge(by("error").id,["accept","accept"]);
+  for(const part of ["TASK error:M-2: Decide whether a reported error is real","- c076, §4.1, Theorem 4.2: Regret over T steps.","The paper says: The sum starts at one.","Check that the claims listed above are the ones the report concerns"])assert.ok(text.includes(part),"the reviewer reads: "+part);
+  assert.doesNotMatch(text,/Bea Referee/);
+  let work=await acceptedWork(env);
+  const [[,revision]]=work.answers;
+  const answer=await acceptedAnswer(env,revision);
+  assert.deepEqual([answer.job.kind,answer.job.inputs.error.id,answer.own],["error","M-2",true]);
+  assert.deepEqual(JSON.parse(db.prepare("SELECT body FROM revisions WHERE revision=?").get(revision).body).content.contributors.concat(JSON.parse(db.prepare("SELECT body FROM revisions WHERE revision=?").get(revision).body).content.authors).map(a=>a.name),["Xeroth Atlas"]);
+  // A split says nothing. Two others read it, with both reasons.
+  await judge(by("link").id,["accept","reject"]);
+  assert.deepEqual((await acceptedWork(env)).disputed,[["link:2701.00001v1:x0001",1]]);
+  const again=by("link");
+  assert.equal(again.round,2);
+  const [second]=await judge(again.id,["reject","reject"]);
+  assert.match(second,/WHAT ATLAS RECORDS: the first requires the second\. Safety follows from the bound on each step\./);
+  assert.match(second,/TWO EARLIER REVIEWERS DISAGREED\. Judge it afresh\.\n- It holds: Read both places.*\n- It does not hold: Read both places/);
+  work=await acceptedWork(env);
+  assert.deepEqual([work.disputed,work.refuted.map(r=>[r.job,r.own,r.reasons.length])],[[],[["link:2701.00001v1:x0001",true,2]]]);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"closed","nobody is asked to correct what a program recorded");
+  await pass();
+  assert.ok(!waiting().some(r=>r.kind!=="claim"),"a settled record is not offered again");
+  // It cannot be handed in, or taken as a task.
+  assert.equal((await x.claude("get_task",{task:"error:M-1"})).isError,true);
 });
 
 test("a paper is asked for, read in parts, and every item of a part has a claim or a reason",async t=>{

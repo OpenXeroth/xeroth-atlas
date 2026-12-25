@@ -109,10 +109,12 @@ def ends(text):
     return re.sub(r"v\d+$", "", names[0][0]).replace("/", "_"), [n[1] for n in names if len(n) == 2]
 
 
-def link_papers(rows, record, read, places, groups, hidden, reviewed=()):
+def link_papers(rows, record, read, places, groups, hidden, reviewed=(), ruled=None):
     """{paper: [link]} for every paper at either end of a link, and the graph of all claims.
 
-    reviewed holds the pairs of papers whose passages two reviewers settled. Their account replaces every earlier one."""
+    reviewed holds the pairs of papers whose passages two reviewers settled. Their account replaces every earlier one.
+    ruled holds what reviewers decided about single uses. A use they found wrong is dropped, and its passage is open again."""
+    ruled = ruled or {}
     links = defaultdict(list)
     named = {slug: defaultdict(list) for slug in rows}
     for slug, found in rows.items():
@@ -161,14 +163,18 @@ def link_papers(rows, record, read, places, groups, hidden, reviewed=()):
         seen = re.sub(r"v\d+$", "", r["seen_in"]).replace("/", "_")
         if not {a, b, seen} <= set(rows):
             raise ValueError(f"{r['id']} names a paper Atlas does not hold")
+        if r["id"] in ruled and ruled[r["id"]] is None:
+            continue
         found = commands.get((seen, r["words"]), {})
         words = passage(r["words"], found.get("as"), writer(b if seen == a else a))
         done.add((seen, b if seen == a else a, r["words"]))
         if (a, b) in settled:
             continue
-        add({"id": r["id"], "state": "read", "kind": r["kind"], "from": [a, now(a, from_ids)], "to": [b, now(b, to_ids)],
+        decided = ruled.get(r["id"])
+        add({"id": r["id"], "state": "reviewed" if decided else "read", "kind": r["kind"], "from": [a, now(a, from_ids)], "to": [b, now(b, to_ids)],
              **({"place": r["place"]} if r["place"] else {}), **({"how": r["how"]} if r["how"] else {}), **({"seen_in": seen} if seen != a else {}),
-             **({"words": words} if words and not hidden(words) else {}), "source": r["file"], "read_by": r["read_by"]})
+             **({"words": words} if words and not hidden(words) else {}), "source": r["file"], "read_by": r["read_by"],
+             **({"record": decided["record"], **({"own": True} if decided["own"] else {})} if decided else {})})
 
     for slug, found in rows.items():
         for key in sorted(found, key=natural):
