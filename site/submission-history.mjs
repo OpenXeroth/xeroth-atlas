@@ -63,8 +63,10 @@ export async function submissionStatuses(env, account, after, limit) {
   const claims = certificates.size ? await claimStatuses(env, account) : new Map();
   const transactions = certificates.size ? await certificateTransactions(env, account) : new Map();
   // Preparing the tables takes many calls to the database. Once serves the whole list, and the rows are then read side by side.
-  await prepareRounds(env);
-  await prepareChecks(env);
+  if (results.length) {
+    await prepareRounds(env);
+    await prepareChecks(env);
+  }
   const submissions = await Promise.all(results.map(async r => {
     const c = certificates.get(r.id), found = c && claims.get(c.contribution), claim = found?.status === "expired" ? null : found;
     const tx = c && (transactions.get(c.contribution) || []).find(t => t.role !== "recorder");

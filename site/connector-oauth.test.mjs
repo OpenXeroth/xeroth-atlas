@@ -3635,7 +3635,9 @@ test("listing submissions prepares the tables once, however long the list is",as
   let calls=0;
   const count=q=>Object.fromEntries(["first","all","run"].map(k=>[k,()=>{calls++;return q[k]();}]));
   const counted={...env,DB:{prepare:q=>({bind:(...a)=>{const bound=env.DB.prepare(q).bind(...a);return {...bound,...count(bound)};}}),batch:x=>{calls++;return env.DB.batch(x);}}};
-  const list=async()=>{calls=0;const {results}=await submissionStatuses(counted,{id:row.owner,role:"contributor"},undefined,100);return {results,calls};};
+  const list=async(owner=row.owner)=>{calls=0;const {results}=await submissionStatuses(counted,{id:owner,role:"contributor"},undefined,100);return {results,calls};};
+  const nothing=await list("c");
+  assert.deepEqual([nothing.results.length,nothing.calls<=3],[0,true],"an empty list took "+nothing.calls+" calls");
   await list();
   const short=await list();
   for(let i=0;i<9;i++){
