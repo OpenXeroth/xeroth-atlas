@@ -56,6 +56,11 @@ export function published(change = {}, error = {}, more = () => ({})) {
   // Open work: how the second paper uses the first, two arguments, a result that rests on a faulty one and a false theorem without a correction.
   const jobs = put({ connection: [["2701.00001v1", "2606.27014v2", 3]], argument: [["2606.27014v2", "Theorem 4.2", 2], ["2701.00001v1", "Theorem 7", 1]], still: [["2701.00001v1", "Theorem 7", "M-2", 1]], repair: [["2606.27014v2", "Theorem 4.2", 2]],
     missing: [["2606.27014v2", 2]], number: [["2606.27014v2", "c010", 1, 0, "b in Table 1"]],
+    // The questions that these faults and conditions raise.
+    questions: { stands: [{ error: "M-1", paper: "2606.27014v2", result: "Theorem 4.1", rests: [["2606.27014v2", "Theorem 4.2"], ["2701.00001v1", "Theorem 7"]], weight: 2, confirmed: 0 }],
+      software: [{ error: "M-2", paper: "2606.27014v2", result: "Theorem 4.2", weight: 0, confirmed: 0 }],
+      departure: [{ condition: "exact", paper: "2606.27014v2", needed: [["Theorem 4.1", 3, ["One step."]]], of: 1, weight: 3, confirmed: 0 }],
+      strongest: [{ paper: "2606.27014v2", result: "Theorem 4.1", errors: ["M-1"], weight: 3, confirmed: 0 }] },
     reading: [["2501.01234", "cs.LG", 4, "A queued paper on radar"]], reach: error.review ? [["M-2", "2606.27014v2", "Theorem 4.2", 2]] : [], error: [["M-2", 0]], link: [["2701.00001v1", "x0001", 1001]] });
   const snapshot = put({ version: 1, commit: "c".repeat(40), groups: [group, second], counts: {}, index: {}, errors, graph, find, jobs, ...more(put) });
   const file = (b) => b && { body: new Response(b).body, json: async () => JSON.parse(b.toString()) };

@@ -1168,6 +1168,35 @@ test("a mission proposal goes from proposal through two referees' submit_review 
   assert.ok(!open.isError && /MILESTONE m1: Base case/.test(open.content[0].text),"m1 is open to work");
 });
 
+test("a mission that began from a question of the map says so, and the question names the mission",async t=>{
+  const {env}=await proposalSession(),held=published(),id="stands:M-1";
+  env.db.prepare("DELETE FROM drafts").run();
+  env.ARCHIVE=held.ARCHIVE;arxiv(t);
+  const anyone=await assistantFor(env,"a"),listed=(await anyone("find_questions",{q:"planning"})).structuredContent.raised;
+  assert.deepEqual(listed.map(q=>q.id),["stands:M-1","software:M-2","departure:2606.27014v2:exact","strongest:2606.27014v2:Theorem-4.1"]);
+  assert.equal(listed[0].question,"An error is reported in Theorem 4.1 of “A theory of planning”, and 2 recorded results rest on it. Which of them still hold?");
+  const whole=(await anyone("find_questions",{raised:id})).structuredContent;
+  for(const part of ["WHAT WAS FOUND WRONG","Theorem 7 of 2701.00001v1","- c001, Theorem 7: The planner is safe."])assert.ok(whole.text.includes(part),"it holds: "+part);
+  const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}}),asked=await (await worker.fetch(new Request(origin+"/missions/propose?question="+encodeURIComponent(id),{headers:{cookie:await signedIn(env,0,"a")}}),env,ctx)).text();
+  for(const part of ['name="raised_by" value="stands:M-1"','value="https://arxiv.org/abs/2606.27014v2"',"arXiv 2606.27014v2, Theorem 4.1"])assert.ok(asked.includes(part),"the form holds: "+part);
+  await assert.rejects(action(author,env,"mission-preview",{...proposalForm,raised_by:"stands:M-9"},ctx),{code:"question_closed"});
+  const form={...proposalForm,raised_by:id},{data:previewed}=await action(author,env,"mission-preview",form,ctx),{data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
+  for(const referee of [await assistantFor(env,"b"),await assistantFor(env,"c")]){
+    const text=(await referee("next_review")).content[0].text;
+    assert.match(text,/The map raised this question: An error is reported in Theorem 4\.1/);
+    const sealed=await referee("submit_review",proposalVerdict(pinOf(text)));
+    assert.ok(!sealed.isError,JSON.stringify(sealed));
+  }
+  await decide(new Request(origin,{headers:{cookie:await signedIn(env,0,"e")}}),env,data.id);
+  env.db.exec("UPDATE publications SET archived=1");
+  const again=(await anyone("find_questions",{raised:id})).structuredContent;
+  assert.deepEqual(again.missions.map(m=>[m.title,m.state]),[[proposalForm.title,"available"]]);
+  assert.ok(!(await anyone("find_questions",{q:"planning"})).structuredContent.raised.some(q=>q.id===id),"a question with a mission is no longer offered");
+  const page=await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(again.missions[0].id)),env,ctx)).text();
+  assert.match(page,/<strong>The map raised this question\.<\/strong> An error is reported in Theorem 4\.1 of “A theory of planning”, and 2 recorded results rest on it/);
+  assert.match(await (await worker.fetch(new Request(origin+"/missions/questions"),env,ctx)).text(),new RegExp("Mission: <a [^>]*>"+proposalForm.title.slice(0,30)));
+});
+
 test("a mission proposal keeps the line breaks of its Resources, and a verdict from the author's model family is sealed",async()=>{
   const {env}=await refereeSession();
   env.db.prepare("DELETE FROM drafts").run();

@@ -484,7 +484,8 @@ export async function reviewPack(env,row,p,notices=[],before=false){
       "Distinguishing result: "+o.distinguishing_result,
       ...(o.attempts||[]).map(x=>"Earlier attempt: "+x),
       ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision));
-    lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)","Why it matters: "+o.importance,
+    lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)",
+      ...(p.raised_by?["The map raised this question: "+p.raised_by.text+" Read what Atlas holds on it with find_questions, raised "+p.raised_by.question+"."]:[]),"Why it matters: "+o.importance,
       "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
       "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
       "First action: "+o.first_action,"Deliverable: "+o.deliverable,"Review criteria: "+o.review_criteria,"Prerequisites: "+o.prerequisites.join("; "),
