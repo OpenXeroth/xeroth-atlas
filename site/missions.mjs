@@ -1,5 +1,6 @@
 import {checkList} from "./claim-check.mjs";
 import {missionFaults} from "./confirmed-faults.mjs";
+import gapReasons from "../schemas/gap-reasons-v1.json" with {type:"json"};
 import {fileNotices,missionFiles} from "./mission-files.mjs";
 import {quotationReport,readQuotations,requireSources} from "./quotations.mjs";
 import { legacyChallenge } from "./proof-admission.mjs";
@@ -615,7 +616,7 @@ export async function missionView(env, view) {
     WITH completed AS (SELECT DISTINCT target,consumed,id,revision FROM (${completionsSQL}) WHERE target=?)
     SELECT v.id,v.revision,v.title,json_extract(v.body,'$.content.milestone.id') AS milestone,
       json_extract(v.body,'$.content.milestone.evidence_kind') AS evidence_kind,
-      json_extract(v.body,'$.content.gap.reason') AS gap_reason,
+      json_extract(v.body,'$.content.gap.reason') AS gap_reason,json_extract(v.body,'$.content.gap.evidence') AS gap_evidence,
       json_extract(v.body,'$.content.authors[0].name') AS credit,e.type AS relation,e.consumed AS mission_revision,
       d.id AS decision,d.revision AS decision_revision,json_extract(d.body,'$.content.basis') AS basis,
       json_extract(d.body,'$.content.referee_round.founding_review.author_pair') AS author_pair,
@@ -632,6 +633,9 @@ export async function missionView(env, view) {
     WHERE e.target=? AND e.role='revision investigated' AND e.type IN ('explores','answers')
       AND v.kind='investigation' AND (h.id IS NOT NULL OR c.id IS NOT NULL)
     ORDER BY v.seq,v.id`, q.id, q.id);
+  for (const x of contributions) {
+    if (x.gap_evidence) x.gap_evidence = JSON.parse(x.gap_evidence); else delete x.gap_evidence;
+  }
   const current = contributions.filter(x => x.mission_revision === q.revision);
   // Public totals never identify applicants, drafts or individual reviews.
   const hasRounds=await first(env,"SELECT 1 FROM sqlite_master WHERE name='referee_assignments'");
@@ -688,6 +692,7 @@ export async function missionView(env, view) {
       other_evidence: evidence,
       gaps,
       faults: faults.filter(x => x.milestone === m.id),
+      earlier: contributions.filter(x => x.milestone === m.id && x.mission_revision !== q.revision),
     });
   }
   return {
@@ -928,9 +933,20 @@ export function missionsPage(list, sp, next, signedIn) {
   );
 }
 
-// The same lines for every assistant that takes this step.
-export const faultLines = faults => faults?.length ? ["FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP (check yours against each)",
-  ...faults.slice(0, 5).map(f => "- " + shortened(f.objections.join(" / "), 900) + " Full reports: https://atlas.xeroth.ai/records/" + url(f.id))] : [];
+// What the map knows of earlier attempts at one step. Every assistant that takes the step reads the same lines.
+export function earlierLines(step) {
+  const at = r => "https://atlas.xeroth.ai/records/" + url(r.id) + "/revisions/" + r.revision, block = (title, items) => items.length ? [title, ...items] : [];
+  const stopped = [...(step.gaps || []), ...(step.earlier || []).filter(x => x.gap_reason)];
+  const published = [...(step.accepted_evidence || []), ...(step.other_evidence || []), ...(step.earlier || []).filter(x => !x.gap_reason)];
+  return [
+    ...block("FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP (check yours against each)",
+      (step.faults || []).slice(0, 5).map(f => "- " + shortened(f.objections.join(" / "), 900) + " Full reports: https://atlas.xeroth.ai/records/" + url(f.id))),
+    ...block("WHAT STOPPED EARLIER ATTEMPTS (if you can supply it, say so in your work)", stopped.slice(-5).map(g => "- " + gapReasons[g.gap_reason].label + ". " +
+      shortened(Object.values(g.gap_evidence || {}).flat().join(" / "), 900) + " What would help: " + gapReasons[g.gap_reason].follow.toLowerCase() + ". " + at(g))),
+    ...block("EVIDENCE ALREADY PUBLISHED FOR THIS STEP (add to it, or test it, but do not repeat it)", published.slice(-6).map(e => "- “" + shortened(e.title, 200) + "”, " +
+      (!e.completed ? "not yet accepted by reviewers" : e.author_pair ? "accepted only by its author’s own assistants" : "accepted by two reviewers") + ". " + at(e))),
+  ];
+}
 
 export function assistantMilestonePage(m, id, contracts=[]) {
   const step = m.milestones.find(item => item.id === id);
@@ -947,7 +963,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     m.title, m.statement, "Review criteria", m.opportunity.review_criteria, "Limits",m.opportunity.limits,"Prerequisites",...(m.opportunity.prerequisites||[]),"Resources",m.opportunity.resources,...(m.files||[]).map(f=>f.name+" "+f.url+" SHA-256 "+f.sha256),"What is already known:", ...(m.source_notices||[]), ...m.opportunity.known_results, "My milestone: " + step.title, step.task, "It is complete when: " + step.done_when,
     "You can prepare one of these evidence types.\n" + step.evidence.map(kind => "• " + (evidenceKinds[kind] || kind)).join("\n"),
     ...(step.depends_on?.length ? ["Earlier milestones needed: " + step.depends_on.join(", ")] : []),
-    ...faultLines(step.faults),
+    ...earlierLines(step),
     "Mission: " + m.mission_url, "Revision: " + m.revision,
     "Sources to inspect:", ...m.sources.map(sourceLine),
     ...m.opportunity.prior_work_search.sources,

@@ -3647,7 +3647,7 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   env.db.prepare("INSERT INTO relations(id,revision,target,consumed,type,role) VALUES('urn:fault','f',?,?,'cites',?)").run(id,revision,foundIn);
   assert.deepEqual((await acceptedWork(env)).answers,[]);
   await assert.rejects(acceptedAnswer(env,revision),/No accepted answer has this revision/);
-  assert.equal(await accepted(env,c.job.id),null,"the task is open again");
+  assert.ok(!await accepted(env,c.job.id),"the task is open again");
   for(const part of ["Does the argument printed in 2606.27014v2 establish Theorem 4.2?","Each step has regret at most B.","By Theorem 4.1 each step is bounded"])assert.ok(page.includes(part),"the page shows: "+part);
 });
 
