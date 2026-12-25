@@ -23,7 +23,7 @@ const rejecting=`(SELECT draft,revision,seat,reviewer,commitment,body FROM ${rev
   UNION ALL SELECT draft,revision,2,reviewer,commitment,body FROM senior_reviews WHERE commitment IS NOT NULL AND json_extract(body,'$.verdict')='reject')`;
 const text=r=>[r.reason,...Object.values(r.probes||{})].join("\n");
 
-export async function publishFaults(env,locate){
+export async function publishFaults(env,targetOf){
   const tables=new Set((await all(env,"SELECT name FROM sqlite_master WHERE type='table'")).map(t=>t.name));
   if(!["drafts","draft_versions"].every(t=>tables.has(t)))return;
   await prepare(env);
@@ -37,7 +37,7 @@ export async function publishFaults(env,locate){
     ORDER BY x.id LIMIT 8`);
   for(const row of settled){
     try{
-      const {changes,note}=await faultRecord(env,row,locate);
+      const {changes,note}=await faultRecord(env,row,targetOf);
       if(note)await sql(env,"INSERT OR IGNORE INTO confirmed_faults VALUES(?,?,NULL,?)",row.id,row.nonce,note).run();
       else await publish(env,changes,[],await sha("fault:"+row.id+":"+row.nonce),
         p=>[sql(env,"INSERT OR IGNORE INTO confirmed_faults VALUES(?,?,?,NULL)",row.id,row.nonce,p)]);
@@ -47,7 +47,7 @@ export async function publishFaults(env,locate){
     }
   }
 }
-async function faultRecord(env,row,locate){
+async function faultRecord(env,row,targetOf){
   const p=JSON.parse(row.proposal);
   const sealed=await all(env,`SELECT commitment,reviewer,body FROM ${rejecting} WHERE draft=? AND revision=? ORDER BY seat`,row.id,row.nonce);
   const found=sealed.map(r=>({commitment:r.commitment,...JSON.parse(r.body)}));
@@ -58,7 +58,7 @@ async function faultRecord(env,row,locate){
   if(p.error_report && !found.every(r=>r.error_test?.outcome==="refuted"))return {note:"the report was not refuted"};
   if(found.some(r=>!r.probes))return {note:"a report has no record of its tests"};
   try{ for(const r of found)allowedText("explanation",text(r)); }catch{ return {note:"a report holds text Atlas does not publish"}; }
-  const {record:target,imports}=await locate(env,p).catch(e=>{if([404,409].includes(e.status))return {};throw e;});
+  const {record:target,imports}=await targetOf(p).catch(e=>{if([404,409].includes(e.status))return {};throw e;});
   if(!target)return {note:"the source changed before the fault was published"};
   const step=p.milestone && (target.content.mission?.milestones?.find(m=>m.id===p.milestone.id) || {title:p.milestone.id});
   const names=[...new Set(found.map(r=>r.credit))];
@@ -97,7 +97,7 @@ async function reopened(env,question,fault,found){
   if(now?.disposition!=="answer_proposed" || !now.decision)return [];
   return [await questionReview(env,question,{id:"atlas:sealed-review",credit:"Atlas review desk"},{disposition:"available",previous:now.decision,
     reason:"Two reports found a fault in the evidence behind the proposed answer. The reports are in “"+fault.content.title+"”, record "+fault.id+".",
-    basis:found[0].basis,disclosure:"Recorded automatically from two sealed reports.",reviewers:fault.content.authors.map(a=>a.name)})];
+    basis:found[0].basis,disclosure:"Recorded automatically from two sealed reports."})];
 }
 
 // The faults that reviewers confirmed in this revision of a published result.

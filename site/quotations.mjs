@@ -24,10 +24,11 @@ function prose(quote){
 }
 export function printed(quote,source,isTex=true){
   const text=isTex?typeset(source):letters(source);
-  let from=0;
+  let from=0,compared=false;
   for(const part of quote.split(/\s*(?:\[?(?:…|\.\.\.)\]?)\s*/).filter(p=>letters(p))){
-    const whole=text.indexOf(letters(part),from);
-    if(whole>=0){from=whole+letters(part).length;continue;}
+    const said=letters(part),whole=text.indexOf(said,from);
+    // A few letters turn up in any text, so they show nothing.
+    if(whole>=0){from=whole+said.length;compared||=said.length>=12;continue;}
     const runs=prose(part);
     if(!runs.length)return "formulas only";
     // Each stretch of prose has to follow the one before it, with no more than a formula between them.
@@ -37,9 +38,9 @@ export function printed(quote,source,isTex=true){
       if(runs.slice(1).every(r=>{const at=text.indexOf(r,end);if(at<0 || at-end>400)return false;end=at+r.length;return true;}))break;
     }
     if(start<0)return "not found";
-    from=end;
+    from=end;compared=true;
   }
-  return "found";
+  return compared ? "found" : "formulas only";
 }
 
 const table="CREATE TABLE IF NOT EXISTS quotation_checks(source TEXT NOT NULL,quote TEXT NOT NULL,result TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(source,quote))";

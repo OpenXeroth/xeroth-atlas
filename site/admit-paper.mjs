@@ -174,7 +174,19 @@ export async function openPaper(paper,fetcher=fetch) {
     throw new Failure(422,"The publisher download could not be read as a supported TeX archive");
   }
   insist(members.size,"No readable TeX file in this archive",422);
+  if(wrapsPDF(members)){
+    // The TeX only places the pages of a finished PDF. The words are in the PDF.
+    const response=await fetcher("https://arxiv.org/pdf/"+paper,{redirect:"manual",signal:AbortSignal.timeout(45000),headers:{"User-Agent":"Xeroth Atlas source correspondence (atlas.xeroth.ai)"}});
+    insist(response.ok && response.body,"Publisher could not provide the PDF of this paper version (HTTP "+response.status+")",502);
+    const pages=await bounded(response.body,16_000_000);
+    insist(new TextDecoder().decode(pages.subarray(0,1024)).includes("%PDF"),"arXiv returned something other than the paper's PDF. Try again later.",502);
+    members.clear();members.set(pdfName,new TextEncoder().encode(await pdfText(pages)));
+  }
   return {source,archive,members,skipped};
+}
+function wrapsPDF(members){
+  const body=[...members.values()].map(d=>new TextDecoder().decode(d)).join("\n").replace(/(?<!\\)%[^\n]*/g,"");
+  return body.length<4000 && /\\includepdf\b/.test(body);
 }
 // Referees need the words around a quotation, and many of their assistants cannot open the web.
 export async function readPaper(input,fetcher=fetch) {

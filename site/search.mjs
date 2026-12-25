@@ -8,10 +8,12 @@ import { esc, link, mathText, page, url } from "./views.mjs";
 const KIND = { claim: "Claim", error: "Reported error", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement",
   gap: "Could not check", research_run: "Experiment", instrument: "Experiment", result: "Result" };
 const size = 20;
+// Letters that have no plain form of their own. The published index spells them in the same way.
+const PLAIN = { æ: "ae", œ: "oe", ø: "o", ß: "ss", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" };
 // A number such as 4.1 or A.2 is one word here and in the published index.
-const words = (s) => [...new Set(s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/(?:[a-z]\.)?\d+(?:\.\d+)+|\b[a-z]\.\d+|[a-z0-9]{2,40}/g) || [])];
+const words = (s) => [...new Set(s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[æœøßłđðþı]/g, (c) => PLAIN[c]).match(/(?:[a-z]\.)?\d+(?:\.\d+)+|\b[a-z]\.\d+|[a-z0-9]{2,40}/g) || [])];
 // arXiv:2606.27014v2, its link and 2606.27014 ask for the same paper.
-const asked = (q) => words(q.replace(/https?:\/\/arxiv\.org\/(?:abs|pdf|html|src)\//gi, " ").replace(/\barxiv\s*:?\s*(?=(?:[a-z.-]+\/)?\d)/gi, " ").replace(/(\d{4}\.\d{4,5}|\/\d{7})v\d+\b/g, "$1")).slice(0, 12);
+const asked = (q) => words(q.replace(/(?:https?:\/\/)?(?:[a-z]+\.)?arxiv\.org\/(?:abs|pdf|html|src|e-print)\//gi, " ").replace(/\.pdf\b/gi, " ").replace(/\barxiv\s*:?\s*(?=(?:[a-z.-]+\/)?\d)/gi, " ").replace(/(\d{4}\.\d{4,5}|\/\d{7})v\d+\b/g, "$1")).slice(0, 12);
 
 // Records of the published papers that hold every word, the most useful kinds first.
 async function published(env, terms, after) {

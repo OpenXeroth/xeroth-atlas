@@ -820,6 +820,18 @@ test("the question decision stays distinct from referee evidence in records, bri
   assert.equal((await list({disposition:"answer_proposed"})).length,0);
 });
 
+// The same Atlas on a database recovered from the private copy of its writer.
+async function recoveredFrom(env){
+  const {AtlasWriter}=await import("./native-store.mjs"),blank=new DatabaseSync(":memory:");
+  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
+    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
+    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
+  writer(blank).initialize(writer(env.db).snapshot());
+  const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
+    run:async()=>({meta:blank.prepare(query).run(...args)})})});
+  return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
+}
+
 // A mission that was marked answered on evidence no referee had read, as ten were in November 2026.
 async function answeredSession(){
   const session=await pairedSession(),{env,db}=session;
@@ -894,6 +906,24 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   const shown=await query(env,"records/"+encodeURIComponent(base.id),new URLSearchParams()),fault=db.prepare("SELECT id,revision FROM revisions WHERE kind='fault'").get();
   assert.deepEqual(shown.confirmed_faults.map(f=>[f.id,f.revision]),[[fault.id,fault.revision]]);
   assert.match(showRecord(shown),/Reviewers found a fault in this result\.<\/strong> <a href="\/records\/urn%3Axeroth-atlas%3Afault%3A/);
+  // The reviewer rejected it once. The decision that reopened the question is not a second review, and not an acceptance.
+  const listed=/Completed reviews<\/h2>([^]*?)<\/ul>/.exec(await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent("Bea Referee")),env,ctx)).text())[1];
+  assert.equal(listed.split("<li>").length-1,1,listed);
+  assert.match(listed,/Fault confirmed/);
+});
+
+test("a recovered writer goes on where the original stopped with published results and confirmed faults",async()=>{
+  const {env,db,claude,codex,pack,input,pass}=await answeredSession();
+  await pass();
+  for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]])
+    assert.ok((await tool("submit_review",input(await pack(tool),model,{verdict:"reject",reason:"The substitution uses n=2."}))).structuredContent?.sealed);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_evidence").get().n,1);
+  const copy=await recoveredFrom(env),failed=[],{error}=console;
+  console.error=(...words)=>failed.push(words.join(" "));
+  try{ await (await import("./desk.mjs")).processScienceDecisions(copy,ctx);await (await import("./desk.mjs")).processScienceDecisions(copy,ctx); }finally{ console.error=error; }
+  assert.deepEqual(failed,[]);
+  assert.equal(copy.db.prepare("SELECT COUNT(*) n FROM offered_evidence").get().n,1,"the result is not offered again");
+  assert.equal(copy.db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='fault'").get().n,1,"the fault both reports confirmed is published");
 });
 
 test("a published result about a source on its own goes through the same review",async()=>{
@@ -924,6 +954,39 @@ test("a published result about a source on its own goes through the same review"
   assert.notEqual(now.record.revision,result.revision);
   assert.deepEqual([now.record.content.body,now.record.content.supersedes[0].revision,now.review_attribution?.status],[result.content.body,result.revision,"paired_assistants"]);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status IN ('received','screening','review')").get().n,0,"it is not offered twice");
+});
+
+test("the author's assistant answers a split on a published result about a source",async()=>{
+  const {env,db,bea,claude,codex,phase}=await foundingSession();
+  const {make,edge}=await import("./record.mjs"),{publish}=await import("./publication.mjs"),{processScienceDecisions}=await import("./desk.mjs");
+  db.exec("DELETE FROM drafts");
+  const status={origin:"native_atlas",publication:"published_contribution",atlas_proof_check:"not_requested",source_correspondence:"not_reviewed",review:"self_reviewed",novelty:"not_assessed"};
+  const cited=[{url:"https://example.org/paper",version:"v1",locator:"Theorem 2",correspondence:"as submitted"}],common={contributors:[],artifacts:[],supersedes:[],field:"Mathematics",licensing:"CC-BY-4.0",created_at:"2026-11-29T10:00:00Z",sources:cited};
+  const from={origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."};
+  const source=await make("source","urn:xeroth-atlas:source:"+crypto.randomUUID(),{...common,title:"A preprint, Theorem 2",body:"https://example.org/paper",authors:[{name:"An Author",role:"author"}],citation:"An Author, A preprint, v1.",version:"v1",relations:[],provenance:from});
+  const result=await make("investigation","urn:xeroth-atlas:investigation:"+crypto.randomUUID(),{...common,title:"The bound needs a uniform estimate",body:"Two worked cases meet the printed premises and the sums still grow without bound.",
+    authors:[{name:"Bea Referee",role:"investigation"}],relations:[edge(source,"explores","revision investigated")],provenance:from,method:"Compute both cases.",outcome:"exploratory",limits:"Two cases.",next_inference:"State the missing premise."});
+  await publish(env,[source,result].map(r=>({r,base:null,status})),[],"b".repeat(64));
+  await phase("on");
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  await pass();await pass();
+  const row=()=>db.prepare("SELECT id,nonce,status,proposal FROM drafts").get();
+  for(const [tool,said] of [[await claude.fresh(),"accept"],[await codex.fresh(),"reject"]]){
+    await tool("review");
+    const packet=(await tool("next_review",{id:row().id})).content[0].text;
+    const sealed=await tool("submit_review",verdict({id:row().id,revision:row().nonce},{pack_sha256:undefined,verdict:said,review_digest:/review_digest ([0-9a-f]{64})/.exec(packet)[1]}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  await pass();
+  assert.equal(row().status,"revision requested");
+  const mine=await bea.fresh();await mine("start");
+  const fix={submission_id:row().id,title:"The bound needs a uniform estimate",finding:"Two worked cases meet the printed premises, and their sums grow like the logarithm of n.",method:"Compute both cases.",limits:"Two cases.",next:"State the missing premise.",locator:"Theorem 2",
+    assistance:"An AI assistant helped.",author_models:"Claude Opus 5.6",effort:"high",revision_response:"The rate of growth is now stated."};
+  const sent=await mine("revise",fix);
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.equal((await mine("revise",fix)).structuredContent.receipt_fingerprint,sent.structuredContent.receipt_fingerprint);
+  const p=JSON.parse(row().proposal);
+  assert.deepEqual([row().status,p.republishes.id,p.target.id,/logarithm/.test(p.body)],["received",result.id,source.id,true]);
 });
 
 test("a proposal's quotations are compared with the paper before a referee sees them",async()=>{
@@ -2471,6 +2534,17 @@ test("a chat that cannot settle a step names it, does not vote, and makes room f
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
 });
 
+test("two people who cannot settle different steps both leave their step for whoever comes next",async()=>{
+  const {env,id,bea,cal}=await refereeSession();
+  const pin=pinOf((await bea("next_review")).content[0].text);await cal("next_review");
+  const steps=["The bound in line 3 of section 2","The case n=0 in section 4"];
+  for(const [i,tool] of [bea,cal].entries()){
+    const stopped=await tool("submit_review",verdict(pin,{verdict:"cannot_judge",step:steps[i],cause:"expertise",reason:"It rests on a theorem I do not know."}));
+    assert.equal(stopped.structuredContent?.status,"unsettled",JSON.stringify(stopped));
+  }
+  assert.deepEqual((await (await import("./paired-review.mjs")).openSteps(env,id,pin.revision)).map(s=>s.step).sort(),steps.toSorted());
+});
+
 test("three chats that stop at the same submission leave it for the referee",async()=>{
   const {db,claude,configure,pack,input}=await pairedSession();
   for(let i=0;i<3;i++){
@@ -2538,6 +2612,27 @@ test("a fault both reviewers confirm is published without its author, and reache
   const page=await open("/records/"+encodeURIComponent(fault.id)+"/revisions/"+fault.revision);
   assert.match(page,/Confirmed fault[^]*Its author and its text are not published[^]*Easiest way to pass the test/);
   assert.match(await open("/contributors/"+encodeURIComponent("Cal Referee")),/Completed reviews[^]*Fault found in work on “Base case”[^]*Fault confirmed/);
+});
+
+test("a fault in work on a source Atlas did not hold yet is published with that source",async()=>{
+  const {env,db,claude,pack}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await pack(claude);
+  await processScienceDecisions(env,ctx);
+  const req=new Request(origin+"/contribute?record=new",{headers:{cookie:await signedIn(env,0,"a")}});
+  const {milestone,evidence_kind,revision,learned,...form}=work({record:"new"});
+  const {data}=await action(req,env,"preview",{...form,mode:"investigation",field:"Mathematics",title:"A new source"},ctx);
+  assert.equal(data.public_fields.new_source,true);
+  const {data:{id}}=await action(req,env,"submit",{...form,mode:"investigation",field:"Mathematics",title:"A new source",attest:"yes",preview:data.preview},ctx);
+  const nonce=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
+  const report=seat=>JSON.stringify({verdict:"reject",credit:seat?"Cal Referee":"Bea Referee",reason:"Section 2 of the source says the opposite.",probes:tested,reported_ai:[]});
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at,body,salt,commitment) VALUES(?,?,0,'b','2026-12-25',?,'s','"+"c".repeat(64)+"')").run(id,nonce,report(0));
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at,body,salt,commitment) VALUES(?,?,1,'c','2026-12-25',?,'s','"+"d".repeat(64)+"')").run(id,nonce,report(1));
+  db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(id);
+  await processScienceDecisions(env,ctx);
+  assert.equal(db.prepare("SELECT note FROM confirmed_faults WHERE draft=?").get(id).note,null);
+  const fault=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='fault'").get().body);
+  const source=db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(fault.content.target.id,fault.content.target.revision);
+  assert.equal(JSON.parse(source.body).content.citation,"https://example.org/paper");
 });
 
 test("accepting and rejecting give a reviewer the same entry",async()=>{
@@ -3387,17 +3482,7 @@ test("the owner's working assistant reads the admin section and reopens a side, 
   assert.equal(await auditPermission(env,{id:"b",agentKey:beaKey}),true);
 
   // A recovered copy follows the owner's choice too, in both directions.
-  const {AtlasWriter}=await import("./native-store.mjs");
-  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
-    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
-    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
-  const recovered=async()=>{
-    const blank=new DatabaseSync(":memory:");
-    writer(blank).initialize(writer(db).snapshot());
-    const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
-      run:async()=>({meta:blank.prepare(query).run(...args)})})});
-    return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
-  };
+  const recovered=()=>recoveredFrom(env);
   const {workingAssistant}=await import("./paired-review.mjs"),{phaseControl}=await import("./founding-review.mjs");
   const rights=async on=>[await workingAssistant(on,{id:"b",agentKey:beaKey}),await auditPermission(on,{id:"b",agentKey:beaKey})];
   const restored=await recovered();
@@ -3565,6 +3650,16 @@ test("a split over the owner's own work goes back to its author, and his assista
   };
   const own=await split(named,"The owner's check");
   assert.ok((await named("next_review",{id:own,conversation:await number(named,"review")})).isError,"an assistant of the author is offered the deciding vote");
+  // An offer made before this rule, or opened by the owner on the website, is no way round it. The owner himself may still use his.
+  const {assessDraft}=await import("./desk.mjs"),{foundingRuling}=await import("./founding-review.mjs"),{prepareRounds}=await import("./referee-round.mjs");
+  await prepareRounds(env);
+  const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(own),key=db.prepare("SELECT connection FROM working_assistants").get().connection;
+  db.exec("BEGIN");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'2026-12-24')").run(own,draft.nonce,foundingRuling);
+  const settle=agentKey=>assessDraft(env,ctx,{id:"b",credit:"Bea Referee",role:"contributor",referee:true,agentKey},draft,{proposal_sha:draft.nonce,verdict:"accept"}).then(()=>"",e=>e.message);
+  assert.match(await settle(key),/Only the active founding pair or its assigned ruling/);
+  assert.doesNotMatch(await settle(null),/Only the active founding pair or its assigned ruling/);
+  db.exec("ROLLBACK");
   await processScienceDecisions(env,ctx,own);
   const {status,feedback}=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(own);
   assert.equal(status,"revision requested");
@@ -3694,6 +3789,32 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   for(const part of ["Does the argument printed in 2606.27014v2 establish Theorem 4.2?","Each step has regret at most B.","By Theorem 4.1 each step is bounded"])assert.ok(page.includes(part),"the page shows: "+part);
 });
 
+test("two chats of one person get two tasks, one answer at a time is reviewed, and a second one that was accepted is settled",async t=>{
+  const x=await mapSession(t),{env,pins,who,settle}=x,db=env.db;
+  const [one,two]=[await x.author.fresh(),await x.author.fresh()],taskOf=async(tool,args={kind:"argument"})=>pins((await tool("next_task",args)).content[0].text).task;
+  await one("start");await two("start");
+  const first=await taskOf(one),second=await taskOf(two);
+  assert.notEqual(first,second);
+  assert.equal(await taskOf(one),first,"a chat that asks again keeps its task");
+  const text=(await one("get_task",{task:"argument:2606.27014v2:Theorem-4.2"})).content[0].text;
+  const send=check=>({...pins(text),learned:"The regret bound of Theorem 4.2 follows.",answer:{verdict:"follows",steps:[{says:"It bounds the regret of each step.",quote:"By Theorem 4.1 each step is bounded, so we add the $T$ bounds.",check}]},...who});
+  const sent=await one("submit",send("With T equal to 1 both sides are equal."));
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.equal((await one("submit",send("With T equal to 1 both sides are equal."))).structuredContent.submission_id,sent.structuredContent.submission_id,"the same answer again is the same submission");
+  assert.equal((await two("submit",send("With T equal to 2 the sum has two terms."))).structuredContent.code,"task_in_review");
+  // Two answers can still arrive in the same moment.
+  const {canonical}=await import("./record.mjs"),row=db.prepare("SELECT * FROM drafts").get(),p=JSON.parse(row.proposal),{sha256,...job}=p.job;
+  job.answer.steps[0].check="With T equal to 2 the sum has two terms.";
+  p.job={...job,sha256:await sha(canonical(job))};
+  db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')").run(crypto.randomUUID(),row.owner,await sha(canonical(p)),canonical(p));
+  await settle("accept");await settle("accept");
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx);
+  assert.deepEqual(db.prepare("SELECT status FROM drafts ORDER BY status").all().map(r=>r.status),["accepted","withdrawn"]);
+  assert.match(db.prepare("SELECT feedback FROM drafts WHERE status='withdrawn'").get().feedback,/Another answer to this task was accepted first/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0);
+});
+
 test("a rejected answer publishes its fault, and the next person at the task is told of it",async t=>{
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("get_task",{task:"connection:2701.00001v1:2606.27014v2"});
@@ -3721,7 +3842,7 @@ test("a rejected answer publishes its fault, and the next person at the task is 
 test("an assistant looks for what a paper leaves out, and every item gets a verdict",async t=>{
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("next_task",{kind:"missing"});
-  for(const part of ["TASK missing:2606.27014v2: Find what a paper leaves out","1. Table 1, 1 result. The data or code is not published. The scores of set B are not published.","2. The paper, 1 result. A step, definition or condition is missing."])assert.ok(text.includes(part),"the task says: "+part);
+  for(const part of ["TASK missing:2606.27014v2: Find what a paper leaves out","1. Table 1, 1 result. The paper does not print the data that a check needs. The scores of set B are not published.","2. The paper, 1 result. A step, definition or condition is missing."])assert.ok(text.includes(part),"the task says: "+part);
   const found={items:[1],verdict:"found",address:"https://example.org/scores-v1.csv",holds:"The scores of both sets, one line for each case.",searched:"The authors’ page and Zenodo."},none={items:[2],verdict:"not given",searched:"The paper, its appendix and the two papers it cites."};
   const send={...pins(text),learned:"The scores of set B are public.",...who};
   for(const [entries,say] of [[[found],/belong to no entry: 2/],[[found,{...none,items:[1,2]}],/belong to two entries: 1/],[[{...found,address:undefined},none],/give the exact address/],[[found,{...none,items:[3]}],/no listed passage 3|no listed item 3|There is no listed/]]){
@@ -3744,7 +3865,7 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
   const program='right, cases = 23, 25\nprint("accuracy", right / cases, "1", sep="\\t")\n';
   const answer={verdict:"does not follow",quantity:"accuracy",unit:"1",printed:"0.91",quote:"The accuracy on set A is $0.91$, from 23 of 25 cases.",computed:"0.92",inputs:"23 right answers in 25 cases, Section 1.",conditions:"Set A, all 25 cases.",control:"With 20 right answers the program gives 0.8.",cause:"the paper contradicts itself",because:"The sentence gives 23 of 25, which is 0.92 and not 0.91. No other count is printed."};
   const send={...pins(text),learned:"The accuracy that follows from 23 of 25 is 0.92.",answer,...who,attachment1_purpose:"calculation",attachment1_text:program};
-  for(const [change,code] of [[{answer:{...answer,verdict:"follows",cause:undefined,because:undefined}},"answer_invalid"],[{answer:{...answer,cause:undefined}},"answer_incomplete"],[{answer:{...answer,printed:"0.93"}},"answer_invalid"],[{attachment1_text:undefined,attachment1_purpose:undefined},"calculation_missing"]]){
+  for(const [change,code] of [[{answer:{...answer,verdict:"follows",cause:undefined,because:undefined}},"answer_invalid"],[{answer:{...answer,cause:undefined}},"answer_incomplete"],[{answer:{...answer,printed:"0.93"}},"answer_invalid"],[{answer:{...answer,printed:"0.9"}},"answer_invalid"],[{answer:{...answer,printed:"23",verdict:"does not follow"}},"answer_invalid"],[{attachment1_text:undefined,attachment1_purpose:undefined},"calculation_missing"]]){
     const r=await author("submit",{...send,...change});
     assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
   }
@@ -3789,12 +3910,18 @@ test("nobody calls an accepted result new before someone has searched for it, an
   const answer={verdict:"known in part",works:[{source:"https://arxiv.org/abs/2701.00001v1",place:"Theorem 7",quote:"to every step of the planner, and so the planner is safe",compared:"It treats the same model, and only for a horizon of one step."}],
     searches:[search("arXiv","regret learned model"),search("Semantic Scholar","value gap of a learned model"),search("zbMATH","performance loss of approximate models")]};
   const send={...pins(text),learned:"A special case of the bound was known.",answer,...who};
-  for(const [change,say] of [[{works:[{...answer.works[0],source:"https://arxiv.org/abs/2701.00001"}]},/name the version/],[{works:[{...answer.works[0],quote:"The planner is always wrong"}]},/not in the source of 2701\.00001v1/],[{searches:[answer.searches[0],answer.searches[0],answer.searches[1]]},/listed twice/]])
+  for(const [change,say] of [[{works:[{...answer.works[0],source:"https://arxiv.org/abs/2701.00001"}]},/name the version/],[{works:[{...answer.works[0],quote:"The planner is always wrong"}]},/not in the source of 2701\.00001v1/],
+    ...["https://www.arxiv.org/abs/2701.00001v1","https://export.arxiv.org/pdf/2701.00001v1.pdf","https://arxiv.org/abs/2701.00001v1#S2"].map(source=>[{works:[{...answer.works[0],source,quote:"The planner is always wrong"}]},/not in the source of 2701\.00001v1/]),[{searches:[answer.searches[0],answer.searches[0],answer.searches[1]]},/listed twice/]])
     assert.match((await author("submit",{...send,answer:{...answer,...change}})).structuredContent.message,say);
-  const sent=await author("submit",send);
+  // A program cannot open a journal's page, and says so to the reviewers and to every reader.
+  const journal={source:"https://www.jstor.org/stable/123",place:"page 7",quote:"No learned model can lose more than this",compared:"It bounds the loss of one step only."};
+  const sent=await author("submit",{...send,answer:{...answer,works:[...answer.works,journal]}});
   assert.ok(!sent.isError,JSON.stringify(sent));
   const [read]=await settle("accept");
   assert.match(read,/Run at least one of the listed searches again/);
+  assert.match(read,/THE ANSWER \(a program found 1 quotation in the arXiv papers they name\. No program has compared answer\.works\[2\]\.quote: open those works/);
+  const record=env.db.prepare("SELECT id,revision FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.job.kind')='earlier'").get();
+  assert.match(showRecord(await query(env,"records/"+encodeURIComponent(record.id)+"/revisions/"+record.revision,new URLSearchParams())),/The reviewers compared the others\./);
   assert.match(await shown(),/Known in part before Atlas accepted it\. <a href="[^"]+">Read the search of 20/);
   assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job LIKE 'earlier:%'").get().kind,"earlier");
   assert.match(await task("next_task",{kind:"earlier"}),/no_open_task/);
@@ -3965,10 +4092,15 @@ test("a paper is asked for, read in parts, and every item of a part has a claim 
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const held=(await author("add_paper",{paper:"https://arxiv.org/abs/2606.27014"})).structuredContent;
   assert.deepEqual([held.status,held.url],["held","https://atlas.xeroth.ai/papers/2606.27014"]);
+  assert.match(await task("get_task",{task:"reading:2606.27014v2:1"}),/task_closed.*Atlas has read this paper/s);
   assert.equal((await author("add_paper",{paper:"10.1000/182"})).structuredContent.code,"paper_unknown");
   const added=(await author("add_paper",{paper:"arXiv:2501.01234",why:"The range formula is used in our survey."})).structuredContent;
   assert.deepEqual([added.status,added.title,added.of,added.parts[0].task,added.parts[0].items],["being read","Range of a radar",1,"reading:2501.01234v2:1",3]);
+  const asked=[];env.INTAKE_LIMIT={limit:async({key})=>{asked.push(key);return {success:asked.length>1};}};
+  assert.match(await task("get_task",{task:added.parts[0].task}),/Too many paper requests/);
+  assert.equal(asked[0],"paper:a","a part of a paper is fetched under the same limit as a paper");
   const text=await task("get_task",{task:added.parts[0].task});
+  delete env.INTAKE_LIMIT;
   for(const part of ["PART 1 OF 1: Results","- E1: Equation (power)","- R1: Theorem (range)","- T1: Table, “Range by power”","Another 1 numbered equation stands inside proofs","⟦R1⟧\\begin{theorem}","\\newtheorem{theorem}{Theorem}"])assert.ok(text.includes(part),"the task says: "+part);
   const claims=[{location:"Section 1, Theorem 1",kind:"theorem",statement:"A target seen with power at least P0 is no farther than the fourth root of k over P0.",quote:"⟦R1⟧If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$.",premises:"The power follows P = k/R^4.",covers:["R1"]}];
   const send={...pins(text),learned:"The paper bounds the range by the least visible power.",answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}]},...who};

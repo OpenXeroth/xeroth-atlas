@@ -12,9 +12,9 @@ from claim_record import natural
 from connections import label
 
 ACCEPTED = ("ambiguous_source", "missing_premise", "missing_library", "missing_material", "resource_limit")
-# nothing_printed: the method has nothing to test here. wrong: the claim is false as printed, which is a finding.
-# open: nobody has tried, or the reason is none of the five.
-OTHERS = ("nothing_printed", "wrong", "open")
+# nothing_printed: the method has nothing to test here. figure_only: the value stands only in a figure. wrong: the claim is
+# false as printed, which is a finding. open: nobody has tried, or the reason is none of the five.
+OTHERS = ("nothing_printed", "figure_only", "wrong", "open")
 
 _ = lambda pattern: re.compile(pattern, re.I)
 UNTRIED = _(r"^\s*$|mission for this paper was written before|not (?:yet )?(?:been )?attempted|was not (?:selected|chosen)")
@@ -59,7 +59,7 @@ def reason(text, method="", why=""):
     if method == "proof":
         order = [("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE), ("missing_material", MATERIAL)]
     else:
-        order = [("missing_material", FIGURE), ("nothing_printed", NOTHING), ("missing_material", MATERIAL), ("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE)]
+        order = [("figure_only", FIGURE), ("nothing_printed", NOTHING), ("missing_material", MATERIAL), ("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE)]
     return next((name for name, pattern in order if pattern.search(text)), "open")
 
 
@@ -100,7 +100,8 @@ PRINTED = re.compile(r"^([\w.() -]+): NOT[ _]REPRODUCED\b.*?computed (\S+) print
 def misses(rows):
     """The printed numbers that Atlas's own program does not reach, on the claim that holds them.
 
-    The tolerance is half a unit of the last printed digit. A value within one whole unit differs by rounding, unless only one digit is printed."""
+    The tolerance is half a unit of the last printed digit. A value within one whole unit differs by rounding, unless only one digit is
+    printed or both are whole numbers. A count is not rounded."""
     for key, r in rows.items():
         if not key.startswith("results/") or r["fields"].get("withdrawal"):
             continue
@@ -108,7 +109,8 @@ def misses(rows):
         for name, computed, printed, tolerance in PRINTED.findall("\n".join(outputs)):
             digits = re.sub(r"e.*$|\D", "", printed.replace(",", ""), flags=re.I).lstrip("0")
             try:
-                gap, allowed = abs(float(computed.replace(",", "")) - float(printed.replace(",", ""))), (2 if len(digits) > 1 else 1) * float(tolerance)
+                pair = [float(x.replace(",", "")) for x in (computed, printed)]
+                gap, allowed = abs(pair[0] - pair[1]), (2 if len(digits) > 1 and not all(x.is_integer() for x in pair) else 1) * float(tolerance)
             except ValueError:
                 continue
             if gap <= allowed * (1 + 1e-6):
@@ -123,7 +125,7 @@ def left_out(rows, limit=24):
     """What a paper leaves out: one item for each place and reason, the most used first, with the gaps it stands for."""
     found = defaultdict(list)
     for key, r in rows.items():
-        if r.get("why") in ("missing_material", "missing_premise", "ambiguous_source") and not r.get("searched") and key.startswith("results/"):
+        if r.get("why") in ("missing_material", "figure_only", "missing_premise", "ambiguous_source") and not r.get("searched") and key.startswith("results/"):
             found[place(rows, r), r["why"]].append(key)
     items = []
     for (where, why), keys in sorted(found.items(), key=lambda e: (-len(e[1]), natural(e[0][0]), e[0][1])):

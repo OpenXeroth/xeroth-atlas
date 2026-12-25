@@ -174,7 +174,12 @@ async function openedMission(env,record,revision){
   return {...(await missionView(env,view)),record:view.record};
 }
 
+async function paperRequest(env,researcher){
+  if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
+}
 async function mapTask(env,researcher,task,via,chosen){
+  // A part of a paper is fetched from arXiv.
+  if(task.startsWith("reading:"))await paperRequest(env,researcher);
   const number=via.submit ? await numberForWork(env,researcher) : "",{text:body,question,pack}=await taskOf(env,task,{number,canSubmit:via.submit});
   await openQuestion(env,researcher,{id:task,revision:"map",title:question},{id:"task",title:pack.title,done_when:pack.done_when},chosen).catch(()=>console.error("An open question was not stored"));
   return body;
@@ -201,7 +206,7 @@ async function nextMilestone(env,researcher,subject){
   const {taken,busy,waiting}=await milestoneReservations(env,researcher?.id || "");
   // An advisory suggestion only. No public crew membership or exclusion from
   // submission. Read-only connections do not create holds.
-  const owner=researcher ? await sha("suggestion:"+researcher.id) : null;
+  const owner=researcher ? await sha("suggestion:"+researcher.id+(researcher.chat?.id?":"+researcher.chat.id:"")) : null;
   const holds = new Map();
   if (owner) {
     await sql(env,"CREATE TABLE IF NOT EXISTS milestone_suggestions(step TEXT PRIMARY KEY, person TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL)").run();
@@ -303,16 +308,15 @@ async function revise(env,researcher,{id:legacy,submission_id,...args},via){
     const {task,inputs_sha256=was.job.inputs_sha256,...rest}=args;
     return submitTask(env,researcher,{...rest,task:was.job.id,inputs_sha256},via,row);
   }
-  demand(was.milestone,"submission_not_milestone","id",null);
-  // The submission id pins the mission, revision, milestone and evidence kind, so a revision need not repeat them.
-  const pinned={target:was.target.id,revision:was.target.revision,milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind,
-    ...(was.milestone.pack?.sha256?{pack_sha256:was.milestone.pack.sha256}:{})};
-  const d=assistedInput({...pinned,...args});
-  for(const [field,old] of [["target",was.target.id],["revision",was.target.revision],["milestone",was.milestone.id],["evidence_kind",was.milestone.evidence_kind]])
-    demand(d[field]===old,"revision_pin_changed",field,null);
+  demand(was.milestone || was.republishes,"submission_not_milestone","id",null);
+  // The submission id pins the mission, revision, milestone and evidence kind, so a revision need not repeat them. A published
+  // result about a source has no milestone. It is pinned to its source.
+  const fixed={target:was.target.id,revision:was.target.revision,...(was.milestone?{milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind}:{mode:"investigation"})};
+  const d=was.milestone ? assistedInput({...fixed,...(was.milestone.pack?.sha256?{pack_sha256:was.milestone.pack.sha256}:{}),...args}) : {...fixed,evidence:was.source,...args};
+  for(const [field,old] of Object.entries(fixed))demand(field==="mode" && !args.mode || d[field]===old,"revision_pin_changed",field,null);
   // Sending the revision a second time finds the stored revision made from the one before it and returns its receipt.
   const earlier=await first(env,"SELECT nonce FROM draft_versions WHERE draft=? ORDER BY rowid DESC LIMIT 1",row.id);
-  const done=async sent=>{await closeQuestion(env,researcher,d);return sent;};
+  const done=async sent=>{if(was.milestone)await closeQuestion(env,researcher,d);return sent;};
   if(earlier){
     const again={...d,revise:row.id,previous:earlier.nonce};
     const found=await action(via.request,env,"preview",again,via.ctx).catch(e=>{if(e instanceof Failure && e.status===409)return null;throw e;});
@@ -847,16 +851,10 @@ export function researcherTools(server,env,researcher,via){
     guarded(async({task,...args})=>text(task ? await mapTask(env,researcher,task,via) : await taskText(env,args,via.submit,researcher))));
   if(via.submit || via.review)server.registerTool("read_paper",{description:"Read the author's original TeX of an exact arXiv version. Send paper alone for its files, find to search them, or file and offset to read a section. Use it to check what a cited paper says.",
     inputSchema:{paper:z.string().max(64),file:z.string().max(250).optional(),find:z.string().max(200).optional(),offset:z.number().int().nonnegative().optional()},annotations:{...readOnly,openWorldHint:true}},
-    guarded(async args=>{
-      if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
-      return text(await readPaper(args));
-    }));
+    guarded(async args=>{await paperRequest(env,researcher);return text(await readPaper(args));}));
   if(via.submit)server.registerTool("add_paper",{description:"Ask for a paper to be read into Atlas. Returns its parts as open tasks, or its page if Atlas has read it. Each part can be read in one chat, by anyone.",
     inputSchema:{paper:z.string().max(200).describe("arXiv number or link"),why:z.string().max(600).optional().describe("Why it matters, in the researcher's words")},annotations:{destructiveHint:false,idempotentHint:true,openWorldHint:true}},
-    guarded(async args=>{
-      if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
-      return text(await addPaper(env,researcher,args));
-    }));
+    guarded(async args=>{await paperRequest(env,researcher);return text(await addPaper(env,researcher,args));}));
   if(via.submit){
   server.registerTool("submit",{description:"Submit finished work, or a gap_reason with the evidence listed in the task. For a task from the map send task, inputs_sha256, learned and answer. For a milestone send its pin and the fields below. Use attachment1_purpose and attachment1_text through pair 6. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines any function explicitly prescribed, otherwise a script; other languages such as JavaScript are refused. Print repeatable results only. Send timings to stderr. Use purpose output for saved results. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({task:z.string().max(240).optional(),inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The answer to a task from the map, in the form the task gives"),

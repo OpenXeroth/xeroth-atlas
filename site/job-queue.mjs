@@ -80,7 +80,7 @@ export const mapKinds=["connection","argument","still","repair","reach","missing
 const shuffled=list=>list.map(x=>[crypto.getRandomValues(new Uint32Array(1))[0],x]).sort((a,b)=>a[0]-b[0]).map(([,x])=>x);
 // What follows from a confirmed error comes first. Then one kind of work at random, and in it the task most depends on.
 export async function nextJob(env,who,{kind,subject,paper}={},fetcher=fetch){
-  const busy=await taken(env,who?.id),person=who ? await sha("suggestion:"+who.id) : null,lists=new Map();
+  const busy=await taken(env,who?.id),person=who ? await sha("suggestion:"+who.id+(who.chat?.id?":"+who.chat.id:"")) : null,lists=new Map();
   const listed=async k=>lists.get(k) || lists.set(k,(await openJobs(env,{kind:k,subject,paper})).filter(j=>!busy.has(j.id))).get(k);
   const take=async j=>{
     if(!j.id){

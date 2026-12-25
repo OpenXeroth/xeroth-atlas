@@ -5,7 +5,7 @@ import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revis
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
 import {publishFaults} from "./confirmed-faults.mjs";
 import {publicJob} from "./job-form.mjs";
-import {acceptJob,numberToRun,prepareJob} from "./jobs.mjs";
+import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
@@ -889,7 +889,8 @@ export async function action(req, env, path, d, ctx) {
 // Seals an assigned referee's verdict. The browser desk and the connector both come here.
 export async function assessDraft(env, ctx, a, draft, d) {
   const self=isReferee(a) && draft.owner===a.id;
-  const ruling=isReferee(a) && !a.paired && (!a.agentKey || await workingAssistant(env,a)) && reviewMode(env)==="human" &&
+  // No assistant casts the deciding vote on its owner's own work, whoever made the offer. The owner may, on the website.
+  const ruling=isReferee(a) && !a.paired && (!a.agentKey || !self && await workingAssistant(env,a)) && reviewMode(env)==="human" &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
   if(isReferee(a) && d.verdict==="cannot_judge")return {data:await cannotJudge(env,draft,a,d)};
@@ -1086,6 +1087,12 @@ export async function assessDraft(env, ctx, a, draft, d) {
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
   await settleScienceDecisions(env,async(draft,verdict)=>{
+    const {job,gap}=JSON.parse(draft.proposal);
+    if(verdict==="accept" && job && !gap && await accepted(env,job.id)){
+      await sql(env,"UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND status=?",
+        "Another answer to this task was accepted first, so this one is not published. The reviewers found nothing wrong with it.",draft.id,draft.nonce,draft.status).run();
+      return;
+    }
     const asked=verdict==="accept" ? await askedCorrections(env,draft.id,draft.nonce) : [];
     const outcome=asked.length ? {decision:"revision requested",reason:correctionRequest(asked)}
       : verdict==="accept" ? {decision:"accepted",reason:"The assigned scientific review accepted this revision."}
@@ -1097,7 +1104,8 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     }
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
-  await publishFaults(env,(env,p)=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
+  // A new source may be on record only as a citation until something about it is published.
+  await publishFaults(env,p=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
   if(!only){
     await offerPublishedEvidence(env,prepared);
     await offerRecorded(env,prepared);
@@ -1556,7 +1564,6 @@ async function writeDecision(env,draft,d,actor,ctx){
           reason: d.question_reason || reason,
           inspected: reviewed.inspected,
           basis: reviewed.basis,
-          reviewers,
         },
         investigation,
         round,

@@ -4,7 +4,7 @@ import {foundation,seats,standing} from "./accepted-work.mjs";
 import {answerLines,answerRows,form,packs} from "./job-form.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import {openPaper} from "./admit-paper.mjs";
-import {object, paperRows} from "./aether.mjs";
+import {catalogue, object, paperRows} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
@@ -142,7 +142,7 @@ async function reach(env,[id]){
     show:["PAPER: "+a.title+", arXiv "+a.version,"RESULT: "+e.result,...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(e),...(known.length?["ATLAS HAS RECORDED THESE USES ALREADY",...[...new Set(known)].map(u=>"- "+u)]:[])]};
 }
 // What the paper leaves out, gathered from every result that Atlas could not check.
-const WANTS={missing_material:"The data or code is not published",missing_premise:"A step, definition or condition is missing",ambiguous_source:"The passage can be read in two ways"};
+const WANTS={missing_material:"The paper does not print the data that a check needs",figure_only:"The values stand only in a figure",missing_premise:"A step, definition or condition is missing",ambiguous_source:"The passage can be read in two ways"};
 async function missing(env,[paper]){
   const a=await held(env,paper),found=a.group.needs?await object(env,a.group.needs):[];
   refuse(found.length,"task_closed","task","Atlas has recorded nothing that this paper leaves out.",404);
@@ -176,6 +176,8 @@ async function earlier(env,[id]){
 }
 async function reading(env,[paper,number],fetcher){
   refuse(versionedPaper.test(paper),"task_unknown","task","Name the paper by its arXiv number with its version.");
+  const c=await catalogue(env).catch(()=>null);
+  refuse(!c?.m.groups.some(g=>g.slug===slugOf(paper)),"task_closed","task","Atlas has read this paper.",404);
   const opened=await source(paper,fetcher),{macros,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
@@ -281,6 +283,21 @@ function take(spec,value,path,ctx){
   if(text.length<spec.text[0] || text.length>spec.text[1])bad("answer_invalid","Send between "+spec.text[0]+" and "+spec.text[1]+" characters.");
   return text;
 }
+// The numbers that a passage prints, each whole, as plain decimals: 1.2\times10^{-5} is 1.2e-5.
+const plainNumber=(m,e)=>m.replace(/^(-?)\./,"$10.")+(e===undefined?"":"e"+Number(e));
+export function numbersIn(passage){
+  const t=passage.replace(/\{,\}/g,"").replace(/(?<=\d),(?=\d{3}(?!\d))/g,"").replace(/\\(?:times|cdot)(?![a-z])/g,"×").replace(/[{}$]|\\[,;:! ]/g,"").replace(/−/g,"-").replace(/-{2,3}/g,"–"),out=new Set();
+  for(const m of t.matchAll(/([-–]?)((?:\d+(?:\.\d+)?|\.\d+))(?:\s*[×x*]\s*10\s*\^\s*([+-]?\d+)|e([+-]?\d+)(?![a-z]))?/gi)){
+    const before=t[m.index-1]||"",power=m[3]??m[4],bare=m[2]==="10" && /^\s*\^\s*([+-]?\d+)/.exec(t.slice(m.index+m[0].length))?.[1];
+    if(/[\d.]/.test(before) && !m[1])continue;
+    const value=bare && power===undefined ? "1e"+Number(bare) : plainNumber(m[2],power);
+    // A dash after a number or a word is a range or a hyphen. Anywhere else it is a minus sign.
+    if(m[1]!=="-" || /[\w%)]/.test(before))out.add(value);
+    if(m[1])out.add("-"+value);
+  }
+  return out;
+}
+const asPrinted=x=>{const m=/^([+-]?)(\d*\.?\d+)(?:e([+-]?\d+))?$/i.exec(String(x).replace(/[,\s]/g,""));return m ? (m[1]==="-"?"-":"")+plainNumber(m[2],m[3]) : null;};
 const bare=t=>t.replace(/(?<!\\)%[^\n]*/g,"").replace(/\s+/g,"");
 const page=t=>t.normalize("NFKC").replace(/[\s\u00ad]+/g,"");
 // The file that holds the exact words. Spacing, comments and how letters are typeset may differ, the words may not.
@@ -300,7 +317,7 @@ async function placed(ctx,fetcher){
   return files;
 }
 // Works that Atlas does not hold, and the searches that led to them.
-const arxivOf=link=>/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#\s]+?)(?:\.pdf)?$/.exec(link)?.[1];
+const arxivOf=address=>/^https:\/\/(?:[a-z]+\.)?arxiv\.org\/(?:abs|pdf|src|html|e-print)\/([^?#\s]+?)(?:\.pdf)?\/?(?:[?#]\S*)?$/i.exec(address)?.[1];
 function outside(a,job,ctx){
   a.works.forEach((w,i)=>{
     const at="answer.works["+(i+1)+"]",arxiv=arxivOf(w.source);
@@ -308,7 +325,7 @@ function outside(a,job,ctx){
     refuse(!arxiv || versionedPaper.test(arxiv),"answer_invalid",at+".source",at+": name the version of the arXiv paper, such as https://arxiv.org/abs/2009.02824v3.");
     // The words of an arXiv paper are compared with its source. The reviewers open every other work themselves.
     const q=ctx.quotes.find(q=>q.path===at+".quote");
-    if(arxiv){q.of=arxiv;ctx.papers={...ctx.papers,[arxiv]:{version:arxiv}};}else ctx.quotes=ctx.quotes.filter(x=>x!==q);
+    if(arxiv){q.of=arxiv;ctx.papers={...ctx.papers,[arxiv]:{version:arxiv}};}else{ctx.quotes=ctx.quotes.filter(x=>x!==q);ctx.unread.push(q.path);}
   });
   const sent=a.searches.map(s=>[s.where,s.query].join("|").toLowerCase());
   refuse(new Set(sent).size===sent.length,"answer_invalid","answer.searches","The same search is listed twice.");
@@ -342,10 +359,12 @@ const rules={
       refuse(e.verdict==="found" || !e.address,"answer_invalid",at+".address",at+": an item with an address is found.");
     });
   },
-  number(a){
+  number(a,job){
     let agrees;
     try{agrees=matchesPrinted(a.computed,a.printed);}catch{refuse(false,"answer_invalid","answer.computed","printed and computed are plain decimals, such as 0.914 or 1.2e-5.");}
-    refuse(a.quote.replace(/[{},\\]/g,"").includes(a.printed),"answer_invalid","answer.quote","The quotation must hold the printed number as you give it.");
+    const said=asPrinted(a.printed),task=job.inputs.earlier && asPrinted(job.inputs.earlier.printed);
+    refuse(numbersIn(a.quote).has(said),"answer_invalid","answer.printed","The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5.");
+    refuse(!task || task===said,"answer_invalid","answer.printed","This task is about the printed number "+job.inputs.earlier?.printed+".");
     refuse(agrees===(a.verdict==="follows"),"answer_invalid","answer.verdict","The computed value "+(agrees?"agrees":"does not agree")+" with the printed one to half a unit in its last digit. The verdict says otherwise.");
     refuse((a.verdict==="does not follow")===Boolean(a.cause),"answer_incomplete","answer.cause","Give cause when the number does not follow, and only then.");
     refuse(agrees || a.because,"answer_incomplete","answer.because","Say what shows that the printed value "+(a.verdict==="does not follow"?"does not follow.":"is a bound and holds."));
@@ -366,11 +385,11 @@ async function readAnswer(env,{task,inputs_sha256,answer},fetcher=fetch){
   const job=await jobInputs(env,task,fetcher);
   refuse(!recordedKinds.includes(job.kind),"task_unknown","task","This is waiting for reviewers. It is not handed in as a task.");
   refuse(!inputs_sha256 || inputs_sha256===job.inputs_sha256,"inputs_changed","inputs_sha256","The inputs of this task have changed since you read it. Call get_task with this task again.",409);
-  const ctx={papers:job.papers,counts:job.counts||{},items:job.items||new Set(),quotes:[]};
+  const ctx={papers:job.papers,counts:job.counts||{},items:job.items||new Set(),quotes:[],unread:[]};
   const value=take({of:job.pack.answer},sent,"answer",ctx);
   rules[job.kind](value,job,ctx);
   const files=await placed(ctx,fetcher);
-  return {job,answer:value,files};
+  return {job,answer:value,files,unread:ctx.unread};
 }
 
 // ---- What is stored, reviewed and published ----
@@ -424,10 +443,10 @@ const describe={
     finding:nameOf([],l.from.map(c=>c.where).join(" and "),p.paper.version)+" "+VERBS[l.kind]+" "+nameOf([],l.to.map(c=>c.where).join(" and ")||l.place||"the whole",p.other.version)+"."+(l.how?" "+l.how:""),
     method:"The recorded connection was compared with the passage and with both papers.",limits:"It covers this one connection between arXiv "+p.paper.version+" and arXiv "+p.other.version+".",next:"If one of the two results is found wrong, check the other again.",locator:cut(l.words||l.place||"The whole paper",400)}),
 };
-async function jobRecord(job,answer={},files={}){
+async function jobRecord(job,answer={},files={},unread=[]){
   const licence=job.papers.paper?.group.licence;
   const body={protocol:"atlas.job/1",...(licence?{licence}:{}),kind:job.kind,id:job.id,question:job.question,instructions:job.instructions,...(job.inputs.paper?{paper:job.inputs.paper}:{}),...(job.inputs.other?{other:job.inputs.other}:{}),...(job.inputs.result?{result:job.inputs.result}:{}),
-    inputs:job.inputs,inputs_sha256:job.inputs_sha256,answer,...(Object.keys(files).length?{found_in:files}:{})};
+    inputs:job.inputs,inputs_sha256:job.inputs_sha256,answer,...(Object.keys(files).length?{found_in:files}:{}),...(unread.length?{not_compared:unread}:{})};
   return {...body,sha256:await sha(canonical(body))};
 }
 const cut=(t,n)=>t.length>n?t.slice(0,n-1)+"…":t;
@@ -449,8 +468,11 @@ export async function prepareJob(env,d,recorded=false,fetcher=fetch){
     return {record:await jobRecord(job),fields:deskFields(job,{})};
   }
   if(!d.gap_reason){
-    const {job,answer,files}=await readAnswer(env,sent,fetcher);
-    return {record:await jobRecord(job,answer,files),fields:deskFields(job,answer)};
+    const {job,answer,files,unread}=await readAnswer(env,sent,fetcher),record=await jobRecord(job,answer,files,unread);
+    // One answer at a time is reviewed. A second one would cost two more reviews and could never be used.
+    const waiting=await present(env,"drafts") && await first(env,"SELECT 1 FROM drafts WHERE json_extract(proposal,'$.job.id')=? AND json_extract(proposal,'$.job.sha256')<>? AND id<>? AND status IN ('received','screening','review','revision requested')",job.id,record.sha256,d.revise||"");
+    refuse(!waiting,"task_in_review","task","Another answer to this task is waiting for its reviews. If it is not accepted, the task opens again and you can send yours. Take another task with next_task.",409);
+    return {record,fields:deskFields(job,answer)};
   }
   const job=await jobInputs(env,sent.task,fetcher),reason=Object.hasOwn(gapReasons,d.gap_reason)?gapReasons[d.gap_reason]:null;
   refuse(reason,"gap_reason_invalid","gap_reason","Choose one of the listed reasons.");
@@ -494,12 +516,18 @@ async function obstacles(env,id){
   return rows.map(r=>gapReasons[r.reason].label+". "+Object.values(JSON.parse(r.evidence)).flat().join(" · ").slice(0,900)+" What would help: "+r.follow);
 }
 
+// Which quotations a program has compared with their source, and which are left to the reader.
+export function comparedNote(job){
+  const found=Object.keys(job.found_in||{}).length,left=job.not_compared||[];
+  return !found && !left.length ? "" : !left.length ? "a program found every quotation in the paper’s source" :
+    (found?"a program found "+one(found,"quotation")+" in the arXiv papers they name. ":"")+"No program has compared "+left.join(", ")+": open those works and compare the words yourself";
+}
 // What a reviewer reads: the task as its author had it, then the answer, then what to test.
 export async function jobReview(env,job,fetcher=fetch){
   const pack=packs[job.kind],now=await jobInputs(env,job.id,fetcher).catch(()=>null);
   const shown=now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)];
   return ["TASK "+job.id+": "+pack.title,"QUESTION: "+job.question,"",...shown,"",...await earlierRounds(env,job.id),"DONE WHEN",pack.done_when,"",
-    ...(Object.keys(job.answer).length?["THE ANSWER"+(job.found_in?" (a program found every quotation in the paper’s source)":""),...answerLines(job),""]:[]),"HOW TO TEST IT",pack.review];
+    ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),"HOW TO TEST IT",pack.review];
 }
 export async function requested(env,paper){
   return await present(env,"paper_requests") ? first(env,"SELECT * FROM paper_requests WHERE version=? OR paper=?",paper,base(paper)) : null;
