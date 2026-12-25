@@ -3892,12 +3892,15 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
     assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
   }
   // Where only a picture shows the number, the caption is quoted and the reviewers read the picture.
-  const {prepareJob,comparedNote}=await import("./jobs.mjs"),from=body=>prepareJob(env,{job:JSON.stringify({task:send.task,inputs_sha256:send.inputs_sha256,answer:{...answer,quote:"The accuracy of each method on set A."}})},false,
-    async()=>new Response(gzipSync("\\documentclass{article}\\begin{document}\\caption{The accuracy of each method on set A.}"+body+"\\end{document}")));
+  const {prepareJob,comparedNote}=await import("./jobs.mjs"),from=(body,open="",close="")=>prepareJob(env,{job:JSON.stringify({task:send.task,inputs_sha256:send.inputs_sha256,answer:{...answer,quote:"The accuracy of each method on set A."}})},false,
+    async()=>new Response(gzipSync("\\documentclass{article}\\begin{document}"+open+"\\caption{The accuracy of each method on set A.}"+close+body+"\\end{document}")));
   const {record:shown}=await from(" It rests on 25 cases. % 0.91 was the old value");
   assert.deepEqual(shown.not_compared,["answer.printed"]);
   assert.match(comparedNote(shown),/stands inside a picture\. Open the paper and read it there/);
   await assert.rejects(from(" The text says 0.91."),{code:"answer_invalid",message:/must hold the printed number whole/});
+  const {record:under}=await from(" We sample 0.91 of the cases.","\\begin{figure*}\\includegraphics{map.pdf}","\\end{figure*}");
+  assert.deepEqual(under.not_compared,["answer.printed"],"the words under a picture answer for a number in it, also when the text prints the same digits for another reason");
+  await assert.rejects(from(" We sample 0.91 of the cases.","\\begin{table}","\\end{table}\\begin{figure}\\caption{Another.}\\end{figure}"),{code:"answer_invalid"});
   const sent=await author("submit",send);
   assert.ok(!sent.isError,JSON.stringify(sent));
   // Atlas's calculation worker takes the program without its author's name, runs it and returns the output.
