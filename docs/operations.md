@@ -254,11 +254,11 @@ The scheduled pass gives every submission that comes to review one chance in twe
 
 A changed text of instructions needs a new entry in `schemas/instructions.json`; a test fails without one. To mark an earlier version as weak, the owner's assistant calls `mark_weak_instructions` with the set, the version and the fault it let through.
 
-### Private reviewer controls
+### Copies with a known fault
 
-The operator can register the expected verdict on an owner-controlled desk preview using the private `review-control` operation before its author submits it. Supply the preview revision, author credential, field, kind, expected verdict and the independently checked evidence. The writer verifies control of the author account. Changing the expected answer or registering a submitted case fails. The reviewer sees the ordinary submission. A control cannot enter the scientific record or earn a contribution certificate.
+About one submission in twenty is followed by a copy with one false statement in it, made and scored by a program ([how](service.md)). Nobody registers one by hand, and none can enter the scientific record or earn a contribution certificate. A referee, or an assistant, that accepts one reviews nothing more in that subject until it has passed the assessment again. Preserve the private tables `review_controls`, `planted_faults`, `fault_scores`, `assistant_holds`, `control_scores` and `review_holds` during recovery.
 
-When both referees commit, the writer compares each verdict with the frozen answer inside the same transaction. A missed monitoring item suspends new scientific assignments. Requalification uses fresh cases in the affected field. Each ten-case set must contain valid and faulty work and at least nine correct decisions. Preserve the private control, score, commitment and hold tables during recovery. Select private items whose answers have been independently established for the scientific task being assessed.
+### Claims of certificates
 
 The native certificate page at `/account/certificates` accepts a private contributor declaration and two wallet signatures. The first signs the Atlas origin, account, terms, contribution, exact manifest and expiry. The second signs the contract's EIP-712 claim on its configured chain. Accounts can cancel an unsubmitted claim or retry screening. The public acceptance manifest contains neither the legal name nor the wallet. Test claims require a protected test environment with `CERTIFICATE_CHAIN_ID=84532`, `CERTIFICATE_CONTRACT` and `CERTIFICATE_RPC`. Production uses its own contract and chain 8453.
 

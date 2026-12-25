@@ -314,7 +314,11 @@ export function placeOf(quote,members){
   const files=[...members].map(([file,data])=>[file,typeof data==="string"?data:new TextDecoder("utf-8").decode(data),file===pdfName?page:bare]);
   return (files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote))) || files.find(([file,t])=>printed(quote,t,file!==pdfName)==="found"))?.[0]??null;
 }
-const wholeNumber="The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5.";
+const wholeNumber="The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5. For a number inside a picture, quote the words under that picture.";
+// A number that stands inside a picture is answered with the words under it, whatever else the text prints with the same digits.
+const pictures=/\\begin\{(\w*fig(?:ure)?\*?)\}[\s\S]*?\\end\{\1\}/gi;
+const underPicture=(quote,file,data)=>file===pdfName ? /^\W*fig(?:ure|\.)?\s*[A-Z]?\.?\d/i.test(quote) :
+  [...(typeof data==="string"?data:new TextDecoder("utf-8").decode(data)).matchAll(pictures)].some(m=>placeOf(quote,[[file,m[0]]]));
 async function placed(ctx,fetcher){
   const opened=new Map(),files={},membersOf=async p=>opened.get(p.version) || opened.set(p.version,p.members||(await source(p.version,fetcher)).members).get(p.version);
   for(const q of ctx.quotes){
@@ -323,9 +327,12 @@ async function placed(ctx,fetcher){
     files[q.path]=file;
   }
   if(ctx.sought){
-    // The number is nowhere in the text of the paper, so it stands inside a picture. The reviewers read it there.
-    const text=[...(await membersOf(ctx.papers.paper)).values()].map(d=>new TextDecoder().decode(d).replace(/(?<!\\)%[^\n]*/g,"")).join("\n");
-    refuse(![...numbersIn(text)].some(n=>n===ctx.sought || n.replace(/e.*$/,"")===ctx.sought),"answer_invalid","answer.printed",wholeNumber);
+    // The number stands inside a picture: the quotation is the caption, or the digits are nowhere in the text. The reviewers read it there.
+    const members=await membersOf(ctx.papers.paper),q=ctx.quotes.find(q=>q.path==="answer.quote"),under=q && underPicture(q.text,files[q.path],new Map(members).get(files[q.path]));
+    if(!under){
+      const text=[...new Map(members).values()].map(d=>new TextDecoder().decode(d).replace(/(?<!\\)%[^\n]*/g,"")).join("\n");
+      refuse(![...numbersIn(text)].some(n=>n===ctx.sought || n.replace(/e.*$/,"")===ctx.sought),"answer_invalid","answer.printed",wholeNumber);
+    }
     ctx.unread.push("answer.printed");
   }
   return files;
@@ -484,7 +491,10 @@ export async function prepareJob(env,d,recorded=false,fetcher=fetch){
     return {record:await jobRecord(job),fields:deskFields(job,{})};
   }
   if(!d.gap_reason){
-    const {job,answer,files,unread}=await readAnswer(env,sent,fetcher),record=await jobRecord(job,answer,files,unread);
+    const {job,answer,files,unread}=await readAnswer(env,sent,fetcher);
+    // It was made under the instructions of its day, and its record keeps naming them.
+    if(recorded.again)Object.assign(job,{question:recorded.again.question,instructions:recorded.again.instructions});
+    const record=await jobRecord(job,answer,files,unread);
     // One answer at a time is reviewed. A second one would cost two more reviews and could never be used. A reason why
     // the task cannot be done leaves it open to others.
     const waiting=await present(env,"drafts") && await first(env,`SELECT 1 FROM drafts d WHERE json_extract(d.proposal,'$.job.id')=? AND json_extract(d.proposal,'$.job.sha256')<>? AND d.id<>? AND d.owner<>?
@@ -537,7 +547,7 @@ async function obstacles(env,id){
 // Which quotations a program has compared with their source, and which are left to the reader.
 export function comparedNote(job){
   const found=Object.keys(job.found_in||{}).length,left=job.not_compared||[];
-  if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source, and the printed number nowhere in its text, so the number stands inside a picture. Open the paper and read it there";
+  if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source. It does not hold the printed number, which stands inside a picture. Open the paper and read it there";
   return !found && !left.length ? "" : !left.length ? "a program found every quotation in the paper’s source" :
     (found?"a program found "+one(found,"quotation")+" in the arXiv papers they name. ":"")+"No program has compared "+left.join(", ")+": open those works and compare the words yourself";
 }
