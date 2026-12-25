@@ -165,9 +165,10 @@ function valuesTable(values) {
     rows.join("") + "</tbody></table></div></details>";
 }
 
-// A later version of the paper, with which nobody has compared the finding yet.
-export const changedSince = (n) => "The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
-  " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "") + ". Atlas has not compared this finding with it yet.";
+// A later version of the paper, or a correction that its publisher registered, with which nobody has compared the finding yet.
+export const changedSince = (n) => (n.correction ? "The publisher has registered a correction to this paper: " + link("https://doi.org/" + n.correction, n.title || n.correction) :
+  "The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
+  " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "")) + ". Atlas has not compared this finding with it yet.";
 
 // The claim as a page: ten parts, in one order. A part that Atlas does not hold says so.
 export function claimHtml(p, { root }) {

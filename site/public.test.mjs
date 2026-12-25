@@ -234,10 +234,12 @@ test("a result says what was known before it, and a finding shows that its paper
   const e = listed([{ id: "M-1", kind: "discovery", paper: "2504.10143v8", paper_title: "Traced", headline: "New", checks: [], known_already: "Cai and co-authors printed the example first",
     published: "The proceedings still print the theorem", corrections: [{ file: "a.json", date: "2026-12-25", by: "x", why: "The card named no source", before: { truth: "secret" } }] }]);
   const get = e.STAGING.get;
-  e.STAGING.get = async () => ({ json: async () => ({ ...await (await get()).json(), changed: { "M-1": [{ paper: "2504.10143", version: 9, date: "2026-10-25", comment: "v9: <b>corrected</b>", judged: 8 }] } }) });
+  e.STAGING.get = async () => ({ json: async () => ({ ...await (await get()).json(), changed: { "M-1": [{ paper: "2504.10143", version: 9, date: "2026-10-25", comment: "v9: <b>corrected</b>", judged: 8 },
+    { paper: "2504.10143", correction: "10.1090/proc/1", kind: "erratum", title: "Erratum to <b>Traced</b>" }] } }) });
   const html = await (await findingsPage(e, new URLSearchParams({ finding: "M-1" }))).text();
   assert.match(html, /Already known\?<\/dt><dd>Cai and co-authors printed the example first\.<\/dd>.*In the published version<\/dt><dd>The proceedings still print the theorem\./s);
   assert.match(html, /The paper has changed since Atlas judged it\. <a href="https:\/\/arxiv\.org\/abs\/2504\.10143v9">Version 9<\/a> is dated 2026-10-25, with the authors’ note “v9: &lt;b&gt;corrected/);
+  assert.match(html, /registered a correction to this paper: <a href="https:\/\/doi\.org\/10\.1090\/proc\/1">Erratum to &lt;b&gt;Traced&lt;\/b&gt;<\/a>\. Atlas has not compared/);
   assert.match(html, /Corrected on Atlas<\/dt><dd>2026-12-25\. The card named no source\./);
   assert.doesNotMatch(html, /Authors told|secret/);
 });
