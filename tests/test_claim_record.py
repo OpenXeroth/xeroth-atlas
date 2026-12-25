@@ -34,6 +34,25 @@ class Text(unittest.TestCase):
         only = "As printed the bound is false."
         self.assertEqual(record.split_comment(only), (only, ""))
 
+    def test_a_remark_takes_no_part_of_the_claim_with_it(self):
+        parts = "(i) The bound holds for fixed k (as printed; Reader's note: also as k grows). (ii) A large variance breaks the recovery."
+        self.assertEqual(record.split_comment("The method has two limits. " + parts), ("The method has two limits. (i) The bound holds for fixed k (as printed). (ii) A large variance breaks the recovery.", "(Reader's note: also as k grows)"))
+        self.assertIn("(ii) A large variance breaks the recovery.", record.split_comment(parts)[0])
+        aside = "Most pits are small. The spectra are anisotropic below 200 per metre (read from Fig. 4, no uncertainty)."
+        self.assertEqual(record.split_comment(aside), ("Most pits are small. The spectra are anisotropic below 200 per metre.", "(read from Fig. 4, no uncertainty)"))
+        half = "The depth grows with time. The edge lies higher than in the scalar model; the scalar value is not printed in this paper."
+        self.assertEqual(record.split_comment(half), ("The depth grows with time. The edge lies higher than in the scalar model.", "The scalar value is not printed in this paper."))
+        settings = "Set b wins. (a) The full model is highest, e.g. 96.5 at 1%. Ambiguous: which average is meant is not stated. (b) Without the class loss the radar scores are highest: 82.7 at 1%. The roles of the losses are interpretation."
+        said, remark = record.split_comment(settings)
+        self.assertEqual((said.count("(b) Without the class loss the radar scores are highest: 82.7 at 1%."), remark), (1, "Ambiguous: which average is meant is not stated."))
+        noted = "The bound holds. Reader's notes: (i) x is not defined. (ii) y is missing."
+        self.assertEqual(record.split_comment(noted), ("The bound holds.", "Reader's notes: (i) x is not defined. (ii) y is missing."))
+        # After a remark, a sentence that the quoted passage bears out is the paper's.
+        checked = "The critical angles are 77 and 63 deg. Reader check: arccos(1456/6393) gives 76.8 deg. The calibration rock data show no dramatic minima or maxima in the angular domain."
+        passage = "--- quote tex/a.tex\nThe data from the calibration rock show neither dramatic minima nor maxima in the measured angular domain.\n--- end quote"
+        self.assertIn("The calibration rock data show no dramatic minima or maxima", record.split_comment(checked, passage)[0])
+        self.assertEqual(record.split_comment(checked)[0], "The critical angles are 77 and 63 deg.")
+
     def test_the_licence_decides_how_much_is_quoted(self):
         source = f"--- quote tex/a.tex\n{THEOREM}\n--- end quote"
         whole = record.own_words(source, "Regret is at most 2x", record.reuse(BY))

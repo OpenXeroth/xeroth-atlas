@@ -12,7 +12,7 @@ import re
 import unicodedata
 
 ABBREVIATION = re.compile(
-    r"(?:\b(?:Eq|Eqs|Eqn|Sec|Secs|Fig|Figs|Thm|Thms|Prop|Cor|Lem|Def|Tab|Alg|App|Ref|Refs|No|Nos|Ch|cf|vs|al|resp|ca|"
+    r"(?:\b(?:[Ee]qs?|[Ee]qn|Sec|Secs|[Ff]igs?|Thm|Thms|Prop|Cor|Lem|Def|Tab|Alg|App|[Rr]efs?|No|Nos|Ch|cf|vs|al|resp|ca|"
     r"approx|p|pp|St|Dr|Prof|i\.e|e\.g|etc|w\.r\.t|i\.i\.d|a\.s|s\.t)|\b[A-Z])\.$"
 )
 
@@ -58,15 +58,96 @@ UNSAID = re.compile(r"\b(?:is|are|was|were) not (?:stated|given|printed|reported
 CONDITIONAL = re.compile(r"^[(\[]?(?:Under|For|If|Let|Suppose|Assume|With|When|In|On|At|Given|Then|Moreover|Hence|Thus)\b")
 
 
-def split_comment(statement):
-    """What the paper claims, and what Atlas's reader remarked about it. The claim is never left empty."""
+NOTED = re.compile(r"(?:Reader|Recorder)(?:['’]s)? (?:note|check|reading|observation)s?\b")
+BRACKET = re.compile(r" ?\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
+PART = re.compile(r"^\(?([b-h]|ii|iii|iv|v|vi|[2-9])\)\s")
+BEFORE = dict(zip([*"bcdefgh", "ii", "iii", "iv", "v", "vi", *"23456789"], [*"abcdefg", "i", "ii", "iii", "iv", "v", *"12345678"]))
+JUDGES = re.compile(
+    r"\b(?:garbled|inconsisten\w+|violat\w+|fail(?:s|ed)?|breaks?|contradict\w*|as printed|is meant|not (?:tested|shown|obviously)|settle|can't say|agrees?|harmless|correct(?:ed)?|"
+    r"mis\w+|odd|read (?:as|literally)|trivial|rests on|does not (?:hold|follow|agree|match|present|depend)|holds?|still follows|passes|differs? from|checker|for example|bold|biconditional|without stated|not an?|while the (?:text|paper|caption|table|figure))\b|"
+    r"^(?:So|Also|Thus|Hence|Remarks?|Provenance|On those|That is|With it)\b|= ?[\d.,]+ ?[x*+/] ?\d", re.I)
+
+
+def clauses(text, marks=";"):
+    """A text divided at its semicolons, but not inside brackets."""
+    out, depth, start = [], 0, 0
+    for i, c in enumerate(text):
+        depth += (c in "([{") - (c in ")]}")
+        if c in marks and depth <= 0 and text[i + 1 : i + 2] in ("", " "):
+            out.append(text[start : i + 1].strip())
+            start = i + 1
+    return [t for t in [*out, text[start:].strip()] if t]
+
+
+def cleared(sentence):
+    """A sentence without the remarks that stand in its brackets, and those remarks."""
+    said = []
+
+    def rest(m):
+        inner = m[0].strip()[1:-1]
+        note = NOTED.search(inner)
+        parts = clauses(inner[: note.start()] if note else inner)
+        unsaid = [p for p in parts if MISSED.match(p) or UNSAID.search(p)]
+        if note or unsaid:
+            said.extend(p.rstrip(";") for p in unsaid)
+            said.extend([inner[note.start() :]] if note else [])
+            left = " ".join(p for p in parts if p not in unsaid).strip(" ;,.")
+            return m[0][: m[0].index("(")] + f"({left})" if left else ""
+        return m[0]
+
+    return BRACKET.sub(rest, sentence), ["(" + s.strip(" ;") + ")" for s in said]
+
+
+def spoken(sentence, passages):
+    """Whether a sentence says what the quoted passages say: it judges nothing, and most of its numbers and longer words stand in them."""
+    if REMARK.match(sentence) or MISSED.match(sentence) or UNSAID.search(sentence) or JUDGES.search(BRACKET.sub("", sentence)) or re.search(r"\.tex\b|\bL\d{2,}\b|\bPDF p", sentence):
+        return False
+    words = set(re.findall(r"[a-z]{4,}|\d+(?:\.\d+)?", sentence.lower()))
+    return len(words) > 3 and len(words & passages) >= 0.6 * len(words)
+
+
+def alone(clause):
+    """A clause of a longer sentence, written as a sentence of its own."""
+    clause = re.sub(r"^(?:the|th(?:os|es)e|this|that|it|which|an?|no|values?|only|each|all|both|for|in|at|with|under|neither)\b", lambda m: m[0].capitalize(), clause)
+    return clause[:-1] + "." if clause.endswith(";") else clause
+
+
+def split_comment(statement, record=""):
+    """What the paper claims, and what Atlas's reader remarked about it. The claim is never left empty.
+
+    A remark ends where the paper is reported again: at the next numbered part, or at a sentence that the passages quoted in the record bear out."""
+    passages = set(re.findall(r"[a-z]{4,}|\d+(?:\.\d+)?", re.sub(r"\\[A-Za-z]+", " ", " ".join(q for _, q in QUOTE.findall(record))).lower()))
     kept, remarks, noting = [], [], False
-    for i, s in enumerate(re.sub(r"(?<=[.;]) (?=(?:Reader|Recorder)(?:['’]s)? (?:note|check|reading|observation)s?\b)", "\n", part) for part in sentences(statement)):
-        for t in s.split("\n"):
-            aside = bool(kept) and bool(OWN_WORK.match(t))
-            noting = noting or bool(REMARKS.match(t)) or aside and not (t[0] in "([" and t.rstrip(".")[-1] in ")]")
-            unsaid = bool(kept) and (MISSED.match(t) or len(t) < 260 and UNSAID.search(t) and not CONDITIONAL.match(t))
-            (remarks if noting or aside or unsaid or REMARK.match(t) else kept).append(t)
+    for s in sentences(statement):
+        if kept and not REMARKS.match(s):
+            s, said = cleared(s)
+            if not s.strip(" ."):
+                remarks += said
+                continue
+        else:
+            said = []
+        if noting and (part := PART.match(s)):
+            before = BEFORE[part[1]] + ")"
+            noting = any(before in r for r in remarks) or not any(before in k for k in kept)
+        elif noting and not (OWN_WORK.match(s) or REMARKS.match(s)) and spoken(s, passages):
+            kept.append(s)
+            remarks += said
+            continue
+        aside = bool(kept) and bool(OWN_WORK.match(s))
+        noting = noting or bool(REMARKS.match(s)) or aside and not (s[0] in "([" and s.rstrip(".")[-1] in ")]")
+        if noting or aside or REMARK.match(s) or kept and MISSED.match(s):
+            remarks += [s, *said]
+            continue
+        claimed = [s]
+        if kept and len(s) < 400:
+            # In "A; B is not stated" the paper says A. The rest is what the reader missed.
+            parts = clauses(s)
+            missed = [p for p in parts if NOTED.match(p) or MISSED.match(p) or UNSAID.search(p) and not CONDITIONAL.match(p)]
+            claimed = [p for p in parts if p not in missed]
+            said = [alone(p) for p in missed] + said
+        if claimed:
+            kept.append(alone(" ".join(claimed)))
+        remarks += said
     return (" ".join(kept), " ".join(remarks)) if kept else (statement, "")
 
 
@@ -496,7 +577,7 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
         text = texts[key] = Path(source["file"]).read_text(encoding="utf-8", errors="replace")
         statement, comment = source.get("statement", ""), source.get("comment", "")
         if statement and not comment:
-            statement, comment = split_comment(statement)
+            statement, comment = split_comment(statement, text)
         if statement:
             row["fields"]["statement"] = statement
             row["title"] = statement[:230]
