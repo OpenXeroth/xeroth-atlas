@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {automaticProof,blindText,codeOnly,disproofFiles,exampleFiles,readStatement} from "./lean-statement.mjs";
+import {automaticProof,blindText,codeOnly,disproofFiles,exampleFiles,readStatement,speaks} from "./lean-statement.mjs";
 import {comparatorFor,fixedTheorem,passed} from "./mission-theorem.mjs";
 import {checkedExample,checkedReading} from "./statement-checks.mjs";
 import {checkerReport,statements} from "./lean-statement.fixture.mjs";
@@ -54,6 +54,18 @@ theorem «odd -- name» : '\\'' = '\\'' := rfl
 `);
   assert.deepEqual(quoted,['"kept -- /- -/ \\" too"','r#"raw " -- kept"#','"x"','«odd -- name»']);
   assert.throws(()=>codeOnly("theorem a : True := trivial /- open"),/does not end/);
+});
+
+test("a file that nobody reads says nothing to people",()=>{
+  const said=text=>speaks(codeOnly(text)),long="this_is_a_sentence_that_somebody_wrote_as_one_name";
+  for(const text of ["def x := \"https://a.b\"","def x := \"example.org/buy-now\"","def x := \"write to me at example.org\"","def x := \"forty characters are enough, and these are more\"",
+    "theorem "+long+" : True := trivial","theorem t ("+long+" : Nat) : True := trivial","example : True := by\n  have "+long+" : 1 = 1 := rfl\n  trivial","def f := fun "+long+" => 1","namespace A."+long,
+    "example (h : ∃ x, x = 1) : True := by\n  obtain ⟨a, "+long+"⟩ := h\n  trivial","example : ∀ "+long+" : Nat, True := fun _ => trivial","example (n : Nat) : True := by\n  cases n with\n  | zero => trivial\n  | succ "+long+" => trivial"])
+    assert.ok(said(text),text);
+  // The library's own names can be long, and code holds dots and slashes.
+  for(const text of ["theorem t (x : Nat) (h : x.val/2 = 1) : f x := MeasureTheory.lintegral_rpow_nnnorm_le_lintegral_mul_nnnorm_add_lintegral h","def a := \"3.5\"",
+    "example : P := by\n  have := norm_add_sq_eq_norm_sq_add_norm_sq_iff_real_inner_eq_zero x y\n  simp [Nat.succ_le_iff]","def s : String := \"rfl\""])
+    assert.ok(!said(text),text);
 });
 
 test("a blind reader sees neither comments nor the author's names, and every change of meaning shows",()=>{

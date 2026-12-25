@@ -12,12 +12,12 @@ HOLE = re.compile(r":=\s*(?:by\s+)?sorry(?![\w'!?])")
 EXAMPLE, DISPROOF = "AtlasExample.assumptions_hold", "AtlasDisproof.statement_is_false"
 MEANS = """
 open Lean Elab Term Meta in
-/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, and in each part of an "and". -/
+/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, in each part of an "and" and behind "there is". -/
 partial def atlasFail (type : Expr) : MetaM Expr := withTransparency .all <| forallTelescope type fun xs body => do
   let env ← getEnv
   let name := body.getAppFn.constName?.getD ``False
   let mut parts := #[]
-  if name == ``And || (env.getModuleIdxFor? name).isNone then
+  if [``And, ``Exists, `ExistsUnique].contains name || (env.getModuleIdxFor? name).isNone then
     if let some next ← unfoldDefinition? body then
       parts := #[← atlasFail (← whnfCore next)]
     else if let some (.inductInfo i) := env.find? name then

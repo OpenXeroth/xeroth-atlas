@@ -36,6 +36,9 @@ const table = {
   "Polarimetric radar remote sensing": "Signals, optics and imaging",
   "Seismic interferometry": "Signals, optics and imaging",
   "Ultrasonic scattering and inverse problems": "Signals, optics and imaging",
+
+  "Mathematics": "Mathematics",
+  "Physics": "Physics",
 };
 const lookup = new Map(Object.entries(table).map(([label, broad]) => [label.toLowerCase(), broad]));
 

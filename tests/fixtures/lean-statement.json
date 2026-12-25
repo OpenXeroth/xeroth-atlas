@@ -22,16 +22,16 @@
     "worked_instance": {
      "protocol": "atlas.lean-example/1",
      "status": "verified",
-     "challenge_sha256": "6739e0e7c9503bc85190cab21bea2f0e2ad3584d412cd4e303f2f23387bf8e70",
-     "solution_sha256": "67c673387838d184ad06b269ae740d5afa6d0f64d08af1894a74642fd8f508de",
+     "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+     "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
      "build": "c0ffee00-0000-4000-8000-000000000001",
      "result_sha256": "e528a97f375bf92c7b9ff25d6d52d1003d103c253969d72c9762e80fc51132cf",
      "receipt": {
       "state": "checked",
       "theorem": "AtlasExample.assumptions_hold",
       "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
-      "challenge_sha256": "6739e0e7c9503bc85190cab21bea2f0e2ad3584d412cd4e303f2f23387bf8e70",
-      "solution_sha256": "67c673387838d184ad06b269ae740d5afa6d0f64d08af1894a74642fd8f508de",
+      "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+      "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
       "challenge_export_sha256": "83ba406b44d7a45dc090a5866698f68631a5fdc275ef411c4e36213ecaaf24ae",
       "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
       "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
@@ -89,16 +89,16 @@
     "worked_instance": {
      "protocol": "atlas.lean-example/1",
      "status": "verified",
-     "challenge_sha256": "83796c9fb22c3fb46618afda5e21da673ee02f32567ab3dee27cf1c3a5f6be56",
-     "solution_sha256": "f9f435e81db1938c938a83e4589df5a46eaafd2373a8c69d66deb14b4e56ba9a",
+     "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+     "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
      "build": "c0ffee00-0000-4000-8000-000000000001",
      "result_sha256": "4548624be080d0b66ab2766944f17f460ca951f7052f4955c4694eff669392cd",
      "receipt": {
       "state": "checked",
       "theorem": "AtlasExample.assumptions_hold",
       "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
-      "challenge_sha256": "83796c9fb22c3fb46618afda5e21da673ee02f32567ab3dee27cf1c3a5f6be56",
-      "solution_sha256": "f9f435e81db1938c938a83e4589df5a46eaafd2373a8c69d66deb14b4e56ba9a",
+      "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+      "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
       "challenge_export_sha256": "37f5023733726a9aebbadd0c750ad684759268b6059f93e71b1003df502cb596",
       "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
       "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
@@ -122,8 +122,8 @@
     "state": "checked",
     "theorem": "AtlasDisproof.statement_is_false",
     "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
-    "challenge_sha256": "d16a8e453d943addd794d38be01ccb6a52d53ccd948f164babad2b82791933c3",
-    "solution_sha256": "da1198af4f947634f7bd0a1f793014ba967cc0f2d6b8f33d769f351739dfafa9",
+    "challenge_sha256": "e046ad93f48842f1f4c70c94d32e46c6dcb833dd7a2aef893d1cba33367856f6",
+    "solution_sha256": "5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b",
     "challenge_export_sha256": "57a5dcdbe41a86eb6d653ff9672fe2eee0b2817963d36089e74debbbb8aa95fc",
     "solution_export_sha256": "8247f6b645dc8cbac896c74f19f2dd9ebe29413597c971b174c0c1a94d43a7e7",
     "config_sha256": "156326bc4adcae7ca75f11d85c910b1db978f1528f174e09a32d76effc30795a",
@@ -156,16 +156,16 @@
     "worked_instance": {
      "protocol": "atlas.lean-example/1",
      "status": "verified",
-     "challenge_sha256": "fe408f2af18e0c9348cdf296840a1db518a9d5dce3eee457cc1bc3a95aca4b2b",
-     "solution_sha256": "c017d07898d619f5985512d920efa5f2aeb386ba6aaab8449a42d5b8f1f125c0",
+     "challenge_sha256": "82488e12aaf9962550408dc3088f25516a8468210b7f72af32384ad62347fbdf",
+     "solution_sha256": "232acc4582e7a077ed03ff81c38cb563f527a41bf09d75d1cffc7d59174f7d9e",
      "build": "c0ffee00-0000-4000-8000-000000000001",
      "result_sha256": "08df88296ec32e6e83d82736685997d85adb264b43860aaaf436e27d634cc2eb",
      "receipt": {
       "state": "checked",
       "theorem": "AtlasExample.assumptions_hold",
       "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc",
-      "challenge_sha256": "fe408f2af18e0c9348cdf296840a1db518a9d5dce3eee457cc1bc3a95aca4b2b",
-      "solution_sha256": "c017d07898d619f5985512d920efa5f2aeb386ba6aaab8449a42d5b8f1f125c0",
+      "challenge_sha256": "82488e12aaf9962550408dc3088f25516a8468210b7f72af32384ad62347fbdf",
+      "solution_sha256": "232acc4582e7a077ed03ff81c38cb563f527a41bf09d75d1cffc7d59174f7d9e",
       "challenge_export_sha256": "0fab29997b0a1c2d189e0668ac95db69ce558871ac36fc1ab4989cae9893fa15",
       "solution_export_sha256": "f1ff883030724be83b4e749c1179aa99e79fdf1d59dbf5d38f7ae91338cbc35b",
       "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
@@ -259,16 +259,16 @@
     "worked_instance": {
      "protocol": "atlas.lean-example/1",
      "status": "verified",
-     "challenge_sha256": "1c4116591e8fb439d896e5207cc03bc7be954e72152a2f63ede6e00cb30a1e70",
-     "solution_sha256": "8005de17cbeb82e24418cef74b526f4bace880828921cd3f61daafbb8bb7a68f",
+     "challenge_sha256": "914ebe1115531ff935cc50a69a395180feba6b8aee2a1909df8d6fa999501432",
+     "solution_sha256": "ca83c434bc6fe73a714b937a23f90f6ba1bfa32d7423387c33be946b41ad561a",
      "build": "c0ffee00-0000-4000-8000-000000000001",
-     "result_sha256": "e528a97f375bf92c7b9ff25d6d52d1003d103c253969d72c9762e80fc51132cf",
+     "result_sha256": "f741b0f466847b3f772508c25932278e7ff677339eb8b06b65a715b9084902e7",
      "receipt": {
       "state": "checked",
       "theorem": "AtlasExample.assumptions_hold",
       "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
-      "challenge_sha256": "1c4116591e8fb439d896e5207cc03bc7be954e72152a2f63ede6e00cb30a1e70",
-      "solution_sha256": "8005de17cbeb82e24418cef74b526f4bace880828921cd3f61daafbb8bb7a68f",
+      "challenge_sha256": "914ebe1115531ff935cc50a69a395180feba6b8aee2a1909df8d6fa999501432",
+      "solution_sha256": "ca83c434bc6fe73a714b937a23f90f6ba1bfa32d7423387c33be946b41ad561a",
       "challenge_export_sha256": "e57e15c88ebf20160f5904d3bdaeeb2f199ec8969a6e2a1345783bf123e86a7b",
       "solution_export_sha256": "4a1ac69d79f70a639bd5f3235e337d993f255c76e8244ef97f190ccbc7651894",
       "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
@@ -287,6 +287,57 @@
     "limits": "It says nothing about numbers from 9 on in the first part."
    },
    "blind": "namespace n1\ndef d1 : Prop := (∀ n : Nat, 3 < n → n < 9 → n < n * n) ∧ ∀ n : Nat, 0 < n → n ≠ 0\ntheorem target : d1 := by\n  sorry\nend n1\n"
+  },
+  "bound": {
+   "formal_challenge": {
+    "theorem": "Lemma4.has_a_bound",
+    "source": "namespace Lemma4\n/-- What Lemma 4 says: one number bounds the squares of all numbers between 3 and 9. -/\ndef Claim : Prop := ∃ C : Nat, ∀ n : Nat, 3 < n → n < 9 → n * n ≤ C\ntheorem has_a_bound : Claim := by\n  sorry\nend Lemma4\n",
+    "profile": "standard",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "sha256": "999e9750fb9bfb57058954ddc34f5bc5273e9a510738e9daff62215d56987694",
+    "example": "fun h => h 4 (by decide) (by decide)"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "Lemma4.has_a_bound",
+    "challenge_sha256": "999e9750fb9bfb57058954ddc34f5bc5273e9a510738e9daff62215d56987694",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "status": "closure_unestablished",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "5e1cf42878df58fea7bfa45b715b7832d889092ad23e802e63912b1bfd205630",
+    "candidate_sha256": "f746eac749dc2e333dd81dde7be827c433bf14116e95c108006f85dd6d84457e",
+    "challenge_export_sha256": "6754b281c4150fd17f4902e09299599fefd5a3db71c3aa6daa0a4ae155b3c31a",
+    "worked_instance": {
+     "protocol": "atlas.lean-example/1",
+     "status": "verified",
+     "challenge_sha256": "32c0401fa838bc9e7f6d85b700efefffd227b175353dd9e8c35654e42e1578dc",
+     "solution_sha256": "5bd9e4b69a1de42bff20776d59f8a6a0f790398fc3ef0bc3123abb85848d4879",
+     "build": "c0ffee00-0000-4000-8000-000000000001",
+     "result_sha256": "ba771e6c1d715d5b56674884f74449b872c878bda575f31ad949a2fcfe79c2f9",
+     "receipt": {
+      "state": "checked",
+      "theorem": "AtlasExample.assumptions_hold",
+      "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+      "challenge_sha256": "32c0401fa838bc9e7f6d85b700efefffd227b175353dd9e8c35654e42e1578dc",
+      "solution_sha256": "5bd9e4b69a1de42bff20776d59f8a6a0f790398fc3ef0bc3123abb85848d4879",
+      "challenge_export_sha256": "9bfb02273c1f2d9797ae65dcbdfdde172146a7461161071d90b9179b402e6ec8",
+      "solution_export_sha256": "af174105081cafb3b9d882a844b51561e4c59fc95b1d6ba65c28fb4abcb82038",
+      "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+      "trusted_module_sha256": null,
+      "kernels": [
+       "Lean",
+       "Nanoda"
+      ]
+     }
+    }
+   },
+   "reading": {
+    "reading": "There is a natural number C such that the square of every natural number above 3 and below 9 is at most C.",
+    "assumptions": "n lies between 3 and 9.",
+    "conclusion": "n times n is at most C, where C does not depend on n.",
+    "limits": "It does not say how large C is."
+   },
+   "blind": "namespace n1\ndef d1 : Prop := ∃ C : Nat, ∀ n : Nat, 3 < n → n < 9 → n * n ≤ C\ntheorem target : d1 := by\n  sorry\nend n1\n"
   }
  }
 }

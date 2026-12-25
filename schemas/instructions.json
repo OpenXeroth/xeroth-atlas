@@ -285,7 +285,7 @@
   {
    "version": 2,
    "date": "2026-12-25",
-   "sha256": "a09d2b451a3e716d3388a7e71c54631e84b059ffd7a33aa3bf6bbeb15ff489c4",
+   "sha256": "039fbea428082889bf6d2988fcc295e860ad18cce2c44aa48a03d3256ba38906",
    "changed": "The statement of a mission step is a task of its own. The worked example is a Lean proof that every assumption can hold, and no longer a list of whole numbers. Definitions are allowed."
   }
  ],
