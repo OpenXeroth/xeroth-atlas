@@ -1032,7 +1032,7 @@ const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics
   importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
-  milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
+  milestone2_title:"Extension",milestone2_task:"Extend milestone 1 to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
   deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5",effort:"high"};
 const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",

@@ -12,6 +12,8 @@ function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
     { key: "claims/c002", suffix: "b", kind: "claim", title: "Second", fields: { statement: "The second claim.", location: "Theorem 2" } },
     { key: "claims/c001", suffix: "a", kind: "claim", title: "First", fields: { statement: "The first claim, $x^2$.", location: "Theorem 1" } },
     { key: "results/p001", suffix: "c", kind: "proof", title: "Theorem 1", fields: { claim: "c001", type: "proof", title: "Theorem 1 in Lean" } },
+    { key: "claims/q002", suffix: "f", kind: "open question", title: "Is the phase needed?", fields: { type: "open question", statement: "Is the phase needed?", location: "Section 4, PDF p. 9", answer: "No: arXiv:1601.00001v1 does without it." } },
+    { key: "claims/q001", suffix: "e", kind: "open question", title: "Is the constant sharp?", fields: { type: "open question", statement: "Is the constant sharp?", location: "Section 3, PDF p. 7" } },
     { key: "lean-agent/captain/missions/a013/paper.txt", suffix: "d", kind: "Captain mission", title: "lean-agent/captain/missions/a013/paper.txt", fields: {} },
   ];
   const group = { slug: "1503.02159", family: "Papers", title: "Phaseless inverse scattering", bibliographic_title: "Phaseless inverse scattering",
@@ -49,6 +51,23 @@ test("a paper page states the paper, its errors and its claims in order, and no 
   assert.match(html, /data-status=proved id=c001/);
   assert.match(html, /data-status=error id=c002/);
   assert.doesNotMatch(html, /lean-agent|Captain|secret/);
+  // Nobody has compared this error with the published paper, and the page says so.
+  assert.match(html, /<dt>In the published version<\/dt><dd>Not compared yet\.<\/dd>/);
+});
+
+test("a paper page lists the questions its authors leave open, with a later answer where one is known", async () => {
+  const e = env(), html = await (await paperPage(e, "1503.02159")).text();
+  const part = html.slice(html.indexOf("<section id=questions>"), html.indexOf("</section>", html.indexOf("<section id=questions>")));
+  assert.match(part, /<h2>Questions the authors leave open<\/h2>/);
+  assert.ok(part.indexOf("Is the constant sharp?") > 0 && part.indexOf("Is the constant sharp?") < part.indexOf("Is the phase needed?"), "questions in the paper's order");
+  assert.match(part, /Section 3, PDF p\. 7/);
+  assert.equal(part.match(/Answered since\./g).length, 1);
+  assert.match(part, /No: arXiv:1601\.00001v1 does without it\./);
+  // A question is not a claim: it is not counted as one and not listed among them.
+  assert.match(html, /Browse 2 claims/);
+  assert.doesNotMatch(html, /id=q001/);
+  const files = await (await paperPage(e, "1503.02159", new URLSearchParams("view=files"))).text();
+  assert.match(files, /Question the authors leave open \(2\)/);
 });
 
 test("an unread paper is a 404", async () => {

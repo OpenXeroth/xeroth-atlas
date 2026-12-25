@@ -145,7 +145,7 @@ function findingCard(f, held, group, single = false) {
       "<dt>How it was shown</dt><dd>" + mathText(f.how_shown || "") + "</dd>" +
       (f.consequences ? "<dt>What depends on it</dt><dd>" + mathText(f.consequences) + "</dd>" : "") +
       "<dt>Already known?</dt><dd>" + mathText(sentence(f.known || "not recorded")) + "</dd>" +
-      (f.published ? "<dt>In the published version</dt><dd>" + mathText(sentence(f.published)) + "</dd>" : "") +
+      (f.published || f.kind === "error" ? "<dt>In the published version</dt><dd>" + mathText(sentence(f.published || "not compared yet")) + "</dd>" : "") +
       (f.later ? "<dt>Later papers that use it</dt><dd>" + mathText(sentence(f.later)) + "</dd>" : "") +
       (f.kind === "error" ? "<dt>Authors told?</dt><dd>" + mathText(sentence(f.told)) + "</dd>" : "") +
       "<dt>Recorded checks</dt><dd>" + (f.checks.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd>" +
@@ -195,6 +195,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   const claims = rows.filter((r) => r.kind === "claim").sort(byId);
   const index = evidenceIndex(rows);
   const gaps = rows.filter(r => evidenceKind(r) === "gap" && !r.fields.withdrawal);
+  const questions = rows.filter(r => r.kind === "open question" && !r.fields.withdrawal).sort(byId);
   const errors = mine.filter((f) => f.kind === "error"), discoveries = mine.filter((f) => f.kind !== "error");
   const record = (r) => "/papers/" + url(g.slug) + "?record=" + url(r.key);
 
@@ -235,6 +236,9 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     '<div id=claim-filter hidden><div class=filter><label>Find a claim<input type=search placeholder="Try a theorem or phrase"></label>' +
     '<label>Check status<select><option value="">All statuses</option></select></label></div><p role=status></p></div>' +
     '<ol class=claims>' + current.map(claimBlock).join("") + '</ol><button hidden>Show more claims</button></section>' +
+    (questions.length ? "<section id=questions><h2>Questions the authors leave open</h2><p>Each was open when the authors wrote this version. Where Atlas knows a later answer, it is given.</p><ul class=papers>" + questions.map((r) =>
+      "<li>" + link(record(r), paperText(r.fields.statement)) + "<p>" + esc(paperText(r.fields.location)) + "</p>" +
+      (r.fields.answer ? "<p><strong>Answered since.</strong> " + mathText(paperText(r.fields.answer)) + "</p>" : "") + "</li>").join("") + "</ul></section>" : "") +
     (gaps.length ? "<details><summary>What Atlas could not check (" + gaps.length + ")</summary><ul>" + gaps.map((r) =>
       "<li>" + link(record(r), r.key.split("/")[1]) + " · " + mathText(paperText(r.fields.reason || r.title)) + "</li>").join("") + "</ul></details>" : "") +
     (claims.length > current.length ? "<details><summary>Withdrawn by Atlas (" + (claims.length-current.length) + ")</summary><ol class=claims>" +
@@ -377,8 +381,8 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["claim", "Claim it tests"], ["correspondence", "How it matches the paper"], ["note", "Note"], ["theorem", "Lean theorem"],
   ["quantity", "Quantity"], ["units", "Units"], ["reported_value", "Value the paper reports"], ["computed", "Value Atlas computed"],
   ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
-  ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"]];
-const KINDS = { claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
+  ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"], ["answer", "Answered since"]];
+const KINDS = { claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap", "open question": "Question the authors leave open",
   "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
   "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
 const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
@@ -450,6 +454,7 @@ export async function paperRecordPage(env, slug, sp) {
     mathText(paperText(title)) + "</h1>" +
     "<p>" + original(g) + "</p>" +
     (evidenceKind(r) === "gap" ? "<p>Atlas could not complete this check. The method describes the missing evidence.</p>" : "") +
+    (r.kind === "open question" && !f.answer && source ? "<p>" + link("/missions/propose?record=" + url(source.id) + "&revision=" + source.revision, "Propose a mission on this question") + "</p>" : "") +
     (r.kind === "claim" && !pinned ? paperTask(g,recordUrl(key),key) + guideScript : "") +
     (r.kind==="claim" && source ? "<p>"+link("#report","Report an error")+"</p>" : "")+
     related + (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "") +
