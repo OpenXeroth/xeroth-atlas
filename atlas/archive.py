@@ -608,6 +608,9 @@ def restore(store, path, release=None):
                         if [r["commitment"] for r in round_.get("calculation_reviews",[])] != expected:
                             raise ValueError("Missing independent code comparisons")
                         verify_reproduction(db, result, calculation)
+                    printed = {(row["stdout_sha256"], row["stdout_bytes"]) for row in calculation["checks"]} if calculation else set()
+                    if any(a["purpose"] != "output" or (a["sha256"], a["bytes"]) not in printed for a in decision["artifacts"]):
+                        raise ValueError("A file beside the decision is not what its programs printed")
                     if calculation is not None:
                         files = sorted(a["sha256"] for a in result["artifacts"] if a["purpose"] == "calculation")
                         target = calculation["target"]

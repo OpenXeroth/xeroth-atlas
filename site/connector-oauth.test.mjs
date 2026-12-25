@@ -4149,7 +4149,7 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
   const {nextCodeReviewProgram,receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
   const {program:job}=await nextCodeReviewProgram(env);
   assert.deepEqual([job.source,Object.keys(job).sort()],[program,["draft","revision","sha256","source"]]);
-  const stdout="accuracy\t0.92\t1\n",run={input_sha256:job.sha256,ran:true,exit:0,stdout,stdout_sha256:await sha(stdout),stdout_bytes:stdout.length,stderr:""};
+  const stdout="accuracy\t0.92\t1\n",run={input_sha256:job.sha256,ran:true,exit:0,stdout,output:stdout,stdout_sha256:await sha(stdout),stdout_bytes:stdout.length,stderr:""};
   await receiveCalculation(env,{draft:job.draft,revision:job.revision,image:calculationImage,build:"00000000-0000-4000-8000-000000000001",result_sha256:"a".repeat(64),results:[run]});
   const fields={review_code_line:"2",review_code_quote:program.split("\n")[1],code_conclusion:"computed",code_check_method:"executed",code_changed_input:"20 right answers",code_expected:"0.8",code_observed:"0.8",source_code_comparison:"The program divides the two printed counts."};
   const [read]=await settle("accept",text=>({fields,fields_sha256:/fields_sha256 ([a-f0-9]{64})/.exec(text)[1]}));
@@ -4159,6 +4159,10 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
   const c=JSON.parse(body).content;
   assert.deepEqual([c.job.answer.verdict,c.printed_number.expected,c.artifacts.map(a=>a.purpose)],["does not follow","differs",["calculation"]]);
   assert.match(c.body,/accuracy is 0\.92\. The paper prints 0\.91\. The two do not agree\. Best supported reason: the paper contradicts itself\./);
+  // What the program printed is published beside the decision, so that anybody can compare a rerun of their own with it.
+  const [kept,...others]=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body).content.artifacts;
+  assert.deepEqual([kept.purpose,kept.sha256,kept.bytes,others.length],["output",run.stdout_sha256,run.stdout_bytes,0]);
+  assert.equal(new TextDecoder().decode(await (await env.STAGING.get("objects/sha256/"+kept.sha256.slice(0,2)+"/"+kept.sha256)).arrayBuffer()),stdout);
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs WHERE kind='number'").get().n,1);
 });
 

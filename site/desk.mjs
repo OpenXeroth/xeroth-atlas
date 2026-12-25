@@ -1469,7 +1469,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     licensing: "CC-BY-4.0",
     supersedes: [],
   };
-  await admit(env, draft.owner, f.artifacts || []);
+  await admit(env, draft.owner, [...(f.artifacts || []), ...(calculation?.printed || [])]);
   let investigation = await make(
     "investigation",
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
@@ -1550,6 +1550,8 @@ async function writeDecision(env,draft,d,actor,ctx){
     "urn:xeroth-atlas:review_decision:" + id(),
     {
       ...c,
+      // What the accepted programs printed when Atlas ran them.
+      artifacts: calculation?.printed || [],
       title: "Review of " + f.title,
       body: reason,
       authors: [{name:actor.credit,role:actor.role}],
