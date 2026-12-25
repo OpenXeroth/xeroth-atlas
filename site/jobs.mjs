@@ -262,7 +262,8 @@ export function placeOf(quote,members){
   return (files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote))) || files.find(([file,t])=>printed(quote,t,file!==pdfName)==="found"))?.[0]??null;
 }
 const wholeNumber="The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5. For a number inside a picture, quote the words under that picture.";
-// A number that stands inside a picture is answered with the words under it, whatever else the text prints with the same digits.
+// A number that Atlas found in a picture is answered with the words under it, whatever else the text prints with the same digits.
+const inPicture=place=>/\b(?:figs?\b|figures?\b|plots?\b|charts?\b)/i.test(place);
 const pictures=/\\begin\{(\w*fig(?:ure)?\*?)\}[\s\S]*?\\end\{\1\}/gi;
 const underPicture=(quote,file,data)=>file===pdfName ? /^\W*fig(?:ure|\.)?\s*[A-Z]?\.?\d/i.test(quote) :
   [...(typeof data==="string"?data:new TextDecoder("utf-8").decode(data)).matchAll(pictures)].some(m=>placeOf(quote,[[file,m[0]]]));
@@ -274,8 +275,8 @@ async function placed(ctx,fetcher){
     files[q.path]=file;
   }
   if(ctx.sought){
-    // The number stands inside a picture: the quotation is the caption, or the digits are nowhere in the text. The reviewers read it there.
-    const members=await membersOf(ctx.papers.paper),q=ctx.quotes.find(q=>q.path==="answer.quote"),under=q && underPicture(q.text,files[q.path],new Map(members).get(files[q.path]));
+    // The number stands inside a picture: its record names one and the quotation is the caption, or the digits are nowhere in the text. The reviewers read it there.
+    const members=await membersOf(ctx.papers.paper),q=ctx.quotes.find(q=>q.path==="answer.quote"),under=q && ctx.pictured && underPicture(q.text,files[q.path],new Map(members).get(files[q.path]));
     if(!under){
       const text=[...new Map(members).values()].map(d=>new TextDecoder().decode(d).replace(/(?<!\\)%[^\n]*/g,"")).join("\n");
       refuse(![...numbersIn(text)].some(n=>n===ctx.sought || n.replace(/e.*$/,"")===ctx.sought),"answer_invalid","answer.printed",wholeNumber);
@@ -317,7 +318,7 @@ const rules={
     let agrees;
     try{agrees=matchesPrinted(a.computed,a.printed);}catch{refuse(false,"answer_invalid","answer.computed","printed and computed are plain decimals, such as 0.914 or 1.2e-5.");}
     const said=asPrinted(a.printed),task=job.inputs.earlier && asPrinted(job.inputs.earlier.printed);
-    if(!numbersIn(a.quote).has(said))ctx.sought=said;
+    if(!numbersIn(a.quote).has(said))Object.assign(ctx,{sought:said,pictured:inPicture(job.inputs.result)});
     // Atlas's own program sometimes compared only the digits in front of a power of ten.
     refuse(!task || task===said || task===said.replace(/e.*$/,""),"answer_invalid","answer.printed","This task is about the printed number "+job.inputs.earlier?.printed+".");
     refuse(agrees===(a.verdict==="follows"),"answer_invalid","answer.verdict","The computed value "+(agrees?"agrees":"does not agree")+" with the printed one to half a unit in its last digit. The verdict says otherwise.");
