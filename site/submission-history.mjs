@@ -44,7 +44,9 @@ export async function refereeOutcome(env, row) {
   // Rejections have no publication. A closure alone is not a referee decision.
   const rejected = ["closed","revision requested"].includes(row.status) && sealed.length === 2 &&
     (split ? senior?.commitment && senior.verdict === "reject" : sealed[0] === "reject");
-  const verdict = decision?.verdict || (rejected ? "reject" : null);
+  // The reviews of an answer that came too late are finished, although it has no publication.
+  const late = row.status === "withdrawn" && sealed.length === 2 && (split ? senior?.commitment && senior.verdict === "accept" : sealed[0] === "accept");
+  const verdict = decision?.verdict || (rejected ? "reject" : late ? "accept" : null);
   const correcting = !verdict && row.status === "revision requested" && (await askedCorrections(env,row.id,row.nonce)).length > 0;
   return { state: verdict ? "settled" : correcting ? "correction" : split ? "split" : "pending", verdict,
     senior: senior ? (senior.commitment ? "ruled" : "appointed") : null };
