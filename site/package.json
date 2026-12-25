@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test *.test.mjs",
+    "test": "node --import ./test-limits.mjs --test *.test.mjs",
     "postinstall": "node compile-schemas.cjs"
   },
   "dependencies": {
