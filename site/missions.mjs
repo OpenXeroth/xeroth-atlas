@@ -24,6 +24,7 @@ import { all, edge, external, first, insist, demand, make, now, pin, sha, sql, w
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
+import { fieldAdvice } from "./referee-fields.mjs";
 
 export const evidenceKinds = {
   lean_proof: "Lean proof checked by the Lean kernel",
@@ -1212,7 +1213,7 @@ export async function proposePage(a, anchor, suggestion=null) {
             "") +
           field(
             "field",
-            "Research field (for example Machine learning theory)",
+            "Research field. "+fieldAdvice,
           ) +
           field("title", "The question, in one sentence") +
           textField(
