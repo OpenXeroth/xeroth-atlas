@@ -32,7 +32,16 @@ Without a name each command takes one that is quick. Give it an entry of the lis
 
 The last command fetches the paper's LaTeX from arXiv and looks for every quotation in it. The record holds the length and the SHA-256 of each one, because many licences let Atlas print one sentence only.
 
-A calculation prints the same bytes on most machines. Where the last digits differ, the command says by how much. A proof is accepted by two separate checkers, Lean and Nanoda, or it is refused.
+A calculation prints the same bytes on most machines. Where the last digits differ, the command says by how much. A proof is accepted by two separate checkers, Lean and Nanoda, or it is refused. The statement of a recorded proof, the submitted file and the judge each run in a container of their own, so a submitted file can't reach what it is compared with.
+
+Each command ends with a status that a program can read:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | The check comes out as the record says |
+| 1 | It does not: the output is different, a number is off by more than one part in a million, a quotation is missing, or a checker refuses the proof |
+| 2 | The copy does not hold what was asked for |
+| 3 | This computer could not finish it. That says nothing about the record |
 
 `rerun proofs` takes every proof that is recorded with a paper, one after another, and can take a day. `--part 2/20` takes one part of twenty, so that several computers can share them.
 

@@ -5,6 +5,9 @@
 FOLDER is what `scripts/verify_archive.py` writes: `public.sqlite` and `objects/`. A program or a proof runs in a container that
 has no network. Docker builds the container from the recipes in `scripts/` the first time, from public sources only.
 Quotations are looked up in the paper's LaTeX, which comes from arXiv.
+
+Exit 0: the check comes out as the record says. 1: it does not. 2: the copy does not hold what was asked for. 3: this computer
+could not finish it, which says nothing about the record.
 """
 
 import gzip
@@ -26,6 +29,8 @@ from . import archive, collections
 
 ROOT = Path(__file__).resolve().parents[1]
 UNREPEATED = "invalid replay evidence"
+# On another processor the last digits of a number can differ.
+NEAR = 1e-6
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
@@ -84,11 +89,12 @@ def calculations(copy):
 
 
 def compared(before, after):
-    """How two outputs differ: the text between the numbers, and the largest relative difference of a number."""
+    """How two outputs differ: the text between the numbers, and the largest relative difference of a number. And whether they agree."""
     if NUMBER.sub("#", before) != NUMBER.sub("#", after):
-        return "different text"
+        return "different text", False
     pairs = [(float(a), float(b)) for a, b in zip(NUMBER.findall(before), NUMBER.findall(after)) if a != b]
-    return f"same text, {len(pairs)} numbers differ, the most by a factor of 1 + {max(abs(a - b) / max(abs(a), abs(b), 1e-300) for a, b in pairs):.1e}"
+    most = max(abs(a - b) / max(abs(a), abs(b), 1e-300) for a, b in pairs)
+    return f"same text, {len(pairs)} numbers differ, the most by a factor of 1 + {most:.1e}", most <= NEAR
 
 
 def calculation(copy, which=None):
@@ -107,19 +113,25 @@ def calculation(copy, which=None):
             paths.append(Path(folder) / (check["file"] + ".py"))
             paths[-1].write_bytes(copy.file(check["file"]))
         for check, row in zip(checks, runner.run(paths)):
-            if row.get("exit") != 0:
+            same = False
+            if row.get("exit") in ("timeout", 137):
+                outcome, same = f"no answer: the program did not end on this computer ({row['exit']})", None
+            elif row.get("exit") != 0:
                 outcome = "failed: " + str(row.get("detail") or row.get("stderr"))[-600:]
             elif row["stdout_sha256"] == check["stdout_sha256"]:
-                outcome = "identical, byte for byte"
+                outcome, same = "identical, byte for byte", True
             elif check["stdout_sha256"] in printed and "output" in row:
-                outcome = compared(copy.file(check["stdout_sha256"]).decode(), row["output"])
+                outcome, same = compared(copy.file(check["stdout_sha256"]).decode(), row["output"])
             else:
                 outcome = "different, and the record holds only the fingerprint of what Atlas got"
-            programs.append(dict(program=check["file"], bytes_printed=row.get("stdout_bytes"), outcome=outcome))
+            programs.append(dict(program=check["file"], bytes_printed=row.get("stdout_bytes"), outcome=outcome, agrees=same))
     return dict(result=key, title=result["title"], programs=programs)
 
 
 # ---- Proofs ----
+
+ACCEPTED = "accepted by Lean and Nanoda"
+
 
 def desk_proofs(copy):
     """Accepted proofs of steps whose Lean statement was fixed on the desk."""
@@ -144,7 +156,7 @@ def desk_proof(copy, key, result, fixed):
                               cwd=folder, capture_output=True, text=True, env={**os.environ, "ATLAS_LEAN_PROFILE": profile})
     if done.returncode:
         return dict(result=key, title=result["title"], outcome=refusal(done))
-    return dict(result=key, title=result["title"], outcome="accepted by Lean and Nanoda", receipt=json.loads(done.stdout))
+    return dict(result=key, title=result["title"], outcome=ACCEPTED, receipt=json.loads(done.stdout))
 
 
 def papers(copy, paper=None):
@@ -224,9 +236,14 @@ def job(copy, rows, row):
     return {**{k: receipt[k] for k in ("theorem", "preamble", "statement")}, "submitted": submitted, "modules": modules}
 
 
+class Stopped(Exception):
+    pass
+
+
 def refusal(done):
-    """Status 22 is an answer. Any other says that the machine could not finish, and nothing about the proof."""
-    return ("refused: " if done.returncode == 22 else f"no answer (status {done.returncode}): ") + done.stderr[-1500:]
+    """Status 21 says that Lean can't read the proof, and 22 that a checker refuses it. Any other says that the machine could not finish, and nothing about the proof."""
+    said = done.stderr if isinstance(done.stderr, str) else done.stderr.decode(errors="replace")
+    return ("refused: " if done.returncode in (21, 22) else f"no answer (status {done.returncode}): ") + said[-1500:]
 
 
 def second(rows, row):
@@ -236,24 +253,38 @@ def second(rows, row):
 
 def recorded_proof(copy, paper, rows, row):
     lean = image("paper-proofs")
-    with tempfile.TemporaryDirectory() as folder:
-        given, scratch = Path(folder) / "job.json", Path(folder) / "scratch"
-        given.write_text(json.dumps(job(copy, rows, row)))
-        scratch.mkdir()
-        scratch.chmod(0o1777)
-        done = subprocess.run(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                               "--memory", "12g", "--volume", f"{given}:/job.json:ro", "--volume", f"{scratch}:/tmp", lean], capture_output=True, text=True)
-        # What the container wrote belongs to its own user.
-        subprocess.run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "--volume", f"{scratch}:/tmp", lean, "sh", "-c", "rm -rf /tmp/* /tmp/.[!.]*"], capture_output=True)
     name = paper + "/" + row["key"].split("/")[1]
-    if done.returncode:
-        return dict(result=name, theorem=row["fields"]["theorem"], outcome=refusal(done))
-    report = json.loads(done.stdout)
-    earlier = second(rows, row)
-    same = {"outcome": "accepted by Lean and Nanoda"}
-    if earlier:
-        same["same_exports_as_recorded"] = (earlier["statement_export_sha256"], earlier["proof_export_sha256"]) == (report["challenge_export_sha256"], report["solution_export_sha256"])
-    return dict(result=name, theorem=report["theorem"], **same, report=report)
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        (folder / "job.json").write_text(json.dumps(job(copy, rows, row)))
+
+        def step(which, out, *held):
+            """One step of the judge, alone in a container. It can read the job and what earlier steps finished, and it can write only its own answer."""
+            scratch = folder / ("scratch-" + which)
+            scratch.mkdir()
+            scratch.chmod(0o1777)
+            files = [folder / "job.json", *held]
+            with open(folder / out, "wb") as answer:
+                done = subprocess.run(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "12g",
+                                       *(part for f in files for part in ("--volume", f"{f}:/{f.name}:ro")), "--volume", f"{scratch}:/tmp", lean, which, *("/" + f.name for f in files)],
+                                      stdout=answer, stderr=subprocess.PIPE)
+            # What the container wrote belongs to its own user.
+            subprocess.run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "--volume", f"{scratch}:/tmp", "--entrypoint", "sh", lean, "-c", "rm -rf /tmp/* /tmp/.[!.]*"],
+                           capture_output=True)
+            if done.returncode:
+                raise Stopped(done)
+            (folder / out).chmod(0o444)
+            return folder / out
+
+        try:
+            exports = step("statement", "statement.ndjson"), step("proof", "proof.ndjson")
+            report = json.loads(step("judge", "report.json", *exports).read_text())
+        except Stopped as stop:
+            return dict(result=name, theorem=row["fields"]["theorem"], outcome=refusal(*stop.args))
+    earlier, outcome = second(rows, row), ACCEPTED
+    if earlier and earlier["statement_export_sha256"] != report["challenge_export_sha256"]:
+        outcome = "refused: the statement that both checkers read is not the one that they read when the proof was recorded"
+    return dict(result=name, theorem=report["theorem"], outcome=outcome, report=report)
 
 
 def proof(copy, which=None):
@@ -315,6 +346,8 @@ def quotations(copy, paper, given=None):
     group, rows = found
     if "paper_version" not in group:
         raise ValueError("arXiv does not hold this paper. Its page in the record links to the publisher's copy")
+    if not any(row.get("quoted") for row in rows.values()):
+        raise ValueError("The copy holds the fingerprint of no quotation of this paper, so there is nothing to look for")
     files = {name: " ".join(data.decode("utf-8", "replace").split()).encode() for name, data in latex(group["paper_version"], given).items()}
     wanted, elsewhere = {}, []
     for row in rows.values():
@@ -348,18 +381,33 @@ def listed(copy):
                        [dict(result=p + "/" + r["key"].split("/")[1], theorem=r["fields"]["theorem"], checkers=2 if second(rows, r) else 1) for p, rows, r in recorded_proofs(copy)])
 
 
+def status(found):
+    """What a result says about the record, as the number that the command ends with."""
+    if "programs" in found:
+        ends = [p["agrees"] for p in found["programs"]]
+        return 1 if False in ends else 3 if None in ends else 0
+    if "outcome" in found:
+        return 0 if found["outcome"] == ACCEPTED else 1 if found["outcome"].startswith("refused") else 3
+    if "not_in_the_paper" in found:
+        return int(bool(found["not_in_the_paper"]) or not found["quotations_in_the_paper"])
+    return 0
+
+
 def main(args):
-    copy = Copy(args.copy)
-    if args.what == "list":
-        return listed(copy)
-    if args.what == "proofs":
-        # One line for each, as soon as it is done. The run can take a day on one computer.
-        count = {"accepted": 0, "other": 0}
-        for found in proofs(copy, args.part, args.waiting):
-            count["accepted" if "report" in found else "other"] += 1
-            print(json.dumps(found, ensure_ascii=False), flush=True)
-        print(f"{count['accepted']} accepted by both checkers, {count['other']} not", file=sys.stderr)
-        raise SystemExit(1 if count["other"] else 0)
-    if args.what == "quotations":
-        return quotations(copy, args.which, args.source)
-    return (calculation if args.what == "calculation" else proof)(copy, args.which)
+    try:
+        copy = Copy(args.copy)
+        if args.what == "proofs":
+            # One line for each, as soon as it is done. The run can take a day on one computer.
+            ends = []
+            for found in proofs(copy, args.part, args.waiting):
+                ends.append(status(found))
+                print(json.dumps(found, ensure_ascii=False), flush=True)
+            print(f"{ends.count(0)} accepted by both checkers, {ends.count(1)} refused, {ends.count(3)} without an answer", file=sys.stderr)
+            return 1 if 1 in ends else max(ends, default=0)
+        found = listed(copy) if args.what == "list" else quotations(copy, args.which, args.source) if args.what == "quotations" else \
+            (calculation if args.what == "calculation" else proof)(copy, args.which)
+    except ValueError as err:
+        print(err, file=sys.stderr)
+        return 2
+    print(json.dumps(found, indent=2, ensure_ascii=False))
+    return status(found)

@@ -98,8 +98,7 @@ def main():
     if args.action == "rerun":
         from .rerun import main as run_again
 
-        print(json.dumps(run_again(args), indent=2, ensure_ascii=False))
-        return
+        raise SystemExit(run_again(args))
     if args.action == "publish" and args.target:
         from .remote import publish as hosted_publish
 

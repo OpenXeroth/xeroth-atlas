@@ -15,4 +15,4 @@ COPY judge.py /opt/judge.py
 ENV ATLAS_LEAN=/opt/lean-4.33.1/bin ATLAS_JUDGE=/opt/lean-4.35.0/bin ATLAS_EXPORT=/opt/lean4export/.lake/build/bin/lean4export
 USER nobody:nogroup
 WORKDIR /tmp
-CMD ["sh", "-c", "ATLAS_PATH=\"$(cat /opt/lean-path)\" exec python3 /opt/judge.py /job.json"]
+ENTRYPOINT ["sh", "-c", "ATLAS_PATH=\"$(cat /opt/lean-path)\" exec python3 /opt/judge.py \"$@\"", "judge"]

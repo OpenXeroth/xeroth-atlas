@@ -1,4 +1,5 @@
-from contextlib import redirect_stderr
+import argparse
+from contextlib import redirect_stderr, redirect_stdout
 import gzip
 import io
 import json
@@ -31,7 +32,7 @@ if sys.argv[1] == "run" and (here / "job").exists() and "sh" not in sys.argv:
     job = next(v for v in sys.argv if v.endswith(":/job.json:ro")).split(":")[0]
     (here / "seen.json").write_text(Path(job).read_text())
 if sys.argv[1] == "run":
-    if (here / "status").exists() and "sh" not in sys.argv:
+    if (here / "status").exists() and "sh" not in sys.argv and (here / "stops").read_text() in sys.argv:
         sys.stderr.write("Illegal axiom detected")
         sys.exit(int((here / "status").read_text()))
     sys.stdout.buffer.write((here / "output").read_bytes())
@@ -76,6 +77,12 @@ class Rerun(unittest.TestCase):
         self.record("d" + key, "review_decision", {"target": {"id": key, "revision": "r" + key}, "artifacts": [{"sha256": output}] if keep else [],
                     "referee_round": {"calculation_replay": {"checks": [{"file": program, "stdout_sha256": archive.digest(printed), "stdout_bytes": len(printed)}]}}}, seq)
 
+    def ends(self, what, which=None, part="1/1", source=None):
+        """The status that the command ends with."""
+        given = argparse.Namespace(copy=self.root / "copy", what=what, which=which, part=part, waiting=False, source=source)
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            return rerun.main(given)
+
     def test_a_calculation_is_compared_with_what_atlas_got(self):
         (self.stub / "output").write_bytes(b"gap 0.0344\n")
         cases = [("a", b"gap 0.0344\n", True, "identical, byte for byte"), ("b", b"gap 0.034400001\n", True, "same text, 1 numbers differ, the most by a factor of 1 + 2.9e-08"),
@@ -88,6 +95,7 @@ class Rerun(unittest.TestCase):
             for key, _, _, outcome in cases:
                 found = rerun.calculation(copy, key)
                 self.assertEqual((found["title"], [p["outcome"] for p in found["programs"]]), ("Result " + key, [outcome]))
+                self.assertEqual(rerun.status(found), int(key in "cd"), "a check that comes out differently ends with 1")
             self.assertEqual(rerun.calculation(copy)["result"], "d", "without a name the newest is taken")
         self.assertEqual(said.getvalue().count("Building"), 1, "the container is built once")
         ran = [json.loads(c) for c in (self.stub / "calls").read_text().splitlines()]
@@ -117,6 +125,21 @@ class Rerun(unittest.TestCase):
         single = self.root / "single.gz"
         single.write_bytes(gzip.compress(b"Then $r < B$."))
         self.assertEqual(rerun.quotations(copy, "2601.00001", single)["quotations_in_the_paper"], 1)
+        self.assertEqual([self.ends("quotations", "2601.00001", source=s) for s in (packet, single)], [1, 1], "a quotation that is missing is a failure")
+        rows[1]["quoted"].pop(0)
+        head = self.root / "copy/objects/collections/aether/current.json"
+        whole = self.collection({"groups": [{"slug": "2601.00001", "paper_version": "2601.00001v2", "parts": [["z", self.collection(rows), 2]]}]})
+        head.write_text(json.dumps({"snapshot": whole}))
+        self.assertEqual(self.ends("quotations", "2601.00001", source=packet), 0)
+        # A record from before 25 December 2026 holds no fingerprints, so nothing can be looked for.
+        for row in rows:
+            row.pop("quoted")
+        bare = self.collection({"groups": [{"slug": "2601.00001", "paper_version": "2601.00001v2", "parts": [["z", self.collection(rows), 2]]}]})
+        head.write_text(json.dumps({"snapshot": bare}))
+        with self.assertRaisesRegex(ValueError, "fingerprint of no quotation"):
+            rerun.quotations(copy, "2601.00001", packet)
+        self.assertEqual(self.ends("quotations", "2601.00001", source=packet), 2)
+        head.write_text(json.dumps({"snapshot": manifest}))
         single.write_bytes(b"%PDF-1.5")
         for paper, source, reason in (("2601.00001", single, "only as a PDF"), ("zenodo-1", None, "arXiv does not hold"), ("2601.00002", None, "Name a paper"), (None, None, "Name a paper")):
             with self.assertRaisesRegex(ValueError, reason):
@@ -141,7 +164,13 @@ class Rerun(unittest.TestCase):
         (self.stub / "output").write_text(json.dumps({"theorem": "A.c", "challenge_export_sha256": "1" * 64, "solution_export_sha256": "2" * 64}))
         with redirect_stderr(io.StringIO()):
             found = rerun.proof(copy, "2601.00001/p002")
-        self.assertEqual((found["outcome"], found["same_exports_as_recorded"]), ("accepted by Lean and Nanoda", True))
+        self.assertEqual((found["outcome"], rerun.status(found)), ("accepted by Lean and Nanoda", 0))
+        # The statement, the proof and the judge run apart. Only the judge sees the exports, and it can't write them.
+        steps = [c for c in map(json.loads, (self.stub / "calls").read_text().splitlines()) if c[0] == "run" and "sh" not in c]
+        self.assertEqual([c[c.index("/job.json") - 1:] for c in steps], [["statement", "/job.json"], ["proof", "/job.json"], ["judge", "/job.json", "/statement.ndjson", "/proof.ndjson"]])
+        mounts = [[v.split(":", 1)[1] for v in c if ":/" in v] for c in steps]
+        self.assertEqual(mounts, [["/job.json:ro", "/tmp"], ["/job.json:ro", "/tmp"], ["/job.json:ro", "/statement.ndjson:ro", "/proof.ndjson:ro", "/tmp"]])
+        self.assertEqual(len({v for c in steps for v in c if v.endswith(":/tmp")}), 3, "each has a folder of its own")
         job = json.loads((self.stub / "seen.json").read_text())
         self.assertEqual((job["theorem"], job["submitted"], list(job["modules"])), ("A.c", later, ["Definitions.Def_A", "Theorems.Thm_A_b"]), "what is imported stands first")
         self.assertIn("theorem _root_.A.b : A.x := rfl", job["modules"]["Theorems.Thm_A_b"])
@@ -152,10 +181,16 @@ class Rerun(unittest.TestCase):
         self.assertEqual([p["checkers"] for p in rerun.listed(copy)["proofs"]], [1, 2])
         self.assertEqual([r for r, _ in run("1/2")] + [r for r, _ in run("2/2")], ["2601.00001/p001", "2601.00001/p002"])
         self.assertEqual([r for r, _ in run("1/1", True)], ["2601.00001/p001"])
-        (self.stub / "status").write_text("22")
-        self.assertEqual(run("1/2"), [("2601.00001/p001", "refused: Illegal axiom detected")])
-        (self.stub / "status").write_text("137")
-        self.assertEqual(run("1/2"), [("2601.00001/p001", "no answer (status 137): Illegal axiom detected")])
+        for stops, code, said, end in (("proof", "22", "refused: ", 1), ("judge", "22", "refused: ", 1), ("statement", "20", "no answer (status 20): ", 3), ("judge", "137", "no answer (status 137): ", 3)):
+            (self.stub / "stops").write_text(stops)
+            (self.stub / "status").write_text(code)
+            self.assertEqual(run("1/2"), [("2601.00001/p001", said + "Illegal axiom detected")])
+            self.assertEqual(self.ends("proofs", part="1/2"), end)
+        (self.stub / "status").unlink()
+        self.assertEqual((self.ends("proofs"), self.ends("proof", "2601.00001/p002"), self.ends("proof", "2601.00001/p009")), (0, 0, 2))
+        # A statement that reads differently than when the proof was recorded is no confirmation.
+        (self.stub / "output").write_text(json.dumps({"theorem": "A.c", "challenge_export_sha256": "3" * 64, "solution_export_sha256": "2" * 64}))
+        self.assertEqual(self.ends("proof", "2601.00001/p002"), 1)
         with self.assertRaisesRegex(ValueError, "Give a part"):
             run("3/2")
         # A file that is not the published one stops the run.
@@ -178,6 +213,11 @@ class Rerun(unittest.TestCase):
         job = rerun.job(copy, {r["key"]: r for r in rows}, rows[1])
         self.assertEqual(job["modules"], {"Definitions.Def_B": texts["lean/Def_B.lean"]})
         self.assertIn("theorem aetherExpected.{u} : B.y", rerun.script("paper-proofs/judge.py").sides(job)[0])
+        # The statement is read without the modules that only the proof needs.
+        judge = rerun.script("paper-proofs/judge.py")
+        held = {"modules": {"Definitions.Def_A": "import Mathlib", "Definitions.Def_B": "import Definitions.Def_A", "Theorems.Thm_x": "import Definitions.Def_B"}}
+        names = lambda *imports: [name for name, _ in judge.needed(held, imports)]
+        self.assertEqual((names("Mathlib"), names("Definitions.Def_B"), names("Theorems.Thm_x")), ([], ["Definitions.Def_A", "Definitions.Def_B"], list(held["modules"])))
         job["statement"] = "theorem e' : B.y := by sorry"
         with self.assertRaisesRegex(ValueError, "unsupported target"):
             rerun.script("paper-proofs/judge.py").sides(job)

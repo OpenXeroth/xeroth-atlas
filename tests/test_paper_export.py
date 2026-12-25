@@ -100,7 +100,7 @@ class PaperExport(unittest.TestCase):
     def test_a_proof_says_which_checkers_accepted_it(self):
         receipt = {"theorem": "A.b", "solution_sha256": corpus.digest(PROOF.encode())}
         report = {
-            "schema": "aether.proof-checkers/1",
+            "schema": "aether.proof-checkers/2",
             "theorem": "A.b",
             "solution_sha256": receipt["solution_sha256"],
             "kernels": ["Lean", "Nanoda"],
@@ -127,7 +127,7 @@ class PaperExport(unittest.TestCase):
         page = rows["replay/p001/x/checkers.json"]
         self.assertEqual((page["kind"], page["title"], page["fields"]["kernels"]), ("proof checkers", "A.b", "Lean and Nanoda"))
         self.assertNotIn("checked_by", bundle(report, {**proved, "withdrawal": "The statement was wrong."})["results/p001"])
-        for change in ({"solution_sha256": "0" * 64}, {"theorem": "A.c"}, {"kernels": ["Lean"]}):
+        for change in ({"solution_sha256": "0" * 64}, {"theorem": "A.c"}, {"kernels": ["Lean"]}, {"challenge_export_sha256": "0"}, {"schema": "aether.proof-checkers/1"}):
             with self.assertRaises(ValueError):
                 bundle({**report, **change})
 

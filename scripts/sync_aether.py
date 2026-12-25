@@ -90,8 +90,10 @@ def digest(b):
 
 def second_check(report, receipt, solution):
     """What two separate checkers found of a recorded proof, once their report is shown to be about that proof."""
-    if report.get("schema") != "aether.proof-checkers/1" or report.get("kernels") != ["Lean", "Nanoda"]:
+    if report.get("schema") != "aether.proof-checkers/2" or report.get("kernels") != ["Lean", "Nanoda"]:
         raise ValueError("Unknown report of proof checkers")
+    if not all(re.fullmatch(r"[a-f0-9]{64}", str(report.get(k))) for k in ("challenge_export_sha256", "solution_export_sha256")):
+        raise ValueError("The report does not say what the proof checkers read")
     if not (
         report["theorem"] == receipt["theorem"]
         and report["solution_sha256"] == receipt["solution_sha256"] == digest(solution.encode())
