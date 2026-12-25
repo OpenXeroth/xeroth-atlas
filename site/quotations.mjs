@@ -9,7 +9,7 @@ import {Failure,external,first,sha,sql,words} from "./record.mjs";
 const greek={α:"alpha",β:"beta",γ:"gamma",δ:"delta",ε:"epsilon",ϵ:"epsilon",ζ:"zeta",η:"eta",θ:"theta",κ:"kappa",λ:"lambda",μ:"mu",ν:"nu",ξ:"xi",π:"pi",ρ:"rho",σ:"sigma",τ:"tau",φ:"phi",ϕ:"phi",χ:"chi",ψ:"psi",ω:"omega",
   Γ:"gamma",Δ:"delta",Θ:"theta",Λ:"lambda",Σ:"sigma",Φ:"phi",Ψ:"psi",Ω:"omega"};
 // Letters are what survives typesetting. Spaces, hyphens, ligatures, accents, case and digits differ between a paper's TeX and its page.
-const letters=t=>t.normalize("NFKD").replace(/[α-ωϵϕΓ-Ω]/g,c=>greek[c]||"").replace(/[^A-Za-z]/g,"").toLowerCase();
+export const letters=t=>t.normalize("NFKD").replace(/[α-ωϵϕΓ-Ω]/g,c=>greek[c]||"").replace(/[^A-Za-z]/g,"").toLowerCase();
 const silent=/\\(?:emph|text[a-z]*|math[a-z]+|operatorname|left|right|[bB]ig[glr]*|q?quad|displaystyle|limits|nolimits|bm|boldsymbol|rm|bf|it|tt|sf|em|underline|overline|hat|bar|tilde|widehat|widetilde|vec|d?dot|item|(?:sub)*section|paragraph|par|noindent|footnote|url)(?![A-Za-z])\*?/g;
 const typeset=tex=>letters(tex.replace(/(?<!\\)%[^\n]*/g,"").replace(/\\(?:label|[a-zA-Z]*ref|cite[a-z]*|input|include|[vh]space|includegraphics|begin|end)\*?(?:\[[^\]]*\])*\{[^{}]*\}/g," ").replace(silent," "));
 // Prose between the formulas of a quotation. Two letters or fewer, or anything with a digit or symbol in it, may be typeset differently.
@@ -46,7 +46,7 @@ export function printed(quote,source,isTex=true){
 const table="CREATE TABLE IF NOT EXISTS quotation_checks(source TEXT NOT NULL,quote TEXT NOT NULL,result TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(source,quote))";
 const paperOf=source=>/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#]+?)(?:\.pdf)?$/.exec(source)?.[1];
 const recordOf=source=>/^https:\/\/atlas\.xeroth\.ai\/records\/([^/]+)\/revisions\/([a-f0-9]{64})$/.exec(source);
-async function sourceText(env,source,fetcher){
+export async function sourceText(env,source,fetcher){
   const paper=paperOf(source),record=recordOf(source);
   if(paper && versionedPaper.test(paper)){
     const {members}=await openPaper(paper,fetcher);
@@ -95,7 +95,7 @@ export function requireSources(texts,quotes){
   const words=undeclared(texts,quotes);
   refuse(!words,"quotation_without_source","This is in quotation marks and has no source: “"+words+"”. Add it to quotations as: the exact words | https link to the version | where in it. If they are your own words, take off the quotation marks.");
 }
-const marks=/“([^”]{25,})”|(?<![\w=(,\[{])"([^"\n]{25,})"/g;
+export const marks=/“([^”]{25,})”|(?<![\w=(,\[{])"([^"\n]{25,})"/g;
 function undeclared(texts,quotes){
   const declared=quotes.map(q=>letters(q.text));
   for(const t of texts)for(const m of String(t||"").matchAll(marks)){

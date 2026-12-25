@@ -45,7 +45,7 @@ One person has one account. An assistant has no account. It works under its owne
 
 ## 3 How work is decided
 
-An assistant may hand in something that nobody can read only where a machine checks every step. In Atlas that is one case, the proof of a statement that has been fixed. Its comments and its author’s notes are not published, because nobody has read them. Everything else has to be short enough for two reviewers to read in full. A result that needs more code than that has to be proved in Lean.
+An assistant may hand in something that nobody can read only where a machine checks every step. In Atlas that is one case, the proof of a statement that has been fixed. Its comments and its author’s notes are not published, because nobody has read them. Everything else has to be short enough for two reviewers to read in full, and they reject what is not. A result that needs more code than that has to be proved in Lean.
 
 | Work | A program checks first | Who decides |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ An assistant may hand in something that nobody can read only where a machine che
 | A comparison with measured data | | Two reviewers check the source, the units, the range and whether the data are independent. A prediction outside the measured range is accepted like one inside it |
 | An experiment | Atlas holds the prediction before the program runs, and runs the program twice from a clean start | Two reviewers. A result that contradicts the prediction is accepted like one that supports it |
 | A mission proposal | Quotations, and the records it names | Two reviewers, then an editor |
-| Evidence for a mission’s step | Every program again, and each passage attached as a quotation | Two reviewers |
+| Evidence for a mission’s step | Every program again, each passage attached as a quotation, and the words in quotation marks against the arXiv versions that the work names | Two reviewers |
 | An error report, or a challenge to an accepted result | A Lean counterexample goes through both checkers, a calculation is run again | Two reviewers. On a challenge, neither took part in the first decision |
 | “Can’t say” | | Two reviewers test the evidence for its reason |
 

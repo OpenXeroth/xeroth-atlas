@@ -1,4 +1,5 @@
 import {sourceNotices} from "./missions.mjs";
+import {quotedLines,quotedWords} from "./quoted-words.mjs";
 import {reviewPage} from "./review-queue.mjs";
 import {causes,teamRoute} from "./paired-review.mjs";
 import {effortField} from "./ai-disclosure.mjs";
@@ -276,7 +277,7 @@ export async function submissionPage(env,a,id){
   const mission=p.milestone && await first(env,
     "SELECT title,body FROM revisions WHERE id=? AND revision=? AND kind='question'",p.target.id,p.target.revision);
   const title=mission?.title;
-  const notices=await sourceNotices(env,p);
+  const notices=[...await sourceNotices(env,p),...quotedLines(await quotedWords(env,d,p))];
   if(mission)notices.push(...await sourceNotices(env,JSON.parse(mission.body).content));
   const record="/records/"+url(p.target.id)+"/revisions/"+p.target.revision;
   let questionRevision;

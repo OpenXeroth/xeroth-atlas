@@ -1,6 +1,6 @@
 // The whole record of one claim, in the order of the white paper's table. The page, an assistant and the data
 // address build it from the same published rows.
-import { checkStatus, evidenceIndex, evidenceKind, sourceLink } from "./evidence.mjs";
+import { checkStatus, evidenceIndex, evidenceKind, leavesOpen, openAfter, sourceLink } from "./evidence.mjs";
 import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
 import { CHECKS, REVIEWED, SEVERITY, TIE, unsupported } from "./findings.mjs";
@@ -67,7 +67,8 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
         result: e.fields.result, severity: SEVERITY[e.fields.severity], headline: e.fields.headline, finding: e.fields.truth, how_shown: e.fields.how_shown,
         checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + (c.detail ? ": " + c.detail : "")), already_known: e.fields.known, authors_told: e.fields.told, authors_reply: e.fields.authors_reply, tie: TIE[basis], reviewed: REVIEWED[e.fields.review] })),
       checks: (index.tests.get(key) || []).map((t) => ({ key: t.key, url: own(t.key), kind: NAMES[evidenceKind(t)] || t.kind,
-        title: paperText(t.fields.title || t.fields.reason || t.fields.quantity || t.title), status: checkStatus(t, proofs.get(t.key.split("/")[1]), index)[1] })),
+        title: paperText(t.fields.title || t.fields.reason || t.fields.quantity || t.title), status: checkStatus(t, proofs.get(t.key.split("/")[1]), index)[1],
+        type: evidenceKind(t), leaves_open: t.fields.withdrawal ? undefined : leavesOpen(evidenceKind(t)) })),
       missions,
     },
     fails_at: detail("fails_at"),
@@ -168,7 +169,7 @@ export function claimHtml(p, { root }) {
     (e.authors_told ? "<li>Authors told? " + mathText(e.authors_told) + "</li>" : "") + (e.authors_reply ? "<li>The authors’ reply: " + mathText(e.authors_reply) + "</li>" : "") + "<li>" + esc(e.reviewed || REVIEWED.none) + "</li><li>" + esc(e.tie) + "</li></ul>");
   const checks = p.found.checks.map((t) => esc(t.kind) + ": " + link(t.url, t.title || t.key.split("/")[1]) + " · " + esc(t.status));
   const missions = p.found.missions.map((m) => (m.kind === "mission" ? "Mission: " : "Published result: ") + link(m.url, m.title) + (m.kind === "mission" ? " · " + esc(m.state) : ""));
-  const found = [...errors, ...checks, ...missions];
+  const found = [...errors, ...checks, ...missions], left = openAfter(p.found.checks.filter((t) => t.leaves_open).map((t) => t.type));
   // An error whose effect on this claim has been followed is no longer a warning.
   const reached = p.errors_in_what_it_rests_on || [], open = reached.map((e) => ({ ...e, errors: e.errors.filter((x) => !x.checked_since) })).filter((e) => e.errors.length);
   const followed = reached.flatMap((e) => e.errors.filter((x) => x.checked_since).map((x) => link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) + " is wrong as printed. " +
@@ -187,7 +188,7 @@ export function claimHtml(p, { root }) {
     part("Conditions", conditions.length ? conditions.map((t) => "<p>" + t + "</p>").join("") : "Atlas has recorded none.") +
     part("What it rests on", picture(p, (p.source.location || "").replace(/^.*?((?:Theorem|Lemma|Proposition|Corollary|Definition|Table|Equation|Algorithm)\s*\(?[\w.]+\)?).*$/, "$1").slice(0, 24) || "This claim") +
       (p.rests_on.length ? linkList(p.rests_on, "out") : "<p>Atlas has recorded nothing that this claim rests on.</p>") + aside(p.also_names, "out", "Other results it names") + unreviewed([...p.rests_on, ...p.also_names])) +
-    part("What was found", found.length ? list(found) : "Nobody has checked this claim yet.") +
+    part("What was found", found.length ? list(found) + (left ? "<p class=dim>" + left + "</p>" : "") : "Nobody has checked this claim yet.") +
     part("Where the proof fails", p.fails_at ? paragraphs(p.fails_at) : p.found.errors.length ? "Atlas has not yet written this part. The evidence of each error is linked above." : "No failure is recorded.") +
     part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? paragraphs(p.corrected.checked) : "") + (p.corrected.accepted_in ? "<p>" + link(p.corrected.accepted_in, "The accepted correction") + "</p>" : "") +
       list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : "None is recorded." +

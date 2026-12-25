@@ -2,33 +2,12 @@ import {asking,reminding,reviewing} from "./open-question.mjs";
 import {conversationHelp,startConversation,whichConversation} from "./conversations.mjs";
 import {checkList} from "./claim-check.mjs";
 import {connectionReference} from "./agent-keys.mjs";
-import {documentPack} from "./document-credit.mjs";
-import {auditPack} from "./random-audit.mjs";
-import {challengePack} from "./scientific-challenge.mjs";
-import {responsePack} from "./author-response.mjs";
-import {metadataPack} from "./metadata-correction.mjs";
-import {calculatorPack} from "./calculator-trial.mjs";
-import {portPack} from "./contributor-proof-port.mjs";
-import {disproofPack} from "./target-disproof.mjs";
-import {blindContributorPack} from "./blind-contributor.mjs";
-import {statementPack} from "./formal-statement.mjs";
-import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
-import {seniorReviewPack} from "./senior-service.mjs";
-import {calculationReviewPack} from "./calculation-review.mjs";
-import {missionReviewPack} from "./mission-review.mjs";
-import {errorReviewPack} from "./error-review-service.mjs";
-import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
-import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
+import {priorWorkSearch} from "./prior-work-search.mjs";
+import {listReadingGaps} from "./source-reading-gap.mjs";
+import {listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
-import {readMissionProposalPack} from "./desk.mjs";
-import {scientificCorrectionPack} from "./scientific-correction.mjs";
-import {errorReportPack} from "./error-report.mjs";
-import {readingReviewPack} from "./reading-review.mjs";
-import {replicationPack} from "./independent-replication.mjs";
-import {measurementPack} from "./measurement.mjs";
-import {explanationPack} from "./record-explanation.mjs";
-import {printedNumberPack} from "./printed-number.mjs";
+import {ruleSets} from "./rule-sets.mjs";
 import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
@@ -270,13 +249,7 @@ export async function mcp(req, env, researcher, via) {
     });
   researcherTools(server,env,researcher,via);
   // One tool for every rule set. Twenty-six separate tools each returned one short fixed document.
-  const rules={reading_gap:readingGapPack,scientific_correction:scientificCorrectionPack,senior_review:seniorReviewPack,blind_reading:blindContributorPack,
-    author_response:responsePack,metadata_correction:metadataPack,calculator:calculatorPack,proof_port:portPack,target_disproof:disproofPack,formal_statement:statementPack,
-    fidelity_review:()=>missionReviewPack(7),proposal_review:()=>missionReviewPack(24),milestone_review:()=>missionReviewPack(26),prior_work:priorWorkPack,
-    calculation_review:calculationReviewPack,error_review:errorReviewPack,merged_document:documentPack,random_audit:()=>auditPack(env),accepted_challenge:challengePack,
-    error_report:errorReportPack,first_reading_review:()=>readingReviewPack(3),second_reading_review:()=>readingReviewPack(4),replication:replicationPack,
-    measurement:measurementPack,explanation:explanationPack,printed_number:printedNumberPack,source_claim:sourceClaimPack,
-    mission_proposal:args=>readMissionProposalPack(env,args)};
+  const rules=ruleSets(env);
   server.registerTool("get_rules",{description:"Read the acceptance rules for one kind of contribution or review. For mission_proposal, name the starting record and revision, or a public source and locator.",
     inputSchema:{kind:z.enum(Object.keys(rules)),record:id.optional(),revision:fingerprint.optional(),source:z.string().url().optional(),locator:z.string().max(500).optional()},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async({kind,...args})=>{

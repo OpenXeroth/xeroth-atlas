@@ -38,6 +38,9 @@ test("an assistant, the data address and the page read the same record of a clai
   assert.deepEqual(claim.relied_on_by.claims.map((r) => [r.key, r.state, r.passage]), [["claims/c076", "recorded", "By Theorem 4.1 each step is bounded."]]);
   assert.deepEqual([claim.relied_on_by.further, claim.relied_on_by.papers], [2, 1], "two results of the second paper rest on it through Theorem 4.2");
   assert.deepEqual(claim.also_named_by.map((r) => r.key), ["claims/c072"], "a mention in a statement is not something the claim supports");
+  const check = (await collection(env, at("claims/c072"), "2606.27014")).record.claim.found.checks[0], sentence = "whether the formal statement says what the paper means";
+  assert.deepEqual([check.kind, check.leaves_open], ["Proof", sentence]);
+  assert.ok((await read(paperPage(env, "2606.27014", at("claims/c072")))).includes("A proof leaves open " + sentence + "."), "the page says it too");
   const other = (await collection(env, at("claims/c076"), "2606.27014")).record.claim;
   assert.match(other.found.errors[0].tie, /by the number of the result/);
   assert.equal(other.fails_at, undefined);

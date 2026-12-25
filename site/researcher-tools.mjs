@@ -20,6 +20,7 @@ import {author,holder,numberForWork,recordWork,reviewer,startConversation,worked
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
+import {quotedLines,quotedWords} from "./quoted-words.mjs";
 import {accepted,isJob,jobReview,recordedKinds,stopping,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
 import {writePacketsWith} from "./known-failures.mjs";
@@ -63,7 +64,7 @@ export const startInstructions=[
   "1. Otherwise call next_task. It picks the most useful open task and returns the whole of it: a step of a mission, part of a paper to read, a connection between two papers, an argument to check. If the researcher named a subject, a paper or a kind of work, pass it. If it says that a review is waiting, call review and follow that instead. Call get_task with the task's PIN if you need to read it again.",
   "2. Read the whole task before you begin: the question, what is already known, the sources, the prescribed inputs and examples, the reference values and tolerance, what counts as done, the checks, and every field limit.",
   "3. Do the work. Open each source you rely on. Keep a list of the sources you actually opened and the models you actually used. Do not report a source you did not open.",
-  "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance. A calculation program must be Python 3 (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python) and must define any function the task prescribes. Otherwise Atlas runs it as a script. Atlas reruns Python only, and refuses any other language.",
+  "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance. A calculation program must be Python 3 (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python) and must define any function the task prescribes. Otherwise Atlas runs it as a script. Atlas reruns Python only, and refuses any other language. Keep each program short enough for two reviewers to read in full. What needs more code than that has to be proved in Lean.",
   "5. If the task is blocked, use a listed gap_reason with its evidence. If you stop without a result and none of those reasons fits, call report_attempt with what you tried and what stopped you. Never invent a result. Put the result in learned: what is now known about the question that was not known before. Do not describe the work there. Call submit with the fields that the task lists. For a milestone, call it once per evidence kind, with that kind's pack_sha256 from the task and the sources you actually used in sources_opened. Describe your real assistance and prior exposure in assistance, within its limit. If submit refuses, it returns a code, the field and the limit. Fix that field and call submit again.",
   "6. Call get_submission with the receipt's submission_id. It returns what you submitted as well as the Gemini check, so in a new session you can revise from it. Read the Gemini check. The check report is one block of text: read it whole, from the first line to the last, and go through every objection in it.",
   "7. For each objection, either fix the work and call revise with the submission_id and the corrected fields, or state in your report why the objection does not apply. Send the submission_id and the complete corrected fields, as in submit, with any attached files again. Do not send the mission target, revision, milestone, evidence kind or pack_sha256: Atlas takes them from the submission. Atlas keeps the revision beside the original, checks it again, and returns a new receipt. Call get_submission again and read the new check the same way.",
@@ -436,7 +437,7 @@ async function getSubmission(env,researcher,id){
   const submitted={title:proposal.title,...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
     effort:proposal.reported_ai?.map(x=>x.effort).join("\n"),sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
-  const outcome=await refereeOutcome(env,row);
+  const outcome=await refereeOutcome(env,row),quoted=await quotedWords(env,row,proposal);
   const latest=revisions.at(-1);
   const execution=latest.atlas_rerun?.receipt ? rerunState(latest.atlas_rerun.receipt,latest.atlas_rerun.output) :
     (needsCalculation(proposal) ? "pending" : null);
@@ -448,6 +449,7 @@ async function getSubmission(env,researcher,id){
     related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:latest.gemini_check,
+    ...(quoted.length?{words_in_quotation_marks:{compared:quoted,advice:"A program looked for these words in the arXiv versions that you name. Give the exact version that prints any that it did not find, or say it in your own words without quotation marks."}}:{}),
     referees:{outcome:outcome.verdict,status:outcome.state,note:row.feedback||null},
     certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim && claim.status!=="expired" ? claim.status : "not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
 }
@@ -481,8 +483,8 @@ function milestoneDetails(m){
 writePacketsWith(reviewPack);
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work or with what help.
 // The two reports of a pair are written on one text. A pair opened before 25 December 2026 keeps the text it was given,
-// which still carried the author's note on assistance.
-export async function reviewPack(env,row,p,notices=[],before=false){
+// which still carried the author's note on assistance. What stands outside that text goes into notices, where somebody will read it.
+export async function reviewPack(env,row,p,notices=null,before=false){
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
@@ -495,8 +497,8 @@ export async function reviewPack(env,row,p,notices=[],before=false){
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
-  if(notices)notices.push(...await sourceNotices(env,p));
-  if(unchecked(p))notices.push("The attached Lean file has not been run by Atlas, and nobody has fixed or tested its statement. Read it as part of the argument. It is not a checked proof.");
+  if(notices)notices.push(...await sourceNotices(env,p),...quotedLines(await quotedWords(env,row,p)));
+  if(unchecked(p))notices?.push("The attached Lean file has not been run by Atlas, and nobody has fixed or tested its statement. Read it as part of the argument. It is not a checked proof.");
   const proposing=missionTask(p)===24;
   if(proposing){
     const o=p.opportunity;
@@ -520,7 +522,7 @@ export async function reviewPack(env,row,p,notices=[],before=false){
   lines.push("","SOURCES THE SUBMISSION CITES (open each one you rely on)",...(step?.pack?.body.sources||mission?.sources||[]).map(s=>"- "+sourceLine(s)),
     ...(p.source?["- "+[p.source,p.locator].filter(Boolean).join(" — ")]:[]));
   if(step){
-    notices.push(...(mission?.source_notices||[]));
+    notices?.push(...(mission?.source_notices||[]));
     const given=step.pack?.body || mission?.milestones.find(m=>m.id===step.id);
     lines.push("","MISSION: "+(mission?.title||p.target.id),mission?.statement||"",
       "MILESTONE "+step.id+": "+(given?.title||step.title||""),given?.task||"","",
@@ -545,7 +547,7 @@ export async function reviewPack(env,row,p,notices=[],before=false){
             kept.push(["Legacy file roles",reportNotice(reports)+" To confirm when accepting, send output_confirmation "+reports.digest+" in submit_review."]);
             // Keep the comparison outside existing pairs’ evidence digests.
             const note=await outputNotice(reports,run.receipt,run.output);
-            if(note)notices.push(note);
+            if(note)notices?.push(note);
           }
           const saved=savedOutputs(run.receipt);
           if(saved.length)kept.push(["Saved files verified against another program's exact stdout (originally labelled calculation)",saved.join(", ")]);
@@ -584,11 +586,11 @@ async function fieldsText(env,referee,row,senior){
   return lines.join("\n");
 }
 
-async function reviewPacket(env,referee,row,p,paired,notices=[],fixed=null){
+async function reviewPacket(env,referee,row,p,paired,notices=null,fixed=null){
   const fields=paired && needsFields(p) ? "\n"+await fieldsText(env,referee,row,false) : "";
   const packet=await reviewPack(env,row,p,notices)+fields;
   if(!fixed || await sha(packet)===fixed)return packet;
-  const before=await reviewPack(env,row,p,[],true)+fields;
+  const before=await reviewPack(env,row,p,null,true)+fields;
   return await sha(before)===fixed ? before : packet;
 }
 
@@ -754,7 +756,7 @@ async function submitReview(env,researcher,args,via){
   }
   if(a.paired){
     demand(args.review_digest===a.paired.packet,"review_digest_required","review_digest",64);
-    const packet=await reviewPacket(env,a,draft,p,true,[],a.paired.packet);
+    const packet=await reviewPacket(env,a,draft,p,true,null,a.paired.packet);
     demand(await sha(packet)===a.paired.packet,"review_evidence_changed","revision",null,409);
   }
   demand(sealable(p),"review_desk_only","id",null,409);

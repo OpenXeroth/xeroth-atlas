@@ -1091,6 +1091,22 @@ async function proposalSession(){
 }
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
+test("words in quotation marks are compared with the paper before anybody reviews a finding",async t=>{
+  const asked=arxiv(t),{claude,codex,author}=await pairedSession(),pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+  const sent=await author("submit",{...work(pin),pack_sha256,evidence:"https://arxiv.org/abs/2606.27014v2",
+    finding:"The paper prints “The model error bounds the loss, and the best plan has no loss.” It adds that “the loss vanishes for every plan of two steps”."});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  const id=sent.structuredContent.submission_id,told=(await author("get_submission",{submission_id:id})).structuredContent.words_in_quotation_marks;
+  assert.deepEqual(told.compared.map(w=>[w.text.slice(0,20),w.check]),[["The model error boun","found"],["the loss vanishes fo","not found"]]);
+  assert.match(told.advice,/exact version that prints any that it did not find/);
+  for(const tool of [claude,codex]){
+    const text=(await tool("next_review",{id,models:"unavailable",effort:"unavailable"})).content[0].text;
+    assert.match(text,/WORDS IN QUOTATION MARKS[^]*the best plan has no loss\.”: printed in https:\/\/arxiv\.org\/abs\/2606\.27014v2[^]*two steps”: NOT FOUND in arXiv 2606\.27014v2/);
+  }
+  assert.equal(asked.filter(u=>u.includes("2606.27014v2")).length,1,"one download serves the author and both reviewers");
+});
+
 test("a second accepted answer to one step ends with the reason, and is not tried again",async()=>{
   const {db,env,claude,codex,author,input}=await pairedSession();
   const {processScienceDecisions}=await import("./desk.mjs");
@@ -3527,6 +3543,8 @@ test("an assistant proposes a mission and reports an error through the website's
   // This app keeps no session, so the first call gives the chat its number.
   const form=(await rpc("tools/call",{name:"contribute",arguments:{kind:"error_report",...pin}})).structuredContent;
   assert.ok(form.fields,JSON.stringify(form));
+  assert.match(form.rules.requirements[0],/Identify one exact passage/,"the rules of the kind come with its form");
+  assert.match(form.if_you_cannot,/Send only what you have established/);
   const conversation=/number is (C-\w{8})/.exec(form.chat)[1];
   const tool=(name,args)=>rpc("tools/call",{name,arguments:{conversation,...args}});
   const names=form.fields.map(f=>f.name);
@@ -3553,6 +3571,7 @@ test("an assistant proposes a mission and reports an error through the website's
 
   const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
   assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
+  assert.deepEqual([offered.rules.title,offered.rules.target],["Propose a research mission",{id:missionId,revision:missionRevision}]);
   assert.match(offered.fields.find(f=>f.name==="field").label,/A referee can qualify in Statistics; .*Add detail after a colon/,"the assistant learns which fields can have referees");
   const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
@@ -3562,6 +3581,7 @@ test("an assistant proposes a mission and reports an error through the website's
   const check=await tool("contribute",{kind:"claim_check",...pin,claim_number:1,...who,fields:one});
   assert.ok(!check.isError,JSON.stringify(check));
   assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(check.structuredContent.submission_id).proposal).claim_check.statement,"The claim holds for n=1.");
+  assert.match((await tool("contribute",{kind:"claim_check",...pin,claim_number:1})).structuredContent.rules,/supports, qualifies or contradicts/);
   assert.equal((await tool("contribute",{kind:"correction",...pin})).structuredContent.code,"kind_unavailable_for_record");
 });
 

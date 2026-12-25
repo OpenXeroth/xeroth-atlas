@@ -3,6 +3,7 @@ import {formFields} from "./review-desk.mjs";
 import {action} from "./desk.mjs";
 import {attachmentLimits,fieldLimits} from "./assisted-milestone.mjs";
 import {demand,Failure} from "./record.mjs";
+import {ruleSets} from "./rule-sets.mjs";
 
 // Every kind of contribution the website accepts, apart from milestones (submit) and author
 // correspondence, which involves people outside Atlas. The website form stays the only definition
@@ -27,6 +28,10 @@ const kinds={
   calculator:{title:"Build a calculator",task:"40",own:/^calculator_/},
 };
 export const contributionKinds=Object.keys(kinds);
+// Where get_rules knows a kind by another name.
+const ruleName={lean_statement:"formal_statement",counterexample:"target_disproof",correction:"scientific_correction",challenge:"accepted_challenge",metadata:"metadata_correction"};
+const checkRules="Compare one numbered statement of the record with its source, or work it out yourself. Say whether your evidence supports, qualifies or contradicts it, under which assumptions, and what does not follow from it.";
+const blocked="Send only what you have established. If a value that this needs stands only in a figure, or the paper never defines a symbol, contribute a reading_gap. If this is work on a step of a mission or a task from next_task, call report_attempt with what you tried and what stopped you. In any other case send nothing, and tell the researcher what stopped you.";
 const shared=/^(field|title|finding|method|evidence|locator|limits|next|builds_on|assistance|source_passage|revision_response|numeric_[a-z]+)$/;
 const outside=/^(author_models|effort|contact|mode|preview|attest)$/;
 
@@ -63,6 +68,8 @@ export function contributionTool(server,env,via,{guarded,text,model,effort,numbe
     guarded(async({kind,record,revision,submission_id,claim_number,fields:sent,author_models,effort})=>{
       const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id,claim_number});
       if(!sent)return text({chat:await number(),kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
+        rules:kind==="claim_check" ? checkRules : (await ruleSets(env)[ruleName[kind]||kind](kind==="mission_proposal" && fixed.target && fixed.target!=="new" ? {record:fixed.target,revision:fixed.revision} : {})).body,
+        if_you_cannot:blocked,
         fields:fields.filter(f=>!/^milestone([2-9]|10)_/.test(f.name)).map(f=>({name:f.name,label:f.label,required:f.required,...(f.options?{options:f.options}:{}),...(fieldLimits[f.name]?{limit:fieldLimits[f.name]}:{})})),
         ...(k.page?{milestones:"Give two to ten. Repeat the milestone1 fields as milestone2, milestone3 and so on."}:{attachments:"Optional: attachment1_purpose ("+attachmentLimits.purposes.join(", ")+") and attachment1_text, up to "+attachmentLimits.count}),
         next:"Call contribute again with the same kind and record, plus fields, author_models and effort."});

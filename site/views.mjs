@@ -4,6 +4,7 @@ import { decisionLabel, dispositionText, atlasText, sourceLabel, recordCopy } fr
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
 import katex from "katex";
 import {reportLabels} from "./report-parts.mjs";
+import {openAfter} from "./evidence.mjs";
 export const esc = (x) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -303,6 +304,7 @@ export function showRecord(v) {
     (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +
     (v.earlier_work ? "<p><strong>Earlier work.</strong> "+(v.earlier_work.length ? v.earlier_work.map(e=>esc({known:"Known before Atlas accepted it.","known in part":"Known in part before Atlas accepted it.","not found":"A search found no earlier statement of it."}[e.verdict])+" "+link("/records/"+url(e.id)+"/revisions/"+e.revision,"Read the search of "+e.day)).join(" ") : "Nobody has searched for it yet.")+"</p>" : "") +
     (c.fault ? "" : recordBody(c.body)) +
+    (!c.gap && openAfter([c.milestone?.evidence_kind]) ? "<p class=dim>"+openAfter([c.milestone.evidence_kind])+"</p>" : "") +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
         founding?.owner_ruling?"The referee settled the split between their own assistants. Not independently adjudicated. ":

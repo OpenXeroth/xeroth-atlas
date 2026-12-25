@@ -4,6 +4,15 @@ export function evidenceKind(r) {
   return /^results\/g[0-9a-z]+$/.test(r.key) ? "gap" : r.kind;
 }
 
+// What a check leaves open, from the table in section 3.1 of the white paper.
+const LEAVES = { proof: "whether the formal statement says what the paper means", calculation: "whether the program computes what the paper describes",
+  measurement: "whether the same holds under other conditions" };
+const CHECK_OF = { proof: "proof", local_proof: "proof", lean_proof: "proof", operator: "calculation", recomputed: "calculation", calculation: "calculation",
+  measurement: "measurement", research_run: "measurement", instrument: "measurement", experiment: "measurement" };
+export const leavesOpen = (kind) => LEAVES[CHECK_OF[kind]];
+// One sentence for each kind of check in a list.
+export const openAfter = (kinds) => [...new Set(kinds.map((k) => CHECK_OF[k]).filter(Boolean))].map((k) => (k === "proof" ? "A proof" : k === "calculation" ? "A calculation" : "A measurement") + " leaves open " + LEAVES[k] + ".").join(" ");
+
 export function sourceLink(g, pdf = false) {
   const z = /^zenodo-(\d+)$/.exec(g.slug);
   if (z) return ["https://zenodo.org/records/" + z[1], "Zenodo " + z[1]];

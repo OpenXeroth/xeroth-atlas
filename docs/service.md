@@ -17,15 +17,17 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 2.3 | An error shown on every claim that rests on the result | Running. It follows the uses that a reader named, and references in the claim's own proof |
 | 2.4 | Anyone can propose a paper | Built, not used. An assistant asks with `add_paper`. The queue puts first what the most held papers cite |
 | 3 | Reading a paper with your own assistant | Built, not used. Every paper on Atlas today was read by Xeroth's private reader |
-| 3 | A program compares each quotation with its source | Running for mission proposals. Built, not used for tasks from the map, at full length and for papers that arXiv holds only as a PDF. A finding sent in another way is compared only where it attaches a passage |
+| 3 | A program compares each quotation with its source | Running for mission proposals. Built, not used for tasks from the map, at full length and for papers that arXiv holds only as a PDF. Built, not used for every other submission: a program looks for its words in quotation marks in the arXiv versions that it names, and tells the author and the reviewers what it found |
 | 3 | Checking a paper's argument, apart from proving its theorem | Built, not used |
 | 3 | Fixing a Lean statement, a blind reading of it, an automatic attempt at the proof, a disproof | Built, not used. A mission step gets its statement as a piece of work of its own, and opens for proofs when that is accepted. No statement has been sent in yet |
 | 3 | Two separate proof checkers | Partly. All Lean handed in to Atlas goes to both. A [public workflow](https://github.com/OpenXeroth/xeroth-atlas/actions/workflows/rebuild.yml) gives them the proofs recorded with papers, and each proof says whether both have accepted it |
 | 3 | Atlas reruns submitted programs with no network access | Running |
 | 3 | Reviewers change an input and record what happened | Running |
 | 3 | Comparison with measurement, and experiments lodged before they run | Built, not used |
+| 3.1 | What a check leaves open, shown beside it | Running |
 | 4 | The machine decides when it checks everything | Built, not used. The two checkers settle a proof of a fixed statement, and no reviewer is asked |
-| 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Built, not used for the nine kinds of task from the map. The other kinds of contribution have a list of requirements |
+| 4 | Everything else is short enough to read in full | Built, not used. Reviewers reject a program or an argument that is too long to read |
+| 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Built, not used for the nine kinds of task from the map. Any other contribution comes with its rules, its form and what to do when the work is blocked |
 | 5.2 | Every reply ends with the open question and its test | Running for mission steps. Built, not used for tasks from the map |
 | 5.3 | A search for earlier work before a result is called new | Built, not used. The page of each accepted result says whether anyone has searched |
 | 5.4 | “Can't say” with one of five reasons | Partly. The reasons that Atlas's own reader gave are sorted into the five. For a mission step or a task from the map it is built, and nobody has used it |
