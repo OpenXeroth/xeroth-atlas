@@ -1091,6 +1091,27 @@ async function proposalSession(){
 }
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
+test("a second accepted answer to one step ends with the reason, and is not tried again",async()=>{
+  const {db,env,claude,codex,author,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"},ids=[];
+  // Both are sent and reviewed while the step is open.
+  for(const title of ["The base case","The base case in another way"]){
+    const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+    ids.push((await author("submit",{...work(pin),title,pack_sha256})).structuredContent.submission_id);
+  }
+  for(const id of ids)for(const tool of [claude,codex]){
+    const text=(await tool("next_review",{id,models:"unavailable",effort:"unavailable"})).content[0].text;
+    const sealed=await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"accept"}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  for(const id of ids){await processScienceDecisions(env,ctx,id);db.exec("UPDATE publications SET archived=1");}
+  const told=async id=>{const {status,referees}=(await author("get_submission",{submission_id:id})).structuredContent;return [status,referees];};
+  assert.deepEqual(await told(ids[0]),["accepted",{outcome:"accept",status:"settled",note:"The assigned scientific review accepted this revision."}]);
+  assert.deepEqual(await told(ids[1]),["withdrawn",{outcome:"accept",status:"settled",note:"This answer passed. Another answer to this milestone was accepted first, so this one is not published."}]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0,"nothing waits to be published");
+});
+
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
   const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();

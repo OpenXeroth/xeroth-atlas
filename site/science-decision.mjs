@@ -76,6 +76,14 @@ export async function settleScienceDecisions(env,decide,only=null,revision=null)
         if(row.verdict==="split" && !await disputedRevision(env,draft))continue;
         await decide(draft,row.verdict);
       }catch(error){
+        // No later try can publish this one, so it ends here.
+        if(error.taken){
+          await env.DB.batch([
+            sql(env,"UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND status=?",error.taken,...key,draft.status),
+            sql(env,"DELETE FROM pending_science_decisions WHERE draft=? AND revision=? AND verdict=?",...key,row.verdict),
+          ]);
+          continue;
+        }
         // A signed verdict remains durable when an archive is offline or a scientific gate refuses publication.
         const explanation=error.status && error.status<500 ? String(error.message).slice(0,500) : "Retrying scientific publication";
         const delay=Math.min(3600,30*2**Math.min(row.attempts,7));
