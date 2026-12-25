@@ -177,9 +177,9 @@ async function openedMission(env,record,revision){
 async function paperRequest(env,researcher){
   if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
 }
-async function mapTask(env,researcher,task,via,chosen){
-  // A part of a paper is fetched from arXiv.
-  if(task.startsWith("reading:"))await paperRequest(env,researcher);
+async function mapTask(env,researcher,task,via,chosen,opened=false){
+  // A part of a paper is fetched from arXiv. A paper that was opened a moment ago has been counted.
+  if(task.startsWith("reading:") && !opened)await paperRequest(env,researcher);
   const number=via.submit ? await numberForWork(env,researcher) : "",{text:body,question,pack}=await taskOf(env,task,{number,canSubmit:via.submit});
   await openQuestion(env,researcher,{id:task,revision:"map",title:question},{id:"task",title:pack.title,done_when:pack.done_when},chosen).catch(()=>console.error("An open question was not stored"));
   return body;
@@ -188,11 +188,13 @@ async function mapTask(env,researcher,task,via,chosen){
 // and then one kind of work at random, with the task in it that the most results depend on.
 async function nextTask(env,researcher,{kind,subject,paper},via){
   const chosen=new Date().toISOString(),who=via.submit?researcher:null;
+  // The task is kept for this chat, so the chat needs its number before one is chosen.
+  if(who)await numberForWork(env,researcher);
   if(!kind && !subject && !paper && via.review && await reviewWaiting(env,researcher))
     return "A REVIEW IS WAITING FOR YOU. It comes first, because finished work is not published until it has been reviewed. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
   const missions=async()=>paper ? null : nextMilestone(env,who,subject).catch(e=>{if(e.code==="no_open_milestone")return null;throw e;});
   const step=async pin=>pin && taskText(env,pin,via.submit,researcher,chosen);
-  const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper});return job && mapTask(env,researcher,job.id,via,chosen);};
+  const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper},fetch,()=>paperRequest(env,researcher));return job && mapTask(env,researcher,job.id,via,chosen,job.opened);};
   // Missions are one kind of work among the others.
   const first=kind==="mission" || !kind && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+1)===0;
   const found=kind==="mission" ? await step(await missions()) : kind ? await map(kind) : first ? await step(await missions()) || await map() : await map() || await step(await missions());

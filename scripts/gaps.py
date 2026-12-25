@@ -22,17 +22,17 @@ WRONG = _(r"^(?:not stated[.:]? )?(?:it is )?false (?:as|in)\b|\bfalse as (?:pri
 LIBRARY = _(r"\bmathlib\b[^.]{0,80}(?:lack|no\b|not\b|neither)|(?:lacks?|not|no|none|neither|cannot be)[^.]{0,80}\b(?:in )?mathlib\b|lean(?:’s|'s)? library")
 AMBIGUOUS = _(r"\bambiguous\b|two (?:different )?(?:readings|interpretations)|can be read (?:as|in|either|two)")
 FIGURE = _(
-    r"(?:only|just|solely) (?:in|as|on|by|from) (?:a |the |an )?(?:\w+ ){0,3}(?:fig|image|plot|graph|curve|panel|legend|heat ?map|marker)|figure[- ]only|(?:supported|shown|given|printed|appears?|exists?) only (?:in|as|by|on|for) (?:a |the )?(?:\w+ ){0,2}(?:fig|image|plot|graph|curve|panel|bar)|"
-    r"\bcurves? (?:in|of|only)\b|not read from (?:a |the )?fig|bar labels|no numerical (?:run-level )?(?:dispersion|uncertainty)|missing (?:\w+ )?(?:inputs?|data|values|details|scores)|numbers? come(?:s)? from")
+    r"(?:only|just|solely) (?:in|as|on|by|from) (?:a |the |an )?(?:\w+ ){0,3}(?:fig|image|plot|graph|curve|panel|legend|heat ?map|marker)|figure[- ]only|(?:supported|shown|given|printed|appears?|exists?) only (?:in|as|by|on) (?:a |the )?(?:\w+ ){0,2}(?:fig|image|plot|graph|curve|panel|bar)|"
+    r"\bcurves? (?:(?:in|of) (?:the )?fig|only)|not read from (?:a |the )?fig|bar labels")
 NOTHING = _(
     r"(?:claim|statement|passage|result|this|eq\.? ?\(?\w+\)?) (?:is|states|gives|concerns|expresses|asserts)[^.]{0,60}(?:theorem|identity|asymptotic|almost[- ]sure|definition|convention|proof|design choice|"
     r"modelling choice|symbolic|algebraic|general formula|closed[- ]form|qualitative|ordinal)\b|"
-    r"(?:claim|passage|quote|statement|sentence|paragraph|text|paper) (?:itself )?(?:prints|contains|states|gives|has|reports|carries) no (?:specific |single |printed |claimed |numerical |numeric |physical |measured |such )*(?:number|numeric|value|quantity|result|measurement)|"
+    r"(?:claim|passage|quote|statement|sentence|paragraph|text|paper) (?:itself )?(?:prints|contains|states|gives|has|reports|carries) no (?:specific |single |printed |claimed |numerical |numeric |physical |measured |such )*(?:(?:number|numeric|value|quantity|result|measurement)s?\b|numerical (?!(?:run-level )?(?:uncertaint|dispersion|spread|interval|error|tolerance))\w)|"
     r"no (?:specific |printed |single |numerical |numeric )*(?:number|value|numeric result|numerical result|quantity) (?:is |are )?(?:printed|given|stated|asserted|to (?:compare|test|check|reproduce|recompute))|"
     r"(?:with|without|and|but|are formulas with) (?:a |any )?no printed (?:number|numeric|value)|\bwith no printed\b|no (?:number|numeric value) to compute|symbolic (?:results?|sum|expressions?|inequality)|(?:rule|identity|statement|bound|inequality) is symbolic|big-o|complexity statement|formatting claim|"
     r"nothing to (?:measure|compute|compare|test|check|reproduce)|normali[sz]ation convention|theorem bounds|purely (?:theoretical|mathematical|formal)|there is no printed (?:value|number)|^no printed (?:number|numerical result)")
 MATERIAL = _(
-    r"uncertaint|standard (?:error|deviation)|\binterval\b|error bars?|\bspread\b|\bseeds?\b|per-(?:run|seed|image|trial|replicate|split|example|sample|draw|item|task|episode|group|pixel|scene|dataset|fold)|run-level|"
+    r"uncertaint|dispersion|missing (?:\w+ )?(?:inputs?|data|values|details|scores)|standard (?:error|deviation)|\binterval\b|error bars?|\bspread\b|\bseeds?\b|per-(?:run|seed|image|trial|replicate|split|example|sample|draw|item|task|episode|group|pixel|scene|dataset|fold)|run-level|"
     r"(?:raw|original|underlying|individual|held-out|realized|paired|archived|training|evaluation|experimental|run) (?:data|scores?|outputs?|labels?|predictions?|samples?|draws?|losses|outcomes?|files?|images?|logs?)|"
     r"(?:data|dataset|code|weights|checkpoints?|samples?|draws?|inputs?|scripts?|archive|outputs?|scores|details) (?:\w+ ){0,4}(?:is|are|were|was) (?:not|missing|unavailable|absent)|"
     r"\b(?:un|not )(?:available|published|released|supplied|retriev\w+|archived|provided|reported|printed)|unavailable|unpublished|(?:trained|fitted) (?:models?|networks?|weights|parameters|encoders?)|"
@@ -45,8 +45,8 @@ PREMISE = _(
     r"physical argument|missing|omits?\b")
 
 
-def reason(text, method="", why=""):
-    """One of the five accepted reasons, or what else the text says."""
+def reason(text, method="", why="", tabled=False):
+    """One of the five accepted reasons, or what else the text says. tabled: the paper prints the value in a table."""
     if why in ACCEPTED or why in OTHERS:
         return why
     text = " ".join(text.split())
@@ -59,7 +59,7 @@ def reason(text, method="", why=""):
     if method == "proof":
         order = [("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE), ("missing_material", MATERIAL)]
     else:
-        order = [("figure_only", FIGURE), ("nothing_printed", NOTHING), ("missing_material", MATERIAL), ("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE)]
+        order = [*([] if tabled else [("figure_only", FIGURE)]), ("nothing_printed", NOTHING), ("missing_material", MATERIAL), ("ambiguous_source", AMBIGUOUS), ("missing_premise", PREMISE)]
     return next((name for name, pattern in order if pattern.search(text)), "open")
 
 
@@ -81,7 +81,7 @@ def settle(rows, searches=()):
         if claims and not any(c in rows and not rows[c]["fields"].get("withdrawal") for c in claims):
             f["withdrawal"] = "every claim it was about has been replaced"
             continue
-        r["why"] = reason(f.get("reason", ""), f.get("type", ""), f.pop("why", ""))
+        r["why"] = reason(f.get("reason", ""), f.get("type", ""), f.pop("why", ""), place(rows, r).startswith("Table"))
     for a in searches:
         items = {i["n"]: (i["place"], i["why"]) for i in a["job"]["inputs"]["items"]}
         for e in a["job"]["answer"]["entries"]:

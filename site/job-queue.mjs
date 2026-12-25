@@ -1,14 +1,14 @@
 // Which work is open on the map of papers, and which of it to hand out next. The published collections carry the list,
 // ordered by how much of the record depends on each answer. A paper that someone asks for joins it at once.
-import {openPaper} from "./admit-paper.mjs";
 import {catalogue, object} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {slugOf} from "./findings.mjs";
 import {fieldName} from "./fields.mjs";
 import {foundation} from "./accepted-work.mjs";
-import {jobId, requested, settled} from "./jobs.mjs";
+import {jobId, requested, settled, source} from "./jobs.mjs";
 import {partsOf} from "./paper-parts.mjs";
 import {paperField} from "./referee-fields.mjs";
+import {inTurn} from "./revision-loop.mjs";
 import {Failure, all, first, insist, sha, sql} from "./record.mjs";
 import {versionedPaper} from "./source-authority.mjs";
 import {esc, link, page, url} from "./views.mjs";
@@ -59,7 +59,7 @@ export async function openJobs(env,{kind,subject,paper}={}){
 async function taken(env,owner){
   if(!await present(env,"drafts"))return new Set();
   return new Set((await all(env,`SELECT DISTINCT json_extract(proposal,'$.job.id') AS id FROM drafts WHERE json_type(proposal,'$.job')='object'
-    AND (status IN ('received','screening','review','revision requested') OR owner=? AND status<>'withdrawn')`,owner||"")).map(r=>r.id));
+    AND (${await inTurn(env,"drafts")} OR owner=? AND status<>'withdrawn')`,owner||"")).map(r=>r.id));
 }
 // A private hold of an hour keeps two people from doing the same task at once. It is a suggestion, not a lock.
 async function hold(env,person,id){
@@ -71,14 +71,17 @@ async function hold(env,person,id){
 export const mapKinds=["connection","argument","still","repair","missing","number","earlier","reading"];
 const shuffled=list=>list.map(x=>[crypto.getRandomValues(new Uint32Array(1))[0],x]).sort((a,b)=>a[0]-b[0]).map(([,x])=>x);
 // What follows from a confirmed error comes first. Then one kind of work at random, and in it the task most depends on.
-export async function nextJob(env,who,{kind,subject,paper}={},fetcher=fetch){
+export async function nextJob(env,who,{kind,subject,paper}={},fetcher=fetch,mayOpen=async()=>{}){
+  let refused=null;
   const busy=await taken(env,who?.id),person=who ? await sha("suggestion:"+who.id+(who.chat?.id?":"+who.chat.id:"")) : null,lists=new Map();
   const listed=async k=>lists.get(k) || lists.set(k,(await openJobs(env,{kind:k,subject,paper})).filter(j=>!busy.has(j.id))).get(k);
   const take=async j=>{
     if(!j.id){
-      // The first part of a paper from the queue. Opening it fetches the source and divides it.
+      // The first part of a paper from the queue. Opening it fetches the source and divides it, so the limit on paper requests comes first.
+      if(!refused)await mayOpen().catch(e=>{refused=e;});
+      if(refused){if(kind)throw refused;return null;}
       const added=await addPaper(env,null,{paper:j.paper,why:"Next in Atlas’s queue"},fetcher).catch(()=>null);
-      j=added?.parts?.length ? {...j,id:added.parts[0].task} : null;
+      j=added?.parts?.length ? {...j,id:added.parts[0].task,opened:true} : null;
     }
     return j && (!person || await hold(env,person,j.id)) ? j : null;
   };
@@ -111,7 +114,7 @@ export async function addPaper(env,who,{paper,why},fetcher=fetch){
     next:"Atlas has read this paper. Read it with read_collection, or ask for open work on it with next_task and paper."};
   let row=await requested(env,asked);
   if(!row){
-    const found=await listing(base(asked),fetcher),opened=await openPaper(found.version,fetcher),{parts}=partsOf(opened.members);
+    const found=await listing(base(asked),fetcher),opened=await source(found.version,fetcher),{parts}=partsOf(opened.members);
     await sql(env,requests).run();
     await sql(env,"INSERT OR IGNORE INTO paper_requests VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",base(found.version),found.version,found.title,JSON.stringify(found.authors),found.category,found.published,
       JSON.stringify(parts.map(p=>({n:p.n,title:p.title,items:p.items.length}))),opened.archive,who?.id||null,String(why||"").trim().slice(0,600)||"No reason given",new Date().toISOString(),await licenceOf(base(found.version),fetcher)).run();

@@ -165,7 +165,7 @@
       "quantity": {"text": [2, 100], "core": true, "help": "The name of the quantity on one line, as the program prints it"},
       "unit": {"text": [1, 100], "core": true, "help": "Its unit, as the program prints it"},
       "printed": {"text": [1, 45], "core": true, "help": "The number exactly as the paper prints it, such as 0.914"},
-      "quote": {"quote": "paper", "help": "The exact words or the table row that hold the printed number"},
+      "quote": {"quote": "paper", "help": "The exact words or the table row that hold the printed number. If the number stands only inside a picture, quote the caption of that picture"},
       "computed": {"text": [1, 45], "core": true, "help": "The value your program prints"},
       "inputs": {"text": [20, 2000], "help": "Every input with its value and the place in the paper that gives it"},
       "conditions": {"text": [10, 1600], "help": "The conditions under which the number is printed"},
@@ -174,7 +174,7 @@
       "because": {"text": [40, 3000], "core": true, "optional": true, "help": "Needed unless the value follows: what shows it, and the other readings you tried"}
     },
     "checks": [
-      "A program finds the quotation in the paper's own source, and the printed number in the quotation.",
+      "A program finds the quotation in the paper's own source, and the printed number in the quotation. A number that stands only inside a picture is left to the reviewers.",
       "Atlas runs the program again without a network. Its value must bear out your verdict.",
       "Two reviewers, who see neither your name nor each other's report, read all of the code and change an input."
     ],
