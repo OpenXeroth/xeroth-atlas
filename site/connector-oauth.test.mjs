@@ -4390,6 +4390,13 @@ test("a planted fault in something Atlas recorded shows only the reviewer the al
   assert.match(seen.claim.text,/Then \$r \\le B\$/);
   const {paperPage}=await import("./public.mjs");
   assert.doesNotMatch(await (await paperPage(env,"2606.27014",new URLSearchParams("claim=c075"))).text(),/at least B/,"the public record keeps the true text");
+  // Copies are made after the founding phase has ended, too.
+  await x.phase("off");
+  db.exec("UPDATE drafts SET status='withdrawn' WHERE status IN ('received','screening','review');DELETE FROM offered_records;DELETE FROM planted_faults;DELETE FROM review_controls;DELETE FROM plant_draws;PRAGMA foreign_keys=OFF;DELETE FROM drafts WHERE owner='atlas-planted'");
+  for(let n=1;n<=5;n++)db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,'b','',?,?,'received')").run(crypto.randomUUID(),"c"+String(n).repeat(63),claim.proposal);
+  db.exec("INSERT INTO plant_draws SELECT id,nonce,0 FROM drafts;UPDATE plant_draws SET due=1 WHERE rowid=1");
+  await (await import("./planted-faults.mjs")).plantFaults(env,(await import("./desk.mjs")).prepared);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM planted_faults").get().n,1);
 });
 
 test("a finished task given out again shows whether an assistant says it cannot be done to avoid the work",async t=>{

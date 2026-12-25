@@ -2,7 +2,6 @@ import { writerIntegrity } from "./writer-integrity.mjs";
 import {issueRecovery} from "./researcher-recovery.mjs";
 import errorImpactsSQL from "./.generated/error-impacts.json" with {type:"json"};
 import { immutable } from "./publication.mjs";
-import { registerControl } from "./review-controls.mjs";
 import {appointMaintainer} from "./maintainer-credit.mjs";
 import { appointSenior } from "./senior-review.mjs";
 import { DurableObject } from "cloudflare:workers";
@@ -245,7 +244,6 @@ export async function manage(req, env, operation) {
       FROM drafts d LEFT JOIN submission_checks_v2 c ON c.draft=d.id AND c.nonce=d.nonce WHERE d.id=?`).bind(draft).first();
   }
   if (operation === "backup") return obj.snapshot();
-  if (operation === "review-control") return registerControl(bindings(env),await req.json());
   if (operation === "maintainer-appointment") return appointMaintainer(bindings(env),await req.json());
   if (operation === "senior-review") return appointSenior(bindings(env),await req.json());
   if (operation === "role") {
