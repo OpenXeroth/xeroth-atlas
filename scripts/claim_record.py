@@ -570,10 +570,14 @@ def reliance(rows_by_slug, record):
 SEARCHED = {"error": 0, "claim": 1, "proof": 2, "local_proof": 2, "operator": 2, "measurement": 2, "research_run": 2, "instrument": 2, "result": 2, "gap": 3}
 
 
+# Letters that have no plain form of their own, spelled as site/search.mjs spells them.
+PLAIN = str.maketrans(dict(æ="ae", œ="oe", ø="o", ß="ss", ł="l", đ="d", ð="d", þ="th", ı="i"))
+
+
 def terms(text):
-    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     """The words of a text for the search, with numbers such as 4.1 or A.2 kept whole."""
-    return set(re.findall(r"[a-z0-9]{2,40}", text.lower())) | set(re.findall(r"(?<![\w.])(?:[a-z]\.)?\d+(?:\.\d+)+|(?<![\w.])[a-z]\.\d+", text.lower()))
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower().translate(PLAIN)
+    return set(re.findall(r"[a-z0-9]{2,40}", text)) | set(re.findall(r"(?<![\w.])(?:[a-z]\.)?\d+(?:\.\d+)+|(?<![\w.])[a-z]\.\d+", text))
 
 
 def search_index(groups, rows_by_slug, store):

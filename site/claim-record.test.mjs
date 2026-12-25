@@ -84,9 +84,9 @@ test("a results table is one claim that holds its values, and rounding is not a 
   const { claim } = (await collection(env, new URLSearchParams({ record: "claims/table-1" }), "2606.27014")).record;
   assert.deepEqual(claim.values.map((v) => [v.key, v.checks[0]?.status]), [["claims/c010", "Differs only in the last printed digit"], ["claims/c011", undefined]]);
   assert.deepEqual(outcome("x: NOT REPRODUCED computed 5.2 printed 5.0 difference 0.2 tolerance 0.05\ny: REPRODUCED computed 1 printed 1 difference 0 tolerance 0.5"), { reproduced: 1, last_digit: 0, not_reproduced: 1 });
-  // One unit is a third of a printed 3 and all of a printed 1. It counts as rounding from two printed digits on.
-  assert.deepEqual(outcome("a: NOT REPRODUCED computed 2 printed 3 difference 1 tolerance 0.5\nb: NOT REPRODUCED computed 0.001 printed 1 difference 0.999 tolerance 0.5\nc: NOT REPRODUCED computed 24 printed 25 difference 1 tolerance 0.5\nd: NOT REPRODUCED computed 0.0004 printed 0.000 difference 0.0004 tolerance 0.0005"),
-    { reproduced: 0, last_digit: 2, not_reproduced: 2 });
+  // A count is not rounded. One unit is all of a printed 1. It counts as rounding from two printed digits on.
+  assert.deepEqual(outcome("a: NOT REPRODUCED computed 2 printed 3 difference 1 tolerance 0.5\nb: NOT REPRODUCED computed 0.001 printed 1 difference 0.999 tolerance 0.5\nc: NOT REPRODUCED computed 14 printed 13 difference 1 tolerance 0.5\ne: NOT REPRODUCED computed 24.3 printed 25 difference 0.7 tolerance 0.5\nd: NOT REPRODUCED computed 0.0004 printed 0.000 difference 0.0004 tolerance 0.0005"),
+    { reproduced: 0, last_digit: 2, not_reproduced: 3 });
 });
 
 test("one search finds claims, errors and checks by every word and by a result's number", async (t) => {
@@ -97,8 +97,8 @@ test("one search finds claims, errors and checks by every word and by a result's
   assert.equal((await searchAll(env, new URLSearchParams({ q: "regret elephants" }))).records.total, 0);
   assert.match(await read(searchPage(env, new URLSearchParams({ q: "accuracy" }))), /3 found/);
   // A paper is found by its number however it is written, and by an author, whatever the length of its title.
-  const again = published({ title: "A theory of planning with learned models of the world, of their errors and of what those errors cost a planner", authors: ["Ann Author", "Jörg Köhler"] });
-  for (const q of ["2606.27014", "arXiv:2606.27014", "2606.27014v2", "https://arxiv.org/abs/2606.27014v2", "Kohler", "köhler planning"])
+  const again = published({ title: "A theory of planning with learned models of the world, of their errors and of what those errors cost a planner", authors: ["Ann Author", "Jörg Köhler", "Åse Sæbø"] });
+  for (const q of ["2606.27014", "arXiv:2606.27014", "2606.27014v2", "https://arxiv.org/abs/2606.27014v2", "https://arxiv.org/pdf/2606.27014v2.pdf", "arxiv.org/abs/2606.27014", "https://www.arxiv.org/abs/2606.27014v2", "Kohler", "köhler planning", "Sæbø", "saebo"])
     assert.deepEqual((await searchAll(again, new URLSearchParams({ q }))).papers.map((p) => p.paper), ["2606.27014v2"], q);
   assert.match(await read(searchPage(env, new URLSearchParams())), /Every word has to appear/);
 });
