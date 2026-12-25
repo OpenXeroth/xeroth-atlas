@@ -59,17 +59,21 @@ The collections at `collections/aether/` hold one row for each claim, check, fil
 | Atlas's comment | `fields.comment`. It never stands in the statement |
 | Conditions | `fields.premises`, `fields.regime`, `fields.definition`, `fields.quantity`, `fields.units` |
 | What it rests on, and what relied on it | The paper's links, described below |
-| What was found | `errors`, and every row whose `fields.claim` names this one |
+| What was found | `errors`, and every row whose `fields.claim` names this one. `misses` lists the printed numbers that Atlas's own program did not reach |
 | Where the proof fails, the corrected statement and how good it is | `detail` of the error's row |
 | History | `history`, with the day each record was first committed |
 
 A results table with three or more recorded values is one claim, keyed `claims/table-` and its number. Its `cells` list the values. Each value keeps its own address and names the table in `part_of`.
 
-A reported error is keyed `errors/` and its number. Each of its `claims` says how the two were matched: `read` when a reader matched them, `named` when the report's evidence names the claim, `number` when a program matched the number of the result and nobody has confirmed it. An error with no claim concerns a passage that Atlas has not recorded.
+A reported error is keyed `errors/` and its number. Each of its `claims` says how the two were matched: `reviewed` when two reviewers judged the report against the claim, `read` when a reader matched them, `named` when the report's evidence names the claim, `number` when a program matched the number of the result and nobody has confirmed it. An error with no claim concerns a passage that Atlas has not recorded.
 
 A claim stays when only the record of something it rests on was replaced, because the paper still says it. A check made under the replaced premise is withdrawn, unless the replacement says exactly the same.
 
-`errors` in the manifest is the full list of reported errors and new results. `find` is the index behind the search.
+A report that two reviewers confirmed carries `review` with the value `confirmed`, or `own` when both reports came from the author's own assistants. A refuted report keeps its row, with a withdrawal and the reviewers' reason, and leaves the list of errors.
+
+A gap says in `why` which of the five accepted reasons it gives: `missing_material`, `missing_premise`, `ambiguous_source`, `missing_library` or `resource_limit`. `nothing_printed`, `wrong` and `open` are not among the five, and leave the claim open. The reader wrote each reason in words, and a program sorted them. `found` or `searched` says what a later search came to. `needs` in a paper's group lists what the paper leaves out, by place.
+
+In the manifest `errors` is the list of reported errors as it was read, `findings` the same list as the reviews leave it, `jobs` the open tasks by kind, and `accepted` the reviewed answers that the collection was built with. `find` is the index behind the search.
 
 ## Links between results
 
@@ -77,6 +81,7 @@ Each paper's group names a `links` object: every link with an end in that paper.
 
 | `state` | Who found the link | What it holds |
 | --- | --- | --- |
+| `reviewed` | Two reviewers accepted an answer to the task that asks how one paper uses the other | The same as `read`, with `mismatch` where the citing paper goes beyond the cited result, and `record`, the accepted answer |
 | `read` | A reader compared the two papers | `kind`, `how` the result is used, the passage in `words`, the file it stands in, and `read_by` |
 | `recorded` | The paper's reader listed it in the claim's file | `kind` is `requires`. `replaces` gives the record a link first named, when that has been replaced |
 | `found` | A program found the reference in the LaTeX | `in` says whether it stands in a `proof`, in the `statement` of a claim or elsewhere in the `text`, with the passage. It has no `kind`: nobody has said how the result is used |
@@ -92,9 +97,17 @@ Each paper's group names a `links` object: every link with an end in that paper.
 | `corrects` | It gives a corrected form of the result, or says where it stops holding |
 | `cites` | It only names the paper |
 
-Both ends are the exact versions Atlas read. A citation often gives the number a result has in another version, so the reader matches the result and not only its number. No reviewer has judged any link yet, and a link does not change what Atlas says of a claim.
+Both ends are the exact versions Atlas read. A citation often gives the number a result has in another version, so the reader matches the result and not only its number. A link that no reviewer has judged does not change what Atlas says of a claim.
 
 `graph` in the manifest is one map of every linked claim. A node is a paper, a key, the name of the result and the start of its statement. An edge gives the two nodes and the strongest account of the link: the position of its kind in `kinds`, or `proof`, `statement` or `text`. `errors` lists the reported errors by node. The page and the assistant follow `requires` through any number of steps to say what an error reaches.
+
+## Answers to tasks from the map
+
+An investigation with `job` answers one task from the map of papers. `job.kind` and `job.id` name the task, `job.inputs` holds everything the author was given, and `job.instructions` is the SHA-256 of the instructions in `schemas/jobs-v1.json` at the time. `job.answer` follows the form published there. `job.found_in` names the source file in which a program found each quotation.
+
+Reviewers read every quotation whole. Where the paper's licence does not let Atlas print a long passage, the public record keeps one sentence of it and lists the place in `job.shortened`. `job.sha256` is the fingerprint of the answer the reviewers read.
+
+An answer with `gap` says why the task could not be done. The task stays open. An answer in which a fault was confirmed later is left out of the collections, and its task opens again.
 
 ## Faults that reviewers confirmed
 

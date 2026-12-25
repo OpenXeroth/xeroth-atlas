@@ -140,8 +140,8 @@ test("a referee's assistant can search and read the original text of a cited pap
   assert.equal(many.matches.length,8);assert.ok(many.more);
   const single=await readPaper({paper},serve(gzipSync("\\documentclass{article} One file.")));
   assert.match(single.text,/One file/);
-  await assert.rejects(readPaper({paper},serve("%PDF-1.5 ...")),/PDF only/);
-  await assert.rejects(readPaper({paper,file:"figure.png"},serve(packed)),/TeX filename/);
+  await assert.rejects(readPaper({paper},serve("%PDF-1.5 ...")),/cannot read this PDF/);
+  await assert.rejects(readPaper({paper,file:"figure.png"},serve(packed)),/a filename from files/);
   await assert.rejects(readPaper({paper,file:"absent.tex"},serve(packed)),/No such file/);
   for(const bad of ["1234.00001","../1234.00001v1","https://example.org/1v1"])
     await assert.rejects(readPaper({paper:bad},()=>assert.fail("no request for a malformed identifier")),/including its version/);

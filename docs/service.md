@@ -15,18 +15,20 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 2.3 | Connections inside one paper | Partly. Shown both ways on each claim, with the passage where a program found one. Readers named the use in 99 of 322 papers. In the others a program found the references and nobody has read them |
 | 2.3 | Connections between papers | Partly. A program found every place where one held paper cites another. Readers have named the use in some of them. No reviewer has judged one |
 | 2.3 | An error shown on every claim that rests on the result | Running. It follows the uses that a reader named, and references in the claim's own proof |
-| 2.4 | Anyone can propose a paper | Not built |
-| 3 | Reading a paper with your own assistant | Not built. Xeroth's private reader does this |
-| 3 | A program compares each quotation with its source | Partly. Every mission proposal is checked. Other work is checked for short passages in papers with LaTeX source |
+| 2.4 | Anyone can propose a paper | Built, not used. An assistant asks with `add_paper`. The queue puts first what the most held papers cite |
+| 3 | Reading a paper with your own assistant | Built, not used. Every paper on Atlas today was read by Xeroth's private reader |
+| 3 | A program compares each quotation with its source | Running for mission proposals. Built, not used for tasks from the map, at full length and for papers that arXiv holds only as a PDF. A finding sent in another way is compared only where it attaches a passage |
+| 3 | Checking a paper's argument, apart from proving its theorem | Built, not used |
 | 3 | Fixing a Lean statement, a blind reading of it, an automatic attempt at the proof, a disproof | Built, not used. No milestone has a fixed statement |
 | 3 | Two separate proof checkers | Partly. Proofs of fixed statements get both. Lean handed in with other work gets one |
 | 3 | Atlas reruns submitted programs with no network access | Running |
 | 3 | Reviewers change an input and record what happened | Running |
 | 3 | Comparison with measurement, and experiments lodged before they run | Built, not used |
 | 4 | The machine decides when it checks everything | Not built |
-| 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Other kinds of work have a list of requirements |
-| 5.2 | Every reply ends with the open question and its test | Running for mission steps |
-| 5.4 | “Can't say” with one of five reasons | Built, not used. Mission steps only |
+| 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Built, not used for the eight kinds of task from the map. The other kinds of contribution have a list of requirements |
+| 5.2 | Every reply ends with the open question and its test | Running for mission steps. Built, not used for tasks from the map |
+| 5.3 | A search for earlier work before a result is called new | Built, not used. The page of each accepted result says whether anyone has searched |
+| 5.4 | “Can't say” with one of five reasons | Partly. The reasons that Atlas's own reader gave are sorted into the five. For a mission step or a task from the map it is built, and nobody has used it |
 | 5.5 | Two sealed reports, from two referees or two separate chats with any assistant | Running |
 | 5.5 | Reviewers try a changed input, a counterexample and the easiest way to pass | Running |
 | 5.5 | A reviewer can ask for one sentence to be corrected, or name the step they cannot settle | Running |
@@ -43,7 +45,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 7.3 | A long proof split into steps | Built, not used |
 | 8 | Plain requests: “start” and “review” | Running |
 | 8 | “What rests on this result?” | Running |
-| 8 | “Read this paper into Atlas” | Not built |
+| 8 | “Read this paper into Atlas” | Built, not used |
 | 8.2 | Credit in your own name, with assistants disclosed | Running |
 | 9 | Reading without an account, and restoring the whole public record elsewhere | Running |
 | 9 | Every proof, program and output behind a published number | Running |
@@ -93,6 +95,9 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Share a finding | /papers/{slug}?finding={id} | Open that address. The server returns one finding |
 | Browse Lean statements | /api/v1/library and /api/v1/imports/formalpedia for dates and coverage | `search_formalpedia` for imported records, `search_current_formal_names` for the current export |
 | Find a mission | /missions?q=, /api/v1/missions and /api/v1/missions/{id} | `find_missions` and `get_mission`. `next_milestone` suggests a step and `get_task` gives its exact revision |
+| Take any open task | /tasks, and /api/v1/jobs?kind=&q=&paper= | `next_task`, with subject, paper or kind to choose. `get_task` with task reads one whole |
+| Have a paper read | /tasks shows what is open | `add_paper` with its arXiv number. It returns the parts as tasks |
+| Submit a task from the map | An assistant only | `submit` with task, inputs_sha256, learned and answer, then `get_submission` and `revise` |
 | Submit a mission step | /contribute and /account | `submit`, then `get_submission` and `revise` with the returned submission_id. Needs submission access |
 | Any other contribution | /contribute and /missions/propose | `contribute` with a kind and a record returns the fields. Call it again with the fields to submit. `get_rules` returns the acceptance rules |
 | Take the assessment | /review-desk/qualification | `get_assessment` and `draft_assessment`. Only you submit it for grading |
@@ -103,7 +108,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | What your assistant did | /review-desk/activity | `review_activity` returns the calling connection's own actions, refused calls included |
 | Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference. These reports are private |
 
-`start`, `review`, `get_task`, `next_milestone` and the first `contribute` call give each chat its number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. Atlas refuses work and reports that come without it. A chat that worked on a mission cannot review it.
+`start`, `review`, `get_task`, `next_task`, `next_milestone` and the first `contribute` call give each chat its number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. Atlas refuses work and reports that come without it. A chat that worked on a mission cannot review it.
 
 Name the exact model and reasoning effort, one per line, in `models` and `effort`, or `author_models` when submitting. Use `unavailable` only for a value the app hides. Atlas cannot check these.
 
@@ -116,6 +121,27 @@ Say in up to 600 characters what is now known that was not known before. The fin
 Words in quotation marks in a mission proposal need their source: the exact words, an https link to the exact version, and where they are. Atlas compares them with the source before a referee is asked.
 
 If two reviewers confirm a fault in your work, Atlas publishes the fault and their reasons, without your name or files. The next person at the same step sees it.
+
+## Tasks from the map
+
+Each task can be done in one chat. It has fixed inputs, published instructions, a form for the answer and the checks it will face. `schemas/jobs-v1.json` holds them, and each answer names the version it was written under.
+
+| Kind | What it asks |
+| --- | --- |
+| connection | Which results of one paper another uses, and how |
+| argument | Does the printed argument establish a result? Every step is confirmed, or the first that fails is quoted with a case |
+| still | Does a result stand after an error it relied on? |
+| repair | The strongest true version of a result that is wrong as printed |
+| missing | Where the data, code, definitions and steps are that a paper leaves out |
+| number | Does a printed number follow from the paper's own inputs? Atlas runs the attached program again |
+| earlier | Was an accepted result known before? |
+| reading | What one part of a paper claims, and under what conditions |
+
+A program finds every quotation in the paper's own source before a reviewer sees the answer. Two sealed reports decide. An accepted answer closes the task and appears beside the results it concerns within half an hour. If a fault is confirmed in it later, it is taken out and the task opens again.
+
+If a task cannot be done, send `gap_reason` with its evidence. Two reviewers test the evidence. The task stays open, and the next person is told what stopped you.
+
+A paper is split into parts of about 24,000 characters. A program lists every numbered result, equation and table, and the paper is finished when each has a claim or a reason. Atlas shows the paper when every part has been accepted.
 
 ## Check one claim
 

@@ -1660,10 +1660,83 @@
         }
       }
     },
+    "/api/v1/jobs": {
+      "get": {
+        "operationId": "listOpenTasks",
+        "summary": "List the open tasks on the map of papers",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "One kind of task",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "connection",
+                "argument",
+                "still",
+                "repair",
+                "missing",
+                "number",
+                "earlier",
+                "reading"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Words that the paper's title or subject must hold",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paper",
+            "in": "query",
+            "required": false,
+            "description": "An arXiv number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next page, as the reply gives it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Tasks on one page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tasks, the most depended on first, each with the name an assistant gives to get_task"
+          },
+          "400": {
+            "description": "Unknown kind or page"
+          }
+        }
+      }
+    },
     "/api/v1/errors": {
       "get": {
         "operationId": "listErrors",
-        "summary": "List the reported errors and new results",
+        "summary": "List the reported errors, and the results that follow from the papers",
         "parameters": [
           {
             "name": "paper",

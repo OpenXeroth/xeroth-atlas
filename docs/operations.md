@@ -120,7 +120,9 @@ The public corpus reports when the collection publisher last checked the source 
 
 The source archive for Formalpedia snapshot `56ae7c9cef469beee29d6cfc67eb46dde2f185e6` contains 1,413 published statements and 1,285 attributed solutions under Apache 2.0. Each target links to its original submitted Lean bytes, the exported file with its attribution header, and the licence. The public R2 prefix is `imports/historical-proof-sources/`. Verify the manifest SHA-256 `604016fcb92f1fdbec3961bdbefa57ace628a6c4a868231048f61c6376d3d426` and each compressed block before consumption. The restricted GCP preservation copy contains the full historical register and both targets outside the export. The dated public history retains its status-change chain.
 
-Each run also reads the reported errors from `/internal/aether/errors` and looks up the licence and newest version of papers that arXiv was last asked about a week ago or never. It publishes when the research revision, the exporter, the errors or one of those details has changed. If the errors cannot be read it keeps the published list. A run spends at most four minutes on arXiv and leaves the rest to the next run.
+Each run also reads the accepted answers to tasks from `/internal/aether/accepted`, places them beside the results they concern, and lists the work that is open. A paper that was read in parts appears when every part is accepted.
+
+It reads the reported errors from `/internal/aether/errors` and looks up the licence and newest version of papers that arXiv was last asked about a week ago or never. It publishes when the research revision, the exporter, the errors, the accepted answers or one of those details has changed. If the errors cannot be read it keeps the published list. If the answers cannot be read the run stops and the published collections stay as they are. A run spends at most four minutes on arXiv and leaves the rest to the next run.
 
 When the format gains a part, release the site first, then the recovery job, then the exporter. The older site and the older recovery job refuse a collection with objects they do not know.
 

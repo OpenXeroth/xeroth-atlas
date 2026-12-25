@@ -208,7 +208,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     (proved ? "<p>" + plural(proved, "formal target") + " marked proved. Check the assumptions against the paper.</p>" : "") +
     (!all && !errors.length ? unavailable : errors.length ? '<section id=errors><h2>Reported errors</h2><p>Each error is a report. Compare it with the paper before relying on it. Anyone may dispute it.</p>' +
       errors.map((f) => findingCard(f, null, g, false, names)).join("") + "</section>" : "") +
-    (discoveries.length ? "<section><h2>New results from this paper</h2>" + discoveries.map((f) => findingCard(f, null, g)).join("") + "</section>" : "") +
+    (discoveries.length ? "<section><h2>Results that follow from this paper</h2><p>Atlas reached these itself. It does not call them new until someone has searched for earlier work.</p>" + discoveries.map((f) => findingCard(f, null, g)).join("") + "</section>" : "") +
     (work.length ? "<section id=missions><h2>Missions and results about this paper</h2><ul class=papers>" + work.map((w) => "<li>" + link(w.url, w.title) + "<p>" +
       (w.kind === "mission" ? "Mission · " : "") + esc(w.state) + "</p></li>").join("") + "</ul></section>" : "") +
     linkedSection(g, links, new Map(held.map((h) => [h.slug, h]))) +
@@ -217,6 +217,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     '<label>Check status<select><option value="">All statuses</option></select></label></div><p role=status></p></div>' +
     '<ol class=claims>' + current.map(claimBlock).join("") + '</ol><button hidden>Show more claims</button></section>' +
     gapSection(gaps, needs, record) +
+    "<p>" + link("/tasks?paper=" + url(g.slug), "Open work on this paper") + "</p>" +
     (withdrawn.length ? "<details><summary>Withdrawn by Atlas (" + withdrawn.length + ")</summary><ul>" + withdrawn.map((c) => "<li id=" + esc(c.key.split("/")[1]) + ">" +
       link(record(c), c.key.split("/")[1]) + " · " + esc(paperText(c.fields.location || "")) + " · " + esc(paperText(c.fields.withdrawal)) + "</li>").join("") + "</ul></details>" : "") +
     "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
@@ -327,10 +328,10 @@ export async function findingsPage(env, sp) {
   const errors = (all || []).filter((f) => f.kind === "error");
   const section=paginate("/findings",sp,list,25);
   const tab = (href,label,on) => on ? "<strong>"+esc(label)+"</strong>" : link(href+(q?(href.includes("?")?"&":"?")+"q="+url(q):""),label);
-  return page("Findings", "<h1>Findings</h1><p class=lead>These reports flag possible problems and new results. Open a paper to compare each report with the claim it concerns. A proof or calculation checks a particular statement under specific assumptions. Whether it applies to the paper is a separate question.</p>" +
+  return page("Findings", "<h1>Findings</h1><p class=lead>These reports flag possible problems, and results that follow from the papers. Open a paper to compare each report with the claim it concerns. A proof or calculation checks a particular statement under specific assumptions. Whether it applies to the paper is a separate question.</p>" +
     "<p class=tabs>" + tab("/findings", "Reported errors (" + errors.length.toLocaleString("en-GB") + ")", kind === "error" && !machine) +
     tab("/findings?checked=machine", "With recorded machine checks (" + errors.filter(machineChecked).length + ")", machine) +
-    tab("/findings?kind=new", "New results (" + all.filter((f) => f.kind !== "error").length + ")", kind !== "error") + "</p>" +
+    tab("/findings?kind=new", "Results that follow (" + all.filter((f) => f.kind !== "error").length + ")", kind !== "error") + "</p>" +
     '<form class=filter action="/findings"><label>Paper, author, finding or phrase<input name=q type=search value="'+esc(q)+'"></label>'+
     (kind==="error"?'<label>How serious<select name=serious><option value="">All</option>'+Object.entries(SERIOUSNESS).map(([k,[label,test]])=>
       '<option value="'+k+'"'+(k===grade?" selected":"")+'>'+esc(label+" ("+errors.filter(test).length+")")+'</option>').join("")+'</select></label>':"")+
@@ -369,14 +370,14 @@ export async function homePage(env) {
     !open.length ? "<p>No missions are available right now. You can still explore papers and report a concern.</p>" :
     "<ul class=papers>" + open.map((m) => "<li>" + link(m.url, m.title) + "<p>" + esc(m.field || "") + " · " +
       plural(m.milestones || 0, "milestone") + " · " + (m.milestones_with_evidence || 0) + " with accepted evidence</p></li>").join("") + "</ul>") + "<p>" + link("/missions", "All missions") + "</p></section>" +
-    "<section class=steps><h2>Take part</h2><p>Choose a milestone to see what evidence would answer a question. Work on your own or copy the task into a chat. You can try it before signing up.</p><p>" +
-    link("/take-part","How to contribute") + " · " + link("/assistants","Use an AI assistant") + "</p></section>");
+    "<section class=steps><h2>Take part</h2><p>Connect your assistant and say “start”. It takes one open task, does it in that chat and hands in the result for two reviews. The tasks come from missions and from the map of papers: a part of a paper to read, an argument to check, a wrong result to repair.</p><p>" +
+    link("/tasks","Open work") + " · " + link("/take-part","How to contribute") + " · " + link("/assistants","Use an AI assistant") + "</p></section>");
 }
 
 export function takePartPage() {
   return page("Take part", "<h1>Take part in Atlas</h1><p class=lead>Start with a question. You can read the sources and try a calculation before creating an account.</p>" +
     "<section class=steps><h2>How it works</h2><ol>" +
-    "<li><strong>Pick a milestone.</strong> "+link("/missions","Browse open missions")+" and choose a step you can check, such as a calculation or a literature search.</li>" +
+    "<li><strong>Pick a task.</strong> "+link("/tasks","Open work")+" lists tasks on papers that fit one chat. "+link("/missions","Missions")+" ask larger questions, one milestone at a time.</li>" +
     "<li><strong>Gather evidence.</strong> Work independently or "+link("/assistants","try a task with your assistant")+". Check the sources and record any limits.</li>" +
     "<li><strong>Submit for review.</strong> "+link("/account/email","Sign in or create an account")+". Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
     "<li><strong>Follow the decision.</strong> Two reports, each sealed until both are in, decide every submission. They come from two referees, or from two separate chats with one referee’s assistants. If they disagree, you are asked to correct the work or answer the objection. "+esc(submissionPublicity)+"</li></ol></section>" +
