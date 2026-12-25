@@ -43,7 +43,7 @@ export async function phaseControl(env,id,value=null,onDisable=[]){
   }
   if(!allowed)return "";
   const active=await first(env,`SELECT 1 WHERE ?=${founder}`,id);
-  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Two chats with your assistants may check your own submissions. When they disagree on a mission, a milestone, an error report or any work of yours, it goes back to its author with both reasons. You or your working assistant can settle remaining splits over other people’s work, and audit work you participated in. An assistant you gave review permission may take your field assessments and submit them. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
+  return '<h2>Founding phase is '+(active?'on':'off')+'</h2><p>Two chats with your assistants may check your own submissions. When they disagree on a mission, a milestone, an error report or any work of yours, it goes back to its author with both reasons. A challenge of yours to an accepted result does not go back. You settle that yourself on this website, and no assistant can. You or your working assistant can settle remaining splits over other people’s work, and audit work you participated in. An assistant you gave review permission may take your field assessments and submit them. These decisions are labelled publicly and carry no certificates. Turning this off stops new exceptions and pauses unfinished ones.</p>'+
     '<form method=post><button name=phase value='+(active?'off>Turn off':'on>Turn on')+' founding phase</button></form>';
 }
 export const phaseField=broadSQL(`coalesce(nullif(json_extract(d.proposal,'$.field'),''),
