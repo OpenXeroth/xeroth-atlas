@@ -6,7 +6,7 @@ import {refereeIdentity} from "./referee-identity.mjs";
 import {drawRounds,prepareRounds,sealReview} from "./referee-round.mjs";
 import {adjudicate,appointSenior} from "./senior-review.mjs";
 import {enableScienceDecisions,settleScienceDecisions} from "./science-decision.mjs";
-import {broadField,broadFields,broadSQL} from "./referee-fields.mjs";
+import {broadField,broadFields,broadSQL, draftField, subjectOf} from "./referee-fields.mjs";
 import {account as signedIn} from "./desk.mjs";
 import {sha} from "./record.mjs";
 import {isReferee} from "./referee-fields.mjs";
@@ -185,6 +185,16 @@ test("every mission label maps to one of at most six broad fields and unknown la
   const db=new DatabaseSync(":memory:");
   for(const text of [label,"Seismic interferometry","Geometry","  Papers ","",":","Polarization optics : Mueller matrices","signals, OPTICS and imaging: x","Geometry: minimal surfaces",...broadFields.map(f=>f+": a detail")])
     assert.equal(db.prepare("SELECT "+broadSQL("?")+" AS f").get(text).f,broadField(text));
+});
+
+test("an answer to a mission that carries the name of a collection goes to a referee of its subject",()=>{
+  const db=new DatabaseSync(":memory:"),mission=id=>"urn:xeroth-atlas:question:"+id;
+  db.exec("CREATE TABLE drafts(proposal);CREATE TABLE revisions(id,revision,body)");
+  db.prepare("INSERT INTO revisions VALUES('source','r',?)").run(JSON.stringify({content:{field:"Seismic interferometry"}}));
+  const field=(id,label)=>{db.exec("DELETE FROM drafts");db.prepare("INSERT INTO drafts VALUES(?)").run(JSON.stringify({field:label,target:{id,revision:"r"}}));return db.prepare("SELECT "+draftField("d")+" AS f FROM drafts d").get().f;};
+  for(const [id,name] of [["6c2e1e44-828f-882b-abab-6b520a5c4119","Machine learning theory"],["e40f55b5-002c-8ebd-a26d-248a74069666","Statistics"],["f4fae21a-966d-83fc-aa7d-4cc45bfa14f1","Machine learning theory"]])
+    assert.deepEqual([field(mission(id),"Papers"),subjectOf(mission(id),"Papers"),field(mission(id),"Mathematics"),subjectOf(mission(id),"Mathematics")],[name,name,"Mathematics","Mathematics"]);
+  assert.deepEqual([field("source","Papers"),field("source",""),subjectOf("source","Papers")],["Papers","Signals, optics and imaging","Papers"],"any other record keeps its label");
 });
 
 test("the private items are read from staging, and a missing or malformed file closes the qualification",async()=>{

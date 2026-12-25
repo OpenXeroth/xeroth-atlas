@@ -105,7 +105,7 @@ import {
 } from "./missions.mjs";
 import {browserSession} from "./passkeys.mjs";
 import {agentAccount,agentAction,agentGrant,isAgentRequest} from "./agent-keys.mjs";
-import {isReferee,subject} from "./referee-fields.mjs";
+import {isReferee,subject,subjectOf} from "./referee-fields.mjs";
 export async function account(req, env) {
   if(isAgentRequest(req)) return agentAccount(req,env);
   const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -295,7 +295,7 @@ export async function prepared(env, d, a, recorded=false) {
     locator,
     ...(newSource
       ? { new_source: true, field: words(subject(d.field), "research field", 120, "field") }
-      : {field: ["16","18","30","33","claim_check"].includes(d.task_type) ? subject(target.content.field) : target.content.field}),
+      : {field: ["16","18","30","33","claim_check"].includes(d.task_type) ? subject(target.content.field) : subjectOf(target.id,target.content.field)}),
     assistance,
     ...(d.milestone && d.sources_opened ? {sources_opened:words(d.sources_opened,"sources opened",fieldLimits.sources_opened)} : {}),
     target: pin(target),
@@ -790,7 +790,7 @@ export async function action(req, env, path, d, ctx) {
             },
             supersedes: [],
             licensing: "CC-BY-4.0",
-            field: q.content.field,
+            field: subjectOf(q.id, q.content.field),
             captain: d.captain,
             ...(f ? { formal: f.formal } : {}),
             ...(mission ? { public_mission: mission } : {}),
@@ -1482,7 +1482,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       tool_version: "xeroth-atlas/0.1",
       assistance: f.assistance,
     },
-    field: f.field || t.content.field,
+    field: subjectOf(t.id, f.field || t.content.field),
     licensing: "CC-BY-4.0",
     supersedes: [],
   };

@@ -17,7 +17,7 @@ import {partiesTable} from "./gap-resolution.mjs";
 import {returnGateTable} from "./technical-return.mjs";
 import { recusals } from "./review-recusal.mjs";
 import { all, canonical, first, insist, sha, sql } from "./record.mjs";
-import { broadSQL } from "./referee-fields.mjs";
+import { broadSQL, draftField } from "./referee-fields.mjs";
 
 import {reviewEligibility} from "./referee-eligibility.mjs";
 import { reviewMode, prepareCertificates } from "./contribution-certificates.mjs";
@@ -84,9 +84,7 @@ export async function drawRounds(env, draft = null) {
       AND (NOT coalesce((${activeFounder("d.owner")}),0) OR NOT ${delegated("d.owner")}))`).run();
   await returning(env,mode,draft).run();
   await sql(env, `WITH vacancies AS MATERIALIZED (
-    SELECT d.id,d.nonce,d.owner,d.proposal,${broadSQL(`COALESCE(NULLIF(json_extract(d.proposal,'$.field'),''),
-      (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
-       AND v.revision=json_extract(d.proposal,'$.target.revision')))`)} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
+    SELECT d.id,d.nonce,d.owner,d.proposal,${draftField("d")} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
     FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
     WHERE (? IS NULL OR d.id=?) AND NOT EXISTS(SELECT 1 FROM referee_assignments own WHERE own.draft=d.id AND own.revision=d.nonce AND own.reviewer=d.owner) AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce) AND d.status IN ('received','screening','review')
       AND NOT ${byCheckersSQL("d")}
