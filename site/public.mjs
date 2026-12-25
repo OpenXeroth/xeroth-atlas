@@ -10,6 +10,7 @@ import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
 import { insist } from "./record.mjs";
 import { submissionPublicity } from "./information.mjs";
+import { label, note, weight, SERIOUSNESS } from "./outcomes.mjs";
 
 const LEDGER = "admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json";
 const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
@@ -43,22 +44,6 @@ const FIELDS = {
   "astro-ph.SR": "Stars", "astro-ph.EP": "Planets", "astro-ph.HE": "High-energy astrophysics", "q-bio.NC": "Neuroscience",
   "nlin.CD": "Chaos", "econ.EM": "Econometrics",
 };
-// How serious each reported error is, most serious first. The reader grades it against the paper.
-const SEVERITY = {
-  "headline result": "The paper’s main result is wrong as printed",
-  "main result": "A main result is wrong as printed",
-  "secondary result": "A supporting result is wrong as printed",
-  "ambiguity / missing condition": "A condition is missing",
-  "proof gap only": "The proof fails, and the result may still be true",
-  "misprint": "A misprint",
-};
-const GRADES = Object.keys(SEVERITY);
-const weight = (f) => GRADES.includes(f.severity) ? GRADES.indexOf(f.severity) : GRADES.length;
-const SERIOUSNESS = {
-  wrong: ["Results wrong as printed", (f) => weight(f) < 3],
-  proof: ["Proofs that fail", (f) => f.severity === "proof gap only"],
-  misprint: ["Misprints", (f) => f.severity === "misprint"],
-};
 export const fieldName = (code) => FIELDS[code] || code || "Unclassified";
 
 // The reader notes an author's address beside "not contacted". Only whether they were told is public.
@@ -70,24 +55,44 @@ const ledgerCache = new WeakMap();
 export async function findings(env) {
   const cached = ledgerCache.get(env.STAGING);
   if (cached && Date.now() - cached.at < 60000) return cached.list;
-  let ledger;
+  let ledger, changed;
   try {
     const o = await env.STAGING?.get(LEDGER);
-    ledger = (await o?.json())?.ledger;
+    ({ ledger, changed } = (await o?.json()) || {});
   } catch {
     console.error("Findings unavailable");
   }
   if (!Array.isArray(ledger)) return null;
   const list = ledger.map((e) => ({
         id: e.id, kind: e.kind, paper: e.paper, paper_title: e.paper_title, authors: e.authors, result: atlasText(e.result),
-        severity: e.severity, headline: atlasText(e.headline), paper_says: e.paper_says, truth: atlasText(e.truth), how_shown: atlasText(e.how_shown),
+        severity: e.severity, outcome: e.outcome || null, note: atlasText(e.outcome_note || ""), headline: atlasText(e.headline), paper_says: e.paper_says, truth: atlasText(e.truth), how_shown: atlasText(e.how_shown),
         consequences: atlasText(e.consequences), admitted: e.admitted,
-        known: atlasText(e.known_already || "").replace(ADDRESS, "").trim(), told: told(e.authors_told),
+        known: atlasText(e.known_already || "").replace(ADDRESS, "").trim(), told: told(e.authors_told), published: atlasText(e.published || ""),
+        // Later versions of the paper that this finding has not been compared with, and what Atlas has corrected in it.
+        newer: (changed?.[e.id] || []).map((n) => ({ paper: n.paper, version: n.version, date: n.date, comment: String(n.comment || "").slice(0, 300) })),
+        corrections: (e.corrections || []).map((c) => ({ date: c.date, why: atlasText(c.why) })),
         claims: (e.sources || []).map((s) => /\/claims\/(c\d+)\.txt$/.exec(String(s))?.[1]).filter(Boolean),
         checks: (Array.isArray(e.checks) ? e.checks : []).filter((c) => typeof c?.kind === "string" && Object.hasOwn(CHECKS,c.kind)).map((c) => ({ kind: c.kind, detail: atlasText(c.detail || "") })),
       }));
   ledgerCache.set(env.STAGING, { at: Date.now(), list });
   return list;
+}
+// The same findings as data, newest first. `since` keeps those admitted or corrected on or after a date.
+export async function findingsList(env, sp) {
+  const all = await findings(env);
+  insist(all, "Findings are temporarily unavailable", 503);
+  const since = sp.get("since") || "", limit = Number(sp.get("limit") || 100), page = Number(sp.get("page") || 1);
+  insist(!since || !Number.isNaN(Date.parse(since)), "Give since as a date, such as 2026-12-25", 400);
+  insist(Number.isInteger(limit) && limit >= 1 && limit <= 500 && Number.isInteger(page) && page >= 1, "Choose a limit from 1 to 500 and a page from 1", 400);
+  const kind = sp.get("kind") || "", serious = sp.get("serious") || "";
+  insist(["", "error", "discovery"].includes(kind), "The kind is error or discovery", 400);
+  insist(!serious || Object.hasOwn(SERIOUSNESS, serious), "Unknown seriousness. Choose one of " + Object.keys(SERIOUSNESS).join(", "), 400);
+  const rows = all.map((f) => ({ ...f, updated: [String(f.admitted || ""), ...f.corrections.map((c) => c.date)].sort().at(-1) }))
+    .filter((f) => (!since || f.updated.slice(0, since.length) >= since) && (!kind || f.kind === kind) && (!serious || f.kind === "error" && SERIOUSNESS[serious][1](f)))
+    .sort((a, b) => b.updated.localeCompare(a.updated) || weight(a) - weight(b) || a.id.localeCompare(b.id));
+  return { total: rows.length, page, results: rows.slice((page - 1) * limit, page * limit).map((f) => ({
+    ...f, url: "https://atlas.xeroth.ai/findings?finding=" + url(f.id), happens: f.kind === "error" ? label(f) : null, note: note(f) || null })),
+    next: rows.length > page * limit ? page + 1 : null };
 }
 const machineChecked = (f) => f.checks.some((c) => MACHINE.includes(c.kind));
 const base = (v) => String(v || "").replace(/v\d+$/, "");
@@ -122,15 +127,20 @@ function findingCard(f, held, group, single = false) {
     "</p>" +
     (held ? "<h3>" + link(findingPath(f, held), f.paper_title || f.paper || "Read this result") + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
-    (SEVERITY[f.severity] ? "<p class=finding-meta><strong>" + esc(SEVERITY[f.severity]) + ".</strong></p>" : "") +
+    (label(f) ? "<p class=finding-meta><strong>" + esc(label(f)) + ".</strong>" + (note(f) ? " " + mathText(note(f)) : "") + "</p>" : "") +
+    f.newer.map((n) => "<p class=finding-meta>The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
+      " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "") + ". Atlas has not compared this finding with it yet.</p>").join("") +
     (held ? "" :
       paperTask(group, own) +
       "<details class=evidence" + (single ? " open" : "") + "><summary>Read the evidence</summary><dl class=finding-detail><dt>What the paper says</dt><dd>" + mathText(f.paper_says || "") + "</dd>" +
       "<dt>Reported finding</dt><dd>" + mathText(f.truth || "") + "</dd>" +
       "<dt>How it was shown</dt><dd>" + mathText(f.how_shown || "") + "</dd>" +
       (f.consequences ? "<dt>What depends on it</dt><dd>" + mathText(f.consequences) + "</dd>" : "") +
-      (f.kind === "error" ? "<dt>Already known?</dt><dd>" + mathText(sentence(f.known || "not recorded")) + "</dd><dt>Authors told?</dt><dd>" + mathText(sentence(f.told)) + "</dd>" : "") +
-      "<dt>Recorded checks</dt><dd>" + (f.checks.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd></dl>" +
+      "<dt>Already known?</dt><dd>" + mathText(sentence(f.known || "not recorded")) + "</dd>" +
+      (f.published ? "<dt>In the published version</dt><dd>" + mathText(sentence(f.published)) + "</dd>" : "") +
+      (f.kind === "error" ? "<dt>Authors told?</dt><dd>" + mathText(sentence(f.told)) + "</dd>" : "") +
+      "<dt>Recorded checks</dt><dd>" + (f.checks.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd>" +
+      (f.corrections.length ? "<dt>Corrected on Atlas</dt><dd>" + f.corrections.map((c) => esc(c.date) + ". " + mathText(sentence(c.why))).join("<br>") + "</dd>" : "") + "</dl>" +
       (!group ? "" : f.claims.length ? "<p class=finding-meta>Claims it concerns: " + f.claims.map((c) => link("/papers/" + url(group.slug) + "?record=" + url("claims/" + c), c)).join(", ") +
         ". To dispute this finding, open a claim and choose Report an error.</p>" :
         '<p>' + link((single ? "/papers/" + url(group.slug) : "") + "#claims", "Find the relevant claim") + ' to report an error in its record.</p>') + "</details>") +
@@ -285,7 +295,7 @@ export async function findingsPage(env, sp) {
     tab("/findings?checked=machine", "With recorded machine checks (" + errors.filter(machineChecked).length + ")", machine) +
     tab("/findings?kind=new", "New results (" + all.filter((f) => f.kind !== "error").length + ")", kind !== "error") + "</p>" +
     '<form class=filter action="/findings"><label>Paper, author, finding or phrase<input name=q type=search value="'+esc(q)+'"></label>'+
-    (kind==="error"?'<label>How serious<select name=serious><option value="">All</option>'+Object.entries(SERIOUSNESS).map(([k,[label,test]])=>
+    (kind==="error"?'<label>How serious<select name=serious><option value="">All</option>'+Object.entries(SERIOUSNESS).filter(([k,[,test]])=>k===grade||errors.some(test)).map(([k,[label,test]])=>
       '<option value="'+k+'"'+(k===grade?" selected":"")+'>'+esc(label+" ("+errors.filter(test).length+")")+'</option>').join("")+'</select></label>':"")+
     (machine?'<input type=hidden name=checked value=machine>':"")+(kind==="discovery"?'<input type=hidden name=kind value=new>':"")+
     '<button>Search</button></form>'+section.nav+

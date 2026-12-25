@@ -38,6 +38,21 @@ const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THE
 export const broadSQL = expression =>
   `(SELECT CASE lower(x) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;
 
+// Three missions came in on 29 November 2026 with the name of a collection, "Papers", in place of a subject, so no
+// referee was ever drawn for the work on them. Their records keep that label. Atlas reads the subject from here.
+const subjects = {
+  "urn:xeroth-atlas:question:6c2e1e44-828f-882b-abab-6b520a5c4119": "Machine learning theory",
+  "urn:xeroth-atlas:question:e40f55b5-002c-8ebd-a26d-248a74069666": "Statistics",
+  "urn:xeroth-atlas:question:f4fae21a-966d-83fc-aa7d-4cc45bfa14f1": "Machine learning theory",
+};
+export const fieldOf = (id, label) => subjects[id] ?? label;
+
+// The broad field of a submission in a query over drafts d: its own label, or that of the record it is about.
+export const draftField = broadSQL(`CASE json_extract(d.proposal,'$.target.id') ${Object.entries(subjects).map(([id, field]) =>
+  "WHEN " + quote(id) + " THEN " + quote(field)).join(" ")} ELSE coalesce(nullif(json_extract(d.proposal,'$.field'),''),
+  (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
+    AND v.revision=json_extract(d.proposal,'$.target.revision'))) END`);
+
 // Claims imported from papers carry the label of their collection. It names no subject, so no
 // referee can be drawn for it. Work on such a record states its own field.
 export const subject = label => typeof label === "string" && label.trim().toLowerCase() === "papers" ? "" : label;

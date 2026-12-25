@@ -91,7 +91,7 @@ import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
-import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
+import { homePage, papersPage, paperPage, findingsList, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
 import { accountEmail, contributionTask, loginPage, emailLinks } from "./account-email.mjs";
@@ -279,6 +279,10 @@ async function site(req, env, ctx, viaConnector = false) {
   if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(p.endsWith("/reading-gap") ? await readingGapPack() : await listReadingGaps(env,new URL(req.url).searchParams));
+  }
+  if(p==="/api/v1/findings"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    return Response.json(await findingsList(env,new URL(req.url).searchParams));
   }
   if(p==="/api/v1/claim-checks"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);

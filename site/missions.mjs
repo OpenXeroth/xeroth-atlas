@@ -24,6 +24,7 @@ import { all, edge, external, first, insist, demand, make, now, pin, sha, sql, w
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
+import { fieldOf } from "./referee-fields.mjs";
 
 export const evidenceKinds = {
   lean_proof: "Lean proof checked by the Lean kernel",
@@ -695,7 +696,7 @@ export async function missionView(env, view) {
     revision: q.revision,
     title: paperText(q.content.title),
     statement: paperText(q.content.body),
-    field: q.content.field,
+    field: fieldOf(q.id, q.content.field),
     disposition: view.status?.question_disposition || "candidate",
     decision: view.question_review
       ? {
@@ -833,7 +834,7 @@ export async function missionList(env, results) {
       id: q.id,
       revision: q.revision,
       title: paperText(q.content.title),
-      field: q.content.field,
+      field: fieldOf(q.id, q.content.field),
       disposition: r.status?.question_disposition || "candidate",
       decision_basis: r.decision_basis || null,
       decision_referee_verdict: r.decision_referee_verdict ?? null,
