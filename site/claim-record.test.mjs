@@ -10,7 +10,7 @@ import { outcome } from "./evidence.mjs";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const row = (key, kind, fields, more = {}) => ({ key, suffix: sha(key).slice(0, 8), kind, title: fields.statement || fields.headline || key, fields, ...more });
 // A paper with a false theorem, its correction, a table of two values and a claim that rests on the theorem.
-function published() {
+function published(change = {}) {
   const objects = new Map(), put = (o) => { const b = gzipSync(JSON.stringify(o)), h = sha(b); objects.set("collections/aether/" + h + ".gz", b); return h; };
   const link = (key, title) => ({ paper: "2606.27014", key, title });
   const rows = [
@@ -31,7 +31,7 @@ function published() {
     row("errors/M-2", "error", { result: "Theorem 4.2", severity: "misprint", headline: "A wrong index.", checks: [] }, { claims: [{ key: "claims/c076", basis: "number" }] }),
   ].sort((a, b) => (a.suffix < b.suffix ? -1 : 1));
   const group = { slug: "2606.27014", family: "Papers", title: "A theory of planning", authors: ["Ann Author", "Bo Author", "Cy Author"], paper_version: "2606.27014v2", latest: "2606.27014v3", latest_date: "2026-12-20", compared: "2606.27014v3", unchanged: ["c075"],
-    identity: "a".repeat(24), counts: { claim: 7, error: 2, operator: 1, proof: 1 }, values: 2, withdrawn_claims: 0, count: rows.length, parts: [[rows.at(-1).suffix, put(rows), rows.length]] };
+    identity: "a".repeat(24), counts: { claim: 7, error: 2, operator: 1, proof: 1 }, values: 2, withdrawn_claims: 0, count: rows.length, parts: [[rows.at(-1).suffix, put(rows), rows.length]], ...change };
   const entries = rows.filter((r) => r.key !== "results/p003").map((r) => [0, r.key, r.kind, r.fields.location || r.fields.result || "", r.title]);
   const shards = {};
   entries.forEach((e, n) => { for (const w of new Set((e[4] + " " + e[3]).toLowerCase().match(/\d+(?:\.\d+)+|[a-z0-9]{2,40}/g))) ((shards[sha(w).slice(0, 2)] ??= {})[w] ??= []).push(n); });
@@ -84,6 +84,9 @@ test("a results table is one claim that holds its values, and rounding is not a 
   const { claim } = (await collection(env, new URLSearchParams({ record: "claims/table-1" }), "2606.27014")).record;
   assert.deepEqual(claim.values.map((v) => [v.key, v.checks[0]?.status]), [["claims/c010", "Differs only in the last printed digit"], ["claims/c011", undefined]]);
   assert.deepEqual(outcome("x: NOT REPRODUCED computed 5.2 printed 5.0 difference 0.2 tolerance 0.05\ny: REPRODUCED computed 1 printed 1 difference 0 tolerance 0.5"), { reproduced: 1, last_digit: 0, not_reproduced: 1 });
+  // One unit is a third of a printed 3 and all of a printed 1. It counts as rounding from two printed digits on.
+  assert.deepEqual(outcome("a: NOT REPRODUCED computed 2 printed 3 difference 1 tolerance 0.5\nb: NOT REPRODUCED computed 0.001 printed 1 difference 0.999 tolerance 0.5\nc: NOT REPRODUCED computed 24 printed 25 difference 1 tolerance 0.5\nd: NOT REPRODUCED computed 0.0004 printed 0.000 difference 0.0004 tolerance 0.0005"),
+    { reproduced: 0, last_digit: 2, not_reproduced: 2 });
 });
 
 test("one search finds claims, errors and checks by every word and by a result's number", async (t) => {
@@ -93,6 +96,10 @@ test("one search finds claims, errors and checks by every word and by a result's
   assert.equal(d.records.results.find((r) => r.kind === "Reported error").url, "/papers/2606.27014?finding=M-1");
   assert.equal((await searchAll(env, new URLSearchParams({ q: "regret elephants" }))).records.total, 0);
   assert.match(await read(searchPage(env, new URLSearchParams({ q: "accuracy" }))), /3 found/);
+  // A paper is found by its number however it is written, and by an author, whatever the length of its title.
+  const again = published({ title: "A theory of planning with learned models of the world, of their errors and of what those errors cost a planner", authors: ["Ann Author", "Jörg Köhler"] });
+  for (const q of ["2606.27014", "arXiv:2606.27014", "2606.27014v2", "https://arxiv.org/abs/2606.27014v2", "Kohler", "köhler planning"])
+    assert.deepEqual((await searchAll(again, new URLSearchParams({ q }))).papers.map((p) => p.paper), ["2606.27014v2"], q);
   assert.match(await read(searchPage(env, new URLSearchParams())), /Every word has to appear/);
 });
 

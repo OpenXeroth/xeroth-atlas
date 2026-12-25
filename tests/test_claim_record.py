@@ -61,7 +61,7 @@ class Text(unittest.TestCase):
 
 
 class Projection(unittest.TestCase):
-    def project(self, claims, results=(), errors=(), extra=None, titles=None):
+    def project(self, claims, results=(), errors=(), extra=None, titles=None, refresh=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             base = root / "aether2/records/2606.27014"
@@ -91,9 +91,16 @@ class Projection(unittest.TestCase):
                 objects[key] = value
                 return key
 
-            manifest = corpus.project(root, git("rev-parse", "HEAD"), {"2606.27014": index}, store, titles, errors=errors)
+            manifest = corpus.project(root, git("rev-parse", "HEAD"), {"2606.27014": index}, store, titles, errors=errors, refresh=refresh)
         group = manifest["groups"][0]
         return manifest, group, {r["key"]: r for _, part, _ in group["parts"] for r in objects[part]}, objects
+
+    def test_a_publishing_run_has_the_paper_details_before_it_compares_versions(self):
+        now = corpus.today()
+        known = dict(title="T", authors=["A"], latest="2606.27014v3", source_checked=now, compared="2606.27014v3", unchanged=[])
+        _, group, _, _ = self.project([claim(1, "Bound A.")], titles={"2606.27014v2": known}, refresh=(now, 0))
+        self.assertEqual(group["latest"], "2606.27014v3")
+        self.assertEqual(group["unchanged"], [], "that no passage stands in the newer version is itself a finding")
 
     def test_a_claim_outlives_a_replaced_premise_and_its_old_checks_do_not(self):
         claims = [claim(1, "Premise.", withdrawal="superseded by 2606.27014/claims/c002"), claim(2, "A different premise.", supersedes="c001"),

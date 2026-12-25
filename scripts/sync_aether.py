@@ -369,9 +369,6 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     # A claim stays the paper's claim when only the record of something it rests on was replaced.
     record = claim_record.Record(paper_index)
     record.restore()
-    if refresh:
-        titles = compare_versions(titles, {
-            versions[pid]: [c for c in p["claims"] if c["id"].startswith("c") and not c.get("withdrawal")] for pid, p in paper_index.items() if versions[pid]})
     missions = {}
     for path in sorted(files):
         m = re.fullmatch(r"lean-agent/captain/missions/([^/]+)/paper.txt", path)
@@ -398,6 +395,9 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         if previous_titles is not None
         else {}
     )
+    if refresh:
+        titles = compare_versions(titles, {
+            versions[pid]: [c for c in p["claims"] if c["id"].startswith("c") and not c.get("withdrawal")] for pid, p in paper_index.items() if versions[pid]})
     result_files = {}
     for pid, paper in paper_index.items():
         slug = group(pid, "Papers", pid.replace("_", "/"))
@@ -719,7 +719,8 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         if meta and meta.get("title"):
             g["title"] = g["bibliographic_title"] = meta["title"]
             for k in DETAILS:
-                if meta.get(k):
+                # An empty list of unchanged passages says that every passage has changed.
+                if meta.get(k) or meta.get(k) == []:
                     g[k] = meta[k]
     dates = claim_record.dated(root, commit, "aether2/records")
     read = claim_record.placements(root / "aether2/error_claims.tsv")
