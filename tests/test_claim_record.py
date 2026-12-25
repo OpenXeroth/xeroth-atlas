@@ -42,7 +42,8 @@ class Text(unittest.TestCase):
         aside = "Most pits are small. The spectra are anisotropic below 200 per metre (read from Fig. 4, no uncertainty)."
         self.assertEqual(record.split_comment(aside), ("Most pits are small. The spectra are anisotropic below 200 per metre.", "(read from Fig. 4, no uncertainty)"))
         half = "The depth grows with time. The edge lies higher than in the scalar model; the scalar value is not printed in this paper."
-        self.assertEqual(record.split_comment(half), ("The depth grows with time. The edge lies higher than in the scalar model.", "The scalar value is not printed in this paper."))
+        shifted = "--- quote tex/a.tex\nThe edge is shifted higher than its value in the scalar version of the model.\n--- end quote"
+        self.assertEqual(record.split_comment(half, shifted), ("The depth grows with time. The edge lies higher than in the scalar model.", "The scalar value is not printed in this paper."))
         settings = "Set b wins. (a) The full model is highest, e.g. 96.5 at 1%. Ambiguous: which average is meant is not stated. (b) Without the class loss the radar scores are highest: 82.7 at 1%. The roles of the losses are interpretation."
         said, remark = record.split_comment(settings)
         self.assertEqual((said.count("(b) Without the class loss the radar scores are highest: 82.7 at 1%."), remark), (1, "Ambiguous: which average is meant is not stated."))
@@ -53,6 +54,32 @@ class Text(unittest.TestCase):
         passage = "--- quote tex/a.tex\nThe data from the calibration rock show neither dramatic minima nor maxima in the measured angular domain.\n--- end quote"
         self.assertIn("The calibration rock data show no dramatic minima or maxima", record.split_comment(checked, passage)[0])
         self.assertEqual(record.split_comment(checked)[0], "The critical angles are 77 and 63 deg.")
+
+    def test_the_reader_is_heard_wherever_it_begins_to_speak(self):
+        # "K." ends a sentence, and the round bracket of (0, 1] is closed.
+        for text, said, remark in (
+            ("The bound depends on K. Reader's note: the printed numerator of (39) is wrong.", "The bound depends on K.", "Reader's note: the printed numerator of (39) is wrong."),
+            ("It is largest for every phi in (-pi, pi]. The 'computations' are not shown.", "It is largest for every phi in (-pi, pi].", "The 'computations' are not shown."),
+            ("The gain is below 1 (for fixed kappa; Reader's note: also as kappa grows).", "The gain is below 1 (for fixed kappa).", "(Reader's note: also as kappa grows)"),
+            ("The cost grows as n log n. Arithmetic check (mine): 3 x 16384 = 49152. That is the printed number.", "The cost grows as n log n.", "Arithmetic check (mine): 3 x 16384 = 49152. That is the printed number."),
+            ("The regret is at most 2/c. Defects in the printed proof: (1) it ends with 1/c. (2) The factor 4 is lost.", "The regret is at most 2/c.", "Defects in the printed proof: (1) it ends with 1/c. (2) The factor 4 is lost."),
+            ("The claims stand in Table 2. The printed claims are: (a) |k| = 1; (b) the maximum is not circular.", "The claims stand in Table 2. The printed claims are: (a) |k| = 1; (b) the maximum is not circular.", ""),
+        ):
+            self.assertEqual(record.split_comment(text), (said, remark))
+
+    def test_a_judgement_of_the_reader_is_no_claim_of_the_paper(self):
+        printed = "The paper prints S = 2x. The stated scrambling does not preserve the second moment."
+        self.assertEqual(record.split_comment(printed), ("The paper prints S = 2x.", "The stated scrambling does not preserve the second moment."))
+        asserted = "Asserted without proof. If the margin grows, the bound becomes a rate."
+        self.assertEqual(record.split_comment(asserted), ("If the margin grows, the bound becomes a rate.", "Asserted without proof."))
+        copied = "The row prints 0.876 as the mean. Either its entries were copied from the row above or the mean is wrong; the paper does not say which."
+        self.assertEqual(record.split_comment(copied), ("The row prints 0.876 as the mean.", "Either its entries were copied from the row above or the mean is wrong. The paper does not say which."))
+        beyond = "The model falls behind the baseline. The paper concludes that it is 'not competitive' - a conclusion beyond the exclusion times (no uncertainty on the order)."
+        self.assertEqual(record.split_comment(beyond), ("The model falls behind the baseline. The paper concludes that it is 'not competitive'.", "A conclusion beyond the exclusion times. (no uncertainty on the order)"))
+        mine = "The table prints both errors. The first exceeds the second in every row, by 7.9 to 16.8 (my arithmetic)."
+        self.assertEqual(record.split_comment(mine), ("The table prints both errors.", "The first exceeds the second in every row, by 7.9 to 16.8 (my arithmetic)."))
+        reported = "Model G is less accurate. The paper attributes this to the attention module; this explanation is not tested."
+        self.assertEqual(record.split_comment(reported), ("Model G is less accurate. The paper attributes this to the attention module.", "This explanation is not tested."))
 
     def test_the_licence_decides_how_much_is_quoted(self):
         source = f"--- quote tex/a.tex\n{THEOREM}\n--- end quote"
