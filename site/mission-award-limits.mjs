@@ -15,9 +15,12 @@ const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   WHERE prior.owner=candidate.owner AND prior.status='accepted' AND prior.id<>candidate.id
   AND json_extract(prior.proposal,'$.mode')='mission'
   AND substr(json_extract(question.body,'$.content.created_at'),1,7)=strftime('%Y-%m','now')`;
+// An accepted answer keeps its place for good. The author of a later one is told what taken says.
 const rules = founding => [
-  {condition:"json_extract(candidate.proposal,'$.gap') IS NOT NULL AND EXISTS ("+priorGap+")",message:"This item already has a confirmed gap"},
-  {condition:"EXISTS ("+completed+")", message:"This mission milestone already has an accepted completion"},
+  {condition:"json_extract(candidate.proposal,'$.gap') IS NOT NULL AND EXISTS ("+priorGap+")",message:"This item already has a confirmed gap",
+    taken:"This report passed. Another report of a gap in this item was accepted first, so this one is not published."},
+  {condition:"EXISTS ("+completed+")", message:"This mission milestone already has an accepted completion",
+    taken:"This answer passed. Another answer to this milestone was accepted first, so this one is not published."},
   // The limit is on certificates. Missions the owner publishes during the founding phase carry none.
   {condition:"json_extract(candidate.proposal,'$.mode')='mission' AND ("+publishedThisMonth+")>=5"+
       (founding ? " AND candidate.owner NOT IN "+founder : ""),
@@ -30,7 +33,7 @@ export async function checkMissionAwardLimits(env,draft,proposal) {
   const founding=reviewMode(env)==="human",active=rules(founding);
   for (const rule of active) {
     const clash=await first(env,"SELECT 1 AS blocked FROM drafts candidate WHERE candidate.id=? AND ("+rule.condition+")",draft.id);
-    insist(!clash,rule.message,409);
+    insist(!clash,rule.message,409,rule.taken && {taken:rule.taken});
   }
   // A competing editor can commit between the read and publication. SQLite evaluates
   // the same conditions inside the publication transaction, before the award is written.

@@ -1049,6 +1049,27 @@ async function proposalSession(){
 }
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
 
+test("a second accepted answer to one step ends with the reason, and is not tried again",async()=>{
+  const {db,env,claude,codex,author,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"},ids=[];
+  // Both are sent and reviewed while the step is open.
+  for(const title of ["The base case","The base case in another way"]){
+    const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+    ids.push((await author("submit",{...work(pin),title,pack_sha256})).structuredContent.submission_id);
+  }
+  for(const id of ids)for(const tool of [claude,codex]){
+    const text=(await tool("next_review",{id,models:"unavailable",effort:"unavailable"})).content[0].text;
+    const sealed=await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"accept"}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  for(const id of ids){await processScienceDecisions(env,ctx,id);db.exec("UPDATE publications SET archived=1");}
+  const told=async id=>{const {status,referees}=(await author("get_submission",{submission_id:id})).structuredContent;return [status,referees];};
+  assert.deepEqual(await told(ids[0]),["accepted",{outcome:"accept",status:"settled",note:"The assigned scientific review accepted this revision."}]);
+  assert.deepEqual(await told(ids[1]),["withdrawn",{outcome:"accept",status:"settled",note:"This answer passed. Another answer to this milestone was accepted first, so this one is not published."}]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0,"nothing waits to be published");
+});
+
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
   const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
@@ -3276,6 +3297,7 @@ test("an assistant proposes a mission and reports an error through the website's
 
   const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
   assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
+  assert.match(offered.fields.find(f=>f.name==="field").label,/Referees cover Statistics; .*Add detail after a colon/,"the assistant learns which fields have referees");
   const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
   assert.ok(!proposed.isError,JSON.stringify(proposed));
@@ -3627,4 +3649,25 @@ test("the owner's connection approved before every contribution kind existed pro
   assert.ok(offered && !offered.code,JSON.stringify(offered));
   env.db.prepare("UPDATE contributor_agent_keys SET target='none'").run();
   assert.ok(!(await names()).includes("contribute"),"a connection without permission to submit gets nothing");
+});
+
+test("listing submissions prepares the tables once, however long the list is",async()=>{
+  const {submissionStatuses}=await import("./submission-history.mjs");
+  const {env,db,id}=await pairedSession(),row=db.prepare("SELECT * FROM drafts WHERE id=?").get(id),names=Object.keys(row);
+  let calls=0;
+  const count=q=>Object.fromEntries(["first","all","run"].map(k=>[k,()=>{calls++;return q[k]();}]));
+  const counted={...env,DB:{prepare:q=>({bind:(...a)=>{const bound=env.DB.prepare(q).bind(...a);return {...bound,...count(bound)};}}),batch:x=>{calls++;return env.DB.batch(x);}}};
+  const list=async(owner=row.owner)=>{calls=0;const {results}=await submissionStatuses(counted,{id:owner,role:"contributor"},undefined,100);return {results,calls};};
+  const nothing=await list("c");
+  assert.deepEqual([nothing.results.length,nothing.calls<=3],[0,true],"an empty list took "+nothing.calls+" calls");
+  await list();
+  const short=await list();
+  for(let i=0;i<9;i++){
+    const copy={...row,id:crypto.randomUUID(),nonce:crypto.randomUUID()};
+    db.prepare("INSERT INTO drafts("+names.join(",")+") VALUES("+names.map(()=>"?").join(",")+")").run(...names.map(n=>copy[n]));
+  }
+  const long=await list();
+  assert.equal(long.results.length,short.results.length+9);
+  for(const r of long.results)assert.deepEqual([r.status,r.referees.state,r.check.status],[short.results[0].status,"pending",short.results[0].check.status]);
+  assert.ok(long.calls-short.calls<=9*5,"each further submission took "+(long.calls-short.calls)/9+" calls");
 });
