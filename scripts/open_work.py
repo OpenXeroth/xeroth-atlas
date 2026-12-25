@@ -66,7 +66,7 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         """The errors known to concern a claim that make it wrong as printed."""
         return [l["key"].split("/")[1] for l in rows[slug][key].get("errors", []) if l["basis"] in CERTAIN and rows[slug][l["key"]]["fields"].get("severity") in WRONG]
 
-    finished = {(a["job"]["kind"], paper_slug(a["job"]["paper"]), a["job"].get("result"), a["job"]["inputs"].get("error", {}).get("id")) for a in answers if not a.get("gap")}
+    finished = {(a["job"]["kind"], paper_slug(a["job"].get("paper", "")), a["job"].get("result"), a["job"]["inputs"].get("error", {}).get("id")) for a in answers if not a.get("gap")}
     weights, claims = defaultdict(int), defaultdict(set)
     for n, (slug, key) in enumerate(nodes):
         if slug in versions:

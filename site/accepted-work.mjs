@@ -8,6 +8,8 @@ import {all, first, hex, insist} from "./record.mjs";
 export const foundIn="published result in which the fault was found";
 export const standing=`p.archived=1 AND NOT EXISTS(SELECT 1 FROM relations e JOIN revisions w ON w.id=e.id AND w.revision=e.revision JOIN publications q ON q.seq=w.seq AND q.archived=1
   WHERE e.target=v.id AND e.consumed=v.revision AND ((w.kind='fault' AND e.role='${foundIn}') OR (w.kind='investigation' AND e.type='explores' AND json_type(w.body,'$.content.error_report')='object')))`;
+// A mission's result that two reports accept and in which nobody has found a fault. Older results wait for their two reports.
+export const foundation=`v.kind='investigation' AND json_type(v.body,'$.content.milestone')='object' AND json_type(v.body,'$.content.gap') IS NULL AND json_extract(v.status,'$.review') IN ('editorially_reviewed','self_reviewed','mechanically_checked') AND ${standing}`;
 const answers=`FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.kind='investigation' AND json_type(v.body,'$.content.job')='object' AND ${standing}`;
 
 // Every standing answer by its exact revision, and every reported error that two reviewers found to be wrong.

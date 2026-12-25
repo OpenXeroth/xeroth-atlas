@@ -180,6 +180,37 @@
     ],
     "review": "Read every line of the program. Compare each input, unit and condition with the paper. Look for the printed value written into the code. Change an input, work out what the answer should become and see if the program follows. If the verdict is that the number does not follow, look for the reading of the paper under which it does."
   },
+  "earlier": {
+    "title": "Search for earlier work",
+    "question": "Was the result “{result}” known before Atlas accepted it?",
+    "done_when": "The searches a specialist would run have been run and recorded, and the closest earlier work is compared with the result.",
+    "instructions": [
+      "Read the result. Say it in one sentence as a specialist in its field would, then in the words of a neighbouring field, and then by the formula or the name a textbook would use.",
+      "Search with each of the three. Use arXiv, a scholarly index such as Google Scholar, Semantic Scholar, zbMATH or PubMed, the works that cite the source paper, Atlas with search_prior_work, and for a theorem the Lean libraries with search_formalpedia. Record every query exactly as you sent it.",
+      "Open every work that could hold the result. An abstract is not enough. Compare the statement, its conditions and its strength. The same topic is not the same result.",
+      "The result is known if an earlier work states it, or states something stronger that gives it at once. It is known in part if an earlier work states a weaker or a special case. Quote the words and say where they stand.",
+      "If nothing states it, give the closest work and what it lacks. This says only what was searched. It does not prove that the result is new."
+    ],
+    "answer": {
+      "verdict": {"choice": ["known", "known in part", "not found"], "help": "known: an earlier work states it or something stronger. known in part: a weaker or special case. not found: no search found it"},
+      "works": {"list": [1, 10], "help": "The earlier works that state it, or else the closest one", "of": {
+        "source": {"text": [12, 600], "core": true, "help": "Link to the exact version, starting with https"},
+        "place": {"text": [2, 200], "core": true, "help": "Where it stands, such as Theorem 3"},
+        "quote": {"quote": "work", "help": "The work's exact words for it"},
+        "compared": {"text": [30, 2500], "core": true, "help": "How it relates to the result: the same, stronger, weaker or different, with the conditions of each"}
+      }},
+      "searches": {"list": [3, 30], "help": "Every search", "of": {
+        "where": {"text": [2, 200], "core": true, "help": "The index or library, with its address"},
+        "query": {"text": [2, 400], "core": true, "help": "The query exactly as sent"},
+        "found": {"text": [2, 1200], "help": "What it returned, and which works you opened"}
+      }}
+    },
+    "checks": [
+      "A program finds every quotation from an arXiv paper in that paper's own source.",
+      "Two reviewers, who see neither your name nor each other's report, run one of the searches again and one of their own."
+    ],
+    "review": "Run at least one of the listed searches again exactly as it is written, and one of your own in other words. Open the closest work and compare its conditions with the result. Reject if a listed search does not return what is reported, if you find an earlier work that states the result, or if two results are called the same whose conditions differ. Name your own search and what it returned in your reason."
+  },
   "reading": {
     "title": "Read one part of a paper into Atlas",
     "question": "What does part {part} of {paper} claim, and under what conditions?",

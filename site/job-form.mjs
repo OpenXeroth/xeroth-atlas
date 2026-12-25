@@ -65,7 +65,7 @@ function shorten(spec,value,path,cuts,near=""){
   if(value===undefined)return value;
   if(spec.list)return value.map((v,i)=>shorten({of:spec.of},v,path+"["+(i+1)+"]",cuts));
   if(spec.of){
-    const beside=value.statement||value.says||value.how||value.why||value.because;
+    const beside=value.statement||value.says||value.how||value.why||value.because||value.compared;
     return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,shorten(spec.of[k],v,path+"."+k,cuts,beside)]));
   }
   if(!spec.quote)return value;

@@ -252,7 +252,7 @@ function correctionLink(record, content, item) {
 export function jobHtml(job) {
   const rows=answerRows(job).map(r=>r.value===undefined ? "<h4>"+esc(r.label)+"</h4>" : "<p>"+(r.quote ? esc(r.label)+":</p><blockquote>"+mathText(r.value)+"</blockquote>" : "<strong>"+esc(r.label)+":</strong> "+mathText(String(r.value))+"</p>"));
   const papers=[job.paper,job.other].filter(Boolean).map(v=>link("/papers/"+url(v.replace(/v\d+$/,"").replaceAll("/","_")),"arXiv "+v)).join(" and ");
-  return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". On "+papers+". Instructions "+esc(job.instructions.slice(0,12))+".</p>"+
+  return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". "+(papers?"On "+papers+". ":"")+"Instructions "+esc(job.instructions.slice(0,12))+".</p>"+
     (rows.length ? "<h2>The answer</h2>"+rows.join("")+(job.found_in ? "<p class=dim>A program found every quotation in the paper’s own source.</p>" : "") : "");
 }
 export function showRecord(v) {
@@ -298,6 +298,7 @@ export function showRecord(v) {
         "</p>"
       : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
+    (v.earlier_work ? "<p><strong>Earlier work.</strong> "+(v.earlier_work.length ? v.earlier_work.map(e=>esc({known:"Known before Atlas accepted it.","known in part":"Known in part before Atlas accepted it.","not found":"A search found no earlier statement of it."}[e.verdict])+" "+link("/records/"+url(e.id)+"/revisions/"+e.revision,"Read the search of "+e.day)).join(" ") : "Nobody has searched for it yet.")+"</p>" : "") +
     (c.fault ? "" : recordBody(c.body)) +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":

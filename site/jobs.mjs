@@ -1,6 +1,6 @@
 // Work on the map of papers that one assistant can finish in one session. Each kind of job has a published pack: the
 // question, the instructions, the form of the answer and the checks it will face. The inputs are fixed before the work begins.
-import {standing} from "./accepted-work.mjs";
+import {foundation,standing} from "./accepted-work.mjs";
 import {answerLines,answerRows,form,packs} from "./job-form.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import {openPaper} from "./admit-paper.mjs";
@@ -9,7 +9,7 @@ import {paperText} from "./atlas-copy.mjs";
 import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
 import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
-import {rule} from "./open-question.mjs";
+import {rule,splitResult} from "./open-question.mjs";
 import {marked, partsOf, unmarked} from "./paper-parts.mjs";
 import {pdfName} from "./pdf-text.mjs";
 import {matchesPrinted} from "./printed-number.mjs";
@@ -32,6 +32,7 @@ export const jobId={
   repair:(paper,label)=>["repair",paper,labelId(label)].join(":"),
   missing:paper=>["missing",paper].join(":"),
   number:(paper,record,n)=>["number",paper,record,...(n?[n]:[])].join(":"),
+  earlier:record=>["earlier",record.split(":").at(-1)].join(":"),
   reading:(paper,part)=>["reading",paper,part].join(":"),
   error:id=>["error",id].join(":"),
 };
@@ -133,6 +134,17 @@ async function numbers(env,[paper,id,n]){
       ...(miss?["ATLAS’S EARLIER PROGRAM (read it, and do not rely on it)","- For "+miss.name+" it gives "+miss.computed+", and the paper prints "+miss.printed+". "+earlier.program]:[]),
       ...(found.length?["FOUND SINCE",...found.map(f=>"- "+f.address+": "+f.holds)]:[]),...(gaps.length?["WHY IT WAS NOT CHECKED BEFORE",...gaps.map(g=>"- "+g)]:[])]};
 }
+// A result that Atlas has accepted. Nobody may call it new before someone has looked for it elsewhere.
+export const investigation=id=>"urn:xeroth-atlas:investigation:"+id;
+async function earlier(env,[id]){
+  const row=await first(env,`SELECT v.id,v.revision,v.body FROM heads h JOIN revisions v ON v.id=h.id AND v.revision=h.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE h.id=? AND ${foundation}`,investigation(id));
+  refuse(row,"task_closed","task","Atlas holds no accepted result with this number.",404);
+  const c=JSON.parse(row.body).content,{learned,finding}=splitResult(c.body),said=learned||c.title;
+  return {target:{id:row.id,revision:row.revision},papers:{},field:c.field,
+    inputs:{result:c.title,finding:JSON.parse(JSON.stringify({id:row.id,revision:row.revision,known:learned,finding,limits:c.limits,sources:(c.sources||[]).map(s=>s.source_url).filter(Boolean)}))},words:{result:brief(said,240)},
+    show:["RESULT: "+c.title,...(learned?["WHAT IS NOW KNOWN: "+learned]:[]),"",finding,...(c.limits?["","ITS LIMITS: "+c.limits]:[]),...(c.sources?.length?["","ITS SOURCES",...c.sources.map(s=>"- "+[s.title,s.source_url].filter(Boolean).join(", "))]:[]),
+      "","The whole record: https://atlas.xeroth.ai/records/"+encodeURIComponent(row.id)+"/revisions/"+row.revision]};
+}
 async function reading(env,[paper,number],fetcher){
   refuse(versionedPaper.test(paper),"task_unknown","task","Name the paper by its arXiv number with its version.");
   const opened=await source(paper,fetcher),{macros,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
@@ -151,12 +163,12 @@ async function error(env,[id]){
   return {papers:{paper:{version:d?.group.paper_version||e.paper,title:d?paperText(d.group.title):e.paper,group:d?.group||{}}},inputs:{paper:d?.group.paper_version||e.paper,result:e.result,error:e,claims},
     show:["PAPER: "+(d?paperText(d.group.title)+", arXiv "+d.group.paper_version:e.paper),"RESULT: "+e.result,...claims.flatMap(claimLines),"THE REPORT",...errorLines(e)]};
 }
-const builders={connection,argument,still,repair,missing,number:numbers,reading,error};
+const builders={connection,argument,still,repair,missing,number:numbers,earlier,reading,error};
 export async function jobInputs(env,id,fetcher=fetch){
   refuse(isJob(id),"task_unknown","task","This is not a task Atlas has given. Call next_task.");
   const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher);
   built.inputs=JSON.parse(JSON.stringify(built.inputs));
-  const words={paper:built.papers.paper.version,other:built.papers.other?.version,result:built.inputs.result,...built.words};
+  const words={paper:built.papers.paper?.version,other:built.papers.other?.version,result:built.inputs.result,...built.words};
   const question=pack.question.replace(/\{(\w+)\}/g,(m,k)=>words[k]??m);
   return {id,kind,pack,question,...built,inputs_sha256:await sha(canonical(built.inputs)),instructions:await instructionsOf(kind)};
 }
@@ -277,6 +289,18 @@ const rules={
     refuse(agrees || a.because,"answer_incomplete","answer.because","Say what shows that the printed value "+(a.verdict==="does not follow"?"does not follow.":"is a bound and holds."));
     refuse(![a.quantity,a.unit].some(t=>/[\t\r\n]/.test(t)),"answer_invalid","answer.quantity","quantity and unit are one line each, without tabs.");
   },
+  earlier(a,job,ctx){
+    a.works.forEach((w,i)=>{
+      const at="answer.works["+(i+1)+"]",arxiv=/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#\s]+?)(?:\.pdf)?$/.exec(w.source)?.[1];
+      refuse(/^https:\/\/\S+$/.test(w.source),"answer_invalid",at+".source",at+": give a link that starts with https.");
+      refuse(!arxiv || versionedPaper.test(arxiv),"answer_invalid",at+".source",at+": name the version of the arXiv paper, such as https://arxiv.org/abs/2009.02824v3.");
+      // The words of an arXiv paper are compared with its source. The reviewers open every other work themselves.
+      const q=ctx.quotes.find(q=>q.path===at+".quote");
+      if(arxiv){q.of=arxiv;ctx.papers={...ctx.papers,[arxiv]:{version:arxiv}};}else ctx.quotes=ctx.quotes.filter(x=>x!==q);
+    });
+    const sent=a.searches.map(s=>[s.where,s.query].join("|").toLowerCase());
+    refuse(new Set(sent).size===sent.length,"answer_invalid","answer.searches","The same search is listed twice.");
+  },
   reading(a,job){
     const named=[...a.claims.flatMap(c=>c.covers||[]),...(a.skipped||[]).flatMap(s=>s.items),...(a.gaps||[]).flatMap(g=>g.items||[])],missing=[...job.items].filter(i=>!named.includes(i));
     refuse(!missing.length,"answer_incomplete","answer.skipped","These items belong to no claim, skipped entry or gap: "+missing.slice(0,60).join(" ")+".");
@@ -292,7 +316,7 @@ async function readAnswer(env,{task,inputs_sha256,answer},fetcher=fetch){
   refuse(!inputs_sha256 || inputs_sha256===job.inputs_sha256,"inputs_changed","inputs_sha256","The inputs of this task have changed since you read it. Call get_task with this task again.",409);
   const ctx={papers:job.papers,counts:job.counts||{},items:job.items||new Set(),quotes:[]};
   const value=take({of:job.pack.answer},sent,"answer",ctx);
-  rules[job.kind](value,job);
+  rules[job.kind](value,job,ctx);
   const files=await placed(ctx,fetcher);
   return {job,answer:value,files};
 }
@@ -325,6 +349,10 @@ const describe={
     finding:"From the inputs the paper gives, "+a.quantity+" is "+a.computed+(a.unit==="1"?"":" "+a.unit)+". The paper prints "+a.printed+"."+({follows:" The two agree to the last printed digit.","holds as a bound":" The printed value is a bound, and the computed value respects it.\n\n"+a.because,"does not follow":" The two do not agree. Best supported reason: "+a.cause+".\n\n"+a.because})[a.verdict],
     method:"A program computes the number from the inputs below. Atlas ran it again without a network.\n\nInputs: "+a.inputs+"\n\nConditions: "+a.conditions+"\n\nChanged input: "+a.control,
     limits:"It tests whether the number follows from what arXiv "+i.paper+" states. It does not test whether nature or another experiment gives the same number.",next:a.verdict!=="does not follow"?"Compare the number with an independent measurement.":"Correct the printed value or the stated input, and check what rests on it.",locator:brief(i.result,400)}),
+  earlier:({inputs:i},a)=>({title:({known:"Known before: ","known in part":"Known in part before: ","not found":"No earlier work found for: "})[a.verdict]+brief(i.result,130),
+    finding:({known:"An earlier work states this result or something stronger.","known in part":"An earlier work states a weaker or a special case of this result.","not found":"No search found an earlier statement of this result. The closest work is named below."})[a.verdict]+"\n\n"+a.works.map(w=>"- "+w.source+", "+w.place+": “"+brief(w.quote,400)+"” "+w.compared).join("\n"),
+    method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+(s.found||"nothing")).join("\n"),
+    limits:"It covers these "+one(a.searches.length,"search").replace(/searchs$/,"searches")+" on the day they were run. A search that finds nothing does not prove that a result is new.",next:a.verdict==="not found"?"Search again before the result is called new in print.":"Cite the earlier work beside this result.",locator:brief(i.result,400)}),
   reading:({inputs:i,papers:p},a)=>({title:"Part "+i.part+" of "+i.parts+" of "+brief(p.paper.title,110)+", read into Atlas",
     finding:a.claims.length?"This part makes "+one(a.claims.length,"claim")+": "+a.claims.map(c=>c.location+": "+brief(c.statement,200)).join("\n- ").replace(/^/,"\n- "):"This part makes no claim of its own.",
     method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
@@ -333,16 +361,19 @@ const describe={
     limits:"It concerns "+i.result+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
 };
 async function jobRecord(job,answer={},files={}){
-  const licence=job.papers.paper.group.licence;
-  const body={protocol:"atlas.job/1",...(licence?{licence}:{}),kind:job.kind,id:job.id,question:job.question,instructions:job.instructions,paper:job.inputs.paper,...(job.inputs.other?{other:job.inputs.other}:{}),...(job.inputs.result?{result:job.inputs.result}:{}),
+  const licence=job.papers.paper?.group.licence;
+  const body={protocol:"atlas.job/1",...(licence?{licence}:{}),kind:job.kind,id:job.id,question:job.question,instructions:job.instructions,...(job.inputs.paper?{paper:job.inputs.paper}:{}),...(job.inputs.other?{other:job.inputs.other}:{}),...(job.inputs.result?{result:job.inputs.result}:{}),
     inputs:job.inputs,inputs_sha256:job.inputs_sha256,answer,...(Object.keys(files).length?{found_in:files}:{})};
   return {...body,sha256:await sha(canonical(body))};
 }
 const cut=(t,n)=>t.length>n?t.slice(0,n-1)+"…":t;
+// Where the work starts from: the paper, or the result of Atlas that it examines.
+const startsFrom=job=>job.target ? {target:job.target.id,revision:job.target.revision,evidence:"https://atlas.xeroth.ai/records/"+encodeURIComponent(job.target.id)+"/revisions/"+job.target.revision,field:job.field} :
+  {target:"new",evidence:"https://arxiv.org/abs/"+job.inputs.paper,field:paperField(job.papers.paper.group.category)};
 // The fields every submission has. A program writes them from the answer, so nobody fills in the same thing twice.
 function deskFields(job,answer){
   const d=describe[job.kind](job,answer);
-  return {title:cut(d.title,180),finding:cut(d.finding,7000),method:cut(d.method,8000),limits:cut(d.limits,8000),next:d.next,locator:cut(d.locator,500),evidence:"https://arxiv.org/abs/"+job.inputs.paper,field:paperField(job.papers.paper.group.category)};
+  return {title:cut(d.title,180),finding:cut(d.finding,7000),method:cut(d.method,8000),limits:cut(d.limits,8000),next:d.next,locator:cut(d.locator,500),...startsFrom(job)};
 }
 // The whole submission from what the assistant hands in: the task, the fingerprint of its inputs, and the answer or the reason there is none.
 export async function prepareJob(env,d,fetcher=fetch){
@@ -357,7 +388,7 @@ export async function prepareJob(env,d,fetcher=fetch){
   refuse(reason,"gap_reason_invalid","gap_reason","Choose one of the listed reasons.");
   refuse(!sent.answer,"answer_invalid","answer","Send either an answer or a reason why there is none.");
   return {record:await jobRecord(job),fields:{title:cut("Why this cannot be done yet: "+job.question,180),finding:reason.label+".",method:"The task was tried with its fixed inputs.",limits:"It says only that the task could not be done with what was available.",
-    next:reason.follow+".",locator:job.inputs.result||(job.kind==="reading"?"Part "+job.inputs.part+" of "+job.inputs.parts:"The whole paper"),evidence:"https://arxiv.org/abs/"+job.inputs.paper,field:paperField(job.papers.paper.group.category)}};
+    next:reason.follow+".",locator:job.inputs.result||(job.kind==="reading"?"Part "+job.inputs.part+" of "+job.inputs.parts:"The whole paper"),...startsFrom(job)}};
 }
 
 // Atlas runs the attached program and compares its one line with the printed number. The answer says how that should come out.
@@ -379,7 +410,7 @@ export async function acceptJob(env,job,gap){
   await sql(env,table).run();
   refuse(!await accepted(env,job.id),"task_closed","task","Work on this task has already been accepted.",409);
   // An answer that was later found wrong gives its place to the new one.
-  return publication=>sql(env,"INSERT OR REPLACE INTO accepted_jobs VALUES(?,?,?,?)",job.id,job.kind,job.paper,publication);
+  return publication=>sql(env,"INSERT OR REPLACE INTO accepted_jobs VALUES(?,?,?,?)",job.id,job.kind,job.paper||job.inputs.finding.id,publication);
 }
 async function obstacles(env,id){
   const rows=await all(env,`SELECT json_extract(body,'$.content.gap.reason') AS reason,json_extract(body,'$.content.gap.evidence') AS evidence,json_extract(body,'$.content.gap.follow_up') AS follow

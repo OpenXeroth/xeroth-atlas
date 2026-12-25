@@ -207,6 +207,11 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual((jobs["number"], rows[A]["checks/8888888888"]["kind"], rows[A]["checks/8888888888"]["status"][0]), ([], "recomputed", "error"))
         self.assertEqual((findings["J-8888888888"]["severity"], findings["J-8888888888"]["headline"]), ("number", "The paper prints 0.914 for accuracy. Its own inputs give 0.952."))
 
+    def test_an_answer_about_a_result_of_atlas_leaves_the_papers_as_they_are(self):
+        search = answer("earlier", A, revision="e", given=dict(verdict="not found", works=[], searches=[]))
+        del search["job"]["paper"], search["job"]["inputs"]["paper"]
+        self.assertEqual([self.project([search])[0][A]["claims/c001"].get(k) for k in ("history", "errors")], [self.project()[0][A]["claims/c001"].get(k) for k in ("history", "errors")])
+
     def test_the_reading_list_follows_what_held_papers_cite(self):
         tables = dict(queue=TABLES["queue"] + f"2501.00001\tqueued\tMaths\t\t\t\n{A}\tread\tMaths\t\t\t\nzenodo-12\tqueued\tMaths\t\t\t\n2501.00003\trerun\tMaths\t\t\t\n",
                       wanted=TABLES["wanted"] + f"2501.00002\t9\tcs.LG\tThe most cited\n2501.00001\t2\tmath.PR\tA waiting paper\n{B}\t5\tmath.ST\tA held paper\n")

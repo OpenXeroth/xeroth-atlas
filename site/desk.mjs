@@ -262,7 +262,7 @@ async function submissionTarget(env, f) {
 }
 async function prepared(env, d, a) {
   const job=d.task_type==="50" ? await prepareJob(env,d) : null;
-  if(job)d={...d,...job.fields,target:"new"};
+  if(job)d={...d,...job.fields};
   const assistance=words(d.assistance,"assistance",fieldLimits.assistance);
   const evidence = external(d.evidence || (d.milestone && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && Object.keys(d).some(k=>/^attachment[1-6]_text$/.test(k)&&d[k]) ? "https://atlas.xeroth.ai/missions/"+encodeURIComponent(d.target) : ""),"evidence");
   const locator = words(d.locator, "source locator", fieldLimits.locator, "locator");

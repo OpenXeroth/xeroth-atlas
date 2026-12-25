@@ -3726,6 +3726,39 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs WHERE kind='number'").get().n,1);
 });
 
+test("nobody calls an accepted result new before someone has searched for it, and the page says what the search found",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  assert.match(await task("next_task",{kind:"earlier"}),/no_open_task/,"no accepted result, no search");
+  // A result of a mission that two reports accept.
+  const first=await (async()=>{
+    const text=await task("next_task",{kind:"argument"});
+    const step={says:"It bounds the regret of each step.",quote:"By Theorem 4.1 each step is bounded, so we add the $T$ bounds.",check:"With T equal to 1 both sides are equal."};
+    await author("submit",{...pins(text),learned:"The regret bound of Theorem 4.2 follows.",answer:{verdict:"follows",steps:[step]},...who});
+    await settle("accept");
+    return env.db.prepare("SELECT id,revision,body,status FROM revisions WHERE kind='investigation'").get();
+  })();
+  const body=JSON.parse(first.body);
+  env.db.prepare("UPDATE revisions SET body=? WHERE revision=?").run(JSON.stringify({...body,content:{...body.content,job:undefined,milestone:{id:"m1",evidence_kind:"analysis"},title:"Regret of a learned model"}}),first.revision);
+  const text=await task("next_task",{kind:"earlier"});
+  for(const part of ["TASK earlier:"+first.id.split(":").at(-1)+": Search for earlier work","QUESTION: Was the result “The regret bound of Theorem 4.2 follows.” known before Atlas accepted it?","RESULT: Regret of a learned model","WHAT IS NOW KNOWN: The regret bound of Theorem 4.2 follows."])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,900));
+  const {showRecord}=await import("./views.mjs"),{query}=await import("./api.mjs");
+  const shown=async()=>showRecord(await query(env,"records/"+encodeURIComponent(first.id)+"/revisions/"+first.revision,new URLSearchParams()));
+  assert.match(await shown(),/Earlier work\.<\/strong> Nobody has searched for it yet\./);
+  const search=(where,query)=>({where,query,found:"Two papers, neither states it."});
+  const answer={verdict:"known in part",works:[{source:"https://arxiv.org/abs/2701.00001v1",place:"Theorem 7",quote:"to every step of the planner, and so the planner is safe",compared:"It treats the same model, and only for a horizon of one step."}],
+    searches:[search("arXiv","regret learned model"),search("Semantic Scholar","value gap of a learned model"),search("zbMATH","performance loss of approximate models")]};
+  const send={...pins(text),learned:"A special case of the bound was known.",answer,...who};
+  for(const [change,say] of [[{works:[{...answer.works[0],source:"https://arxiv.org/abs/2701.00001"}]},/name the version/],[{works:[{...answer.works[0],quote:"The planner is always wrong"}]},/not in the source of 2701\.00001v1/],[{searches:[answer.searches[0],answer.searches[0],answer.searches[1]]},/listed twice/]])
+    assert.match((await author("submit",{...send,answer:{...answer,...change}})).structuredContent.message,say);
+  const sent=await author("submit",send);
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  const [read]=await settle("accept");
+  assert.match(read,/Run at least one of the listed searches again/);
+  assert.match(await shown(),/Known in part before Atlas accepted it\. <a href="[^"]+">Read the search of 20/);
+  assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job LIKE 'earlier:%'").get().kind,"earlier");
+  assert.match(await task("next_task",{kind:"earlier"}),/no_open_task/);
+});
+
 test("a paper is asked for, read in parts, and every item of a part has a claim or a reason",async t=>{
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const held=(await author("add_paper",{paper:"https://arxiv.org/abs/2606.27014"})).structuredContent;

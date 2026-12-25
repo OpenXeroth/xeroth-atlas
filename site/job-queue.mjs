@@ -5,6 +5,7 @@ import {catalogue, object} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {slugOf} from "./findings.mjs";
 import {fieldName} from "./fields.mjs";
+import {foundation} from "./accepted-work.mjs";
 import {jobId, requested, settled} from "./jobs.mjs";
 import {partsOf} from "./paper-parts.mjs";
 import {paperField} from "./referee-fields.mjs";
@@ -24,7 +25,7 @@ async function published(env){
 }
 const label=id=>id.split(":")[2]?.replace("-"," ");
 const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?",
-  repair:j=>"Repair "+label(j.id)+" of "+j.title,missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
+  repair:j=>"Repair "+label(j.id)+" of "+j.title,missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,earlier:j=>"Was it known before? "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
 // Every open task, most depended on first. subject keeps the tasks whose papers or field hold all of its words.
 export async function openJobs(env,{kind,subject,paper}={}){
   const {groups,jobs}=await published(env),wanted=k=>!kind || kind===k,done=await settled(env),list=[];
@@ -38,6 +39,11 @@ export async function openJobs(env,{kind,subject,paper}={}){
   if(wanted("repair"))for(const [a,l,w,confirmed] of jobs.repair||[])add(jobId.repair(a,l),"repair",a,w,confirmed?{confirmed:true}:{});
   if(wanted("missing"))for(const [a,w] of jobs.missing||[])add(jobId.missing(a),"missing",a,w);
   if(wanted("number"))for(const [a,id,n,w,place] of jobs.number||[])add(jobId.number(a,id,n),"number",a,w,{place});
+  if(wanted("earlier"))for(const r of await all(env,`SELECT v.id,v.title,json_extract(v.body,'$.content.field') AS field,(SELECT COUNT(DISTINCT e.id) FROM relations e WHERE e.target=v.id AND e.type='requires') AS uses
+    FROM heads h JOIN revisions v ON v.id=h.id AND v.revision=h.revision JOIN publications p ON p.seq=v.seq WHERE ${foundation} ORDER BY v.seq`)){
+    const id=jobId.earlier(r.id);
+    if(!done.has(id))list.push({id,kind:"earlier",paper:"",title:r.title,field:r.field||"",subject:r.field||"",weight:r.uses});
+  }
   if(wanted("reading")){
     const rows=await present(env,"paper_requests") ? await all(env,"SELECT * FROM paper_requests ORDER BY requested_at") : [],asked=new Set(rows.map(r=>r.paper)),weights=new Map((jobs.reading||[]).map(([p,,w])=>[base(p),w]));
     // A paper that has been begun is finished before another is opened.
@@ -46,7 +52,7 @@ export async function openJobs(env,{kind,subject,paper}={}){
     for(const [p,category,w,title] of jobs.reading||[])if(!asked.has(base(p)) && !known(p))list.push({id:"",kind:"reading",paper:p,title:title||"arXiv "+p,field:fieldName(category),subject:paperField(category),weight:w});
   }
   const words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
-  return list.filter(j=>(!only || slugOf(j.paper)===only || j.other && slugOf(j.other)===only) && words.every(w=>[j.title,j.other_title,j.field,j.subject,j.paper].join(" ").toLowerCase().includes(w)))
+  return list.filter(j=>(!only || j.paper && slugOf(j.paper)===only || j.other && slugOf(j.other)===only) && words.every(w=>[j.title,j.other_title,j.field,j.subject,j.paper].join(" ").toLowerCase().includes(w)))
     .sort((a,b)=>Number(b.confirmed||0)-Number(a.confirmed||0) || b.weight-a.weight || a.id.localeCompare(b.id));
 }
 // Work that somebody has handed in and that is not yet decided, and everything this person has handed in before.
@@ -62,7 +68,7 @@ async function hold(env,person,id){
     sql(env,"INSERT OR IGNORE INTO milestone_suggestions VALUES(?,?,unixepoch()+3600)",id,person),sql(env,"SELECT 1 FROM milestone_suggestions WHERE step=? AND person=?",id,person)]);
   return out[2].results.length>0;
 }
-export const mapKinds=["connection","argument","still","repair","missing","number","reading"];
+export const mapKinds=["connection","argument","still","repair","missing","number","earlier","reading"];
 const shuffled=list=>list.map(x=>[crypto.getRandomValues(new Uint32Array(1))[0],x]).sort((a,b)=>a[0]-b[0]).map(([,x])=>x);
 // What follows from a confirmed error comes first. Then one kind of work at random, and in it the task most depends on.
 export async function nextJob(env,who,{kind,subject,paper}={},fetcher=fetch){
@@ -126,8 +132,8 @@ export async function jobsApi(env,params){
   const list=await openJobs(env,{kind,subject:params.get("q")||undefined,paper:params.get("paper")||undefined});
   return {total:list.length,results:list.slice(offset,offset+limit).map(j=>JSON.parse(JSON.stringify(shown(j)))),next:offset+limit<list.length?String(offset+limit):null};
 }
-const KIND={connection:"Connections between papers",argument:"Arguments to check",still:"Results that relied on an error",repair:"Results to repair",missing:"Data, code and definitions to find",number:"Printed numbers to recompute",reading:"Papers to read"};
-const WHY={connection:"One paper names another, and nobody has said which result it uses.",argument:"Other recorded results rest on these, and nobody has checked the printed argument.",still:"Something these results use is wrong as printed.",
+const KIND={connection:"Connections between papers",earlier:"Results to look for in earlier work",argument:"Arguments to check",still:"Results that relied on an error",repair:"Results to repair",missing:"Data, code and definitions to find",number:"Printed numbers to recompute",reading:"Papers to read"};
+const WHY={connection:"One paper names another, and nobody has said which result it uses.",earlier:"Atlas has accepted these results, and nobody has searched for them elsewhere. Until someone has, nobody may call them new.",argument:"Other recorded results rest on these, and nobody has checked the printed argument.",still:"Something these results use is wrong as printed.",
   repair:"These are wrong as printed, and nobody has recorded a corrected statement.",missing:"These papers leave out something that their results need. Whoever finds it makes the results checkable.",
   number:"Atlas’s own program gives another value, or the input that was missing has been found.",reading:"Papers that Atlas has not read. The ones that the most papers on Atlas cite come first."};
 export async function tasksPage(env,params){
