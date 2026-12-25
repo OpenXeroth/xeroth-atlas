@@ -237,6 +237,48 @@ test("independent documented free check, private exam, standing, no certificate 
   await assert.rejects(ask(a,"GET","field=constructor"),{status:404});
 });
 
+test("two public accounts of a year show who somebody is, without an institution or a meeting", async t=>{
+  const {env,db,researcher,ask}=fixture();
+  delete env.STRIPE_IDENTITY_MODE;
+  env.REFEREE_HUMAN_PREVIEW="yes";env.ADMIN_ACCOUNTS="owner";
+  const a=researcher("candidate"),other=researcher("other"),admin=researcher("owner"),orcid="0000-0002-1825-0097";
+  const call=async(actor,body)=>humanIdentity(new Request(origin+"/review-desk/identity",body ? {method:"POST",headers:{origin},body:new URLSearchParams(body)}:{}),env,actor),text=async(...x)=>(await call(...x)).text();
+  // What the two services publish.
+  const github={login:"JCarberry",type:"User",name:"Josiah Carberry",bio:"",created_at:"2014-03-01T00:00:00Z",public_repos:12,followers:3},record={history:{claimed:true,"submission-date":{value:Date.parse("2012-11-12")}},
+    person:{name:{"given-names":{value:"Josiah"},"family-name":{value:"Carberry"}},biography:null,keywords:{keyword:[]}},"activities-summary":{works:{group:[1,2,3]}}},asked=[];
+  const real=globalThis.fetch;
+  globalThis.fetch=async u=>{asked.push(String(u));return Response.json(String(u).startsWith("https://api.github.com/users/jcarberry")?github:String(u)==="https://pub.orcid.org/v3.0/"+orcid+"/record"?record:null);};
+  t.after(()=>{globalThis.fetch=real;});
+  assert.match(await text(a),/You need no institution and no meeting/);
+  const sent={github:"https://github.com/JCarberry",orcid,declare:"yes"};
+  await assert.rejects(call(a,{...sent,orcid:"0000-0002-1825-0098"}),/ORCID iD/,"a mistyped iD is seen from its last character");
+  await assert.rejects(call(a,{...sent,declare:""}),{status:403});
+  assert.equal((await call(a,sent)).status,303);
+  await assert.rejects(call(a,sent),{status:409});
+  const page=await text(a),code=/<pre>(atlas-[0-9a-f]{16})<\/pre>/.exec(page)[1],check=/name="?check"? value="([^"]+)"/.exec(page)[1];
+  assert.equal(asked.length,0);
+  await assert.rejects(call(a,{check}),/not in your GitHub bio.*not in your ORCID biography/);
+  await assert.rejects(call(other,{check}),{status:409},"nobody else can start the check");
+  github.bio="Psychoceramics. "+code;
+  await assert.rejects(call(a,{check}),/^Error: The code is not in your ORCID biography/);
+  record.person.keywords.keyword.push({content:code});
+  github.created_at=new Date(Date.now()-100*864e5).toISOString();
+  await assert.rejects(call(a,{check}),/It has to be a year old/);
+  github.created_at="2014-03-01T00:00:00Z";
+  const decide={expected:"https://orcid.org/"+orcid,code:check,method:"two public accounts",decision:"verified",independent:"yes",reason:"Both name the same person and link to the same work."};
+  await assert.rejects(call(admin,decide),/has not found the code/);
+  assert.equal((await call(a,{check})).status,303);
+  assert.match(await text(a),/The code was found on both accounts/);
+  const seen=await text(admin);
+  for(const part of ["Josiah Carberry","opened 2014-03-01","opened 2012-11-12","12 public repositories, 3 followers","3 works listed"])assert.ok(seen.includes(part),part);
+  await assert.rejects(call(admin,{...decide,method:"live meeting"}),/verification method/);
+  await assert.rejects(call(other,decide),{status:403});
+  assert.equal((await call(admin,decide)).status,303);
+  assert.equal(db.prepare("SELECT method FROM referee_applications").get().method,"two public accounts");
+  assert.doesNotMatch(await (await ask(a,"GET","field=Statistics")).text(),/Verify your identity/);
+  await assert.rejects(call(other,{...sent,github:"someone-else"}),/already belongs to a referee/);
+});
+
 import {applyFoundingDecision,resolveApplication} from "./founding-decision.mjs";
 import {waiverMethod} from "./referee-eligibility.mjs";
 
