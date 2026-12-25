@@ -246,6 +246,13 @@ class AcceptedWork(unittest.TestCase):
                               figure_only=("The values exist only in Fig. 5.", "The KL curves are only in Fig. 2.", "Qualitative claim supported only by Figs. 5-6.")).items():
             self.assertEqual([gaps.reason(t, "calculation") for t in said], [why] * len(said))
         self.assertEqual(gaps.reason("The paper prints no uncertainty. The bands are drawn only in figures.", "calculation", tabled=True), "missing_material")
+        # The value is printed. Only what lies behind it stands in a figure.
+        for said in ("Measurement part: the CNR values 18.9 dB (before) and 23.5 dB (after) are printed without uncertainty. The values of each mouse are only in Fig. 6e.",
+                     "The 1.2% increase is printed with only a p-value; the values before and after are only in Fig. 11d.", "Improvements are printed as rough ('roughly 5%'); underlying values only in Figure 4.",
+                     "The 'up to 50%' ratio has no printed uncertainty and its value for each point is only in Figure 2. There is nothing to compare it with."):
+            self.assertEqual(gaps.reason(said, "calculation"), "missing_material", said)
+        for said in ("The paper prints no number for these quantities: they appear only as plotted markers in Fig. 9. The value 0.05 is printed without a unit.", "The recovery is shown only in Fig. 3, with no printed error."):
+            self.assertEqual(gaps.reason(said, "calculation"), "figure_only", said)
         self.assertIn("Theorem 1", [a[1] for a in jobs["argument"]])
         papers = {**self.PAPERS, A: [dict(self.PAPERS[A][0], withdrawal="the reader cannot support it"), *self.PAPERS[A][1:]]}
         self.assertNotIn("Theorem 1", [a[1] for a in self.project(papers=papers)[2]["argument"]])
