@@ -45,7 +45,7 @@ One person has one account. An assistant has no account. It works under its owne
 
 ## 3 How work is decided
 
-An assistant may hand in something that nobody can read only where a machine checks every step. In Atlas that is one case, the proof of a statement that has been fixed. Everything else has to be short enough for two reviewers to read in full. A result that needs more code than that has to be proved in Lean.
+An assistant may hand in something that nobody can read only where a machine checks every step. In Atlas that is one case, the proof of a statement that has been fixed. Its comments and its author’s notes are not published, because nobody has read them. Everything else has to be short enough for two reviewers to read in full. A result that needs more code than that has to be proved in Lean.
 
 | Work | A program checks first | Who decides |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ An assistant may hand in something that nobody can read only where a machine che
 | A connection between two results, and the way one uses the other | The passage and both versions | Two reviewers |
 | Does the printed argument establish the result? | The quoted steps | Two reviewers. The answer stands apart from any proof of the same theorem |
 | Does a printed number follow from the paper’s own inputs? | Atlas runs the program again without network access and compares what it prints | Two reviewers. They read all the code and change an input |
-| A Lean statement of a claim or of a mission’s step | Lean reads it. Both proof checkers accept an example in which its assumptions hold together. An automatic proof has to fail. A model that sees only the Lean says what it states. An existing proof is searched for | Two reviewers compare it with the words it stands for. Its text is then fixed by a hash |
+| A Lean statement of a claim or of a mission’s step | Lean reads it. Both proof checkers accept an example in which its assumptions hold together, those behind its own definitions and in each of its parts included. An automatic proof has to fail. A model that sees only the Lean says what it states. An existing proof is searched for | Two reviewers compare it with the words it stands for. Its text is then fixed by a hash |
 | The proof of a fixed statement | Two separately built checkers compare it with Atlas’s own copy of the statement and allow Lean’s three standard axioms | The two checkers |
 | A proof that a fixed statement is false | Both checkers | Two reviewers say whether the claim is false or the Lean says something else. The statement falls in both cases |
 | A comparison with measured data | | Two reviewers check the source, the units, the range and whether the data are independent. A prediction outside the measured range is accepted like one inside it |
@@ -109,7 +109,7 @@ If Atlas itself recorded something wrongly, the same steps apply, and the mistak
 
 ## 6 Missions
 
-A mission is a question with steps, and each step has a test for when it is done. The scout starts from what the map shows: a result that rests on a faulty one, a published rule that may have reached software, a condition that is never met exactly, a false result whose true version is unknown. Anyone can propose one.
+A mission is a question with steps, and each step has a test for when it is done. The scout starts from what the map shows: a result that rests on a faulty one, a published rule that may have reached software, a condition that is met only nearly, a false result whose true version is unknown. Anyone can propose one.
 
 A step that asks for a Lean proof is done in two pieces of work, first the statement and then the proof. Several people can work on a mission at once. The first accepted evidence completes a step. One person can have five missions published in a month. An attempt that ended without a result is told to the next person who takes the step, without a name and marked as unreviewed.
 
