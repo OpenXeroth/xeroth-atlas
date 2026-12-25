@@ -69,6 +69,14 @@ test("the owner's founding phase lifts the monthly limit for the owner alone, an
   phase("account",0);
   assert.throws(()=>accept("seventh"),/five published missions/);
   phase("account",1);
+  // Once certificates are issued, the limit holds for the owner too, whatever the phase was left at.
+  await checkMissionAwardLimits(env,{id:"sixth"},proposal);
+  db.prepare("UPDATE drafts SET status='received' WHERE id='sixth'").run();
+  add("other",{milestone:{id:"m9"},target:{id:"elsewhere"}});
+  await checkMissionAwardLimits({...env,STRIPE_IDENTITY_MODE:"live"},{id:"other"},{milestone:{id:"m9"}});
+  assert.throws(()=>accept("seventh"),/five published missions/);
+  await checkMissionAwardLimits(env,{id:"seventh"},proposal);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger'").get().n,1);
   db.exec("UPDATE drafts SET owner='another'");
   assert.throws(()=>accept("seventh"),/five published missions/);
   db.close();

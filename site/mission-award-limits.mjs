@@ -27,15 +27,16 @@ const rules = founding => [
 export async function checkMissionAwardLimits(env,draft,proposal) {
   if (!proposal.milestone && proposal.mode!=="mission") return;
   await preparePhase(env);
-  const active=rules(reviewMode(env)==="human");
+  const founding=reviewMode(env)==="human",active=rules(founding);
   for (const rule of active) {
     const clash=await first(env,"SELECT 1 AS blocked FROM drafts candidate WHERE candidate.id=? AND ("+rule.condition+")",draft.id);
     insist(!clash,rule.message,409);
   }
   // A competing editor can commit between the read and publication. SQLite evaluates
   // the same conditions inside the publication transaction, before the award is written.
-  await env.DB.batch([sql(env,`CREATE TRIGGER IF NOT EXISTS enforce_mission_award_limits_v3
+  // Each set of rules has its own name, so that a change of review mode replaces the one in force.
+  await env.DB.batch([sql(env,`CREATE TRIGGER IF NOT EXISTS enforce_mission_award_limits_v3${founding?"_founding":""}
     BEFORE UPDATE OF status ON drafts WHEN NEW.status='accepted' AND OLD.status<>'accepted'
     BEGIN ${active.map(rule=>"SELECT RAISE(ABORT,'"+rule.message+"') WHERE EXISTS "+
-      "(SELECT 1 FROM drafts candidate WHERE candidate.id=NEW.id AND ("+rule.condition+"));").join("\n")} END`),...["","_v2"].map(v=>sql(env,"DROP TRIGGER IF EXISTS enforce_mission_award_limits"+v))]);
+      "(SELECT 1 FROM drafts candidate WHERE candidate.id=NEW.id AND ("+rule.condition+"));").join("\n")} END`),...["","_v2",founding?"_v3":"_v3_founding"].map(v=>sql(env,"DROP TRIGGER IF EXISTS enforce_mission_award_limits"+v))]);
 }
