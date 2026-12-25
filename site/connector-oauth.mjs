@@ -1,10 +1,10 @@
 import {processing,reviewPublicity,submissionPublicity} from "./information.mjs";
-import {logConnector} from "./admin.mjs";
+import {admins,logConnector} from "./admin.mjs";
+import {founderActive} from "./founding-review.mjs";
 import {AuthorizationError,CimdFetchError,OAuthAuthorizationServer,OAuthResourceServer} from "@cloudflare/workers-oauth-provider";
 import {agentAccount,agentAction} from "./agent-keys.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {mcp} from "./mcp.mjs";
-import {workingAssistant} from "./paired-review.mjs";
 import {browserSession} from "./passkeys.mjs";
 import {emailLinks,loginPage} from "./account-email.mjs";
 import {insist,sha} from "./record.mjs";
@@ -31,8 +31,9 @@ function oauth(origin,site){
         submit:researcher?.agentTarget==="*" && ctx.props.submit===true,
         review:ctx.props.review===true};
       via.page=site;
-      // Consent given before 23 December 2026 named milestone work only. Naming a working assistant covers the rest.
-      via.contribute=via.submit && !!site && (ctx.props.contribute===true || await workingAssistant(env,researcher));
+      // Consent given before the release of 24 December 2026 named milestone research only. The owner asked that day for his own
+      // connections with that consent to make every kind of contribution (#282). Anyone else is asked again by connecting again.
+      via.contribute=via.submit && !!site && (ctx.props.contribute===true || !!researcher && (admins(env).includes(researcher.id) || await founderActive(env,researcher.id)));
       if(researcher) await logConnector(env,researcher,req.clone());
       return researcher ? mcp(req,env,researcher,via) : challenge("invalid_token","This assistant key was revoked. Add the connector again.");
     }},
