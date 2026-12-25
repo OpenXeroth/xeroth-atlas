@@ -38,7 +38,7 @@ def image(folder, recipe="Dockerfile", **options):
     if subprocess.run(["docker", "image", "inspect", name], capture_output=True).returncode:
         print(f"Building {name} from scripts/{folder}/{recipe}. The first time this takes a while.", file=sys.stderr)
         subprocess.run(["docker", "build", "--tag", name, "--file", str(place / recipe), *(f"--build-arg={k}={v}" for k, v in options.items()), str(place)],
-                       check=True, stdout=sys.stderr)
+                       check=True, stdout=2)
     return name
 
 
