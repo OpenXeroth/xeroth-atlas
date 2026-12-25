@@ -109,7 +109,7 @@ export async function pauseSide(env,draft,a,side,reason,models){
 export const causes={source:"A source could not be opened",expertise:"The step needs expertise this reviewer lacks",computation:"A stated computation could not be checked"};
 export const openSteps=(env,id,revision)=>all(env,"SELECT step,cause,detail FROM stepped_aside WHERE draft=? AND revision=? AND cause<>'declined' ORDER BY rowid",id,revision);
 export async function leaveUnsettled(env,draft,a,side,{step,cause,detail},models){
-  await env.DB.batch([stepAside(env,draft,a,side?.conversation||a.chat?.id||"",cause,step,detail,models),...(side?[leave(env,draft,side)]:[])]);
+  await env.DB.batch([stepAside(env,draft,a,side?.conversation||a.chat?.id||a.id,cause,step,detail,models),...(side?[leave(env,draft,side)]:[])]);
   const steps=await openSteps(env,draft.id,draft.nonce);
   // Three chats that stop at the same submission will not be helped by a fourth.
   if(side && steps.length>=3)await sql(env,"INSERT OR IGNORE INTO referee_pair_pauses VALUES(?,?,?,?,?,?,datetime('now'),NULL)",crypto.randomUUID(),
