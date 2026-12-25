@@ -34,6 +34,7 @@ import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { corpus, filePart } from "./aether.mjs";
 import { dependencies } from "./connections.mjs";
+import { raised, raisedQuestion } from "./raised-questions.mjs";
 import { collection } from "./public.mjs";
 import { searchAll } from "./search.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
@@ -142,7 +143,7 @@ export async function mcp(req, env, researcher, via) {
       "library",
     ],
     search_atlas: [{ q, kind: q, field: q, ...cataloguePage }, "records"],
-    find_questions: [{ q, disposition: q, ...cataloguePage }, "questions"],
+    find_questions: [{ q, disposition: q, raised:z.string().max(240).optional().describe("The id of a question that the map raises"), ...cataloguePage }, "questions"],
     get_record: [{id, revision:fingerprint.optional(), corpus_snapshot:fingerprint.optional(), import_snapshot:z.string().regex(/^[a-f0-9]{40}$/).optional()}, "records/:id"],
     list_confirmed_error_impacts: [{record:id,revision:fingerprint,snapshot:position,after:fingerprint.optional()}, "confirmed-error-impacts"],
     list_scientific_corrections: [{record:id,revision:fingerprint,snapshot:position,before:position}, "scientific-corrections"],
@@ -167,7 +168,7 @@ export async function mcp(req, env, researcher, via) {
     search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
     search_formalpedia:"Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions.",
     search_atlas:"Search everything in Atlas by words: missions and results, and under published the claims, reported errors and checks of every paper. Send the paper or key of a match to read_collection.",
-    find_questions:"List research questions by topic and disposition. Use next_milestone for work you can start.",
+    find_questions:"List research questions by topic and disposition. Under raised it lists what the map asks and no mission has taken up. Send raised with one of their ids for everything Atlas holds on it. Use next_milestone for work you can start.",
     get_record:"Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version.",
     list_confirmed_error_impacts:"List the results that depend on a record with a confirmed error.",
     list_scientific_corrections:"List accepted corrections to an exact record revision.",
@@ -224,7 +225,7 @@ export async function mcp(req, env, researcher, via) {
             structuredContent: value,
           };
         }
-        let value = name === "get_dependencies" && !args.id ? await dependencies(env, args) :
+        let value = name === "get_dependencies" && !args.id ? await dependencies(env, args) : name === "find_questions" && args.raised ? await raisedQuestion(env, args.raised) :
           path === "collections" || path === "collections/:slug"
             ? await collection(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
@@ -241,6 +242,8 @@ export async function mcp(req, env, researcher, via) {
                       new URLSearchParams(args),
                     );
         if (value.record?.file) value.record.file = filePart(value.record.file, args.offset);
+        if (name === "find_questions" && !args.raised && !args.after && !args.disposition)
+          value.raised = (await raised(env, { subject: args.q })).filter((x) => !x.missions.length).slice(0, 12).map(({ id, question, field }) => ({ id, question, field }));
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
         if (name==="search_atlas" && !args.after) {

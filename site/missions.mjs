@@ -11,6 +11,7 @@ import { basisLabel, decisionLabel, dispositionText as dispositionLabel, paperTe
 import { calculationInterface, interfaceText } from "./calculation-replay.mjs";
 import { completionsSQL } from "./milestone-dependencies.mjs";
 import { proposedProofPlan } from "./proof-plan.mjs";
+import { raisedBy } from "./raised-questions.mjs";
 import { missionProposalPack } from "./mission-proposal-pack.mjs";
 import { sourceFidelity } from "./worked-instance.mjs";
 import { fixedTheorem, workedValues } from "./mission-theorem.mjs";
@@ -253,8 +254,10 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   }
   const plan=await proposedProofPlan(env,anchor,milestones,d);
   const kind = d.proposer_kind === "agent" ? "agent" : "person";
+  const raisedQuestion = d.raised_by ? await raisedBy(env, d.raised_by, d.revise) : null;
   const proposal = {
     mode: "mission",
+    ...(raisedQuestion ? { raised_by: raisedQuestion } : {}),
     ...(!newSource && d.invite_source==="yes" ? {invite_source:true} : {}),
     ...(plan ? {proof_plan:plan} : {}),
     proposal_pack_sha256:pack.sha256,
@@ -416,6 +419,7 @@ export async function acceptedMission(
         proposed_by: f.proposed_by,
         origin: f.origin,
         ...(f.lens ? { lens: f.lens } : {}),
+        ...(f.raised_by ? { raised_by: f.raised_by } : {}),
         ...(f.quotations ? { quotations: f.quotations } : {}),
       },
     },
@@ -713,6 +717,7 @@ export async function missionView(env, view) {
       kind: "person",
     },
     origin: q.content.mission?.origin || "record",
+    ...(q.content.mission?.raised_by ? { raised_by: q.content.mission.raised_by } : {}),
     opportunity,
     claim_checks: await checkList(env,q),
     source_notices: await sourceNotices(env,q.content),
@@ -766,6 +771,7 @@ export function missionBrief(m) {
       ". https://atlas.xeroth.ai/records/" + url(m.decision.id) + "/revisions/" + m.decision.revision] : []),
     evidenceSummary(m),
     m.statement,
+    ...(m.raised_by ? ["The map raised this question: " + m.raised_by.text] : []),
     "## Why it matters",
     withoutLadder(o.importance),
     "## What is already known",
@@ -864,6 +870,8 @@ export function missionsPage(list, sp, next, signedIn) {
       "<p>Choose an available research question and work on one milestone. You can contribute a proof, calculation, counterexample, literature search or experiment. Published work carries your credit.</p>" +
       "<p>“Answer proposed” means that an answer is published and referees have not accepted the evidence for it. “Answered” means that they have. The milestone count includes only evidence accepted by referees and archived for this exact version.</p>" +
       "<p>" +
+      link("/missions/questions", "Questions that the map raises") +
+      " · " +
       link("/missions/propose", "Propose a mission") +
       " · " +
       link("/missions/how", "How missions are checked") +
@@ -1028,6 +1036,7 @@ export function missionPage(m, a) {
       "</p><p>" +
       richText(m.statement) +
       "</p>" +
+      (m.raised_by ? "<p><strong>The map raised this question.</strong> " + richText(m.raised_by.text) + " " + link("/missions/questions/" + url(m.raised_by.question), "What Atlas holds on it") + "</p>" : "") +
       (m.decision
         ? "<p>" +
           link(
@@ -1194,7 +1203,7 @@ const optionalText = (k, label, hint) =>
   k +
   '"></textarea>';
 
-export async function proposePage(a, anchor, suggestion=null) {
+export async function proposePage(a, anchor, suggestion=null, raised=null) {
   const pack=await missionProposalPack(anchor ? pin(anchor) : null);
   return page(
     "Propose a mission",
@@ -1210,6 +1219,7 @@ export async function proposePage(a, anchor, suggestion=null) {
         "mission-preview",
         link("/api/v1/task-packs/mission-proposal"+(anchor?"?record="+url(anchor.id)+"&revision="+url(anchor.revision):""),"Read the mission proposal requirements")+
         (anchor ? hidden("proposal_pack_sha256",pack.sha256) : "")+
+        (raised ? "<p>The map raised this question. "+esc(raised.question)+" "+link("/missions/questions/"+url(raised.id),"What Atlas holds on it")+"</p>"+hidden("raised_by",raised.id) : "")+
         (anchor
           ? "<p>Starting from " +
             entry(anchor.id, anchor.content.title) +
@@ -1220,10 +1230,14 @@ export async function proposePage(a, anchor, suggestion=null) {
             field(
               "source",
               "Public link to the paper or source the mission starts from",
+              false,
+              raised ? "https://arxiv.org/abs/"+raised.paper : "",
             ) +
             field(
               "locator",
               "Version and locator (for example arXiv 2611.12137v1, Theorem 4)",
+              false,
+              raised ? "arXiv "+raised.paper+(raised.result?", "+raised.result:"") : "",
             ) +
             "") +
           field(

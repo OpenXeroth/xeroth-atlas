@@ -95,6 +95,7 @@ import { dependencies } from "./connections.mjs";
 import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage, collection } from "./public.mjs";
 import { searchAll, searchPage } from "./search.mjs";
 import { jobsApi, tasksPage } from "./job-queue.mjs";
+import { raised, raisedApi, raisedPage } from "./raised-questions.mjs";
 import { instructionsApi, instructionsPage } from "./instructions.mjs";
 import { readers, readersPage } from "./readers.mjs";
 import { findings } from "./findings.mjs";
@@ -576,9 +577,13 @@ async function site(req, env, ctx, viaConnector = false) {
       ? (await query(env, "records/" + url(sp.get("record")), sp)).record
       : null;
     if(sp.has("revision"))insist(anchor?.revision===sp.get("revision"),"The mission source revision changed",409);
-    return proposePage(a, anchor,anchor?null:await suggestedSource(env,a));
+    const question=sp.get("question") && (await raised(env)).find(q=>q.id===sp.get("question"));
+    insist(question || !sp.get("question"),"The map does not raise this question any more",404);
+    return proposePage(a, anchor,anchor || question?null:await suggestedSource(env,a),question);
   }
   if (p === "/missions/how") return howPage();
+  if (p === "/missions/questions" || p.startsWith("/missions/questions/")) return raisedPage(env, decodeURIComponent(p.slice(20)), sp);
+  if (p === "/api/v1/raised-questions" || p.startsWith("/api/v1/raised-questions/")) return json(await raisedApi(env, decodeURIComponent(p.slice(25)), sp));
   const program=/^\/api\/v1\/missions\/([^/]+)\/programs\/([a-f0-9]{64})$/.exec(p);
   if(program) {
     const id=decodeURIComponent(program[1]),rev=sp.get("revision");

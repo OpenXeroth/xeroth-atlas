@@ -59,14 +59,14 @@ export async function source(paper,fetcher=fetch){
   }
   return kept.get(paper).opening;
 }
-async function held(env,version){
+export async function held(env,version){
   const d=await paperRows(env,slugOf(version));
   refuse(d,"paper_not_held","task","Atlas has not read "+version+".",404);
   refuse(d.group.paper_version===version,"task_changed","task","Atlas now holds version "+d.group.paper_version+" of this paper. Ask for a new task.",409);
   return {version,group:d.group,rows:d.rows,title:paperText(d.group.title)};
 }
 const current=rows=>rows.filter(r=>r.kind==="claim" && !r.fields.withdrawal && !r.part_of);
-const claim=r=>JSON.parse(JSON.stringify({record:r.key.split("/")[1],where:r.fields.location,says:paperText(r.fields.statement),conditions:paperText(r.fields.premises),applies_in:paperText(r.fields.regime),
+export const claim=r=>JSON.parse(JSON.stringify({record:r.key.split("/")[1],where:r.fields.location,says:paperText(r.fields.statement),conditions:paperText(r.fields.premises),applies_in:paperText(r.fields.regime),
   defined_as:paperText(r.fields.definition)}));
 const results=/\b(?:theorem|lemma|proposition|corollary|algorithm|definition|equation|eq\.|table)\b/i;
 async function connection(env,[paper,other]){
@@ -79,11 +79,11 @@ async function connection(env,[paper,other]){
       "RESULTS OF "+other+(list.length>60?" (60 of "+list.length+", the rest with read_collection)":""),...list.slice(0,60).map(r=>"- "+r.key.split("/")[1]+", "+r.fields.location+": "+brief(paperText(r.fields.statement),260))]};
 }
 const brief=(t,n)=>(t=String(t||"").replace(/\s+/g," ").trim()).length>n?t.slice(0,n-1)+"…":t;
-const claimLines=c=>["- "+c.record+", "+c.where+": "+c.says,...(c.conditions?["  Conditions: "+c.conditions]:[]),...(c.applies_in?["  Where it applies: "+c.applies_in]:[]),...(c.defined_as?["  Defined as: "+c.defined_as]:[])];
+export const claimLines=c=>["- "+c.record+", "+c.where+": "+c.says,...(c.conditions?["  Conditions: "+c.conditions]:[]),...(c.applies_in?["  Where it applies: "+c.applies_in]:[]),...(c.defined_as?["  Defined as: "+c.defined_as]:[])];
+// A passage beside Equation (12) names it too. The records of the result itself come first.
+export function recordsOf(rows,label){const found=resultRows(rows,label),own=found.filter(r=>r.result===label);return own.length?own:found;}
 async function result(env,paper,label){
-  const a=await held(env,paper),found=resultRows(a.rows,labelText(label)),own=found.filter(r=>r.result===labelText(label));
-  // A passage beside Equation (12) names it too. The records of the result itself come first.
-  const rows=own.length?own:found;
+  const a=await held(env,paper),rows=recordsOf(a.rows,labelText(label));
   refuse(rows.length,"task_closed","task","Atlas holds no current record of "+labelText(label)+" in "+paper+".",404);
   const map=await wholeMap(env),links=await paperLinks(env,a.group),keys=rows.map(r=>r.key);
   const out=linksOf(links,map,a.group.slug,keys,"out").filter(l=>l.rests),starts=map?keys.map(k=>map.at.get(a.group.slug+"/"+k)).filter(n=>n!==undefined):[];
@@ -96,13 +96,13 @@ async function argument(env,[paper,label]){
   return {papers:{paper:a},inputs:{paper,result:labelText(label),claims},known:faulty,
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
-async function reported(env,id){
+export async function reported(env,id){
   const e=(await findings(env))?.find(f=>f.id===id && f.kind==="error");
   refuse(e,"task_closed","task","This error is no longer reported.",404);
   return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:SEVERITY[e.severity]||e.severity,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
 }
-const errorLines=e=>["- "+e.id+", "+e.result+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
-async function correctionOf(env,e){
+export const errorLines=e=>["- "+e.id+", "+e.result+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
+export async function correctionOf(env,e){
   const d=await paperRows(env,slugOf(e.paper)),row=d?.rows.find(r=>r.key==="errors/"+e.id);
   return row?.detail?.corrected_statement ? {...e,corrected:row.detail.corrected_statement} : e;
 }

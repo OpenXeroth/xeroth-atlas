@@ -297,7 +297,7 @@ function submissionId({id,submission_id}) {
 // are a patch against an exact version, never an instruction to edit the head.
 function proposalRevision(p,previous){
   const fields=missionInputs(p);
-  for(const key of ["target","revision","origin","proposer_kind","source","locator","lens","assistance","author_models","effort"])delete fields[key];
+  for(const key of ["target","revision","origin","proposer_kind","source","locator","lens","raised_by","assistance","author_models","effort"])delete fields[key];
   return {previous,target:p.target,fields};
 }
 async function reviseProposal(env,via,row,args){

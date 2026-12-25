@@ -3,6 +3,8 @@
 Five kinds of work come from what the map lacks: a connection that nobody has read, a printed argument that other results
 rest on, a result that relied on an error, a false result without a corrected statement, and a paper that many held
 papers cite. A sixth list names the reported errors that no reviewer has judged. The site hands these out as tasks.
+
+Some gaps are too large for one task. `raised` lists the questions behind them, for the missions.
 """
 
 from collections import defaultdict
@@ -18,7 +20,19 @@ NAMED = (*ARGUED, "Conjecture", "Definition", "Assumption", "Algorithm", "Remark
 WRONG = ("headline result", "main result", "result", "secondary result", "ambiguity / missing condition")
 GRADES = {s: i for i, s in enumerate((*WRONG, "proof gap only", "number", "misprint"))}
 CERTAIN = ("reviewed", "read", "named")
-
+# A rule that a program could have copied from a paper.
+RULE = re.compile(r"\b(?:algorithms?|procedures?|pseudo-?code|estimators?|update rules?|step sizes?|learning rates?|test statistics?|p-values?|e-values?|thresholds?|(?:confidence|prediction) (?:intervals?|sets?|sequences?|regions?)|filters?|recursions?|quadratures?|discreti[sz]ations?|optimi[sz]ers?|software|library|implementations?|code)\b", re.I)
+PRINTED = ("Algorithm", "Equation", "Table")
+# Conditions that data, instruments and computers meet only nearly.
+IDEAL = dict(
+    exact=r"exact (?:measurements?|samples?|gradients?|expectations?|evaluations?|knowledge|data|observations?|solutions?)|measured exactly|noise-?(?:free|less)|(?:no|without|zero) (?:noise|absorption|loss|dissipation|bias|error|drift|scattering|coupling)|lossless|perfect(?:ly)?|known (?:variance|covariance|density|distribution|c\.?d\.?f|propensit\w+|transition|dynamics|sources?|positions?|velocit\w+)|whitened",
+    uniform=r"isotropic|homogeneous|laterally invariant|stationary|(?:identical|same) (?:gain|variance|distribution|noise|size)s?",
+    independent=r"i\.?\s?i\.?\s?d\b|(?<!linearly )(?<!affinely )\bindependent (?!of |modes|vectors|columns|rows|directions|functions)",
+    gaussian=r"Gaussian|normally distributed",
+    infinite=r"infinite(?:ly)? (?:many|wide|width|samples?|data|negatives?|depth|time|aperture)",
+    linear=r"linear (?:model|response|system|array|dynamics)",
+)
+IDEAL = {k: re.compile(r"\b(?:" + v + ")", re.I) for k, v in IDEAL.items()}
 
 def table(path):
     if not path.is_file():
@@ -49,6 +63,42 @@ def resting(graph):
         out[n] = len(seen - {n})
     return out
 
+
+def raised(rows, versions, weights, claims, repair, still, errors):
+    """The questions that the map raises and no single task answers, the most depended on first.
+
+    stands      an error is reported in a result and several others rest on it: which of them still hold?
+    software    a published rule is wrong: has it reached the software that people use?
+    departure   results need a condition that is never met exactly: what does a small departure cost?
+    strongest   a theorem is false as printed: what is the strongest true version?"""
+    of = {e["id"]: e for e in errors if e.get("kind") == "error" and paper_slug(e.get("paper")) in versions}
+    confirmed = lambda e: int(of[e].get("review") in ("confirmed", "own"))
+    place = lambda e: [versions[paper_slug(of[e]["paper"])], label(of[e].get("result", "")) or of[e].get("result", "")[:80]]
+    order = lambda q: (-q["confirmed"], -q["weight"], q["paper"], natural(q["result"]))
+    reached, at, needs = defaultdict(set), defaultdict(set), defaultdict(list)
+    for version, result, e, *_ in still:
+        reached[e].add((version, result))
+    for (slug, result), keys in claims.items():
+        found = {l["key"].split("/")[1] for k in keys for l in rows[slug][k].get("errors", []) if l["basis"] in CERTAIN}
+        for e in found:
+            at[e].add((slug, result))
+        if weights[slug, result] and result.startswith(ARGUED) and not found:
+            said = list(dict.fromkeys(c.strip()[:300] for k in sorted(keys, key=natural) for c in re.split(r"(?<=[.;])\s+", rows[slug][k]["fields"].get("premises", ""))))
+            for kind, words in IDEAL.items():
+                if any(words.search(c) for c in said):
+                    needs[slug, kind].append([result, weights[slug, result], [c for c in said if words.search(c)][:2]])
+    used = lambda e: max((weights[r] for r in at[e]), default=0)
+    stands = [dict(error=e, paper=place(e)[0], result=place(e)[1], rests=[list(r) for r in sorted(on, key=lambda r: (r[0], natural(r[1])))], weight=len(on), confirmed=confirmed(e))
+              for e, on in reached.items() if e in of and len(on) > 1]
+    software = [dict(error=e, paper=place(e)[0], result=place(e)[1], weight=used(e), confirmed=confirmed(e)) for e in of
+                if of[e].get("severity") in WRONG and (place(e)[1].startswith(PRINTED) or RULE.search(" ".join(str(of[e].get(k) or "") for k in ("result", "headline", "paper_says"))))]
+    departure = [dict(condition=kind, paper=versions[slug], needed=sorted(on, key=lambda r: (-r[1], natural(r[0])))[:12], of=len(on), weight=sum(n for _, n, _ in on), confirmed=0) for (slug, kind), on in needs.items()]
+    strongest = [dict(paper=version, result=result, errors=sorted(e for e, on in at.items() if e in of and (paper_slug(version), result) in on and of[e].get("severity") in WRONG), weight=n, confirmed=len(sure))
+                 for version, result, n, *sure in repair if result.startswith(ARGUED)]
+    # Each kind of condition gets its turn. Otherwise one that every statistics paper states would come first every time.
+    turns = [sorted((q for q in departure if q["condition"] == kind), key=lambda q: (-q["weight"], q["paper"])) for kind in IDEAL]
+    return dict(stands=sorted(stands, key=order), software=sorted(software, key=lambda q: (-q["confirmed"], not q["result"].startswith(PRINTED), *order(q))),
+                departure=[kind[n] for n in range(max(map(len, turns), default=0)) for kind in turns if n < len(kind)], strongest=sorted(strongest, key=order))
 
 def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
     """{kind of task: its open entries, the most depended on first}. Each entry starts with the exact papers it names."""
@@ -165,4 +215,5 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         link=sorted(([versions[slug], l["id"], (1000 if l["kind"] == "requires" else 0) + max((weight.get(at.get((slug, k)), 0) for k in l["from"][1]), default=0)]
                      for slug in versions for l in links.get(slug, []) if l["state"] == "read" and l.get("id") and l["from"][0] == slug), key=order),
         error=[[e["id"], readings(e)] for e in sorted(waiting, key=lambda e: (GRADES.get(e.get("severity"), 9), readings(e), e["id"]))],
+        questions=raised(rows, versions, weights, claims, repair, still, errors),
     )

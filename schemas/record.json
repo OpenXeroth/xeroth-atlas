@@ -2307,6 +2307,15 @@
             "lens": {
               "type": "string",
               "minLength": 1
+            },
+            "raised_by": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["question", "text"],
+              "properties": {
+                "question": {"type": "string", "pattern": "^(stands|software|departure|strongest):.{4,200}$"},
+                "text": {"type": "string", "minLength": 10, "maxLength": 1000}
+              }
             }
           },
           "required": [

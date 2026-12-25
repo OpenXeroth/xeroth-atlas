@@ -19,7 +19,7 @@ const base=v=>v.replace(/v\d+$/,"");
 const requests=`CREATE TABLE IF NOT EXISTS paper_requests(paper TEXT PRIMARY KEY,version TEXT NOT NULL,title TEXT NOT NULL,authors TEXT NOT NULL,category TEXT,published TEXT,
   outline TEXT NOT NULL,archive_sha256 TEXT NOT NULL,account TEXT,why TEXT NOT NULL,requested_at TEXT NOT NULL,licence TEXT)`;
 
-async function published(env){
+export async function published(env){
   const c=await catalogue(env).catch(()=>null);
   return {groups:new Map((c?.m.groups||[]).map(g=>[g.slug,g])),jobs:c?.m.jobs?await object(env,c.m.jobs,true):{}};
 }
