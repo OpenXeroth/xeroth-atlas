@@ -3900,6 +3900,8 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   await x.phase("on");
   db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002')");
   env.ARCHIVE=held.ARCHIVE;arxiv(t);
+  // Nobody has reviewed anything yet on this desk.
+  db.exec("DROP TABLE referee_companions;DROP TABLE referee_assignments");
   const {processScienceDecisions}=await import("./desk.mjs"),{acceptedAnswer}=await import("./accepted-work.mjs");
   const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
   await pass();

@@ -5,6 +5,7 @@ import {splitOn} from "./accepted-work.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {founder, preparePhase} from "./founding-review.mjs";
 import {accepted, jobId} from "./jobs.mjs";
+import {assignmentsTable, companions} from "./paired-review.mjs";
 import {all, canonical, first, now, sha, sql} from "./record.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS offered_records(job TEXT NOT NULL,kind TEXT NOT NULL,round INTEGER NOT NULL,draft TEXT,problem TEXT,offered TEXT NOT NULL,PRIMARY KEY(job,round))`;
@@ -36,7 +37,7 @@ async function next(env,kind,manifest){
 }
 export async function offerRecorded(env,prepared){
   if(reviewMode(env)!=="human")return;
-  await sql(env,table).run();
+  for(const needed of [table,assignmentsTable,companions])await sql(env,needed).run();
   await preparePhase(env);
   const owner=await first(env,`SELECT id,credit,role FROM desk_accounts WHERE id=${founder} AND disabled=0`),held=owner && await catalogue(env).catch(()=>null);
   if(!held)return;
