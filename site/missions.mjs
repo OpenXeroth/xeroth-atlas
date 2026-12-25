@@ -567,10 +567,11 @@ export async function sourceNotices(env,mission,requireAvailable=false){
   const papers=new Set([...text.matchAll(/(?:arxiv:|arxiv\.org\/(?:abs|pdf|src)\/)(\d{4}\.\d{4,5}(?:v\d+)?)\b/gi)].map(m=>m[1]));
   if(papers.size){
     const groups=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head ? await paperGroups(env) : [];
-    const versions=new Set(groups.map(g=>g.paper_version));
+    // A program has read the versions that a task names.
+    const versions=new Set(groups.map(g=>g.paper_version)),named=JSON.stringify(mission.job?.inputs||"");
     for(const paper of papers){
       if(!/v[1-9]\d*$/.test(paper))notices.push("Unversioned arXiv citation "+paper+". Check the version and passage used.");
-      else if(!versions.has(paper))notices.push("arXiv "+paper+" is outside the indexed versions. Check the original paper directly.");
+      else if(!versions.has(paper) && !named.includes(paper))notices.push("arXiv "+paper+" is outside the indexed versions. Check the original paper directly.");
     }
   }
   if(!pins.size)return notices;

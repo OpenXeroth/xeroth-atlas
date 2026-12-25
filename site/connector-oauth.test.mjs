@@ -4472,11 +4472,12 @@ test("a paper is asked for, read in parts, and every item of a part has a claim 
   assert.equal((await author("submit",{...send,answer:{claims:[{...claims[0],covers:["R1-R4"]}]}})).structuredContent.code,"item_unknown");
   const sent=await author("submit",{...send,answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}],gaps:[{location:"Table 1",reason:"The columns of the table are not named.",items:["T1"]}]}});
   assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.doesNotMatch(JSON.stringify(sent),/outside the indexed versions/,"Atlas took the version from arXiv itself");
   await settle("accept");
   const job=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body).content.job;
   assert.equal(job.answer.claims[0].quote.startsWith("If the power"),true,"Atlas's marks are not stored in a quotation");
   const after=(await author("add_paper",{paper:"2501.01234"})).structuredContent;
-  assert.deepEqual([after.accepted,after.parts.length],[1,0]);
+  assert.deepEqual([after.status,after.accepted,after.parts.length,after.next],["read",1,0,"Every part has been accepted. The paper appears on Atlas within the hour."]);
 });
 
 test("an accepted reason leaves the task open and tells the next person what stopped the last one",async t=>{

@@ -131,9 +131,9 @@ export async function addPaper(env,who,{paper,why},fetcher=fetch){
       JSON.stringify(parts.map(p=>({n:p.n,title:p.title,items:p.items.length}))),opened.archive,who?.id||null,String(why||"").trim().slice(0,600)||"No reason given",new Date().toISOString(),await licenceOf(base(found.version),fetcher)).run();
     row=await requested(env,found.version);
   }
-  const done=await settled(env),busy=await taken(env),parts=JSON.parse(row.outline).map(p=>{const task=jobId.reading(row.version,p.n);return {task,title:p.title||undefined,items:p.items,state:done.has(task)?"accepted":busy.has(task)?"in review":"open"};});
-  return {paper:row.paper,status:"being read",version:row.version,title:row.title,parts:parts.filter(p=>p.state==="open"),accepted:parts.filter(p=>p.state==="accepted").length,in_review:parts.filter(p=>p.state==="in review").length,of:parts.length,
-    next:parts.some(p=>p.state==="open")?"Read one part in this chat: call get_task with task. Each part is reviewed on its own, and Atlas shows the paper when every part has been accepted.":"Every part has been handed in. Atlas shows the paper when the reviews are done."};
+  const done=await settled(env),busy=await taken(env),parts=JSON.parse(row.outline).map(p=>{const task=jobId.reading(row.version,p.n);return {task,title:p.title||undefined,items:p.items,state:done.has(task)?"accepted":busy.has(task)?"in review":"open"};}),every=parts.every(p=>p.state==="accepted");
+  return {paper:row.paper,status:every?"read":"being read",version:row.version,title:row.title,parts:parts.filter(p=>p.state==="open"),accepted:parts.filter(p=>p.state==="accepted").length,in_review:parts.filter(p=>p.state==="in review").length,of:parts.length,
+    next:parts.some(p=>p.state==="open")?"Read one part in this chat: call get_task with task. Each part is reviewed on its own, and Atlas shows the paper when every part has been accepted.":every?"Every part has been accepted. The paper appears on Atlas within the hour.":"Every part has been handed in. Atlas shows the paper when the reviews are done."};
 }
 
 // ---- The page and the data ----
