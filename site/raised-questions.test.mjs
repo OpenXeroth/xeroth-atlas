@@ -18,7 +18,7 @@ test("the map raises five kinds of question, and each one comes with what Atlas 
   const named = new RegExp(/"question":\{"type":"string","pattern":"([^"]+)"/.exec(JSON.stringify(JSON.parse(await readFile(new URL("../schemas/record.json", import.meta.url)))))[1]);
   for (const q of list) assert.match(q.id, named, "the record of a mission can name it");
   const open = await raisedQuestion(env, "open:2606.27014v2:q001");
-  assert.match(open.text, /THE QUESTION: Does the bound hold for a horizon without end\?\nWHERE THE AUTHORS ASK IT: Section 6, PDF p\. 9 of A theory of planning, arXiv 2606\.27014v2\nTHEIR WORDS: “Whether .* is open\.”\n\nLook first for a later paper that answers it\./);
+  assert.match(open.text, /^QUESTION: The authors of “A theory of planning” leave this open: Does the bound hold for a horizon without end\?\n\nWHERE THE AUTHORS ASK IT: Section 6, PDF p\. 9 of A theory of planning, arXiv 2606\.27014v2\nTHEIR WORDS: “Whether .* is open\.”\n\nLook first for a later paper that answers it\./);
   assert.deepEqual([open.papers, open.records, open.place, open.rests], [["2606.27014v2"], [["2606.27014", "claims/q001"]], "Section 6, PDF p. 9", undefined]);
   const stands = await raisedQuestion(env, "stands:M-1");
   for (const part of ["THE RESULT: Theorem 4.1 of A theory of planning, arXiv 2606.27014v2", "- c075, §4.1, Theorem 4.1, PDF p. 5: Regret is at most B.", "- M-1, Theorem 4.1 of 2606.27014v2", "Corrected statement: Add the dropped term.",

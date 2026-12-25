@@ -60,7 +60,7 @@ const material={
   async open(e,{open,add}){
     const a=await open(e.paper),row=a.rows.find(r=>r.key==="claims/"+e.record);
     add(a,row?[row]:[]);
-    return ["THE QUESTION: "+paperText(e.asks),"WHERE THE AUTHORS ASK IT: "+e.place+" of "+a.title+", arXiv "+e.paper,...(row?.words?["THEIR WORDS"+(row.words.whole?"":", one sentence of them")+": “"+row.words.text+"”"]:[]),
+    return ["WHERE THE AUTHORS ASK IT: "+e.place+" of "+a.title+", arXiv "+e.paper,...(row?.words?["THEIR WORDS"+(row.words.whole?"":", one sentence of them")+": “"+row.words.text+"”"]:[]),
       "","Look first for a later paper that answers it. A mission on it asks the whole question. A narrower case can be a step of it."];
   },
   async stands(e,{env,open,map,add}){
