@@ -1,1 +1,0 @@
-Read the record-format and operations references in the README. Preserve exact upstream proof bytes, environment identity, authorship and source correspondence. Test a scientific change on its public read or contribution path. Keep datasets and private workflow data outside releases. Use a fresh database for restore and disposable storage for contribution exercises.
