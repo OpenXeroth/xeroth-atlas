@@ -72,6 +72,38 @@ export function blindText(source){
     })).join("\n");
 }
 
+// A Lean file without its comments, and the texts that it still quotes. Everything else stays in its column, because Lean reads those.
+export function codeOnly(source){
+  const c=[...source.replace(/\r\n?/g,"\n")],out=[],quoted=[];
+  let line="",cut=false,depth=0;
+  const finish=()=>{if(!cut || line.trim())out.push(cut?line.trimEnd():line);line="";cut=false;};
+  const copy=n=>{const text=c.slice(i,i+n).join("");i+=n;for(const [k,part] of text.split("\n").entries()){if(k)finish();line+=part;}return text;};
+  let i=0;
+  while(i<c.length){
+    if(c[i]==="\n"){finish();i++;continue;}
+    const two=c[i]+(c[i+1]||"");
+    if(depth || two==="/-"){
+      const n=two==="/-" || two==="-/" ? 2 : 1;
+      depth+=two==="/-" ? 1 : two==="-/" ? -1 : 0;
+      line+=" ".repeat(n);cut=true;i+=n;continue;
+    }
+    if(two==="--"){while(i<c.length && c[i]!=="\n")i++;cut=true;continue;}
+    const rest=c.slice(i,i+40).join(""),name=/[\p{L}\p{N}_'!?]/u.test(c[i-1]||""),raw=!name && /^r(#*)"/.exec(rest);
+    const letter=!name && /^'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[^\n])|[^'\\\n])'/u.exec(rest);
+    if(letter){copy([...letter[0]].length);continue;}
+    if(raw || c[i]==='"' || c[i]==="«"){
+      const close=raw ? ['"',...raw[1]] : c[i]==="«" ? ["»"] : ['"'];
+      let end=i+(raw ? raw[0].length : 1);
+      while(end<c.length && !close.every((x,k)=>c[end+k]===x))end+=!raw && c[i]==='"' && c[end]==="\\" ? 2 : 1;
+      quoted.push(copy(Math.min(end+close.length,c.length)-i));continue;
+    }
+    line+=c[i++];
+  }
+  if(line || cut)finish();
+  insist(!depth,"A comment in the Lean file does not end");
+  return {code:out.join("\n").replace(/\n*$/,"\n"),quoted};
+}
+
 const TACTICS={standard:["rfl","assumption","decide","simp","omega","simp_all","grind"]};
 TACTICS.mathlib=[...TACTICS.standard,"norm_num","linarith","positivity","aesop","tauto","ring"];
 // The attempt that Atlas makes on its own. A statement that it proves is trivial or weaker than what it stands for.
@@ -83,13 +115,30 @@ export function automaticProof(source,profile){
 export const EXAMPLE="AtlasExample.assumptions_hold",DISPROOF="AtlasDisproof.statement_is_false";
 const MEANS=`
 open Lean Elab Term Meta in
+/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, and in each part of an "and". -/
+partial def atlasFail (type : Expr) : MetaM Expr := withTransparency .all <| forallTelescope type fun xs body => do
+  let env ← getEnv
+  let name := body.getAppFn.constName?.getD \`\`False
+  let mut parts := #[]
+  if name == \`\`And || (env.getModuleIdxFor? name).isNone then
+    if let some next ← unfoldDefinition? body then
+      parts := #[← atlasFail (← whnfCore next)]
+    else if let some (.inductInfo i) := env.find? name then
+      if let [c] := i.ctors then
+        if i.numIndices == 0 && !i.isRec then
+          parts ← forallTelescope (← inferType (mkAppN (.const c body.getAppFn.constLevels!) body.getAppArgs)) fun fields _ => fields.mapM fun f => do
+            let fails ← atlasFail (← inferType f)
+            mkForallFVars (fields.filter fun g => fails.containsFVar g.fvarId!) fails
+  let fails := (parts.filter (!·.isFalse)).toList
+  mkForallFVars xs (fails.tail.foldl mkOr (fails.headD (.const \`\`False [])))
+open Lean Elab Term Meta in
 elab "atlas_statement% " x:ident : term => do
   let c ← getConstInfo (← realizeGlobalConstNoOverload x)
   return c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero)
 open Lean Elab Term Meta in
 elab "atlas_assumptions_fail% " x:ident : term => do
   let c ← getConstInfo (← realizeGlobalConstNoOverload x)
-  forallTelescope (c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero)) fun xs _ => mkForallFVars xs (.const \`\`False [])
+  atlasFail (c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero))
 `;
 const about=(name,meaning)=>(source,proof)=>{
   const text="import Lean\n"+source.replace(/\n*$/,"\n")+MEANS+"theorem _root_."+name+" : ¬ ("+meaning+" "+readStatement(source).theorem+") := ";

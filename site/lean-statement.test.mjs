@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {automaticProof,blindText,disproofFiles,exampleFiles,readStatement} from "./lean-statement.mjs";
+import {automaticProof,blindText,codeOnly,disproofFiles,exampleFiles,readStatement} from "./lean-statement.mjs";
 import {comparatorFor,fixedTheorem,passed} from "./mission-theorem.mjs";
 import {checkedExample,checkedReading} from "./statement-checks.mjs";
 import {checkerReport,statements} from "./lean-statement.fixture.mjs";
@@ -23,6 +23,37 @@ test("the texts that Atlas makes from a statement are the ones that Lean and bot
     if(s.proof)assert.ok(passed(s.proof_receipt,await comparatorFor(s.formal_challenge)),key);
   }
   assert.match(statements.means.formal_challenge.source,/ℝ/,"one of them is about real numbers");
+});
+
+test("a proof that nobody reads goes out without its comments, and every other sign keeps its place",()=>{
+  const {code,quoted}=codeOnly(`import Mathlib
+/-- Read this -- at "once" -/
+theorem a' (h : 1 = 1) : True := by -- why
+  /- one -/ have := h
+  /- two
+     lines -/ exact trivial
+-- only a comment
+
+/-! nested /- twice -/ here -/
+def s := "kept -- /- -/ \\" too"  -- gone
+def t := r#"raw " -- kept"#
+def u := '"' -- gone
+def h' := h'"x"
+theorem «odd -- name» : '\\'' = '\\'' := rfl
+`);
+  assert.equal(code,`import Mathlib
+theorem a' (h : 1 = 1) : True := by
+            have := h
+              exact trivial
+
+def s := "kept -- /- -/ \\" too"
+def t := r#"raw " -- kept"#
+def u := '"'
+def h' := h'"x"
+theorem «odd -- name» : '\\'' = '\\'' := rfl
+`);
+  assert.deepEqual(quoted,['"kept -- /- -/ \\" too"','r#"raw " -- kept"#','"x"','«odd -- name»']);
+  assert.throws(()=>codeOnly("theorem a : True := trivial /- open"),/does not end/);
 });
 
 test("a blind reader sees neither comments nor the author's names, and every change of meaning shows",()=>{

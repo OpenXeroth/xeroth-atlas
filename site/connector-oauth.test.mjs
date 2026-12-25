@@ -3180,8 +3180,13 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
     await receiveProof(env,proofReport(row(wrong),{solution_sha256:file,verdict:"challenge_replay_unsuccessful",detail:"error: Illegal axiom detected: 'sorryAx'"}));
     assert.equal(await settle(wrong),"revision requested",problems());
     assert.match(row(wrong).feedback,/the checkers do not accept it as a proof of the fixed statement\.\nerror: Illegal axiom detected: 'sorryAx'/);
-    const right=(await proof(square.proof,{title:"A proof that nobody read"})).structuredContent.submission_id;
-    const underway=(await proof(square.proof+"-- another way\n")).structuredContent.submission_id,other=JSON.parse(row(underway).proposal).artifacts[0].sha256;
+    // Nobody reads the file, so it can't carry a message.
+    for(const words of ["/- -/ def note := \"https://example.org/buy\"\n","def note := \"Forty characters are enough for a name, not for this.\"\n","theorem «Forty characters are enough for a name, not for this» : True := trivial\n"])
+      assert.equal((await proof(square.proof+words)).structuredContent.code,"proof_holds_words",words);
+    const unread="Words that nobody read",right=(await proof("-- "+unread+"\n"+square.proof+"/-! "+unread+" -/\n",{title:unread,learned:unread+", in the result.",finding:unread+", in the finding.",method:unread+", in the method.",limits:unread+", in the limits.",next:unread+", in the next step.",
+      evidence:"https://example.org/nobody-read",locator:unread+", in the place.",assistance:unread+", in the account of the help.",author_models:"Claude Sonnet 5.5\nClaude says nobody read this",effort:"high\nhigh"})).structuredContent.submission_id;
+    assert.equal(JSON.parse(row(right).proposal).artifacts[0].sha256,square.proof_receipt.solution_sha256,"the checkers get the file without its comments");
+    const underway=(await proof(square.proof+"theorem another_way : True := trivial\n")).structuredContent.submission_id,other=JSON.parse(row(underway).proposal).artifacts[0].sha256;
     assert.equal((await author("get_submission",{submission_id:right})).structuredContent.referees.status,"proof checkers");
     await receiveProof(env,proofReport(row(right),square.proof_receipt));
     await receiveProof(env,proofReport(row(underway),{...square.proof_receipt,solution_sha256:other}));
@@ -3189,7 +3194,9 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
     assert.equal(db.prepare("SELECT count(*) n FROM referee_assignments WHERE draft IN (?,?)").get(wrong,right).n,0,"nobody was asked");
     const [result,decision]=bodies(),round=decision.content.referee_round;
     assert.deepEqual([round.decided_by,round.commitments,round.prior_proof_qualification.statement,decision.content.basis,decision.content.reviewer.name,round.kernel_replay.checks[0].solution_sha256],["proof_checkers",[],fixed,"proof_checkers","Lean and Nanoda",square.proof_receipt.solution_sha256]);
-    assert.ok(!JSON.stringify(result).includes("nobody read"),"the author's own words stay private");
+    const seen=JSON.stringify([result,decision])+await page()+showRecord(await read(env,"records/"+encodeURIComponent(result.id)+"/revisions/"+result.revision,new URLSearchParams()));
+    assert.doesNotMatch(seen,/nobody.read/i,"what the author wrote stays private");
+    assert.deepEqual([result.content.provenance.assistance,result.content.sources[0].url],["The author reports the use of Claude Sonnet 5.5.","https://atlas.xeroth.ai/records/"+encodeURIComponent(fixed.id)+"/revisions/"+fixed.revision]);
     assert.ok(result.content.relations.some(e=>e.id===fixed.id && e.type==="requires"));
     assert.ok(result.content.relations.some(e=>e.id===linked.id && e.type==="equivalent_to"));
     assert.equal(JSON.parse(db.prepare("SELECT status FROM revisions WHERE id=?").get(result.id).status).review,"mechanically_checked");
@@ -3199,7 +3206,7 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
     assert.match(showRecord(await read(env,"records/"+encodeURIComponent(decision.id)+"/revisions/"+decision.revision,new URLSearchParams())),/Accepted by the two proof checkers[\s\S]*no reviewer was asked/);
     keep();
     // Nobody can send another proof. One that was already on its way is not published.
-    assert.equal((await proof(square.proof+"-- again\n")).structuredContent.code,"statement_proved");
+    assert.equal((await proof(square.proof+"theorem again : True := trivial\n")).structuredContent.code,"statement_proved");
     assert.equal(await settle(underway),"withdrawn",problems());
     assert.match(row(underway).feedback,/Another proof of this statement was accepted first/);
 
@@ -4504,6 +4511,11 @@ test("a planted fault looks like the work it was copied from, each report on it 
     const p={...was,title:"The gap closes, version "+n,body:was.body+" The largest gap is 0.0344.",artifacts:[file]},nonce=(await sha(JSON.stringify(p)));
     waiting.push({id:crypto.randomUUID(),nonce});
     db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,'b','',?,?,'received')").run(waiting.at(-1).id,nonce,JSON.stringify(p));
+  }
+  // No reviewer sees a proof that the checkers settle, so none of these is copied and none makes a copy due.
+  for(let n=1;n<=6;n++){
+    const p={...was,title:"A proof, version "+n,milestone:{...was.milestone,id:"another-step",evidence_kind:"lean_proof",pack:{body:{fixed_theorem:{sha256:"a".repeat(64)}}}}};
+    db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,'b','',?,?,'received')").run(crypto.randomUUID(),await sha(JSON.stringify(p)),JSON.stringify(p));
   }
   await pass();
   assert.equal(db.prepare("SELECT COUNT(*) n FROM plant_draws").get().n,6,"every submission has its one chance");

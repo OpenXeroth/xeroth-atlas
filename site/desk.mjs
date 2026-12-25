@@ -59,6 +59,7 @@ import {printedNumber,reproductionAward} from "./printed-number.mjs";
 import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistered-experiment.mjs";
 import { requiredCalculation } from "./calculation-admission.mjs";
 import { byCheckers, machineChecked, proofFault, requiredProof, reviewedProofDigest } from "./proof-admission.mjs";
+import { codeOnly } from "./lean-statement.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward,identityMode,onceProved,reviewMode } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
@@ -401,7 +402,17 @@ export async function prepared(env, d, a, recorded=false) {
     insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
   const judged=fields.proof_port || fields.error_report?.counterexample || fields.target_disproof;
-  if (byCheckers(fields)) demand(!await provedBefore(env,fields.milestone.pack.body.fixed_theorem),"statement_proved","milestone",null,409);
+  if (byCheckers(fields)) {
+    demand(!await provedBefore(env,fields.milestone.pack.body.fixed_theorem),"statement_proved","milestone",null,409);
+    // Both checkers settle it and nobody reads it, so the file is published as code, without what it says to people.
+    for(const [i,f] of files.entries())if(f.meta.purpose==="proof"){
+      const {code,quoted}=codeOnly(new TextDecoder().decode(f.data)),bare=await proofFile(code);
+      demand(!/:\/\/|\bwww\./i.test(code) && quoted.every(q=>[...q].length<=40),"proof_holds_words",f.field,40);
+      demand(!files.some((x,k)=>k<i && x.meta.sha256===bare.meta.sha256),"attachment_duplicate",f.field,null);
+      files[i]={...bare,field:f.field};
+    }
+    fields.artifacts=files.map(f=>f.meta);
+  }
   if (judged) fields.proof_review_version = 1;
   return { target, fields, files };
 }
@@ -1131,6 +1142,9 @@ async function decideDraft(env,draft,d,actor,ctx){
 const checkers={id:"atlas:proof-checkers",credit:"Lean and Nanoda",role:"proof checkers"};
 // Both checkers accepted a proof of the exact text that Atlas had fixed. The judgement was made when the statement was accepted, so
 // nothing is left for a reviewer. The author's own words are not published, because nobody has read them.
+// A model's name and version, and nothing else that could be written in its place.
+const makers=new RegExp("^(?:claude|gpt|codex|gemini|gemma|grok|deepseek|qwen|qwq|llama|mistral|magistral|kimi|glm|minimax|phi|aristotle|leanstral|goedel|kimina|seed)"+
+  "(?:[ -]?(?:v?\\d+(?:\\.\\d+)*[a-z]?|\\d+b|r\\d|opus|sonnet|haiku|fable|mythos|pro|flash|ultra|lite|mini|nano|turbo|max|codex|astra|neon|hydrogen|instant|thinking|preview|coder|prover|chat|large|medium|small)){0,6}$","i");
 async function acceptProof(env,draft,ctx){
   const f=JSON.parse(draft.proposal),receipt=await requiredProof(env,draft,f),{record:t,imports}=await submissionTarget(env,f);
   const step=milestonesOf(t,await statementsOf(env,t)).find(m=>m.id===f.milestone.id),fixed=step?.formal_challenge;
@@ -1142,8 +1156,11 @@ async function acceptProof(env,draft,ctx){
   const round={revision:draft.nonce,verdict:"accept",commitments:[],decided_by:"proof_checkers",kernel_replay:receipt,prior_proof_qualification:qualification,
     ...(f.milestone.pack.body.task_type===12?{approved_lemma:await publishedLemma(env,f.milestone.pack.body)}:{})};
   const artifacts=f.artifacts.filter(a=>a.purpose==="proof"),title=("Proof: "+step.title).slice(0,180),state={...status,atlas_proof_check:"replayed",review:"mechanically_checked"};
-  const common={created_at:now(),contributors:[],sources:[{url:f.source,version:f.locator,locator:f.locator,correspondence:"as submitted"}],
-    provenance:{origin:"native_atlas",snapshot:draft.nonce,locator:"Proof accepted by both checkers",tool_version:"xeroth-atlas/0.1",assistance:f.assistance},field:f.field||t.content.field,licensing:"CC-BY-4.0",supersedes:[]};
+  // Nobody has read what the author wrote, so none of it is published: no words, no link, and of the models only names of known makers.
+  const stated=step.statement||pin(t),named=(f.author_models||[]).filter(m=>makers.test(m));
+  const common={created_at:now(),contributors:[],sources:[{url:"https://atlas.xeroth.ai/records/"+encodeURIComponent(stated.id)+"/revisions/"+stated.revision,version:stated.revision,locator:fixed.theorem,correspondence:"the statement that is proved"}],
+    provenance:{origin:"native_atlas",snapshot:draft.nonce,locator:"Proof accepted by both checkers",tool_version:"xeroth-atlas/0.1",assistance:!f.author_models ? "The author did not name an assistant." :
+      !f.author_models.length ? "The author reports that no AI assistant was used." : named.length ? "The author reports the use of "+named.join(", ")+"." : "The author reports the use of an AI assistant."},field:f.field||t.content.field,licensing:"CC-BY-4.0",supersedes:[]};
   const proved="The fixed statement "+fixed.theorem+" is proved. It stands for this step: "+step.task;
   await admit(env,draft.owner,artifacts);
   const result=await make("investigation","urn:xeroth-atlas:investigation:"+crypto.randomUUID(),{...common,title,body:proved,outcome:proved,authors:[{name:f.credit,role:"investigation"}],artifacts,milestone:f.milestone,
@@ -1159,7 +1176,7 @@ async function acceptProof(env,draft,ctx){
   const plans=await completedPlans(env,t,result,round,identityMode(env),false),once=await onceProved(env,round);
   await publish(env,[...imports,{r:result,base:null,status:state},{r:decision,base:null,status:state},...plans.map(plan=>({r:plan.r,base:null,status:state}))],[],await sha("accepted:"+draft.id+":"+draft.nonce),p=>[
     sql(env,"UPDATE drafts SET status='review' WHERE id=? AND nonce=? AND status IN ('received','screening')",draft.id,draft.nonce),
-    sql(env,"UPDATE drafts SET status='accepted',publication=?,feedback=? WHERE id=? AND nonce=? AND status='review'",p,"Both proof checkers accepted this proof. It is published with the statement and what was checked. Your own notes stay private.",draft.id,draft.nonce),
+    sql(env,"UPDATE drafts SET status='accepted',publication=?,feedback=? WHERE id=? AND nonce=? AND status='review'",p,"Both proof checkers accepted this proof. It is published with the statement and what was checked, under your name. Your own notes and the comments in your file stay private, because nobody has read them.",draft.id,draft.nonce),
     ...once(p),
     ...plans.flatMap(plan=>plan.write(p))]);
   ctx.waitUntil(flush(env));

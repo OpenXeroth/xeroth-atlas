@@ -13,6 +13,7 @@ import {jobId,jobInputs} from "./jobs.mjs";
 import {paperLinks} from "./connections.mjs";
 import {all,bytes,canonical,first,now,plantAccount,sha,sql} from "./record.mjs";
 import {plantTables} from "./paired-review.mjs";
+import {byCheckersSQL} from "./proof-admission.mjs";
 import {prepareControls} from "./review-controls.mjs";
 
 export const share=20;
@@ -115,15 +116,15 @@ export async function plantFaults(env,prepared){
   if(reviewMode(env)!=="human")return;
   await preparePlants(env);
   await preparePhase(env);
-  // Every submission that comes to review has the same chance of being followed by a planted one.
-  const fresh=await all(env,`SELECT d.id,d.nonce FROM drafts d WHERE ${open("d")} AND d.owner<>? AND NOT EXISTS(SELECT 1 FROM plant_draws p WHERE p.draft=d.id AND p.revision=d.nonce) LIMIT 200`,plantAccount);
+  // Every submission that comes to reviewers has the same chance of being followed by a planted one.
+  const fresh=await all(env,`SELECT d.id,d.nonce FROM drafts d WHERE ${open("d")} AND d.owner<>? AND NOT ${byCheckersSQL("d")} AND NOT EXISTS(SELECT 1 FROM plant_draws p WHERE p.draft=d.id AND p.revision=d.nonce) LIMIT 200`,plantAccount);
   for(const d of fresh)await sql(env,"INSERT OR IGNORE INTO plant_draws VALUES(?,?,?)",d.id,d.nonce,Number(random(share)===0)).run();
   const {due,made}=await first(env,"SELECT (SELECT COALESCE(SUM(due),0) FROM plant_draws) AS due,(SELECT COUNT(*) FROM planted_faults) AS made");
   if(due<=made)return;
   const owner={id:plantAccount,credit:"Xeroth Atlas",role:"contributor"};
   await sql(env,"INSERT OR IGNORE INTO desk_accounts(id,credit,role,key_hash) VALUES(?,?,?,?)",owner.id,owner.credit,owner.role,await sha(crypto.randomUUID()+crypto.randomUUID())).run();
   // One in each pass. The next pass makes the next one.
-  const waiting=shuffled(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,${phaseField} AS field FROM drafts d WHERE ${open("d")} AND d.owner<>? AND json_extract(d.proposal,'$.mode')='investigation' AND json_type(d.proposal,'$.gap') IS NULL
+  const waiting=shuffled(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,${phaseField} AS field FROM drafts d WHERE ${open("d")} AND d.owner<>? AND NOT ${byCheckersSQL("d")} AND json_extract(d.proposal,'$.mode')='investigation' AND json_type(d.proposal,'$.gap') IS NULL
     AND json_type(d.proposal,'$.text_correction') IS NULL AND json_type(d.proposal,'$.revision_response') IS NULL
     AND (json_type(d.proposal,'$.milestone')='object' OR json_type(d.proposal,'$.republishes')='object' OR json_type(d.proposal,'$.job')='object')
     AND NOT EXISTS(SELECT 1 FROM planted_faults p WHERE p.source=d.id)`,plantAccount));
