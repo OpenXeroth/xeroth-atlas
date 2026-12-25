@@ -193,10 +193,13 @@ def apply_reviews(errors, accepted, title_of):
     for a in done(answers, "repair"):
         answer = a["job"]["answer"]
         for e in a["job"]["inputs"]["errors"]:
-            worked[e["id"]] = dict(
+            worked.setdefault(e["id"], {}).update(
                 corrected_statement=answer["statement"], correction_quality=answer["quality"], corrected_in=pin(a), corrected_on=a["day"],
                 correction_check=f"What differs from the printed statement: {answer['changed']}\n\nWhy it holds: {answer['argument']}\n\nCases tried: {answer['cases']}\n\n{reviewed(a)}",
             )
+    for a in done(answers, "reach"):
+        worked.setdefault(a["job"]["inputs"]["error"]["id"], {}).update(
+            reach=[{k: w[k] for k in ("source", "title", "place", "uses", "affected", "why")} for w in a["job"]["answer"].get("works", [])], reach_in=pin(a), reach_on=a["day"])
     return out, tied, worked
 
 

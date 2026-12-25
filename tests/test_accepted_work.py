@@ -161,6 +161,17 @@ class AcceptedWork(unittest.TestCase):
         rows = self.project([kept], refuted=[wrong(f"claim:{A}v1:c001")])[0][A]
         self.assertEqual((rows["claims/c001"]["misread"]["reasons"], rows["claims/c002"]["examined"]["record"]["revision"], "misread" in rows["claims/c002"]), (["The paper says n > 1."], "b" * 64, False))
 
+    def test_a_confirmed_error_is_followed_outside_atlas(self):
+        reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]
+        confirm = [answer("error", p + "v1", revision=r, result=n, inputs=dict(claims=named("c001"), error=dict(id=i, paper=p + "v1", result=n))) for p, r, n, i in ((A, "c", "Theorem 1", "M-1"), (B, "d", "Theorem 7", "M-2"))]
+        self.assertEqual(self.project(confirm, errors=reported)[2]["reach"], [["M-1", A + "v1", "Theorem 1", 2]], "a misprint reaches nobody")
+        work = lambda number, affected: dict(source=f"https://arxiv.org/abs/{number}v2", title="A later work", place="Theorem 5", quote="By Theorem 1", uses="in a proof", affected=affected, why="Its bound needs it.")
+        found = answer("reach", A + "v1", revision="e", result="Theorem 1", inputs=dict(error=dict(id="M-1")), given=dict(works=[work("2605.00001", "yes"), work("2605.00002", "no")], searches=[]))
+        wanted = {**TABLES, "wanted": TABLES["wanted"] + "2604.00009\t7\tmath.ST\tA work that many cite\n"}
+        rows, _, jobs, *_ = self.project([*confirm, found], errors=reported, tables=wanted)
+        self.assertEqual((jobs["reach"], jobs["reading"]), ([], [["2605.00001", "", 0, "A later work", 1], ["2604.00009", "math.ST", 7, "A work that many cite"]]), "the affected work is read before the others")
+        self.assertEqual([w["affected"] for w in rows[A]["errors/M-1"]["detail"]["reach"]], ["yes", "no"])
+
     def test_a_reviewed_connection_replaces_what_was_found_and_read(self):
         words = "By Theorem 1 of~\\cite{a} it holds."
         uses = {B: [{"in": "proof", "from": ["c001"], "paper": A, "names": "Theorem 1", "file": "b.tex", "as": "\\cite{a}", "words": words}]}

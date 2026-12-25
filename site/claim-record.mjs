@@ -75,7 +75,8 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
       records: named.map((k) => ({ key: k, url: own(k), title: paperText(index.records.get(k)?.title) })) } : undefined,
     correction_quality: detail("correction_quality"),
     relied_on_by: { account: detail("relied_on"), claims: inward.filter((l) => l.rests), further: further.length || undefined, papers: new Set(further.map((f) => nodeOf(map, f.node).paper)).size || undefined,
-      reported: errors.filter(([e]) => !e.detail?.relied_on && e.fields.consequences).map(([e]) => e.fields.consequences) },
+      reported: errors.filter(([e]) => !e.detail?.relied_on && e.fields.consequences).map(([e]) => e.fields.consequences),
+      outside: errors.filter(([e]) => e.detail?.reach).map(([e]) => ({ works: e.detail.reach, url: recordAddress(e.detail.reach_in), day: e.detail.reach_on })) },
     also_named_by: inward.filter((l) => !l.rests),
     history: (r.history || []).map((h) => ({ ...h, ...(h.record ? { url: recordAddress(h.record) } : h.key ? { url: h.key.startsWith("errors/") ? "/papers/" + url(g.slug) + "?finding=" + url(h.key.split("/")[1]) : own(h.key) } : {}) })),
     withdrawn: f.withdrawal,
@@ -127,6 +128,10 @@ export function picture(p, own) {
     (down.length > shown ? "<text class=small x=" + centre + " y=" + (height - 4) + ">and " + (down.length - shown) + " more</text>" : "") +
     "</svg><figcaption class=dim>Each arrow points to what a result rests on." + ([...up, ...down].some((l) => l.state === "proof") ? " A dashed arrow is a reference that nobody has read." : "") + "</figcaption></figure>";
 }
+// Works that Atlas does not hold and that use a result found wrong.
+const AFFECTED = { yes: "It needs the part that is wrong.", no: "It does not need the part that is wrong.", "not known": "Whether it needs the part that is wrong is not known." };
+export const outsideWorks = ({ works, url: address, day: on }) => (works.length ? "<p><strong>Outside Atlas</strong></p>" + list(works.map((w) => link(w.source, w.title) + ", " + esc(w.place) + ", " + esc(w.uses) + ". " + AFFECTED[w.affected] + " " + mathText(w.why))) :
+  "<p>A search on " + esc(day(on)) + " found no work outside Atlas that uses it.</p>") + "<p>" + link(address, "Read the accepted search") + "</p>";
 const AFTER = { stands: "This claim still stands.", "not used": "This claim does not use it.", "stands in part": "This claim stands only in part.", falls: "This claim does not stand as printed." };
 const EVENT = {
   "report refuted": (h) => link(h.url, "The reported error was refuted"),
@@ -190,7 +195,7 @@ export function claimHtml(p, { root }) {
     part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
     part("What relied on it", (p.relied_on_by.account ? paragraphs(p.relied_on_by.account) : "") + (p.relied_on_by.reported || []).map((t) => "<p>" + mathText(t) + "</p>").join("") +
       (p.relied_on_by.claims.length ? linkList(p.relied_on_by.claims, "in") : p.relied_on_by.account || p.relied_on_by.reported?.length ? "" : "<p>Atlas has recorded nothing that rests on this claim.</p>") +
-      (p.relied_on_by.further ? "<p>" + p.relied_on_by.further + " more " + (p.relied_on_by.further === 1 ? "claim rests" : "claims rest") + " on those" + (p.relied_on_by.papers > 1 ? ", in " + p.relied_on_by.papers + " papers" : "") + ".</p>" : "") +
+      (p.relied_on_by.further ? "<p>" + p.relied_on_by.further + " more " + (p.relied_on_by.further === 1 ? "claim rests" : "claims rest") + " on those" + (p.relied_on_by.papers > 1 ? ", in " + p.relied_on_by.papers + " papers" : "") + ".</p>" : "") + p.relied_on_by.outside.map(outsideWorks).join("") +
       aside(p.also_named_by, "in", "Other results that name it")) +
     part("History", (p.withdrawn ? "<p>" + mathText(p.withdrawn) + "</p>" : "") + (p.history.length ? history(p.history) : "No earlier entry.")) + "</dl>" +
     "<p>" + link(root + "&data=1", "This record as data") + "</p>";

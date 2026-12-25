@@ -130,10 +130,21 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
                     if "claims/" + c in rows[slug] and f"number:{version}:{c}" not in computed:
                         number.append([version, c, 0, 1, label(rows[slug]["claims/" + c]["fields"].get("location", "")) or c])
 
+    # A confirmed error that makes a result wrong can reach works that Atlas does not hold.
+    reach = [[e["id"], versions[paper_slug(e["paper"])], label(e.get("result", "")) or e.get("result", "")[:80], max((weights[paper_slug(e["paper"]), name(paper_slug(e["paper"]), c["key"])] for c in rows[paper_slug(e["paper"])]["errors/" + e["id"]]["claims"]), default=0)]
+             for e in errors if e.get("review") in ("confirmed", "own") and e.get("severity") in WRONG and paper_slug(e.get("paper")) in versions and ("reach", paper_slug(e["paper"]), e.get("result"), e["id"]) not in finished]
+    affected = {}
+    for a in answers:
+        if a["job"]["kind"] == "reach" and not a.get("gap"):
+            for w in a["job"]["answer"].get("works", []):
+                found = re.fullmatch(r"https://arxiv\.org/(?:abs|pdf|src|html)/(.+?)(?:\.pdf)?", w["source"])
+                if found and w["affected"] != "no":
+                    affected[re.sub(r"v\d+$", "", found[1])] = w["title"]
+
     cited = {r["paper"]: r for r in wanted}
     asked = [r["paper"] for r in queue if r["state"] in ("queued", "rerun")]
-    reading = [[p, cited.get(p, {}).get("category", ""), int(cited.get(p, {}).get("cited_by") or 0), cited.get(p, {}).get("title", "")]
-               for p in dict.fromkeys((*cited, *asked)) if paper_slug(p) not in rows and re.fullmatch(r"(?:[a-z.-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?", p.replace("_", "/"))]
+    reading = [[p, cited.get(p, {}).get("category", ""), int(cited.get(p, {}).get("cited_by") or 0), cited.get(p, {}).get("title", "") or affected.get(p, ""), *([1] if p in affected else [])]
+               for p in dict.fromkeys((*affected, *cited, *asked)) if paper_slug(p) not in rows and re.fullmatch(r"(?:[a-z.-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?", p.replace("_", "/"))]
     readings = lambda e: sum(c.get("kind") != "rerun_calculation" for c in e.get("checks", []))
     waiting = [e for e in errors if e.get("kind") == "error" and not e.get("review") and paper_slug(e.get("paper")) in versions and "errors/" + e["id"] in rows[paper_slug(e["paper"])]]
     order = lambda entry: (-entry[2], entry[0], natural(str(entry[1])))
@@ -145,9 +156,10 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         argument=sorted(argument, key=order),
         still=sorted(still, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
         repair=sorted(repair, key=order),
+        reach=sorted(reach, key=lambda e: (-e[3], e[0])),
         missing=sorted(missing, key=lambda e: (-e[1], e[0])),
         number=sorted(number, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
-        reading=sorted(reading, key=lambda e: (-e[2], e[0])),
+        reading=sorted(reading, key=lambda e: (-len(e), -e[2], e[0])),
         # What a reader named and nobody has judged. A use that a proof needs comes first, then the more depended on.
         link=sorted(([versions[slug], l["id"], (1000 if l["kind"] == "requires" else 0) + max((weight.get(at.get((slug, k)), 0) for k in l["from"][1]), default=0)]
                      for slug in versions for l in links.get(slug, []) if l["state"] == "read" and l.get("id") and l["from"][0] == slug), key=order),

@@ -25,7 +25,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 3 | Reviewers change an input and record what happened | Running |
 | 3 | Comparison with measurement, and experiments lodged before they run | Built, not used |
 | 4 | The machine decides when it checks everything | Not built |
-| 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Built, not used for the eight kinds of task from the map. The other kinds of contribution have a list of requirements |
+| 5.1 | A task with fixed inputs, instructions, an answer form and checks | Running for mission steps. Built, not used for the nine kinds of task from the map. The other kinds of contribution have a list of requirements |
 | 5.2 | Every reply ends with the open question and its test | Running for mission steps. Built, not used for tasks from the map |
 | 5.3 | A search for earlier work before a result is called new | Built, not used. The page of each accepted result says whether anyone has searched |
 | 5.4 | “Can't say” with one of five reasons | Partly. The reasons that Atlas's own reader gave are sorted into the five. For a mission step or a task from the map it is built, and nobody has used it |
@@ -38,6 +38,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.5 | Challenging an accepted result, and examining accepted results at random | Built, not used. A challenge needs a certificate, and certificates are off |
 | 5.6 | Instructions tested against known failures before release | Not built |
 | 6 | Reporting an error and having it reviewed | Built, not used |
+| 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
 | 6 | A corrected statement beside the original, the authors' reply, and following everything that relied on the error | Built, not used. Letters to authors are off |
 | 7.1 | The map raises the questions | Not built. Xeroth's mission scout reads papers and settled missions |
 | 7.2 | Missions, found by subject, that several people can work on | Running |
@@ -132,6 +133,7 @@ Each task can be done in one chat. It has fixed inputs, published instructions, 
 | argument | Does the printed argument establish a result? Every step is confirmed, or the first that fails is quoted with a case |
 | still | Does a result stand after an error it relied on? |
 | repair | The strongest true version of a result that is wrong as printed |
+| reach | Which works outside Atlas rely on a result that is wrong as printed |
 | missing | Where the data, code, definitions and steps are that a paper leaves out |
 | number | Does a printed number follow from the paper's own inputs? Atlas runs the attached program again |
 | earlier | Was an accepted result known before? |
@@ -142,6 +144,12 @@ A program finds every quotation in the paper's own source before a reviewer sees
 If a task cannot be done, send `gap_reason` with its evidence. Two reviewers test the evidence. The task stays open, and the next person is told what stopped you.
 
 A paper is split into parts of about 24,000 characters. A program lists every numbered result, equation and table, and the paper is finished when each has a claim or a reason. Atlas shows the paper when every part has been accepted.
+
+## What Atlas's own reader recorded
+
+Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A few reported errors, a few connections between results and a few claims drawn at random always wait for reviewers, behind the work that people send in. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
+
+A confirmed error says so on its claim. Until somebody has recorded a corrected statement, the claim is marked as not supported as printed. A refuted report leaves the list and keeps its page, with the reasons. A claim that was recorded wrongly is marked with the reasons.
 
 ## Check one claim
 

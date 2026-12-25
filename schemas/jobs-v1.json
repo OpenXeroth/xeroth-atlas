@@ -119,6 +119,39 @@
     ],
     "review": "Test the corrected statement with a case of your own that meets every condition. Look for a condition it uses and does not state. Check the claim about how good it is by looking for a stronger true statement."
   },
+  "reach": {
+    "title": "Find what relies on a result that is wrong",
+    "question": "Which works outside Atlas rely on {result} of {paper}, which is wrong as printed?",
+    "done_when": "The works that cite the paper have been searched, and each one that uses the result is named with the words that show it.",
+    "instructions": [
+      "Read what was found wrong and what is left of the result.",
+      "List the works that cite the paper. Use a citation index such as Semantic Scholar, OpenAlex, INSPIRE or zbMATH, and search for the paper's title. Look for software, textbooks and lecture notes too: search the name of the method in code archives and in the documentation of packages.",
+      "Open each work that could use the result and find the place. A work that cites the paper for something else does not count.",
+      "Say how the work uses the result, and whether its own conclusion needs the part that is wrong. If the check takes one step, do it. If you cannot tell, say not known.",
+      "Record every search exactly as you ran it, with how many works it returned and how many of them you opened."
+    ],
+    "answer": {
+      "works": {"list": [0, 60], "help": "Each work that uses the result. An empty list says that none was found", "of": {
+        "source": {"text": [12, 600], "core": true, "help": "Link to the exact version, starting with https"},
+        "title": {"text": [3, 300], "core": true, "help": "Its title"},
+        "place": {"text": [2, 200], "core": true, "help": "Where it uses the result, such as the proof of Theorem 5"},
+        "quote": {"quote": "work", "help": "The work's exact words or line of code that show the use"},
+        "uses": {"choice": ["in a proof", "in a calculation or program", "as a method or definition", "as background"], "help": "How it uses the result"},
+        "affected": {"choice": ["yes", "no", "not known"], "help": "Whether its own conclusion needs the part that is wrong"},
+        "why": {"text": [30, 2000], "core": true, "help": "What shows that it is affected or not"}
+      }},
+      "searches": {"list": [2, 30], "help": "Every search", "of": {
+        "where": {"text": [2, 200], "core": true, "help": "The index or archive, with its address"},
+        "query": {"text": [2, 400], "core": true, "help": "The query exactly as sent"},
+        "found": {"text": [2, 1200], "help": "How many works it returned, and which you opened"}
+      }}
+    },
+    "checks": [
+      "A program finds every quotation from an arXiv paper in that paper's own source.",
+      "Two reviewers, who see neither your name nor each other's report, open the works and run one of the searches again."
+    ],
+    "review": "Open every named work at the place given. Check that it uses this result and not another one of the same paper, and that the version it cites holds it. Follow the argument for affected in at least one of them. Run one of the listed searches again exactly as written, and look for a work that is missing. Reject if a work only cites the paper, if you find one that uses the result and is not listed, or if a verdict on affected does not follow."
+  },
   "missing": {
     "title": "Find what a paper leaves out",
     "question": "Where are the data, code, definitions and steps that {paper} does not give?",

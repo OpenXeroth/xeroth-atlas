@@ -32,6 +32,7 @@ export const jobId={
   argument:(paper,label)=>["argument",paper,labelId(label)].join(":"),
   still:(paper,label,error)=>["still",paper,labelId(label),error].join(":"),
   repair:(paper,label)=>["repair",paper,labelId(label)].join(":"),
+  reach:error=>["reach",error].join(":"),
   missing:paper=>["missing",paper].join(":"),
   number:(paper,record,n)=>["number",paper,record,...(n?[n]:[])].join(":"),
   earlier:record=>["earlier",record.split(":").at(-1)].join(":"),
@@ -97,7 +98,7 @@ async function argument(env,[paper,label]){
 async function reported(env,id){
   const e=(await findings(env))?.find(f=>f.id===id && f.kind==="error");
   refuse(e,"task_closed","task","This error is no longer reported.",404);
-  return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:SEVERITY[e.severity]||e.severity,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown}));
+  return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:SEVERITY[e.severity]||e.severity,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
 }
 const errorLines=e=>["- "+e.id+", "+e.result+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
 async function correctionOf(env,e){
@@ -115,6 +116,16 @@ async function repair(env,[paper,label]){
   const errors=await Promise.all(ids.map(id=>reported(env,id)));
   return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,errors},
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errors.flatMap(errorLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
+}
+// Atlas holds a few of the works that build on a paper. This task looks at the others.
+async function reach(env,[id]){
+  const e=await correctionOf(env,await reported(env,id)),d=await paperRows(env,slugOf(e.paper));
+  refuse(d,"paper_not_held","task","Atlas has not read "+e.paper+".",404);
+  refuse(e.review,"task_closed","task","Reviewers have not confirmed this error.",404);
+  const a=await held(env,d.group.paper_version),rows=current(a.rows).filter(r=>(r.errors||[]).some(x=>x.key==="errors/"+id)),claims=rows.map(claim);
+  const map=await wholeMap(env),links=await paperLinks(env,a.group),known=linksOf(links,map,a.group.slug,rows.map(r=>r.key),"in").filter(l=>l.rests && l.paper!==a.group.slug).map(l=>(l.result||"a result")+" of "+(map?.titles.get(l.paper)?.paper_version||l.paper));
+  return {papers:{paper:a},inputs:{paper:a.version,result:e.result,error:e,claims},
+    show:["PAPER: "+a.title+", arXiv "+a.version,"RESULT: "+e.result,...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(e),...(known.length?["ATLAS HAS RECORDED THESE USES ALREADY",...[...new Set(known)].map(u=>"- "+u)]:[])]};
 }
 // What the paper leaves out, gathered from every result that Atlas could not check.
 const WANTS={missing_material:"The data or code is not published",missing_premise:"A step, definition or condition is missing",ambiguous_source:"The passage can be read in two ways"};
@@ -185,7 +196,7 @@ async function recordedLink(env,[paper,id]){
     show:["CITING PAPER: "+a.title+", arXiv "+a.version,"CITED PAPER: "+b.title+", arXiv "+b.version,"THE CITING RESULT",...(from.length?from.flatMap(claimLines):["- Atlas names none"]),"THE CITED RESULT",...(to.length?to.flatMap(claimLines):["- "+(l.place||"The paper as a whole")]),
       "WHAT ATLAS RECORDS: the first "+VERBS[l.kind]+" the second."+(l.how?" "+paperText(l.how):""),...(l.words?["THE PASSAGE: “"+l.words+"”"+(l.source?"  ["+l.source+"]":"")]:[]),...(l.seen_in?["The passage stands in "+l.seen_in.replace("_","/")+"."]:[])]};
 }
-const builders={connection,argument,still,repair,missing,number:numbers,earlier,reading,error,claim:recordedClaim,link:recordedLink};
+const builders={connection,argument,still,repair,reach,missing,number:numbers,earlier,reading,error,claim:recordedClaim,link:recordedLink};
 export async function jobInputs(env,id,fetcher=fetch){
   refuse(isJob(id),"task_unknown","task","This is not a task Atlas has given. Call next_task.");
   const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher);
@@ -274,6 +285,20 @@ async function placed(ctx,fetcher){
   }
   return files;
 }
+// Works that Atlas does not hold, and the searches that led to them.
+const arxivOf=link=>/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#\s]+?)(?:\.pdf)?$/.exec(link)?.[1];
+function outside(a,job,ctx){
+  a.works.forEach((w,i)=>{
+    const at="answer.works["+(i+1)+"]",arxiv=arxivOf(w.source);
+    refuse(/^https:\/\/\S+$/.test(w.source),"answer_invalid",at+".source",at+": give a link that starts with https.");
+    refuse(!arxiv || versionedPaper.test(arxiv),"answer_invalid",at+".source",at+": name the version of the arXiv paper, such as https://arxiv.org/abs/2009.02824v3.");
+    // The words of an arXiv paper are compared with its source. The reviewers open every other work themselves.
+    const q=ctx.quotes.find(q=>q.path===at+".quote");
+    if(arxiv){q.of=arxiv;ctx.papers={...ctx.papers,[arxiv]:{version:arxiv}};}else ctx.quotes=ctx.quotes.filter(x=>x!==q);
+  });
+  const sent=a.searches.map(s=>[s.where,s.query].join("|").toLowerCase());
+  refuse(new Set(sent).size===sent.length,"answer_invalid","answer.searches","The same search is listed twice.");
+}
 // What the form alone cannot say about an answer.
 const rules={
   connection(a,job){
@@ -312,18 +337,8 @@ const rules={
     refuse(agrees || a.because,"answer_incomplete","answer.because","Say what shows that the printed value "+(a.verdict==="does not follow"?"does not follow.":"is a bound and holds."));
     refuse(![a.quantity,a.unit].some(t=>/[\t\r\n]/.test(t)),"answer_invalid","answer.quantity","quantity and unit are one line each, without tabs.");
   },
-  earlier(a,job,ctx){
-    a.works.forEach((w,i)=>{
-      const at="answer.works["+(i+1)+"]",arxiv=/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#\s]+?)(?:\.pdf)?$/.exec(w.source)?.[1];
-      refuse(/^https:\/\/\S+$/.test(w.source),"answer_invalid",at+".source",at+": give a link that starts with https.");
-      refuse(!arxiv || versionedPaper.test(arxiv),"answer_invalid",at+".source",at+": name the version of the arXiv paper, such as https://arxiv.org/abs/2009.02824v3.");
-      // The words of an arXiv paper are compared with its source. The reviewers open every other work themselves.
-      const q=ctx.quotes.find(q=>q.path===at+".quote");
-      if(arxiv){q.of=arxiv;ctx.papers={...ctx.papers,[arxiv]:{version:arxiv}};}else ctx.quotes=ctx.quotes.filter(x=>x!==q);
-    });
-    const sent=a.searches.map(s=>[s.where,s.query].join("|").toLowerCase());
-    refuse(new Set(sent).size===sent.length,"answer_invalid","answer.searches","The same search is listed twice.");
-  },
+  earlier:outside,
+  reach:outside,
   reading(a,job){
     const named=[...a.claims.flatMap(c=>c.covers||[]),...(a.skipped||[]).flatMap(s=>s.items),...(a.gaps||[]).flatMap(g=>g.items||[])],missing=[...job.items].filter(i=>!named.includes(i));
     refuse(!missing.length,"answer_incomplete","answer.skipped","These items belong to no claim, skipped entry or gap: "+missing.slice(0,60).join(" ")+".");
@@ -364,6 +379,10 @@ const describe={
     method:"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
   repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+i.result+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,
     limits:"How good it is: "+a.quality+"\n\nEarlier corrections searched for: "+a.prior,next:"Prove the corrected statement in Lean, and check what rests on the original.",locator:i.result}),
+  reach:({inputs:i,papers:p},a)=>({title:"What relies on "+i.result+" of "+brief(p.paper.title,90)+", which is wrong as printed",
+    finding:a.works.length?one(a.works.length,"work")+(a.works.length===1?" uses":" use")+" the result:\n"+a.works.map(w=>"- "+w.title+", "+w.source+", "+w.place+": "+w.uses+". "+({yes:"It needs the part that is wrong.",no:"It does not need the part that is wrong.","not known":"Whether it needs the part that is wrong is not known."})[w.affected]+" "+w.why).join("\n"):"No work outside Atlas was found that uses the result.",
+    method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+s.found).join("\n"),limits:"It covers these searches on the day they were run. Works that no index lists are not in it.",
+    next:a.works.some(w=>w.affected!=="no")?"Read the affected works into Atlas and check them.":"Search again when the paper has been cited more.",locator:i.result}),
   missing:({inputs:i,papers:p},a)=>({title:"What "+brief(p.paper.title,90)+" leaves out, and where it can be found",
     finding:a.entries.map(e=>"- "+e.items.map(n=>i.items[n-1]).map(x=>x.place).filter((x,k,l)=>l.indexOf(x)===k).join(", ")+": "+({found:"found at "+e.address+". "+e.holds,"not public":"the data or code is not public.","not given":"neither the paper nor its sources state it."})[e.verdict]).join("\n"),
     method:"Each listed item was searched for in the paper, its extra files and versions, the authors’ pages, public archives and the cited papers.\n\n"+a.entries.map(e=>"Items "+e.items.join(", ")+": "+e.searched).join("\n"),

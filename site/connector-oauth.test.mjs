@@ -3799,6 +3799,13 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   const answer=await acceptedAnswer(env,revision);
   assert.deepEqual([answer.job.kind,answer.job.inputs.error.id,answer.own],["error","M-2",true]);
   assert.deepEqual(JSON.parse(db.prepare("SELECT body FROM revisions WHERE revision=?").get(revision).body).content.contributors.concat(JSON.parse(db.prepare("SELECT body FROM revisions WHERE revision=?").get(revision).body).content.authors).map(a=>a.name),["Xeroth Atlas"]);
+  // A confirmed error leads to whoever relies on it outside Atlas. The collections carry the confirmation.
+  const confirmed=published({},{review:"own",severity:"main result"});env.ARCHIVE=confirmed.ARCHIVE;
+  const task=(await x.claude("next_task",{kind:"reach"})).content[0].text;
+  assert.match(task,/TASK reach:M-2: Find what relies on a result that is wrong\nQUESTION: Which works outside Atlas rely on Theorem 4\.2 of 2606\.27014v2/);
+  assert.match(task,/ATLAS HAS RECORDED THESE USES ALREADY\n- Theorem 7 of 2701\.00001v1/);
+  env.ARCHIVE=held.ARCHIVE;
+  assert.match((await x.claude("get_task",{task:"reach:M-2"})).content[0].text,/have not confirmed this error/);
   // A split says nothing. Two others read it, with both reasons.
   await judge(by("link").id,["accept","reject"]);
   assert.deepEqual((await acceptedWork(env)).disputed,[["link:2701.00001v1:x0001",1]]);
