@@ -15,7 +15,7 @@ test("a quotation is found through typesetting, and one changed word is not",()=
     "for end-to-end learning","independent random vectors … controls the FDR","Multiplying S by B replaces"])assert.equal(printed(quote,tex),"found",quote);
   for(const quote of ["independent vectors with i.i.d. entries","Multiplying S by B replaces the gain","The efficient estimator of Schrödinger’s bound controls the FWER at level α",
     "controls the FDR … independent random vectors"])assert.equal(printed(quote,tex),"not found",quote);
-  assert.equal(printed("P(Λ̂ = ∅ ∨ R(λ̂) ≤ α) ≥ 1 − δ.",tex),"formulas only");
+  for(const quote of ["P(Λ̂ = ∅ ∨ R(λ̂) ≤ α) ≥ 1 − δ.","0.1234567890123","|f(1) - 2| <= 0.001"])assert.equal(printed(quote,tex),"formulas only",quote);
 });
 
 test("each quotation names its version and place, and is checked once",async()=>{

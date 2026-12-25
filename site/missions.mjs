@@ -1038,7 +1038,7 @@ export function missionPage(m, a) {
       (m.source_notices||[]).map(note=>"<p>"+richText(note)+"</p>").join("") +
       ul(o.known_results,m.claim_checks) +
       (m.quotations?.length ? "<h3>Quotations compared with their sources</h3><ul>" + m.quotations.map(q => "<li>“" + esc(q.text) + "” " + link(q.source, q.locator) +
-        " · " + esc(q.check === "found" ? "found in the source" : "source text not available to Atlas") + "</li>").join("") + "</ul>" : "") +
+        " · " + esc({ found: "found in the source", "formulas only": "mostly formulas, so the words could not be compared" }[q.check] || "source text not available to Atlas") + "</li>").join("") + "</ul>" : "") +
       "<h2>Milestones</h2><ol>" +
       m.milestones
         .map(

@@ -816,6 +816,18 @@ test("the question decision stays distinct from referee evidence in records, bri
   assert.equal((await list({disposition:"answer_proposed"})).length,0);
 });
 
+// The same Atlas on a database recovered from the private copy of its writer.
+async function recoveredFrom(env){
+  const {AtlasWriter}=await import("./native-store.mjs"),blank=new DatabaseSync(":memory:");
+  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
+    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
+    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
+  writer(blank).initialize(writer(env.db).snapshot());
+  const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
+    run:async()=>({meta:blank.prepare(query).run(...args)})})});
+  return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
+}
+
 // A mission that was marked answered on evidence no referee had read, as ten were in November 2026.
 async function answeredSession(){
   const session=await pairedSession(),{env,db}=session;
@@ -890,6 +902,24 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   const shown=await query(env,"records/"+encodeURIComponent(base.id),new URLSearchParams()),fault=db.prepare("SELECT id,revision FROM revisions WHERE kind='fault'").get();
   assert.deepEqual(shown.confirmed_faults.map(f=>[f.id,f.revision]),[[fault.id,fault.revision]]);
   assert.match(showRecord(shown),/Reviewers found a fault in this result\.<\/strong> <a href="\/records\/urn%3Axeroth-atlas%3Afault%3A/);
+  // The reviewer rejected it once. The decision that reopened the question is not a second review, and not an acceptance.
+  const listed=/Completed reviews<\/h2>([^]*?)<\/ul>/.exec(await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent("Bea Referee")),env,ctx)).text())[1];
+  assert.equal(listed.split("<li>").length-1,1,listed);
+  assert.match(listed,/Fault confirmed/);
+});
+
+test("a recovered writer goes on where the original stopped with published results and confirmed faults",async()=>{
+  const {env,db,claude,codex,pack,input,pass}=await answeredSession();
+  await pass();
+  for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]])
+    assert.ok((await tool("submit_review",input(await pack(tool),model,{verdict:"reject",reason:"The substitution uses n=2."}))).structuredContent?.sealed);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_evidence").get().n,1);
+  const copy=await recoveredFrom(env),failed=[],{error}=console;
+  console.error=(...words)=>failed.push(words.join(" "));
+  try{ await (await import("./desk.mjs")).processScienceDecisions(copy,ctx);await (await import("./desk.mjs")).processScienceDecisions(copy,ctx); }finally{ console.error=error; }
+  assert.deepEqual(failed,[]);
+  assert.equal(copy.db.prepare("SELECT COUNT(*) n FROM offered_evidence").get().n,1,"the result is not offered again");
+  assert.equal(copy.db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='fault'").get().n,1,"the fault both reports confirmed is published");
 });
 
 test("a published result about a source on its own goes through the same review",async()=>{
@@ -2467,6 +2497,17 @@ test("a chat that cannot settle a step names it, does not vote, and makes room f
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
 });
 
+test("two people who cannot settle different steps both leave their step for whoever comes next",async()=>{
+  const {env,id,bea,cal}=await refereeSession();
+  const pin=pinOf((await bea("next_review")).content[0].text);await cal("next_review");
+  const steps=["The bound in line 3 of section 2","The case n=0 in section 4"];
+  for(const [i,tool] of [bea,cal].entries()){
+    const stopped=await tool("submit_review",verdict(pin,{verdict:"cannot_judge",step:steps[i],cause:"expertise",reason:"It rests on a theorem I do not know."}));
+    assert.equal(stopped.structuredContent?.status,"unsettled",JSON.stringify(stopped));
+  }
+  assert.deepEqual((await (await import("./paired-review.mjs")).openSteps(env,id,pin.revision)).map(s=>s.step).sort(),steps.toSorted());
+});
+
 test("three chats that stop at the same submission leave it for the referee",async()=>{
   const {db,claude,configure,pack,input}=await pairedSession();
   for(let i=0;i<3;i++){
@@ -2534,6 +2575,27 @@ test("a fault both reviewers confirm is published without its author, and reache
   const page=await open("/records/"+encodeURIComponent(fault.id)+"/revisions/"+fault.revision);
   assert.match(page,/Confirmed fault[^]*Its author and its text are not published[^]*Easiest way to pass the test/);
   assert.match(await open("/contributors/"+encodeURIComponent("Cal Referee")),/Completed reviews[^]*Fault found in work on “Base case”[^]*Fault confirmed/);
+});
+
+test("a fault in work on a source Atlas did not hold yet is published with that source",async()=>{
+  const {env,db,claude,pack}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await pack(claude);
+  await processScienceDecisions(env,ctx);
+  const req=new Request(origin+"/contribute?record=new",{headers:{cookie:await signedIn(env,0,"a")}});
+  const {milestone,evidence_kind,revision,learned,...form}=work({record:"new"});
+  const {data}=await action(req,env,"preview",{...form,mode:"investigation",field:"Mathematics",title:"A new source"},ctx);
+  assert.equal(data.public_fields.new_source,true);
+  const {data:{id}}=await action(req,env,"submit",{...form,mode:"investigation",field:"Mathematics",title:"A new source",attest:"yes",preview:data.preview},ctx);
+  const nonce=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce;
+  const report=seat=>JSON.stringify({verdict:"reject",credit:seat?"Cal Referee":"Bea Referee",reason:"Section 2 of the source says the opposite.",probes:tested,reported_ai:[]});
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at,body,salt,commitment) VALUES(?,?,0,'b','2026-12-25',?,'s','"+"c".repeat(64)+"')").run(id,nonce,report(0));
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at,body,salt,commitment) VALUES(?,?,1,'c','2026-12-25',?,'s','"+"d".repeat(64)+"')").run(id,nonce,report(1));
+  db.prepare("UPDATE drafts SET status='closed' WHERE id=?").run(id);
+  await processScienceDecisions(env,ctx);
+  assert.equal(db.prepare("SELECT note FROM confirmed_faults WHERE draft=?").get(id).note,null);
+  const fault=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='fault'").get().body);
+  const source=db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(fault.content.target.id,fault.content.target.revision);
+  assert.equal(JSON.parse(source.body).content.citation,"https://example.org/paper");
 });
 
 test("accepting and rejecting give a reviewer the same entry",async()=>{
@@ -3342,17 +3404,7 @@ test("the owner's working assistant reads the admin section and reopens a side, 
   assert.equal(await auditPermission(env,{id:"b",agentKey:beaKey}),true);
 
   // A recovered copy follows the owner's choice too, in both directions.
-  const {AtlasWriter}=await import("./native-store.mjs");
-  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
-    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
-    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
-  const recovered=async()=>{
-    const blank=new DatabaseSync(":memory:");
-    writer(blank).initialize(writer(db).snapshot());
-    const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
-      run:async()=>({meta:blank.prepare(query).run(...args)})})});
-    return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};
-  };
+  const recovered=()=>recoveredFrom(env);
   const {workingAssistant}=await import("./paired-review.mjs"),{phaseControl}=await import("./founding-review.mjs");
   const rights=async on=>[await workingAssistant(on,{id:"b",agentKey:beaKey}),await auditPermission(on,{id:"b",agentKey:beaKey})];
   const restored=await recovered();
@@ -3520,6 +3572,16 @@ test("a split over the owner's own work goes back to its author, and his assista
   };
   const own=await split(named,"The owner's check");
   assert.ok((await named("next_review",{id:own,conversation:await number(named,"review")})).isError,"an assistant of the author is offered the deciding vote");
+  // An offer made before this rule, or opened by the owner on the website, is no way round it. The owner himself may still use his.
+  const {assessDraft}=await import("./desk.mjs"),{foundingRuling}=await import("./founding-review.mjs"),{prepareRounds}=await import("./referee-round.mjs");
+  await prepareRounds(env);
+  const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(own),key=db.prepare("SELECT connection FROM working_assistants").get().connection;
+  db.exec("BEGIN");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'2026-12-24')").run(own,draft.nonce,foundingRuling);
+  const settle=agentKey=>assessDraft(env,ctx,{id:"b",credit:"Bea Referee",role:"contributor",referee:true,agentKey},draft,{proposal_sha:draft.nonce,verdict:"accept"}).then(()=>"",e=>e.message);
+  assert.match(await settle(key),/Only the active founding pair or its assigned ruling/);
+  assert.doesNotMatch(await settle(null),/Only the active founding pair or its assigned ruling/);
+  db.exec("ROLLBACK");
   await processScienceDecisions(env,ctx,own);
   const {status,feedback}=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(own);
   assert.equal(status,"revision requested");
