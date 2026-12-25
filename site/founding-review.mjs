@@ -62,6 +62,10 @@ export async function foundership(env,draft,account){
 
 export const extraKinds=["claim_check","reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
   "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port","job"];
+// A published result that is none of the kinds of contribution with acceptance rules of their own.
+export const plainSQL=r=>["milestone","gap",...extraKinds].map(k=>`json_type(${r}.body,'$.content.${k}') IS NULL`).join(" AND ");
+// Published work that Atlas can put through the ordinary review again as it stands.
+export const reviewedAgainSQL=r=>`(json_type(${r}.body,'$.content.gap') IS NULL AND (json_type(${r}.body,'$.content.milestone') IS 'object' OR json_type(${r}.body,'$.content.job') IS 'object' OR ${plainSQL(r)}))`;
 
 // Called after the ordinary draw. Never displace a real assignee or mix seats.
 export async function foundDraw(env,draft){

@@ -51,8 +51,13 @@ test("a version found to be weak names what was made under it",async()=>{
   await assert.rejects(markWeak(env,{set:"error-report",version:2,because}),{code:"instructions_in_use"});
   await assert.rejects(markWeak(env,{set:"error-report",version:9,because}),{code:"instructions_unknown"});
   await assert.rejects(markWeak(env,{set:"error-report",version:1,because:"bad"}),{code:"reason_required"});
-  assert.equal((await markWeak(env,{set:"error-report",version:1,because})).results,1);
-  assert.equal((await weakFor(env,"a","r1")).because,because);
+  add("c",3,{content:{error_report:{},milestone:{id:"m1",pack_sha256:was[0].sha256}}});
+  // A mission step can be reviewed a second time. An error report cannot, so the owner is told of it by name.
+  const marked=await markWeak(env,{set:"error-report",version:1,because});
+  assert.equal(marked.reviewed_again,1);
+  assert.deepEqual(marked.not_reviewed_again,[{title:"Result a",url:"https://atlas.xeroth.ai/records/a/revisions/r1"}]);
+  const weak=await weakFor(env,"a","r1");
+  assert.deepEqual([weak.because,weak.again,(await weakFor(env,"c","r3")).again],[because,0,1]);
   assert.ok(!await weakFor(env,"b","r2"));
   const page=await (await instructionsPage(env,"error-report")).text();
   assert.match(page,/Found to be weak on/);assert.ok(page.includes(because));

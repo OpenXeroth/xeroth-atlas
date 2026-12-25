@@ -8,17 +8,14 @@ import {milestonesOf} from "./missions.mjs";
 import {splitResult} from "./open-question.mjs";
 import {attachmentLimits} from "./assisted-milestone.mjs";
 import {stage} from "./attachments.mjs";
-import {extraKinds,founder,preparePhase} from "./founding-review.mjs";
+import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
-import {weakTable} from "./instructions.mjs";
+import {weakSQL,weakTable} from "./instructions.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
   record TEXT NOT NULL, revision TEXT NOT NULL, mission TEXT NOT NULL, milestone TEXT NOT NULL,
   draft TEXT, problem TEXT, offered TEXT NOT NULL, PRIMARY KEY(record,revision))`;
-
-// A result about a source that is none of the kinds of contribution with a review of their own.
-const plain=["milestone","gap",...extraKinds];
 
 export async function offerPublishedEvidence(env,prepared){
   if(reviewMode(env)!=="human")return;
@@ -44,19 +41,19 @@ export async function offerPublishedEvidence(env,prepared){
     FROM revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type='explores' AND e.role='revision investigated'
       JOIN revisions s ON s.id=e.target AND s.revision=e.consumed AND s.kind='source'
-    WHERE r.kind='investigation' AND ${plain.map(k=>"json_type(r.body,'$.content."+k+"') IS NULL").join(" AND ")}
+    WHERE r.kind='investigation' AND ${plainSQL("r")}
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision)
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone='' AND d.status IN ('received','screening','review'))
       AND NOT EXISTS(SELECT 1 FROM revisions v WHERE v.seq=r.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.referee_round.verdict')='accept')
     ORDER BY r.seq,r.id LIMIT 1`);
   if(alone)return offer(env,alone,null,prepared);
   await sql(env,weakTable).run();
-  const weak=await first(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,w.because,q.body AS question
-    FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND (instr(r.body,w.sha256)>0 OR EXISTS(SELECT 1 FROM revisions v WHERE v.seq=r.seq AND v.kind='review_decision' AND instr(v.body,w.sha256)>0))
+  const weak=await first(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,w.because,w.sha256 AS under,q.body AS question
+    FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w.sha256")}
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
       LEFT JOIN revisions q ON q.id=e.target AND q.revision=e.consumed AND q.kind='question'
-    WHERE json_type(r.body,'$.content.gap') IS NULL AND (json_type(r.body,'$.content.milestone')='object' OR json_type(r.body,'$.content.job')='object' OR ${plain.map(k=>"json_type(r.body,'$.content."+k+"') IS NULL").join(" AND ")})
+    WHERE ${reviewedAgainSQL("r")}
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision)
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone=COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AND d.status IN ('received','screening','review'))
     ORDER BY r.seq,r.id LIMIT 1`);
@@ -83,9 +80,9 @@ async function offer(env,row,step,prepared){
     const kind=c.milestone?.evidence_kind,assistance=c.provenance.assistance;
     const {fields,files:held}=await prepared(env,c.job ? {mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task:c.job.id,inputs_sha256:c.job.inputs_sha256,answer:c.job.answer}),...(learned?{learned}:{}),assistance,...files} : {target:row.mission,revision:row.mission_revision,
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
-      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...files},a,c.job ? {again:true} : false);
+      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models"])if(was?.[k])fields[k]=was[k];
-    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because}:{})};
+    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:{})};
     const id=crypto.randomUUID();
     await stage(env,a.id,held);
     await env.DB.batch([sql(env,"INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')",id,a.id,await sha(canonical(fields)),canonical(fields)),keep(id,null)]);

@@ -483,7 +483,10 @@ export async function prepareJob(env,d,recorded=false,fetcher=fetch){
     return {record:await jobRecord(job),fields:deskFields(job,{})};
   }
   if(!d.gap_reason){
-    const {job,answer,files,unread}=await readAnswer(env,sent,fetcher),record=await jobRecord(job,answer,files,unread);
+    const {job,answer,files,unread}=await readAnswer(env,sent,fetcher);
+    // It was made under the instructions of its day, and its record keeps naming them.
+    if(recorded.again)Object.assign(job,{question:recorded.again.question,instructions:recorded.again.instructions});
+    const record=await jobRecord(job,answer,files,unread);
     // One answer at a time is reviewed. A second one would cost two more reviews and could never be used. A reason why
     // the task cannot be done leaves it open to others.
     const waiting=await present(env,"drafts") && await first(env,`SELECT 1 FROM drafts d WHERE json_extract(d.proposal,'$.job.id')=? AND json_extract(d.proposal,'$.job.sha256')<>? AND d.id<>? AND d.owner<>?

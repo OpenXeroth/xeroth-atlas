@@ -297,7 +297,7 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
-    (v.weak_instructions ? "<p><strong>The instructions behind this result were later found weak.</strong> "+esc(v.weak_instructions.because)+" It goes through two new reviews.</p>" : "") +
+    (v.weak_instructions ? "<p><strong>The instructions behind this result were later found weak.</strong> "+esc(v.weak_instructions.because)+(v.weak_instructions.reviewed_again?" It goes through two new reviews.":"")+"</p>" : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
     (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +
     (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +

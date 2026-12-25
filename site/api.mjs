@@ -261,7 +261,7 @@ export async function query(env, path, params) {
         const faults=await resultFaults(env,r.record.id,r.record.revision,cp.archived);
         if(faults.length)r.confirmed_faults=faults;
         const weak=await weakFor(env,r.record.id,r.record.revision);
-        if(weak)r.weak_instructions={found:weak.found,because:weak.because};
+        if(weak)r.weak_instructions={found:weak.found,because:weak.because,reviewed_again:Boolean(weak.again)};
         // What was found when the result was checked again after an error in something it relied on.
         const again=(await all(env,`SELECT DISTINCT v.id,v.revision,json_extract(v.body,'$.content.job.answer.verdict') AS verdict,json_extract(v.body,'$.content.job.answer.left') AS what_stands,json_extract(v.body,'$.content.job.inputs.error.id') AS error
           FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE e.target=? AND e.consumed=? AND v.seq<=? AND v.kind='investigation' AND json_extract(v.body,'$.content.job.kind')='still'

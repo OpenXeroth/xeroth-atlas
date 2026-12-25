@@ -50,7 +50,7 @@ A new Lean proof milestone or port requires each accepting referee to open its t
 
 `referee_round.review_methods` says for each report who wrote it: an independent person, a second model or the author's own assistant. `instructions` is the SHA-256 of the reviewing instructions that the report was written under. An answer to a task from the map names its instructions in `job.instructions`. [The instructions](https://atlas.xeroth.ai/instructions) list the versions with the same digests.
 
-When a version is later found weak, the record API adds `weak_instructions` to each result that was made or reviewed under it, with the date and the reason. The result goes through two new reviews. If they accept it, a new revision of the same record takes its place, and `supersedes` says why.
+When a version is later found weak, the record API adds `weak_instructions` to each result that was made or reviewed under it, with the date, the reason and `reviewed_again`. Where that is true the result goes through two new reviews. If they accept it, a new revision of the same record takes its place, and `supersedes` says why and names the version by its SHA-256. An answer to a task keeps the version it was made under in `job.instructions`.
 
 ## One claim of a paper
 

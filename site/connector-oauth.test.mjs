@@ -4459,13 +4459,13 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   history.review.push({version:was.version+1,date:"2026-12-26",sha256:"e".repeat(64),changed:"Asks for one more test."});
   t.after(()=>history.review.pop());
   const because="Reviewers passed a step whose condition was never checked.";
-  assert.equal((await markWeak(env,{set:"review",version:was.version,because})).results,1);
+  assert.equal((await markWeak(env,{set:"review",version:was.version,because})).reviewed_again,1);
   const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
   assert.match(page,/later found weak\.<\/strong> Reviewers passed a step whose condition was never checked\. It goes through two new reviews/);
   await pass();
   const again=of("SELECT d.id,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id");
   assert.ok(again,JSON.stringify(db.prepare("SELECT * FROM offered_evidence").all()));
-  assert.deepEqual(JSON.parse(again.proposal).republishes,{id,revision,type:"explores",weak:because});
+  assert.deepEqual(JSON.parse(again.proposal).republishes,{id,revision,type:"explores",weak:because,under:was.sha256});
   const [read]=await judge(again.id,"accept");
   assert.match(read,/later found weak: Reviewers passed a step whose condition was never checked\. Hold it to the same test as new work/);
   assert.match(read,/THE ANSWER/);
@@ -4473,6 +4473,28 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   assert.notEqual(head,revision,"the same record has a new revision");
   assert.match(JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,head).body).content.supersedes[0].reason,/later found weak/);
   assert.equal(of("SELECT COUNT(*) n FROM accepted_jobs").n,1);
+
+  // Then the instructions for the work itself turn out to be weak. The answer keeps naming them, and two new reviews settle it.
+  // The text that reviewers read has not changed in this test, so the first mark is taken away.
+  db.exec("DELETE FROM weak_instructions");
+  const {packs}=await import("./job-form.mjs"),{canonical,sha}=await import("./record.mjs"),{instructionsPage,weakFor}=await import("./instructions.mjs"),before=history.argument.at(-1);
+  packs.argument.instructions.push("Test each step with one case of your own.");
+  history.argument.push({version:before.version+1,date:"2026-12-27",sha256:await sha(canonical(packs.argument)),changed:"Asks for a case in every step."});
+  t.after(()=>{packs.argument.instructions.pop();history.argument.pop();});
+  assert.equal((await markWeak(env,{set:"argument",version:before.version,because:"Steps passed that no case had tested."})).reviewed_again,1);
+  assert.equal((await weakFor(env,id,head)).because,"Steps passed that no case had tested.");
+  await pass();
+  await judge(of("SELECT d.id FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1").id,"accept");
+  const last=db.prepare("SELECT revision FROM heads WHERE id=?").get(id).revision,body=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,last).body).content;
+  assert.notEqual(last,head);
+  assert.equal(body.job.instructions,before.sha256,"it was made under the earlier version, and says so");
+  assert.ok(body.supersedes[0].reason.includes(before.sha256));
+  assert.equal(await weakFor(env,id,last),undefined,"two reviews that knew of the weakness have accepted it");
+  const text2=await (await instructionsPage(env,"argument")).text(),[newest,...older]=text2.slice(text2.indexOf("<li><strong>Version ")).split("<li><strong>Version ").slice(1);
+  assert.ok(!newest.includes("/records/") && older[0].includes("/records/"+encodeURIComponent(id)),"the page lists it under the version it was made under");
+  const offered=of("SELECT COUNT(*) n FROM offered_evidence").n;
+  await pass();await pass();
+  assert.equal(of("SELECT COUNT(*) n FROM offered_evidence").n,offered,"nothing is offered a third time");
 });
 
 test("when instructions turn out to be weak, one of the two claims that wait for review is from a paper read under them",async t=>{
