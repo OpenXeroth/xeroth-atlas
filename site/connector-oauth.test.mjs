@@ -3572,6 +3572,16 @@ test("a split over the owner's own work goes back to its author, and his assista
   };
   const own=await split(named,"The owner's check");
   assert.ok((await named("next_review",{id:own,conversation:await number(named,"review")})).isError,"an assistant of the author is offered the deciding vote");
+  // An offer made before this rule, or opened by the owner on the website, is no way round it. The owner himself may still use his.
+  const {assessDraft}=await import("./desk.mjs"),{foundingRuling}=await import("./founding-review.mjs"),{prepareRounds}=await import("./referee-round.mjs");
+  await prepareRounds(env);
+  const draft=db.prepare("SELECT * FROM drafts WHERE id=?").get(own),key=db.prepare("SELECT connection FROM working_assistants").get().connection;
+  db.exec("BEGIN");
+  db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'b','Mathematics',?,'2026-12-24')").run(own,draft.nonce,foundingRuling);
+  const settle=agentKey=>assessDraft(env,ctx,{id:"b",credit:"Bea Referee",role:"contributor",referee:true,agentKey},draft,{proposal_sha:draft.nonce,verdict:"accept"}).then(()=>"",e=>e.message);
+  assert.match(await settle(key),/Only the active founding pair or its assigned ruling/);
+  assert.doesNotMatch(await settle(null),/Only the active founding pair or its assigned ruling/);
+  db.exec("ROLLBACK");
   await processScienceDecisions(env,ctx,own);
   const {status,feedback}=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(own);
   assert.equal(status,"revision requested");

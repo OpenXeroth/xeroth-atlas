@@ -879,7 +879,8 @@ export async function action(req, env, path, d, ctx) {
 // Seals an assigned referee's verdict. The browser desk and the connector both come here.
 export async function assessDraft(env, ctx, a, draft, d) {
   const self=isReferee(a) && draft.owner===a.id;
-  const ruling=isReferee(a) && !a.paired && (!a.agentKey || await workingAssistant(env,a)) && reviewMode(env)==="human" &&
+  // No assistant casts the deciding vote on its owner's own work, whoever made the offer. The owner may, on the website.
+  const ruling=isReferee(a) && !a.paired && (!a.agentKey || !self && await workingAssistant(env,a)) && reviewMode(env)==="human" &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
   if(isReferee(a) && d.verdict==="cannot_judge")return {data:await cannotJudge(env,draft,a,d)};
