@@ -63,7 +63,7 @@ export async function receiveProof(env,data){
   if(failures.length || byCheckers(f))await queueDecision(env,data.draft,data.revision,failures.length?"unproved":"proved");
   return {digest};
 }
-const verdicts={build_failed:"Lean could not read it",timeout:"it needed more time, memory or space than is allowed",challenge_replay_unsuccessful:"the checkers do not accept it as a proof of the fixed statement"};
+const verdicts={build_failed:"Lean could not read it",statement_unreadable:"Lean could not read the statement that it is meant to prove",timeout:"it needed more time, memory or space than is allowed",challenge_replay_unsuccessful:"the checkers do not accept it as a proof of the fixed statement"};
 // What the checkers found wrong, in words for the author.
 export async function proofFault(env,draft){
   const row=await first(env,"SELECT body FROM milestone_proof_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);

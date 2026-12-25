@@ -10,16 +10,16 @@ import {all, demand, first, insist} from "./record.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {esc, heading, link, page, url} from "./views.mjs";
 
-const CONDITIONS={exact:"that something is known, measured or solved exactly",uniform:"that something is the same everywhere or at all times",independent:"independence",gaussian:"a Gaussian distribution",
-  infinite:"an unlimited amount of something",linear:"a linear response"};
+const CONDITIONS={exact:"something known, measured or solved exactly",uniform:"something that is the same everywhere or at all times",independent:"independent data",gaussian:"a Gaussian distribution",
+  infinite:"an unlimited amount of something",linear:"a linear model"};
 const one=(n,s)=>n+" "+s+(n===1?"":"s"),verb=(n,s)=>s+(n===1?"s":"");
 export const RAISED={
   stands:{title:"Which results still hold?",why:"An error is reported in one result, and others rest on it.",
     ask:q=>"An error is reported in "+q.result+" of “"+q.title+"”, and "+one(q.rests,"recorded result")+" "+verb(q.rests,"rest")+" on it. Which of them still hold?"},
   software:{title:"Has a wrong rule reached software?",why:"An error is reported in a rule that a program could have copied.",
     ask:q=>"An error is reported in "+q.result+" of “"+q.title+"”. Has the printed rule reached the software that people use, and what does it change there?"},
-  departure:{title:"What does a small departure cost?",why:"Results need a condition that is never met exactly.",
-    ask:q=>one(q.needed,"result")+" of “"+q.title+"” "+verb(q.needed,"assume")+" "+CONDITIONS[q.condition]+". In practice that holds only nearly. How much error does a small departure cause?"},
+  departure:{title:"What does a small departure cost?",why:"The recorded conditions of some results ask for something that is met only nearly. A program found them by their words.",
+    ask:q=>"The recorded conditions of "+one(q.needed,"result")+" of “"+q.title+"” ask for "+CONDITIONS[q.condition]+". In practice that holds only nearly. How much error does a small departure cause?"},
   strongest:{title:"What is the strongest true version?",why:"An error is reported in a theorem, and nobody has recorded a corrected statement.",
     ask:q=>"An error is reported in "+q.result+" of “"+q.title+"”. What is the strongest true version?"},
 };
@@ -80,7 +80,7 @@ const material={
       add(a,rows);
       lines.push("",label+(weight?" ("+one(weight,"recorded result")+" "+verb(weight,"rest")+" on it)":""),...rows.flatMap(r=>claimLines(claim(r))),"  Where the condition stands: "+said.join(" "));
     }
-    return ["PAPER: "+a.title+", arXiv "+e.paper,"THE CONDITION: the results assume "+CONDITIONS[e.condition],"","RESULTS THAT NEED IT"+(e.of>e.needed.length?" ("+e.needed.length+" of "+e.of+")":""),...lines];
+    return ["PAPER: "+a.title+", arXiv "+e.paper,"THE CONDITION: the recorded conditions ask for "+CONDITIONS[e.condition]+". A program found them by their words. Check first that the paper needs it.","","RESULTS THAT NEED IT"+(e.of>e.needed.length?" ("+e.needed.length+" of "+e.of+")":""),...lines];
   },
   async strongest(e,{env,open,map,add}){
     const a=await open(e.paper),rows=recordsOf(a.rows,e.result),uses=onIt(a,map,rows),errors=[];

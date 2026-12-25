@@ -7,7 +7,7 @@ const schema = `CREATE TABLE IF NOT EXISTS submission_checks_v2(
   draft TEXT NOT NULL, nonce TEXT NOT NULL, status TEXT NOT NULL, due INTEGER NOT NULL,
   lease TEXT, interaction TEXT, verdict TEXT, report TEXT, attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(draft,nonce))`;
 
-async function ready(env) {
+export async function prepareChecks(env) {
   await sql(env,schema).run();
   const columns=await all(env,"PRAGMA table_info(submission_checks_v2)");
   if(!columns.some(c=>c.name==="attempts"))await sql(env,"ALTER TABLE submission_checks_v2 ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run();
@@ -56,7 +56,7 @@ async function claim(env) {
 }
 
 export async function advanceCheck(env,d) {
-  await ready(env);
+  await prepareChecks(env);
   if (d.action==="claim") return claim(env);
   insist(d.action==="save" && ["retry","running","failed","completed"].includes(d.status),"Invalid check update");
   if(d.interaction) insist(/^[a-zA-Z0-9_-]{1,180}$/.test(d.interaction),"Invalid Vertex interaction");
@@ -74,8 +74,8 @@ export async function advanceCheck(env,d) {
 
 const verdictLabels={supported:"Supported within the stated limits",corrections_needed:"Corrections needed",inconclusive:"Inconclusive"};
 // The automatic Gemini check as data. The report holds each objection the checker raised.
-export async function checkResult(env,row,proposal) {
-  await ready(env);
+export async function checkResult(env,row,proposal,prepared=false) {
+  if(!prepared)await prepareChecks(env);
   const c=await first(env,"SELECT status,verdict,report FROM submission_checks_v2 WHERE draft=? AND nonce=?",row.id,row.nonce);
   const active=["received","screening","review","revision requested"].includes(row.status);
   let status = c?.status || (!proposal.milestone?"not made for this kind of work":active?"pending":"closed before checking");

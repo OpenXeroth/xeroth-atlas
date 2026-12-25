@@ -12,13 +12,30 @@ HOLE = re.compile(r":=\s*(?:by\s+)?sorry(?![\w'!?])")
 EXAMPLE, DISPROOF = "AtlasExample.assumptions_hold", "AtlasDisproof.statement_is_false"
 MEANS = """
 open Lean Elab Term Meta in
+/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, and in each part of an "and". -/
+partial def atlasFail (type : Expr) : MetaM Expr := withTransparency .all <| forallTelescope type fun xs body => do
+  let env ← getEnv
+  let name := body.getAppFn.constName?.getD ``False
+  let mut parts := #[]
+  if name == ``And || (env.getModuleIdxFor? name).isNone then
+    if let some next ← unfoldDefinition? body then
+      parts := #[← atlasFail (← whnfCore next)]
+    else if let some (.inductInfo i) := env.find? name then
+      if let [c] := i.ctors then
+        if i.numIndices == 0 && !i.isRec then
+          parts ← forallTelescope (← inferType (mkAppN (.const c body.getAppFn.constLevels!) body.getAppArgs)) fun fields _ => fields.mapM fun f => do
+            let fails ← atlasFail (← inferType f)
+            mkForallFVars (fields.filter fun g => fails.containsFVar g.fvarId!) fails
+  let fails := (parts.filter (!·.isFalse)).toList
+  mkForallFVars xs (fails.tail.foldl mkOr (fails.headD (.const ``False [])))
+open Lean Elab Term Meta in
 elab "atlas_statement% " x:ident : term => do
   let c ← getConstInfo (← realizeGlobalConstNoOverload x)
   return c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero)
 open Lean Elab Term Meta in
 elab "atlas_assumptions_fail% " x:ident : term => do
   let c ← getConstInfo (← realizeGlobalConstNoOverload x)
-  forallTelescope (c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero)) fun xs _ => mkForallFVars xs (.const ``False [])
+  atlasFail (c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero))
 """
 TACTICS = {"standard": ["rfl", "assumption", "decide", "simp", "omega", "simp_all", "grind"]}
 TACTICS["mathlib"] = [*TACTICS["standard"], "norm_num", "linarith", "positivity", "aesop", "tauto", "ring"]

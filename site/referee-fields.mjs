@@ -1,10 +1,15 @@
 import {esc} from "./views.mjs";
 
 // A referee is matched to a submission by broad field, chosen by what a referee can judge.
-// Every mission field label in use maps to one of three broad fields. A label not listed here
-// stands for itself. Mission records keep the label their proposer gave.
+// Every mission field label in use maps to one of these broad fields. What follows a colon is detail:
+// "Statistics: betting tests for a bounded mean" is Statistics. A label not listed here stands for
+// itself, and nobody can review the work until a referee is appointed in it. Mission records keep the
+// label their proposer gave.
 const table = {
   "Statistics": "Statistics",
+  "Mathematical statistics": "Statistics",
+  "Anytime-valid inference": "Statistics",
+  "Multiple testing and false discovery rate control": "Statistics",
   "High-dimensional statistics": "Statistics",
   "Computational statistics": "Statistics",
   "Multivariate statistics": "Statistics",
@@ -19,9 +24,14 @@ const table = {
   "Reinforcement learning theory": "Machine learning theory",
   "Computer vision and open-set recognition": "Machine learning theory",
 
+  "Signals, optics and imaging": "Signals, optics and imaging",
   "Astronomical instrumentation and high-contrast imaging": "Signals, optics and imaging",
   "Astronomical interferometry": "Signals, optics and imaging",
   "Mathematical optics": "Signals, optics and imaging",
+  "Polarization optics": "Signals, optics and imaging",
+  "Wave scattering and radiative transfer": "Signals, optics and imaging",
+  "Integral equations for electromagnetic scattering": "Signals, optics and imaging",
+  "Dispersion relations and dielectric response of heterogeneous media": "Signals, optics and imaging",
   "Mathematical signal processing": "Signals, optics and imaging",
   "Polarimetric radar remote sensing": "Signals, optics and imaging",
   "Seismic interferometry": "Signals, optics and imaging",
@@ -29,7 +39,7 @@ const table = {
 };
 const lookup = new Map(Object.entries(table).map(([label, broad]) => [label.toLowerCase(), broad]));
 
-export const broadField = label => typeof label === "string" ? lookup.get(label.trim().toLowerCase()) ?? label.trim() : label;
+export const broadField = label => typeof label === "string" ? lookup.get(label.split(":")[0].trim().toLowerCase()) ?? label.trim() : label;
 
 // The subject in which work on a paper is reviewed, from its arXiv category.
 const SUBJECTS = [
@@ -47,7 +57,11 @@ export const paperField = category => SUBJECTS.find(([codes]) => codes.test(cate
 const quote = text => "'" + text.replaceAll("'", "''") + "'";
 const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THEN " + quote(broad)).join(" ");
 export const broadSQL = expression =>
-  `(SELECT CASE lower(x) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;
+  `(SELECT CASE lower(trim(substr(x,1,instr(x||':',':')-1))) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;
+
+// What a proposer needs to know to name the field. `covered` lists the fields in which somebody can review now.
+export const fieldAdvice = covered => (covered.length ? "Referees cover " + covered.join("; ") : "A referee can qualify in " + broadFields.join("; ")) +
+  ". Add detail after a colon, for example Statistics: multiple testing. Work in a field without a referee waits until it has one.";
 
 // Claims imported from papers carry the label of their collection. It names no subject, so no
 // referee can be drawn for it. Work on such a record states its own field.

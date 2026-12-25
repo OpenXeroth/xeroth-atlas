@@ -39,7 +39,7 @@ export async function statementReport(env,p,checks){
       ...(p.formal_statement ? await standsFor(env,p.formal_statement) : ["It stands for step "+target.id+": "+target.title,"The step: "+target.task,"Done when: "+target.done_when,...linked(target)]));
     const fault=statementFault(c),read=c.blind_readback;
     if(fault){lines.push("","IT FAILED A TEST. "+fault);continue;}
-    if(c.worked_instance)lines.push("","THE WORKED EXAMPLE. Both checkers accept it as a proof that every assumption can hold at once:",fixed.example);
+    if(c.worked_instance)lines.push("","THE WORKED EXAMPLE. Both checkers accept it as a proof that every assumption can hold at once, also those behind the file's own definitions:",fixed.example);
     if(read)lines.push("","THE BLIND READING. "+read.model+" saw only this text and was asked what it states:",read.declaration,
       ...(read.report ? ["Reading: "+read.report.reading,"Assumptions: "+read.report.assumptions,"Conclusion: "+read.report.conclusion,"Limits: "+read.report.limits] : ["It gave no usable reading."]));
     lines.push("","Lean's standard tactics do not prove the statement.");

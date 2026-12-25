@@ -35,6 +35,12 @@ test("scientific reviews settle after agreement or a senior decision, with durab
    draft(kind,{mode:"investigation",[kind]:{}});seal(kind,"a","accept");seal(kind,"b","accept");
  }
  assert.equal(queued(),5);await settle();assert.equal(queued(),0);
+ // A place that is taken for good ends the later answer. Any other refusal is tried again.
+ for(const id of ["late","waits"]){draft(id);seal(id,"a","accept");seal(id,"b","accept");}
+ await settleScienceDecisions(env,async d=>{throw Object.assign(new Error("Refused"),{status:409,...(d.id==="late"?{taken:"Another answer was first."}:{})});});
+ const state=id=>({...db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id)});
+ assert.deepEqual([state("late"),state("waits")],[{status:"withdrawn",feedback:"Another answer was first."},{status:"review",feedback:"Sealed reviews received. Refused"}]);
+ assert.deepEqual(db.prepare("SELECT draft,attempts FROM pending_science_decisions").all().map(r=>({...r})),[{draft:"waits",attempts:1}]);
  db.close();
 });
 

@@ -6,7 +6,7 @@
   "requirements": [
     "Say what the claim or the step says, with the same quantities, conditions, quantifiers and constants. Add no condition and drop none. If it can't be stated without a change, name the change in your limits.",
     "lean_source holds the imports, the definitions that the statement needs, and at the end one theorem whose proof is sorry. Import by name the modules that the statement needs, and no more. Use the library's own definitions where they exist. Say in a comment what each definition of yours stands for. The whole file has to be short enough to read: at most 16 KiB. It can add no axioms, no notation and no commands.",
-    "lean_example shows that every assumption can hold at once. It is a Lean proof that the assumptions do not lead to a contradiction. For theorem T (n : Nat) (h : 2 < n) : P n the example fun h => h 3 (by decide) will do. Choose a typical case of the claim. An empty set, a zero vector or a constant function says little.",
+    "lean_example shows that every assumption can hold at once. It is a Lean proof that the assumptions do not lead to a contradiction. For theorem T (n : Nat) (h : 2 < n) : P n the example fun h => h 3 (by decide) will do. Atlas also looks for assumptions behind your own definitions and in each part of an \"and\". Where several parts have their own, show each: fun h => h.elim (fun a => a 3 (by decide)) (fun b => b 5 (by decide)). Choose a typical case of the claim. An empty set, a zero vector or a constant function says little.",
     "Do not prove the theorem. The proof is another task. It opens when the statement has been accepted."
   ],
   "checks": [

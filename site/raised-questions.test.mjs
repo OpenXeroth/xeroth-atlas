@@ -10,7 +10,7 @@ test("the map raises four kinds of question, and each one comes with what Atlas 
   assert.deepEqual(list.map((q) => [q.kind, q.question]), [
     ["stands", "An error is reported in Theorem 4.1 of “A theory of planning”, and 2 recorded results rest on it. Which of them still hold?"],
     ["software", "An error is reported in Theorem 4.2 of “A theory of planning”. Has the printed rule reached the software that people use, and what does it change there?"],
-    ["departure", "1 result of “A theory of planning” assumes that something is known, measured or solved exactly. In practice that holds only nearly. How much error does a small departure cause?"],
+    ["departure", "The recorded conditions of 1 result of “A theory of planning” ask for something known, measured or solved exactly. In practice that holds only nearly. How much error does a small departure cause?"],
     ["strongest", "An error is reported in Theorem 4.1 of “A theory of planning”. What is the strongest true version?"],
   ]);
   const stands = await raisedQuestion(env, "stands:M-1");
@@ -19,7 +19,7 @@ test("the map raises four kinds of question, and each one comes with what Atlas 
   // The scout opens the claim files by these names.
   assert.deepEqual([stands.papers, stands.records], [["2606.27014v2", "2701.00001v1"], [["2606.27014", "claims/c075"], ["2606.27014", "claims/c076"], ["2701.00001", "claims/c001"]]]);
   const departure = await raisedQuestion(env, "departure:2606.27014v2:exact");
-  assert.match(departure.text, /THE CONDITION: the results assume that something is known, measured or solved exactly\n\nRESULTS THAT NEED IT\n\nTheorem 4\.1 \(3 recorded results rest on it\)\n[^]*Where the condition stands: One step\./);
+  assert.match(departure.text, /THE CONDITION: the recorded conditions ask for something known, measured or solved exactly\. A program found them by their words\. Check first that the paper needs it\.\n\nRESULTS THAT NEED IT\n\nTheorem 4\.1 \(3 recorded results rest on it\)\n[^]*Where the condition stands: One step\./);
   assert.match((await raisedQuestion(env, "strongest:2606.27014v2:Theorem-4.1")).text, /RESULTS THAT REST ON IT\n- Theorem 4\.2 of 2606\.27014v2: Regret over T steps\./);
   await assert.rejects(raisedQuestion(env, "stands:M-7"), { status: 404 });
 });

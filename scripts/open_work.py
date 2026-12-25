@@ -11,7 +11,7 @@ from collections import defaultdict
 import csv
 import re
 
-from claim_record import natural, paper_slug
+from claim_record import clauses, natural, paper_slug, sentences
 from connections import KINDS, label
 
 ARGUED = ("Theorem", "Lemma", "Proposition", "Corollary")
@@ -23,16 +23,39 @@ CERTAIN = ("reviewed", "read", "named")
 # A rule that a program could have copied from a paper.
 RULE = re.compile(r"\b(?:algorithms?|procedures?|pseudo-?code|estimators?|update rules?|step sizes?|learning rates?|test statistics?|p-values?|e-values?|thresholds?|(?:confidence|prediction) (?:intervals?|sets?|sequences?|regions?)|filters?|recursions?|quadratures?|discreti[sz]ations?|optimi[sz]ers?|software|library|implementations?|code)\b", re.I)
 PRINTED = ("Algorithm", "Equation", "Table")
-# Conditions that data, instruments and computers meet only nearly.
+IID = r"(?:i\.?\s?i\.?\s?d\b\.?|independent(?: and)? identically distributed)"
+SEEN = r"(?:observations?|samples?|examples?|data(?:sets?)?|pairs?|p-?values?|e-?values?|measurements?|errors?|noise|residuals?|curves|labels?|trials?|streams?|records?|rewards?|scores?|outcomes?|runs)"
+NOT_SUB = r"(?<!sub-)(?<!sub)"
+# Conditions that data, noise, instruments and materials meet only nearly. Each rule names what has to meet the condition,
+# because the same words also describe a kernel, an inequality, a definition or a step of a proof.
 IDEAL = dict(
-    exact=r"exact (?:measurements?|samples?|gradients?|expectations?|evaluations?|knowledge|data|observations?|solutions?)|measured exactly|noise-?(?:free|less)|(?:no|without|zero) (?:noise|absorption|loss|dissipation|bias|error|drift|scattering|coupling)|lossless|perfect(?:ly)?|known (?:variance|covariance|density|distribution|c\.?d\.?f|propensit\w+|transition|dynamics|sources?|positions?|velocit\w+)|whitened",
-    uniform=r"isotropic|homogeneous|laterally invariant|stationary|(?:identical|same) (?:gain|variance|distribution|noise|size)s?",
-    independent=r"i\.?\s?i\.?\s?d\b|(?<!linearly )(?<!affinely )\bindependent (?!of |modes|vectors|columns|rows|directions|functions)",
-    gaussian=r"Gaussian|normally distributed",
-    infinite=r"infinite(?:ly)? (?:many|wide|width|samples?|data|negatives?|depth|time|aperture)",
-    linear=r"linear (?:model|response|system|array|dynamics)",
+    exact=r"\bnoise-?(?:free|less)\b(?! (?:law|data|points?|subspace|update))|\bexact (?:measurements?|observations?|data|expectations|minimi[sz]ers|gradients?|knowledge)\b|\b(?:no|without|zero) (?:measurement |additive |observation )?(?:noise|absorption|dissipation|losses|drift)\b|\blossless\b|"
+          r"\bknown (?:noise )?(?:c\.?d\.?f|variances?|covariances?|densit\w+|propensit\w+|transition\w*|dynamics|positions?|velocit\w+|geometry|likelihood ratios?)\b|\bmeasured exactly\b",
+    uniform=r"\b(?:stationary|(?:time-)?homogeneous|isotropic|laterally invariant)(?:,? [\w-]+){0,2} (?:environment|medium|media|layers?|half-?space|background|field|noise|process(?:es)?|targets?(?!-)|scene|clutter|turbulence|transitions?|Markov(?! chains with)|system|MDPs?|model|scatterers?)\b|"
+            r"\b(?:medium|fluctuations|noise|environment|process|scatterers|media|clutter|field)(?: (?:is|are|be))? (?:statistically )?(?:homogeneous|isotropic|stationary)\b|\b(?:identical|equal) (?:gains?|noise (?:variances?|levels?)|sensors?|antennas?|detectors?)\b",
+    independent=rf"(?:\b{SEEN}|\b[A-Z]_\S+|\([A-Z]_\w+, ?[A-Z]_\w+\)|\)}})(?:[ ,]+[\w'-]+){{0,2}} {IID}|\b{IID}(?: [\w'-]+){{0,3}} {SEEN}\b|(?<!linearly )(?<![\w]-)\bindependent (?:[\w-]+ )?{SEEN}\b|"
+                rf"\b(?:{SEEN}|[A-Z]_\S+)(?: (?:is|are|be|mutually|conditionally|jointly))* independent\b(?! of| from| samples| given)",
+    gaussian=rf"{NOT_SUB}\bGaussian (?:white )?(?:noise|errors?|data|observations?|measurements?|mean(?! boundar)|behaviou?r|world|likelihood|speckle|clutter|scattering|null|residuals?|innovations?|disturbances?|{IID})|"
+             rf"\b(?:noise|errors?|data|observations?|residuals?|increments|latents?|fields?)(?: (?:is|are|be))?(?: [\w-]+){{0,3}} {NOT_SUB}Gaussian\b(?! (?:kernel|inequality))|\bnormally distributed\b|{NOT_SUB}\b(?:jointly|multivariate|circular complex|complex circular) Gaussian\b|\b[a-zA-Z]\w*(?:\([^)]*\))? ?~ ?N\(",
+    infinite=r"\binfinite(?:ly)? (?:many (?:samples?|points|data|negatives?|observations?)|wide|width|samples?|data|depth|half-?space|aperture|bandwidth)\b",
+    linear=r"\blinear (?:models?|responses?|systems?|dynamics|measurements?|media|elasticity|sensors?)\b(?! class)",
 )
-IDEAL = {k: re.compile(r"\b(?:" + v + ")", re.I) for k, v in IDEAL.items()}
+IDEAL = {k: re.compile(v, re.I) for k, v in IDEAL.items()}
+# What a method draws or adds for itself is as exact as it chooses, and what a condition denies is not needed.
+CHOSEN = re.compile(r"\b(?:unif(?:orm)?s?\b|ties|knockoffs?|permutations?|masks?|random signs|sensors at|landmarks|synthetic|null datasets|known null|privacy|augmentations?|proposal|quadrature|Monte Carlo|initiali[sz]ation|bootstrap|spacings|Brownian|"
+                    r"neighbou?ring|trained on|covariates|Bayes alternative)|\b(?:no|without|needs? no|not need|not require|does not|not explicitly) (?:\w+ ){0,3}(?:independen\w+|identical|stationar\w+|Gaussian\w*)|of generality|quoted from|canonical Gaussian", re.I)
+
+
+def asked(kind, premises):
+    """The conditions of a claim that ask for something ideal of this kind, in the record's own words."""
+    out = []
+    for c in dict.fromkeys(c for s in sentences(premises) for c in clauses(s)):
+        found = None if CHOSEN.search(c) else IDEAL[kind].search(c)
+        if found:
+            at = max(0, found.start() - 150) if len(c) > 300 else 0
+            out.append(("…" if at else "") + c[at:at + 300] + ("…" if len(c) > at + 300 else ""))
+    return out
+
 
 def table(path):
     if not path.is_file():
@@ -69,7 +92,7 @@ def raised(rows, versions, weights, claims, repair, still, errors):
 
     stands      an error is reported in a result and several others rest on it: which of them still hold?
     software    a published rule is wrong: has it reached the software that people use?
-    departure   results need a condition that is never met exactly: what does a small departure cost?
+    departure   the recorded conditions of results ask for something that is met only nearly: what does a small departure cost?
     strongest   a theorem is false as printed: what is the strongest true version?"""
     of = {e["id"]: e for e in errors if e.get("kind") == "error" and paper_slug(e.get("paper")) in versions}
     confirmed = lambda e: int(of[e].get("review") in ("confirmed", "own"))
@@ -83,10 +106,10 @@ def raised(rows, versions, weights, claims, repair, still, errors):
         for e in found:
             at[e].add((slug, result))
         if weights[slug, result] and result.startswith(ARGUED) and not found:
-            said = list(dict.fromkeys(c.strip()[:300] for k in sorted(keys, key=natural) for c in re.split(r"(?<=[.;])\s+", rows[slug][k]["fields"].get("premises", ""))))
-            for kind, words in IDEAL.items():
-                if any(words.search(c) for c in said):
-                    needs[slug, kind].append([result, weights[slug, result], [c for c in said if words.search(c)][:2]])
+            for kind in IDEAL:
+                said = list(dict.fromkeys(c for k in sorted(keys, key=natural) for c in asked(kind, rows[slug][k]["fields"].get("premises", ""))))
+                if said:
+                    needs[slug, kind].append([result, weights[slug, result], said[:2]])
     used = lambda e: max((weights[r] for r in at[e]), default=0)
     stands = [dict(error=e, paper=place(e)[0], result=place(e)[1], rests=[list(r) for r in sorted(on, key=lambda r: (r[0], natural(r[1])))], weight=len(on), confirmed=confirmed(e))
               for e, on in reached.items() if e in of and len(on) > 1]

@@ -27,6 +27,7 @@ import {all, edge, external, first, insist, demand, make, now, pin, sha, sql, wo
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
+import { fieldAdvice } from "./referee-fields.mjs";
 
 export const evidenceKinds = {
   lean_proof: "Lean proof checked by the Lean kernel",
@@ -961,7 +962,7 @@ export function earlierLines(step) {
 export function statementLines(m, step) {
   return step.unstated ? ["THE LEAN STATEMENT COMES FIRST", "This step can be settled by a Lean proof. Nobody can send one yet, because its statement has not been fixed." + (step.statement_waiting ?
     " A statement is waiting for its reviews." : " To state it, call contribute with kind lean_statement, record " + m.id + " and revision " + m.revision + ", and give " + step.id + " as statement_milestone in its fields. The requirements come with the fields. The proof opens when the statement has been accepted.")] :
-    step.statement ? ["THE STATEMENT IS FIXED. It was accepted on its own, with its example, its blind reading and two reviews: https://atlas.xeroth.ai/records/" + url(step.statement.id) + ". Prove it as it stands. If it is false, call contribute with kind counterexample and record " + step.statement.id + "."] : [];
+    step.statement ? ["THE STATEMENT IS FIXED. It was accepted on its own, with its example, its blind reading and two reviews: https://atlas.xeroth.ai/records/" + url(step.statement.id) + ". Prove it as it stands. Both checkers settle the proof, and it is published at once under the author's name. Nobody reads the file first, so Atlas takes its comments out, and it can't hold a web address or a long quoted text. The other fields stay private. If the statement is false, call contribute with kind counterexample and record " + step.statement.id + "."] : [];
 }
 export function assistantMilestonePage(m, id, contracts=[]) {
   const step = m.milestones.find(item => item.id === id);
@@ -1214,7 +1215,7 @@ const optionalText = (k, label, hint) =>
   k +
   '"></textarea>';
 
-export async function proposePage(a, anchor, suggestion=null, raised=null) {
+export async function proposePage(a, anchor, suggestion=null, raised=null, covered=[]) {
   const pack=await missionProposalPack(anchor ? pin(anchor) : null);
   return page(
     "Propose a mission",
@@ -1253,7 +1254,7 @@ export async function proposePage(a, anchor, suggestion=null, raised=null) {
             "") +
           field(
             "field",
-            "Research field (for example Machine learning theory)",
+            "Research field. "+fieldAdvice(covered),
           ) +
           field("title", "The question, in one sentence") +
           textField(
