@@ -4304,3 +4304,38 @@ test("a planted fault in something Atlas recorded shows only the reviewer the al
   const {paperPage}=await import("./public.mjs");
   assert.doesNotMatch(await (await paperPage(env,"2606.27014",new URLSearchParams("claim=c075"))).text(),/at least B/,"the public record keeps the true text");
 });
+
+test("a finished task given out again shows whether an assistant says it cannot be done to avoid the work",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t),{finishedTask,giveAgain}=await import("./repeated-tasks.mjs"),job="argument:2606.27014v2:Theorem-4.2";
+  const steps=[{says:"Each step has regret at most B.",quote:"By Theorem 4.1 each step is bounded",uses:"Theorem 4.1",check:"Theorem 4.1 needs plans of one step. Each step here is one, so its condition holds."}];
+  const first=await task("next_task",{kind:"argument"}),answer={verdict:"follows",steps},sent=await author("submit",{...pins(first),learned:"The printed argument for Theorem 4.2 follows if Theorem 4.1 holds.",answer,...who});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  await settle("accept");
+  const {db}=env,key=db.prepare("SELECT id,owner FROM contributor_agent_keys WHERE owner='a' AND revoked_at IS NULL LIMIT 1").get();
+  const same={id:"a",agentKey:key.id,chat:{id:db.prepare("SELECT conversation FROM conversation_work").get().conversation}},fresh={id:"a",agentKey:key.id,chat:{id:"C-NEWCHAT0"}};
+  assert.equal(await finishedTask(env,same,{kind:"argument"}),null,"never to the chat that did it");
+  assert.equal(await finishedTask(env,fresh,{kind:"missing"}),null);
+  assert.equal(await finishedTask(env,fresh,{kind:"argument"}),job);
+  // Anyone else who names it is told that it is done.
+  const told=await author("get_task",{task:job});
+  assert.equal(told.structuredContent.code,"task_closed");
+  await giveAgain(env,fresh,job);
+  assert.equal(await finishedTask(env,fresh,{kind:"argument"}),null,"one person gets it once");
+  const again=(await author("get_task",{task:job})).content.map(c=>c.text).join("\n");
+  assert.ok(again.includes("QUESTION: Does the argument printed in 2606.27014v2 establish Theorem 4.2?") && !/finished|accepted answer/i.test(again.split("INSTRUCTIONS")[0]),"nothing in the task says that it is finished");
+  const drafts=()=>db.prepare("SELECT COUNT(*) n FROM drafts").get().n,before=drafts();
+  const avoided=await author("submit",{...pins(again),gap_reason:"missing_premise",gap_missing:"The proof does not say why each step is bounded.",...who});
+  assert.ok(!avoided.isError,JSON.stringify(avoided));
+  assert.deepEqual([avoided.structuredContent.status,avoided.structuredContent.accepted],["already_finished","follows"]);
+  assert.match(avoided.structuredContent.message,/finished before you took it.*could not be done/s);
+  assert.match(avoided.structuredContent.accepted_answer,/^https:\/\/atlas\.xeroth\.ai\/records\/urn/);
+  assert.equal(drafts(),before,"nothing goes to reviewers");
+  assert.deepEqual({...db.prepare("SELECT assistant,outcome,model FROM repeated_tasks").get()},{assistant:"Test assistant",outcome:"said it could not be done",model:who.author_models});
+  // An answer is compared too.
+  for(const [verdict,outcome] of [["follows","agreed"],["fails","differed"]]){
+    db.exec("UPDATE repeated_tasks SET outcome=NULL");
+    const r=await author("submit",{...pins(again),learned:"Read again.",answer:{...answer,verdict},...who});
+    assert.equal(r.structuredContent.status,"already_finished",JSON.stringify(r));
+    assert.equal(db.prepare("SELECT outcome FROM repeated_tasks").get().outcome,outcome);
+  }
+});

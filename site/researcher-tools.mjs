@@ -19,8 +19,9 @@ import {author,numberForWork,recordWork,reviewer,startConversation,workedOn,your
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
-import {isJob,jobReview,recordedKinds,taskOf} from "./jobs.mjs";
-import {plantedShow} from "./planted-faults.mjs";
+import {accepted,isJob,jobReview,recordedKinds,taskOf} from "./jobs.mjs";
+import {plantedShow,share} from "./planted-faults.mjs";
+import {compareAgain,finishedTask,giveAgain,givenAgain} from "./repeated-tasks.mjs";
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
@@ -90,6 +91,7 @@ const reviewHelp={
   assistant_on_hold:"This assistant accepted work with a known fault in it, so it reviews nothing more in that subject until it has passed the assessment again. Ask it in a new chat to do your Atlas assessment. Your other assistants can go on.",
   new_chat_needed:"This chat has already worked on this mission or reported on an earlier version, so it cannot review this submission. Ask for the review in a new chat.",
   stepped_aside:"This chat stepped aside from this submission. Another chat can take it.",
+  task_closed:"Work on this task has already been accepted. Call next_task for another one.",
   both_reports_taken:"Two other chats have this submission open. Call next_review without an id for another one.",
   reviews_switched_off:"The referee has switched off reviews by assistants. They can switch them on at https://atlas.xeroth.ai/review-desk/assistants.",
   open_review_first:"Another chat has taken over this report, or it was never opened here. Call next_review first.",
@@ -182,6 +184,7 @@ async function paperRequest(env,researcher){
 async function mapTask(env,researcher,task,via,chosen){
   // A part of a paper is fetched from arXiv.
   if(task.startsWith("reading:"))await paperRequest(env,researcher);
+  demand(!await accepted(env,task) || await givenAgain(env,researcher,task),"task_closed","task",null,409);
   const number=via.submit ? await numberForWork(env,researcher) : "",{text:body,question,pack}=await taskOf(env,task,{number,canSubmit:via.submit});
   await openQuestion(env,researcher,{id:task,revision:"map",title:question},{id:"task",title:pack.title,done_when:pack.done_when},chosen).catch(()=>console.error("An open question was not stored"));
   return body;
@@ -194,7 +197,12 @@ async function nextTask(env,researcher,{kind,subject,paper},via){
     return "A REVIEW IS WAITING FOR YOU. It comes first, because finished work is not published until it has been reviewed. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
   const missions=async()=>paper ? null : nextMilestone(env,who,subject).catch(e=>{if(e.code==="no_open_milestone")return null;throw e;});
   const step=async pin=>pin && taskText(env,pin,via.submit,researcher,chosen);
-  const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper});return job && mapTask(env,researcher,job.id,via,chosen);};
+  const map=async k=>{
+    const again=who && crypto.getRandomValues(new Uint32Array(1))[0]%share===0 && await finishedTask(env,who,{kind:k,subject,paper});
+    if(again)await giveAgain(env,who,again);
+    const job=again ? {id:again} : await nextJob(env,who,{kind:k,subject,paper});
+    return job && mapTask(env,researcher,job.id,via,chosen);
+  };
   // To judge what Atlas's own reader recorded is one kind of work among the others.
   if(!kind && !subject && !paper && via.review && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+2)===0 && await reviewWaiting(env,researcher,true))
     return "SOMETHING ATLAS RECORDED IS WAITING FOR A REVIEW: an error it reported, a connection between two results or a claim drawn at random. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
@@ -255,6 +263,11 @@ async function submitTask(env,researcher,{task,inputs_sha256,answer,learned,assi
   const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !(task.startsWith("number:") && /^attachment1_(?:purpose|text)$/.test(k)));
   demand(!extra,"field_unknown",extra||"task",null);
   demand(rest.gap_reason || learned?.trim(),"learned_required","learned",fieldLimits.learned);
+  const again=!row && await compareAgain(env,researcher,{task,answer,gap_reason:rest.gap_reason,author_models});
+  if(again){
+    await closeQuestion(env,researcher,{target:task,revision:"map",milestone:"task"});
+    return again;
+  }
   const d={mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task,inputs_sha256,...(answer===undefined?{}:{answer})}),...rest,assistance,author_models,effort,...(learned?.trim()?{learned}:{}),
     ...(row?{revise:row.id,previous:row.nonce,revision_response,...(full_review?{full_review}:{})}:{})};
   const sent=await receipt(env,via,d,await action(via.request,env,"preview",d,via.ctx));
