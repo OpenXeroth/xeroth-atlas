@@ -358,6 +358,16 @@ def verify_proof_opening(opening, milestones):
         raise ValueError("Missing fixed target preflight")
 
 
+def sound_pair(pair):
+    """Two reports on one text from two chats. Before chats had numbers, Claude and Codex with different models."""
+    if len(pair) != 2 or pair[0]["packet_sha256"] != pair[1]["packet_sha256"]:
+        return False
+    return pair[0].get("session") != pair[1].get("session") or (
+        [r["assistant"] for r in pair] == ["Claude", "Codex"]
+        and pair[0]["model"] != pair[1]["model"]
+    )
+
+
 def restore(store, path, release=None):
     dest = Path(path)
     if dest.exists():
@@ -420,8 +430,7 @@ def restore(store, path, release=None):
                     if (acceptances or {"contribution","publication","schema"} & evidence.keys()
                             or not panel or panels[0]["target"]!=reviewed
                             or len(set(panel.get("commitments", [])))!=2
-                            or [r["assistant"] for r in pair]!=["Claude","Codex"]
-                            or pair[0]["packet_sha256"]!=pair[1]["packet_sha256"] or pair[0]["model"]==pair[1]["model"]
+                            or not sound_pair(pair)
                             or not any(r["kind"] in ("question","investigation") and {"id":r["id"],"revision":r["revision"]}==reviewed
                                        for r in records)):
                         raise ValueError("Uncertified review does not match the paired decision")

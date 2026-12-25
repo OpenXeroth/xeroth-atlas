@@ -1,5 +1,6 @@
 import {subject} from "./referee-fields.mjs";
 import {reviewSeats} from "./paired-review.mjs";
+import {askedCorrections} from "./review-report.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { all, first, insist } from "./record.mjs";
 import { claimStatuses } from "./certificate-claim.mjs";
@@ -44,7 +45,8 @@ export async function refereeOutcome(env, row) {
   const rejected = ["closed","revision requested"].includes(row.status) && sealed.length === 2 &&
     (split ? senior?.commitment && senior.verdict === "reject" : sealed[0] === "reject");
   const verdict = decision?.verdict || (rejected ? "reject" : null);
-  return { state: verdict ? "settled" : split ? "split" : "pending", verdict,
+  const correcting = !verdict && row.status === "revision requested" && (await askedCorrections(env,row.id,row.nonce)).length > 0;
+  return { state: verdict ? "settled" : correcting ? "correction" : split ? "split" : "pending", verdict,
     senior: senior ? (senior.commitment ? "ruled" : "appointed") : null };
 }
 
@@ -75,6 +77,7 @@ export async function submissionStatuses(env, account, after, limit) {
 }
 
 const outcomeText = o => o.state === "settled" ? "Settled: " + o.verdict
+  : o.state === "correction" ? "The referees accept the work. Correct the quoted sentences first."
   : o.state === "split" ? "The two verdicts differ. " + (o.senior ? "A senior reviewer " + (o.senior === "ruled" ? "has ruled." : "is appointed.") : "Check your submission status and feedback for the next step.")
   : "Pending: the referees have not both finished";
 const certificateText = c => c.state === "none" ? "None owed"

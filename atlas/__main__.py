@@ -1,10 +1,12 @@
 import argparse
 from datetime import UTC, datetime
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from . import archive, formalpedia, missions
 from .examples import generate
 from .records import bundle, canonical, parse
@@ -15,8 +17,15 @@ class PublicArchive:
         self.url = url.rstrip("/")
 
     def get(self, key):
-        with formalpedia.fetch(self.url + "/" + key) as f:
-            return f.read()
+        # A full restore makes thousands of requests. One dropped connection must not end it.
+        for attempt in range(4):
+            try:
+                with formalpedia.fetch(self.url + "/" + key) as f:
+                    return f.read()
+            except (ConnectionError, IncompleteRead, TimeoutError):
+                if attempt == 3:
+                    raise
+                time.sleep(2**attempt)
 
 
 def main():

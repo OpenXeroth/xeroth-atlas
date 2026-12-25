@@ -146,11 +146,8 @@ function sourceText(data){
   try{return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(data);}
   catch{throw new Failure(422,"Cannot read this TeX source as UTF-8 without changing bytes.");}
 }
-// Referees need the words around a quotation, and many of their assistants cannot open the web.
-export async function readPaper(input,fetcher=fetch) {
-  const {paper,file="",find=""}=input,offset=input.offset??0;
-  insist(typeof paper==="string" && paper.length<=64 && versionedPaper.test(paper),"Supply the arXiv identifier including its version, such as 1512.03385v1");
-  insist(!file || file==="@source.tex" || sourceMember(file),"Choose a TeX filename from files");
+// Every readable TeX file of one version.
+export async function openPaper(paper,fetcher=fetch) {
   const {source,archive,unpacked}=await download(paper,fetcher);
   const members=new Map(),skipped=[],seen=new Set();
   try {
@@ -176,6 +173,14 @@ export async function readPaper(input,fetcher=fetch) {
     throw new Failure(422,"The publisher download could not be read as a supported TeX archive");
   }
   insist(members.size,"No readable TeX file in this archive",422);
+  return {source,archive,members,skipped};
+}
+// Referees need the words around a quotation, and many of their assistants cannot open the web.
+export async function readPaper(input,fetcher=fetch) {
+  const {paper,file="",find=""}=input,offset=input.offset??0;
+  insist(typeof paper==="string" && paper.length<=64 && versionedPaper.test(paper),"Supply the arXiv identifier including its version, such as 1512.03385v1");
+  insist(!file || file==="@source.tex" || sourceMember(file),"Choose a TeX filename from files");
+  const {source,archive,members,skipped}=await openPaper(paper,fetcher);
   insist(!file || members.has(file),"No such file. Choose from: "+[...members.keys()].slice(0,40).join(", "),404);
   const result={paper,source,archive_sha256:archive,files:[...members].map(([name,data])=>({name,bytes:data.length})),
     ...(skipped.length?{too_large:skipped}:{}),

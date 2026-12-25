@@ -2,6 +2,7 @@ import {all,canonical,first,insist,make,pin,sha,sql} from "./record.mjs";
 import {identityMode} from "./contribution-certificates.mjs";
 import {publish} from "./publication.mjs";
 import {broadField} from "./referee-fields.mjs";
+import {judgedControl} from "./review-controls.mjs";
 
 const queue=(table,unit)=>`CREATE TABLE IF NOT EXISTS ${table}(
   commitment TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
@@ -52,13 +53,13 @@ const status={origin:"native_atlas",publication:"published_contribution",atlas_p
 
 export async function publishServiceCredits(env,{table,unit,already,assignment,seat},draft,check,build){
   if(!identityMode(env) || !await first(env,"SELECT 1 FROM sqlite_master WHERE name=?",table))return;
-  const rows=await all(env,`SELECT c.*,${seat} AS seat,r.body,r.salt,plant.expected `+eligible(table,assignment)+(draft?" AND c.draft=?":"")+" ORDER BY c.granted_at,c.commitment LIMIT 16",...(draft?[draft]:[]));
+  const rows=await all(env,`SELECT c.*,${seat} AS seat,r.body,r.salt,CASE WHEN plant.owner IS NOT NULL THEN ${judgedControl("r","plant")} END AS control_correct `+eligible(table,assignment)+(draft?" AND c.draft=?":"")+" ORDER BY c.granted_at,c.commitment LIMIT 16",...(draft?[draft]:[]));
   for(const row of rows){
     const assessment=JSON.parse(row.body), src=JSON.parse(row.source);
     check(src,assessment);
     insist(await sha(canonical([row.draft,row.revision,row.salt,assessment]))===row.commitment,"Private referee seal differs",503);
     const prior=await first(env,`SELECT 1 FROM ${table} WHERE reviewer=? AND ${unit}=? AND state='published'`,row.reviewer,row[unit]);
-    const blocked=row.expected && row.expected!==assessment.verdict ? "missed_control" : prior ? already : null;
+    const blocked=row.control_correct===0 ? "missed_control" : prior ? already : null;
     if(blocked){
       await sql(env,`UPDATE ${table} SET state=? WHERE commitment=? AND state='sealed'`,blocked,row.commitment).run();
       continue;

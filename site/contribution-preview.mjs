@@ -1,5 +1,5 @@
 import {interfaceText} from "./calculation-replay.mjs";
-import {processing} from "./information.mjs";
+import {processing,submissionPublicity} from "./information.mjs";
 import {dl, esc, form, heading, hidden, link, page, url} from "./views.mjs";
 import {hex, insist} from "./record.mjs";
 
@@ -77,7 +77,7 @@ export function previewPage(id, s) {
     attachments.push("<li>" + esc(file.name) + "<pre>" + esc(file.first) + "</pre></li>");
   return page("Contribution preview", heading("Review your contribution") +
     processing +
-    "<p>This preview is private. Submitting sends your work for review. If accepted, your credit, contribution and evidence files can become public. Your private contact address stays out of the public record.</p>" +
+    "<p>This preview is private. Submitting sends your work for review. " + esc(submissionPublicity) + " Your private contact address stays out of the public record.</p>" +
     revision + dl(Object.fromEntries(Object.entries(s.summary).filter(([, v]) => v))) +
     (attachments.length ? "<h2>Attached files</h2><ul>" + attachments.join("") + "</ul>" : "") +
     "<p>Check the credit, source and files before you submit. To make changes, go back to the form and preview again.</p>" +

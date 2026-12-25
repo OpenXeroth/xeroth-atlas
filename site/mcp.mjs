@@ -1,4 +1,5 @@
-import {reminding} from "./open-question.mjs";
+import {asking,reminding,reviewing} from "./open-question.mjs";
+import {conversationHelp,startConversation,whichConversation} from "./conversations.mjs";
 import {checkList} from "./claim-check.mjs";
 import {connectionReference} from "./agent-keys.mjs";
 import {documentPack} from "./document-credit.mjs";
@@ -31,23 +32,26 @@ import {printedNumberPack} from "./printed-number.mjs";
 import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
-import { corpus } from "./aether.mjs";
+import { corpus, filePart } from "./aether.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import { sha } from "./record.mjs";
 import { currentFormalSearch, librarySearch, latestTheorems, query } from "./api.mjs";
 import { missionList, missionView, missionBrief } from "./missions.mjs";
 import {auditPermission} from "./paired-review.mjs";
 import {ownerAssistant} from "./owner-tools.mjs";
-import { researcherTools, serverInstructions } from "./researcher-tools.mjs";
+import { refusal, researcherTools, serverInstructions } from "./researcher-tools.mjs";
 // Collect names at registration so discovery follows this connection's actual grants.
 class AtlasServer extends McpServer {
   toolNames = [];
-  registerTool(name, ...args) {
-    const run = args.pop();
-    const tool = super.registerTool(name, ...args, this.wrap ? this.wrap(name, run) : run);
+  registerTool(name, {inputSchema: input = {}, ...config}, run) {
+    // Every tool takes the chat's number, so that Atlas can keep one chat's work apart from another's.
+    const conversation = z.string().max(20).optional().describe(conversationHelp);
+    const inputSchema = input instanceof z.ZodType ? input.extend({conversation}) : {...input, conversation};
+    const tool = super.registerTool(name, {...config, inputSchema}, this.wrap(name, run));
     this.toolNames.push(name);
     return tool;
   }
@@ -65,7 +69,14 @@ export async function mcp(req, env, researcher, via) {
     description: "Scientific papers, claim checks and research missions on Xeroth Atlas.",
     icons: [{src: origin + "/xeroth-green.png", mimeType: "image/png"}],
   }, { instructions: serverInstructions(via) });
-  server.wrap = (name, run) => reminding(env, researcher.agentKey, name, run);
+  // An app that keeps its session for a whole chat shows by it which chat is asking. Atlas gave it that session's name.
+  const opened = req.headers.get("mcp-session-id");
+  researcher.transport = /^[0-9a-f-]{36}$/.test(opened || "") ? await sha(researcher.agentKey + ":" + opened) : null;
+  server.wrap = (name, run) => async ({conversation, ...args} = {}, extra) => {
+    try { researcher.chat = await whichConversation(env, researcher, conversation); } catch (e) { return refusal(e); }
+    if (!researcher.chat && researcher.transport && reviewing.has(name)) researcher.chat = {id: await startConversation(env, researcher), known: false};
+    return reminding(env, asking(researcher), name, run)(args, extra);
+  };
   server.registerTool("atlas_connection", {
     title: "Check the Xeroth Atlas connection",
     description: "Identify this scientific research service, its MCP address, your public Atlas name, permissions, release commit and current tools. Reconnect if your tool list differs. Makes no changes.",
@@ -101,6 +112,7 @@ export async function mcp(req, env, researcher, via) {
         kind: q,
         state: q,
         record: z.string().max(600).optional(),
+        offset: z.number().int().nonnegative().optional().describe("For a long program or proof, the next_offset of the previous reply"),
         after: q,
         snapshot: q,
       },
@@ -145,7 +157,7 @@ export async function mcp(req, env, researcher, via) {
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
   const about={
     search_collections:"List the paper collections Atlas has read, by topic or family.",
-    read_collection:"Read one paper's collection: its claims, results and checks. Send record for a single file.",
+    read_collection:"Read one paper's collection: its claims, results, programs and proofs. Send record for a single file with its text.",
     find_proof_returns:"List theorem targets with their proof status, by topic, paper or status.",
     get_latest_exported_theorem:"Read one theorem from the newest Formalpedia export by its full name.",
     search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
@@ -224,6 +236,7 @@ export async function mcp(req, env, researcher, via) {
                       path.replace(":id", encodeURIComponent(args.id || ""))+(name==="get_record" && args.revision ? "/revisions/"+args.revision : ""),
                       new URLSearchParams(args),
                     );
+        if (value.record?.file) value.record.file = filePart(value.record.file, args.offset);
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
         if (name==="search_atlas" && !args.after) {
@@ -339,14 +352,18 @@ export async function mcp(req, env, researcher, via) {
   await server.connect(transport);
   // Keep saved read calls working without advertising retired names. Translate
   // only after transport parsing and size checks, before SDK schema validation.
+  let opening = false;
   const dispatch = transport.onmessage;
   const previous = new Map([["search_aether", "search_collections"], ["read_aether_collection", "read_collection"]]);
   transport.onmessage = (message, extra) => {
+    opening ||= message.method === "initialize";
     const name = message.method === "tools/call" && previous.get(message.params?.name);
     return dispatch(name ? {...message, params:{...message.params, name}} : message, extra);
   };
   try {
-    return await transport.handleRequest(req);
+    const response = await transport.handleRequest(req);
+    if (opening && response.ok) response.headers.set("mcp-session-id", crypto.randomUUID());
+    return response;
   } finally {
     await server.close();
   }

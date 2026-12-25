@@ -118,6 +118,7 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       ...Object.values(manifest.index),
       ...manifest.groups.map((g) => g.search).filter(Boolean),
       ...manifest.groups.flatMap((g) => g.parts.map((p) => p[1])),
+      ...manifest.groups.flatMap((g) => g.files || []),
     ]);
     insist(
       h.objects.length === required.size &&
@@ -199,8 +200,22 @@ function sourceId(g, r) {
   );
 }
 function groupInfo(g) {
-  const { identity, parts, search, ...info } = g;
+  const { identity, parts, search, files, ...info } = g;
   return info;
+}
+// A program or proof has its text in a separate object. Rows in older snapshots hold the text themselves.
+export async function recordFile(env, r) {
+  if (!r.file || typeof r.file.text === "string") return r.file || null;
+  const { object: pack, ...file } = r.file;
+  return { ...file, text: (await object(env, pack))[r.key] };
+}
+// One reply to an assistant holds at most this many characters of a file. next_offset leads to the rest.
+const portion = 40000;
+export function filePart(file, offset = 0) {
+  const all = file.text.length;
+  let end = Math.min(all, offset + portion);
+  if (end < all && /[\ud800-\udbff]/.test(file.text[end - 1])) end--;
+  return { ...file, text: file.text.slice(offset, end), offset, length: all, next_offset: end < all ? end : null };
 }
 function item(g, r, snapshot) {
   return {
@@ -487,7 +502,8 @@ export async function corpus(env, params, slug) {
         ...(row.check_output ? { check_output: row.check_output } : {}),
         ...(row.evidence ? { evidence: row.evidence } : {}),
         ...(row.results ? { results: row.results } : {}),
-        ...(row.file ? { file: row.file } : {}),
+        ...(row.file ? { file: await recordFile(env, row) } : {}),
+        ...(row.withheld ? { withheld: row.withheld } : {}),
         ...(row.upstream ? {upstream:row.upstream,archived_submission:await historicalSubmission(env,/^https:\/\/prove2\.me\/submissions\/([a-f0-9-]{36})$/.exec(row.upstream.url)?.[1])} : {}),
         ...(row.fields.theorem_ids?.length ||
         row.kind === "proof" ||

@@ -1,5 +1,6 @@
 import {esc,field,form,heading,hidden,page} from "./views.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
+import {quotationLines} from "./quotations.mjs";
 
 export const inviteSource='<label><input type="checkbox" name="invite_source" value="yes"> If I leave a revision unanswered for seven days, suggest the published source to other researchers. They can propose their own question. My draft and feedback stay private.</label>';
 
@@ -9,7 +10,7 @@ export function missionInputs(p){
   const o=p.opportunity,s=o.prior_work_search;
   const d={target:p.new_source?"new":p.target.id,revision:p.target.revision,
     ...(p.new_source?{source:p.source,locator:p.locator}:{}),
-    field:p.field,title:p.title,question:p.body,importance:o.importance,known:o.known_results.join("\n"),
+    field:p.field,title:p.title,question:p.body,importance:o.importance,known:o.known_results.join("\n"),quotations:quotationLines(p.quotations),
     opportunity_class:o.opportunity_class,classification_basis:o.classification_basis,
     prior_searched_at:s.searched_at,prior_sources:s.sources.join("\n"),prior_queries:s.queries.join("\n"),
     prior_scope:s.scope,prior_conclusion:s.conclusion,first_action:o.first_action,

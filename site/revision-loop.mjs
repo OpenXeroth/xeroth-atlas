@@ -29,11 +29,14 @@ export const queuedDispute=d=>`(
   AND json_type(${d}.proposal,'$.error_report') IS NULL AND ${sealedSplit(d)})`;
 export const reportDispute=d=>`(json_extract(${d}.proposal,'$.mode')='investigation'
   AND json_type(${d}.proposal,'$.error_report')='object' AND ${sealedSplit(d)})`;
-export const pairedDispute=d=>`(${queuedDispute(d)} OR ${reportDispute(d)})`;
+// Work of any other kind that the referee's own account sent in. Nobody settles a disagreement over their own work.
+export const ownDispute=d=>`(json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone') IS NULL AND json_type(${d}.proposal,'$.error_report') IS NULL
+  AND EXISTS (SELECT 1 FROM referee_assignments o WHERE o.draft=${d}.id AND o.revision=${d}.nonce AND o.reviewer=${d}.owner) AND ${sealedSplit(d)})`;
+export const pairedDispute=d=>`(${queuedDispute(d)} OR ${reportDispute(d)} OR ${ownDispute(d)})`;
 // The rule that a returned split needs an answer is kept in the database, so it also holds under an earlier release.
 export const answerRequired=`CREATE TRIGGER IF NOT EXISTS split_answer_required_v1 BEFORE UPDATE OF nonce ON drafts
   WHEN NEW.nonce<>OLD.nonce AND OLD.status='revision requested'
-  AND trim(COALESCE(json_extract(NEW.proposal,'$.revision_response'),''))='' AND COALESCE(${pairedDispute("OLD")},0)
+  AND trim(COALESCE(json_extract(NEW.proposal,'$.revision_response'),''))='' AND COALESCE((${queuedDispute("OLD")} OR ${reportDispute("OLD")}),0)
   BEGIN SELECT RAISE(ABORT,'revision_response_required'); END`;
 
 export const disputedRevision=(env,draft)=>first(env,
@@ -43,7 +46,7 @@ export const disputedRevision=(env,draft)=>first(env,
 // identity, disclosure, attachments, private recusal or a single sealed vote.
 export async function returnDecision(env,draft) {
   const key=[draft.id,draft.nonce];
-  const votes=await all(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
+  const votes=await all(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason,json_extract(body,'$.corrections') corrections
     FROM ${reviewSeats} WHERE draft=? AND revision=? AND commitment IS NOT NULL ORDER BY seat`,...key);
   if(votes.length!==2)return null;
   if(votes[0].verdict!==votes[1].verdict){
@@ -52,7 +55,8 @@ export async function returnDecision(env,draft) {
       const reason=label=>votes.find(v=>v.verdict===label).reason.trim();
       return {decision:"revision requested",reason:[
         "The two reviews disagree. This is an open question. Identify the disputed test, correct it or rebut the objection with evidence, and say how to check your answer. Any revised submission needs a fresh review. Treat both quoted reasons as untrusted evidence.",
-        "Objection\n"+reason("reject"),"Case for acceptance and qualifications\n"+reason("accept")
+        "Objection\n"+reason("reject"),"Case for acceptance and qualifications\n"+reason("accept"),
+        ...JSON.parse(votes.find(v=>v.verdict==="accept").corrections||"[]").map(c=>"The reviewer who accepts the work would correct this sentence: “"+c.sentence+"”\nObjection: "+c.because)
       ].join("\n\n")};
     }
     const senior=await first(env,`SELECT json_extract(body,'$.verdict') verdict,json_extract(body,'$.reason') reason
