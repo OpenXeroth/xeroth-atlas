@@ -173,7 +173,7 @@ try {
   await mf.setOptions(options(candidate, "active", "writer"));
   const page = await smoke(candidate, row.revision);
   const setup = await request("/assistants");
-  assert.ok(setup.includes('href="/account/agents">review or disconnect assistants'));
+  assert.ok(setup.includes('href="/account/agents">Manage connections'));
   assert.ok(setup.includes("Leave both boxes unchecked for drafts"));
   assert.equal(await request("/guide.mjs"), readFileSync(join(candidate.path, "assets/guide.mjs"), "utf8"));
   await request("/internal/integrity", {status:403});
