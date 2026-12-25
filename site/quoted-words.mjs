@@ -38,7 +38,7 @@ export async function quotedWords(env,row,p,fetcher=fetch){
       try{text=await sourceText(env,source,(url,o)=>fetcher(url,{...o,signal:AbortSignal.timeout(patience)}));}
       catch(e){passing||=!(e instanceof Failure) || e.status>=500;}
       if(!text){unread.push(paper);continue;}
-      const read=compared(text.text,text.tex);
+      const read=compared(text.text,text.tex,text.references);
       for(const w of open){
         const r=read(w.text);
         // The paper that prints every word and number, or else the first that comes near.

@@ -39,8 +39,29 @@ test("a number in a quotation has to stand at its place in the source",()=>{
   // A page loses the raised place of a power.
   assert.equal(printed("about 10⁵ samples in every run","about 105 samples in every run",false),"found");
   assert.equal(printed("about 10⁶ samples in every run","about 105 samples in every run",false),"not found");
-  assert.equal(saysOf({check:"found",apart:["95","rollouts"]}),"found in the source. Not found at that place: “95”, “rollouts”. A reference or a formula can hide a number, so compare them with the page");
+  assert.equal(saysOf({check:"found",apart:["95","rollouts"]}),"found in the source. Not found at that place: “95”, “rollouts”. A reference or a formula can hide names and numbers, so compare them with the page");
   assert.equal(saysOf({check:"found",left_out:["12"]}),"found in the source. The source also prints “12” there. See whether the quotation leaves something out");
+});
+
+const citing=String.raw`\newcommand{\method}{\textit{CroCoMAE}} \newcommand\bound{\citet{wald}}
+Very recently, \citet{klindt} proved the identifiability of the regularized world model, as in \Cref{sec:a} for bounded data. Earlier \citet{wald} and \citet[Section 2]{gruen} gave a weaker form.
+Ground truth annotations remain scarce~\cite{second}, and \method{} consistently surpasses all baselines. After all $K$ arms are finished, we apply the procedure once. The estimator $\hat x$ \emph{never} converges to the true value of the parameter. If $a\neq 0$ and $b_1^2$ is small the claim is wrong.`;
+const list=String.raw`\bibitem[{Klindt et~al.(2026)Klindt, O'Neill, and Reizinger}]{klindt} D. Klindt. \bibitem{second} A. Second. Scarce labels, 2020.
+\bibitem[\protect\citeauthoryear{Wald}{1945}]{wald} A. Wald. \bibitem[Gr{\"u}nwald and de~Heide(2023)]{gruen} P. Gr{\"u}nwald.`;
+test("a page's names, years and shorthands are found where the source holds a reference or a macro",()=>{
+  const read=compared(citing,true,list),clean={check:"found",apart:[],left_out:[],changed:[]};
+  for(const quote of ["Very recently, Klindt et al. (2026) proved the identifiability of the regularized world model","Earlier Wald (1945) and Grünwald and de Heide (2023, Section 2) gave a weaker form",
+    "Ground truth annotations remain scarce [2], and CroCoMAE consistently surpasses all baselines","After all K arms are finished, we apply the procedure once","If a 6= 0 and b21 is small the claim is wrong"])
+    assert.deepEqual(read(quote),clean,quote);
+  // Another name, year or number is shown to the reader, and so is what a program cannot look up.
+  for(const [quote,apart] of [["Very recently, Miller et al. (2026) proved the identifiability of the regularized","Miller et al. (2026)"],["Very recently, Klindt et al. (2023) proved the identifiability of the regularized","Klindt et al. (2023)"],
+    ["identifiability of the regularized world model, as in section 3 for bounded data","section 3"]])assert.deepEqual(read(quote),{...clean,apart:[apart]},quote);
+  assert.deepEqual(read("Ground truth annotations remain scarce [7], and CroCoMAE consistently surpasses").apart,["7"]);
+  assert.deepEqual(compared(citing)("Very recently, Klindt et al. (2026) proved the identifiability").apart,["Klindt et al. (2026)"],"without the list of works nobody knows the name");
+  assert.deepEqual(read("After all K are finished, we apply the procedure once").left_out,["arms"],"a word beside a formula can be left out too");
+  assert.deepEqual(read("The estimator x̂ converges to the true value of the parameter").left_out,["never"]);
+  for(const quote of ["Very recently, Klindt et al. (2026) disproved the identifiability of the regularized world model","Very recently, it was shown by nobody that this proved the identifiability of the regularized","CroMAE consistently surpasses all baselines"])
+    assert.equal(read(quote).check,"not found",quote);
 });
 
 test("each quotation names its version and place, and is checked once",async()=>{

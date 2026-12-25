@@ -14,7 +14,7 @@ import {marked, partsOf, shorthandsFor, unmarked} from "./paper-parts.mjs";
 import {pdfName} from "./pdf-text.mjs";
 import {matchesPrinted} from "./printed-number.mjs";
 import {asPrinted,numbersIn} from "./printed-numbers.mjs";
-import {compared,whole} from "./quotations.mjs";
+import {around,compared,whole} from "./quotations.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {Failure, all, canonical, demand, first, sha, sql, plantAccount} from "./record.mjs";
 import {inTurn} from "./revision-loop.mjs";
@@ -183,7 +183,7 @@ async function reading(env,[paper,number],fetcher){
   const opened=await source(paper,fetcher),{head,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const macros=shorthandsFor(head,part.text),request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
-  return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members}},items:new Set(items.map(i=>i.id)),
+  return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members,references:opened.references}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items},words:{part:number+" of "+parts.length},
     show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?": "+part.title:""),
       "",items.length?"ITEMS TO ACCOUNT FOR":"This part has no numbered result, equation or table.",...items.map(i=>"- "+i.id+": "+i.what+(i.label?" ("+i.label+")":"")+", “"+i.starts+"”"),
@@ -294,13 +294,22 @@ const bare=t=>t.replace(/(?<!\\)%[^\n]*/g,"").replace(/\s+/g,"");
 const page=t=>t.normalize("NFKC").replace(/[\s\u00ad]+/g,"");
 // The file that holds the exact words. Spacing, comments and how letters are typeset may differ, the words and numbers may not.
 // `partly`: a number or a few words differ from what a program found at that place, for example because the source sets a number by a reference.
-function found(quote,members){
-  const files=[...members].map(([file,data])=>[file,typeof data==="string"?data:new TextDecoder("utf-8").decode(data),file===pdfName?page:bare]);
-  const same=files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote)));
+const decoded=data=>typeof data==="string"?data:new TextDecoder("utf-8").decode(data);
+// Each file of a paper, read with the shorthands and the list of works of the whole paper. That takes time, so it happens once, and only for words that stand nowhere exactly.
+const readers=new WeakMap();
+function readersOf(members,references=""){
+  if(!readers.has(members)){
+    const files=[...members].map(([file,data])=>[file,decoded(data)]),rest=around([...files.map(f=>f[1]),references].join("\n"));
+    readers.set(members,files.map(([file,t])=>[file,compared(t,file!==pdfName,rest)]));
+  }
+  return readers.get(members);
+}
+function found(quote,members,references){
+  const same=[...members].find(([file,data])=>{const tight=file===pdfName?page:bare;return tight(quote).length>=8 && tight(decoded(data)).includes(tight(quote));});
   if(same)return {file:same[0],partly:false};
   let near=null;
-  for(const [file,t] of files){
-    const r=compared(t,file!==pdfName)(quote);
+  for(const [file,read] of readersOf(members,references)){
+    const r=read(quote);
     if(whole(r))return {file,partly:false};
     if(r.check==="found")near||={file,partly:true};
   }
@@ -312,18 +321,18 @@ const wholeNumber="The quotation must hold the printed number whole, with every 
 const inPicture=place=>/\b(?:figs?\b|figures?\b|plots?\b|charts?\b)/i.test(place);
 const pictures=/\\begin\{(\w*fig(?:ure)?\*?)\}[\s\S]*?\\end\{\1\}/gi;
 const underPicture=(quote,file,data)=>file===pdfName ? /^\W*fig(?:ure|\.)?\s*[A-Z]?\.?\d/i.test(quote) :
-  [...(typeof data==="string"?data:new TextDecoder("utf-8").decode(data)).matchAll(pictures)].some(m=>placeOf(quote,[[file,m[0]]]));
+  [...decoded(data).matchAll(pictures)].some(m=>placeOf(quote,[[file,m[0]]]));
 async function placed(ctx,fetcher){
-  const opened=new Map(),files={},membersOf=async p=>opened.get(p.version) || opened.set(p.version,p.members||(await source(p.version,fetcher)).members).get(p.version);
+  const opened=new Map(),files={},filesOf=async p=>opened.get(p.version) || opened.set(p.version,p.members?p:await source(p.version,fetcher)).get(p.version);
   for(const q of ctx.quotes){
-    const p=ctx.papers[q.of],at=found(q.text,await membersOf(p));
+    const p=ctx.papers[q.of],paper=await filesOf(p),at=found(q.text,paper.members,paper.references);
     refuse(at,"quotation_not_found",q.path,q.path+": these words and numbers are not in the source of "+p.version+": “"+q.text.slice(0,200)+"”. Copy them from the TeX source exactly.",409);
     if(at.partly)ctx.unread.push(q.path);
     files[q.path]=at.file;
   }
   if(ctx.sought){
     // The number stands inside a picture: its record names one and the quotation is the caption, or the digits are nowhere in the text. The reviewers read it there.
-    const members=await membersOf(ctx.papers.paper),q=ctx.quotes.find(q=>q.path==="answer.quote"),under=q && ctx.pictured && underPicture(q.text,files[q.path],new Map(members).get(files[q.path]));
+    const {members}=await filesOf(ctx.papers.paper),q=ctx.quotes.find(q=>q.path==="answer.quote"),under=q && ctx.pictured && underPicture(q.text,files[q.path],new Map(members).get(files[q.path]));
     if(!under){
       const text=[...new Map(members).values()].map(d=>new TextDecoder().decode(d).replace(/(?<!\\)%[^\n]*/g,"")).join("\n");
       refuse(![...numbersIn(text)].some(n=>n===ctx.sought || n.replace(/e.*$/,"")===ctx.sought),"answer_invalid","answer.printed",wholeNumber);

@@ -154,6 +154,8 @@ function sourceText(data){
 export async function openPaper(paper,fetcher=fetch) {
   const {source,archive,unpacked}=await download(paper,fetcher);
   const members=new Map(),skipped=[],seen=new Set();
+  // The list of works, in the files of BibTeX and Biber. It holds no claims, and tells which work a reference names.
+  let references="";
   try {
     const {start,replay}=await peek(unpacked);
     if(start.startsWith("%PDF"))members.set(pdfName,new TextEncoder().encode(await pdfText(await bounded(replay,16_000_000))));
@@ -165,6 +167,7 @@ export async function openPaper(paper,fetcher=fetch) {
       members.set("@source.tex",data);
     } else await parseTar(replay,archiveLimits,async entry=>{
       const name=entry.name.replace(/^\.\//,"");
+      if(entry.header.type==="file" && /\.(?:bbl|bib)$/.test(name) && entry.size<=2_000_000)references+=new TextDecoder().decode(await entry.bytes())+"\n";
       if(entry.header.type!=="file" || !sourceMember(name))return;
       // Two files under one name can say opposite things, and Atlas cannot tell which one was typeset.
       insist(!seen.has(name),"The source archive holds more than one file named "+name+". Atlas cannot tell which one is the paper.",422);
@@ -185,7 +188,7 @@ export async function openPaper(paper,fetcher=fetch) {
     insist(new TextDecoder().decode(pages.subarray(0,1024)).includes("%PDF"),"arXiv returned something other than the paper's PDF. Try again later.",502);
     members.clear();members.set(pdfName,new TextEncoder().encode(await pdfText(pages)));
   }
-  return {source,archive:archive(),members,skipped};
+  return {source,archive:archive(),members,references,skipped};
 }
 function wrapsPDF(members){
   const body=[...members.values()].map(d=>new TextDecoder().decode(d)).join("\n").replace(/(?<!\\)%[^\n]*/g,"");

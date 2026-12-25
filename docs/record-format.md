@@ -143,7 +143,7 @@ A record of kind `fault` is published when two reports find the same submission 
 
 ## Quotations in a mission
 
-`mission.quotations` lists each passage a proposal quotes, the source version it names and where the passage is. Atlas compares the words and numbers with the source's own text when the proposal is prepared, and refuses a quotation that is not there. `check` says what it found. `apart` lists numbers and short words that it could not find at that place, for example a number that the source sets by a reference. `left_out` lists numbers that only the source prints there. A formula or a source without readable text is marked for the referees to compare.
+`mission.quotations` lists each passage a proposal quotes, the source version it names and where the passage is. Atlas compares the words and numbers with the source's own text when the proposal is prepared, and refuses a quotation that is not there. `check` says what it found. A name and a year that the page prints for a reference are looked up in the paper's list of works, and the paper's own shorthands are written out. `apart` lists numbers, names and short words that it could not find at that place, for example the number of a theorem that the source sets by a reference. `left_out` lists numbers, and words beside a formula, that only the source prints there. A formula or a source without readable text is marked for the referees to compare.
 
 ## Reviewing milestone evidence
 
