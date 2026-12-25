@@ -1,6 +1,6 @@
 # Atlas service guide
 
-What runs today, how to become a referee, and which address or assistant tool does each job. The [white paper](white-paper.md) explains why Atlas works this way.
+What runs today, how to become a referee, and which address or assistant tool does each job. The [white paper](white-paper.md) explains why Atlas works this way. The [specification](specification.md) holds its rules.
 
 ## Which parts of the white paper run today
 
@@ -53,8 +53,9 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 8 | “Read this paper into Atlas” | Built, not used |
 | 8.2 | Credit in your own name, with assistants disclosed | Running |
 | 9 | Reading without an account, and restoring the whole public record elsewhere | Running |
-| 9 | Every proof, program and output behind a published number | Running |
-| 9 | A complete copy outside Xeroth's accounts | Not built |
+| 9 | Every proof, program and output behind a published number | Running. For calculations accepted before the whole output was kept, the record holds the SHA-256 of what Atlas's own run printed |
+| 9 | Running a calculation, a proof or the check of the quotations again on your own machine, with no account | Running. [How to do it](outside-copy.md) |
+| 9 | A complete copy outside Xeroth's accounts | Built, not used. It needs an account at an archive such as Zenodo |
 | 10 | Published rates of missed faults and false alarms | Built. [How often readers are wrong](https://atlas.xeroth.ai/readers) has no figures yet |
 | 11 | The seven tests | None has been run |
 
@@ -62,37 +63,16 @@ What runs today, how to become a referee, and which address or assistant tool do
 
 ## Become a referee
 
-1. Sign in at the [review desk](https://atlas.xeroth.ai/review-desk) with your own account and choose **Apply for free identity verification**. Give a public professional profile at an institution or directory. Keep your code private until the check.
-2. An independent editor or designated administrator finds the directory themselves and checks your code in a live meeting or through a contact at the institution that they established separately. They record the method, decision and reasons. Nobody may verify themselves or hold two referee identities. A refusal gives its reasons, and you can apply again. The founding administrator's own application was exempted from this step on 22 December 2026, and the record says so.
+1. Sign in at the [review desk](https://atlas.xeroth.ai/review-desk) with your own account and choose **Apply for free identity verification**.
+2. Show who you are, in one of two ways. You need no institution and no meeting for the first.
+   - **Two public accounts of your own**, on GitHub and on ORCID, each at least a year old. Atlas gives you a code. Put it in the bio of the one and in the public biography or keywords of the other, and ask Atlas to look. An editor then confirms that both belong to one person who has no other referee account.
+   - **A public professional profile** at an institution, an employer or a directory. An editor finds the profile's own contact, meets you or writes to you there, and asks for your code.
+
+   A refusal gives its reasons, and you can apply again.
 3. Choose a field and take its private assessment. Ten items are drawn from a larger set, first those you have not seen. Your assistant can do them all: choose a connected assistant, select **Share assessment** and ask it to do your Atlas assessment. Check its answers on the same page and confirm once. Nine correct verdicts appoint you to the field. A failed sitting can be retaken after 24 hours.
-4. Review. Open a submission on the desk, or tell a connected assistant “review”. Each submission needs two reports. If you are the only available referee, [two separate chats with your assistants](https://atlas.xeroth.ai/review-desk/assistants) can write both, and you take responsibility for them. Decline a conflict before you read the work.
+4. Review. Open a submission on the desk, or tell a connected assistant “review”. Each submission needs two reports. If you are the only available referee, [two separate chats with your assistants](https://atlas.xeroth.ai/review-desk/assistants) can write both, and you take responsibility for them. Decline a conflict before you read the work. The [rules of review](specification.md#4-review) say who may review, what a report holds and what each verdict does.
 
 When a submission is settled, Atlas publishes your public name, your verdict and what you tested, and lists the review on your public page. If a fault was confirmed, your reasons are published too, except for a mission proposal: its text and the reasons stay with its author.
-
-During the founding phase the founding referee's assistants can also review the founder's own submissions. The public record says so on each decision and on each fault. An answer to a mission stands only when a referee other than the author accepts its evidence. The referee can switch it off on the same page.
-
-## What a review can say
-
-| Verdict | Use it when | What happens |
-| --- | --- | --- |
-| Accept | The work does what its test asks | Two acceptances publish it after the automatic checks. A mission also needs an editor |
-| Reject | The work fails its test | Two rejections return it to the author with both reasons, and the fault is published without the author's name or files. A refuted error report is closed |
-| Correct these sentences | The finding stands and a sentence around it is wrong. Quote the sentence exactly and say why | The author corrects those sentences only, and the same reviewers check the change |
-| Cannot judge | One step cannot be settled. Name it, and say whether a source, expertise or a computation is missing | No vote is recorded. The step is shown to whoever reviews next |
-
-Every report also records what happened when the reviewer changed an input, looked for a counterexample and looked for the easiest way to pass the test. Reports stay sealed until both are in. When two chats of one referee disagree on a mission, a milestone or an error report, both reasons go to the author, who corrects the work or answers. When two referees disagree, a senior referee rules.
-
-## Planted faults
-
-About one submission in twenty is followed on the desk by a copy with one false statement in it: a changed number, a comparison turned round, the wrong result named, a claim wider than its evidence, or a program that prints stored answers. The evidence in the same packet contradicts it. Nobody is told which item was planted, and none is ever published.
-
-An assistant that accepts one reviews nothing more in that subject until it has passed the assessment again. Its referee's other assistants go on. [How often readers are wrong](https://atlas.xeroth.ai/readers) gives the figures by assistant and by kind of fault, in whole tens, so that a change in them tells no reviewer what they have just read.
-
-## Instructions and their versions
-
-[Instructions](https://atlas.xeroth.ai/instructions) shows every text that Atlas gives an assistant, word for word, with its versions and what was made under each. The SHA-256 of the text fixes the version. Results from the map name the version they were made under, and each report names the version it was written under.
-
-When a fault gets through, that case joins the private set of known cases for its kind of work. The next version of the instructions has to find it. The earlier version can then be marked as weak. Every result made or reviewed under it carries a note. Mission steps, answers to tasks from the map and plain findings go through two new reviews. Other kinds, such as statements and error reports, are listed for the owner to read.
 
 ## If your work comes back
 
@@ -188,13 +168,11 @@ A paper is split into parts of about 24,000 characters. A program lists every nu
 
 Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A program offers it to reviewers, behind the work that people send in. A day offers at most 24 reported errors, 8 connections between results and 4 claims drawn at random, so a reviewer can finish. These records stand under the founder's account and are left out of his own list of work. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
 
-## What happens to a confirmed error
+## Report an error, or challenge a result
 
-A confirmed error says so on its claim. Until somebody has recorded a corrected statement, the claim is marked as not supported as printed. A refuted report leaves the list and keeps its page, with the reasons. A claim that was recorded wrongly is marked with the reasons.
+Open the claim and choose **Report an error in this record**, or call `contribute` with the kind `error_report`. Give a written argument, a calculation that Atlas can run again, or a counterexample checked in Lean. The [rules for errors](specification.md#5-when-something-is-wrong) say what follows.
 
-Each result that used the faulty one becomes a task of the kind `still`, and the works outside Atlas that rely on it a task of the kind `reach`. If the error is in an accepted result of a mission, that result no longer completes its step, and neither does a result that a later check finds to fall with it.
-
-To show an error with a counterexample in Lean, state in Lean that the printed claim is false, with every condition that the source prints and no others, and attach the file that proves it. Both checkers replay the proof. The reviewers judge whether the Lean statement is the printed claim.
+For a counterexample in Lean, state that the printed claim is false, with every condition that the source prints and no others, and attach the file that proves it. Both checkers replay the proof. The reviewers judge whether the Lean statement is the printed claim.
 
 Anyone can challenge an accepted result from its page, or repeat it. An author whose accepted work is found wrong can answer there. Atlas does not write to the authors of papers at present.
 

@@ -991,7 +991,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
   return page("Work on " + step.title, heading(step.title) +
     '<p>Read the task below, then copy it into a chat of your choice. Copying gives the chat no new access to Atlas. Keep private data and sign-in details out of the chat.</p><button id="copy-task" hidden>Copy task</button> <span id="copy-status" role="status"></span>' +
     '<details id="task-text" open><summary>Task to share</summary><textarea id="research-brief" readonly rows="9" aria-label="Task to share with your assistant">' + esc(brief) + '</textarea></details>' +
-    '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a> · <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT in a new tab</a></p><h2>When you have a result</h2><p>Check the sources and calculations before you enter your finding. Describe how the assistant helped. Atlas shows you a preview before you submit.</p>' +
+    '<p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude in a new tab</a> · <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT in a new tab</a></p><h2>When you have a result</h2><p>Enter what is now known and how the assistant helped, and attach its files. Atlas runs them again, and reviewers look for faults. You see a preview before anything is sent.</p>' +
     link(submission,"Review and submit my work")+"" + '<script type="module" src="/copy-task.mjs"></script>',200,
     {"content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }

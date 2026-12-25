@@ -130,6 +130,14 @@ It reads the reported errors from `/internal/aether/errors` and looks up the lic
 
 When the format gains a part, release the site first, then the recovery job, then the exporter. The older site and the older recovery job refuse a collection with objects they do not know.
 
+## The copy outside Xeroth’s accounts
+
+`scripts/outside_copy.py` packs the whole public archive, the software and [their guide](outside-copy.md), and publishes them as a new version of one record at [Zenodo](https://zenodo.org), an archive run by CERN. Zenodo keeps every version, and nobody can take a published one away.
+
+The recovery job does this after its own refresh when it runs with `--outside NUMBER`, the number that Zenodo gives to the record as a whole. A new version is due when the site runs other software, and once a week when the record has changed. The job then downloads what it published, compares every SHA-256 and rebuilds the record from it. If that fails, the run fails, and `/api/v1/health` names the job.
+
+To begin, put a token of the owner’s Zenodo account with the scopes `deposit:write` and `deposit:actions` into Secret Manager, mount it as `ZENODO_TOKEN`, and run the job once with `--outside new`. Its result gives the number for the schedule. Give the job memory for the archive twice over. Try a change to this script with `ZENODO=https://sandbox.zenodo.org` first.
+
 ## Recover the research collections
 
 Run `python scripts/verify_archive.py --directory /path/to/recovery` from a checkout with the project dependencies. The command reconstructs published revisions in SQLite and checks the compressed research manifests, record chunks, search indexes and current theorem observations. It follows the linked snapshot history and advances the local collection pointer after verification. The same recovery reads the licensed historical proof partitions, their licence and the submission lookup. It reconstructs the lookup from the frozen theorem register and each original submission, and verifies it byte for byte. A pre-cutover recovery bundle without these objects needs one online refresh before this full offline check can pass. Files with unchanged content share the same hash across snapshots. To exercise recovery with the network disconnected, pass `--archive /path/to/recovery/objects` and a fresh destination directory.
@@ -148,7 +156,11 @@ To recover the scientific writer, deploy an isolated replacement namespace and p
 
 ## Hosted inference
 
-For hosted inference policy and pre-launch cost estimates, see [operating costs and hosted inference](specification.md#213-operating-costs-and-hosted-inference). Check the billed SKU alongside the returned service tier when qualifying a new model route. On 3 December 2026 the global Vertex endpoint completed a Hydrogen Deferred interaction and rejected Hydrogen on synchronous Flex. Google's Deferred guide and the footnote on its pricing table differed on Hydrogen availability at the time.
+Atlas’s own jobs use Gemini on the Google Cloud project that holds the credits: Batch for independent requests, and the Deferred tier for the rest. A provider’s error leaves the work pending. A job never changes to a dearer tier or to a researcher’s assistant by itself. An unchanged source or an empty queue calls no model.
+
+Each request names the source revision, the version of the prompt, the model and its settings, sends only the evidence that is needed, and has a limit on its output. The fields and the quotations that come back are checked against the source. Failed and incomplete answers are kept, and the tokens and the time are recorded. The advice of a model is no review and earns no credit.
+
+Check the billed SKU alongside the returned service tier when qualifying a new model route. On 3 December 2026 the global Vertex endpoint completed a Hydrogen Deferred interaction and rejected Hydrogen on synchronous Flex. Google's Deferred guide and the footnote on its pricing table differed on Hydrogen availability at the time.
 
 The historical mission register pairs 140 proposal IDs with their published mission IDs. Atlas serves the retained mapping and proof outcomes from Cloudflare with a separate GCP recovery copy. The archived collector definition, execution history and original mission register document the historical import.
 
@@ -172,7 +184,9 @@ The optional `mathlib` profile uses a pinned Mathlib image and admits a maintain
 
 ## Referee identity
 
-Production uses free human verification. See [current service](service.md). An independent editor or designated administrator opens `/review-desk/identity` to inspect the queue, check field staffing and document the independent contact and decision. Never request document uploads. An applicant cannot approve their own request. Use a separate contributor account for research if your existing account has an editor role. Keep Stripe settings absent and certificate issuance off. Provider fixtures remain isolated.
+The check is free. The [service guide](service.md#become-a-referee) describes its two ways, and an editor or a designated administrator decides at `/review-desk/identity`. Nobody can approve their own request, and nobody is asked to upload a document.
+
+For two public accounts the Worker has read GitHub (`/users/LOGIN`) and ORCID’s public record, found the code on both and seen that each is at least a year old. The page shows the name, the age and the public work of each. What is left to judge is whether both belong to one person, and whether that person already has a referee account. A code that was found more than 30 days ago has to be found again. For a profile, find the contact at the institution yourself, and document the contact and the decision. Use a separate contributor account for research if your existing account has an editor role. Keep Stripe settings absent and certificate issuance off. Provider fixtures remain isolated.
 
 ### Two reports on every submission
 

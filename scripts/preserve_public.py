@@ -20,7 +20,8 @@ def due(made, software, record, now):
 
 
 def outside(objects, found, number, token):
-    """Publish a new version outside Xeroth's accounts when one is due, and rebuild the record from what arrived there."""
+    """Publish a new version outside Xeroth's accounts when one is due, and rebuild the record from what arrived there.
+    `number` is the record at Zenodo. None makes the first one, so only a person asks for that, once."""
     with urlopen("https://atlas.xeroth.ai/api/v1/software", timeout=60) as reply:
         software = json.load(reply)["software_commit"]
     made = None
@@ -40,7 +41,9 @@ def outside(objects, found, number, token):
         return dict(sent, published=True, made_at=back["made_at"])
 
 
-def recover(bucket, offline, number=None, token=None):
+def recover(bucket, offline, number="", token=None):
+    if number and not token:
+        raise ValueError("The outside copy needs ZENODO_TOKEN")
     blob = bucket.get_blob("public-archive.tar.gz")
     if blob is None:
         raise FileNotFoundError("Expected a seeded Atlas public archive")
@@ -70,13 +73,13 @@ def recover(bucket, offline, number=None, token=None):
         current = bucket.blob(blob.name)
         current.upload_from_filename(bundle, content_type="application/gzip", if_generation_match=generation)
         done = dict(generation=current.generation, previous_generation=generation, **restored)
-        return dict(done, outside=outside(objects, restored, number, token)) if token else done
+        return dict(done, outside=outside(objects, restored, None if number == "new" else int(number), token)) if number else done
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--offline", action="store_true", help="Reconstruct from GCS without contacting Atlas")
-    parser.add_argument("--outside", type=int, help="number of the Zenodo record that holds the outside copy. Without it the first one is made, if ZENODO_TOKEN is set")
+    parser.add_argument("--outside", default="", metavar="NUMBER", help="the Zenodo record that holds the outside copy, or `new` to make the first one, once. Without it nothing leaves")
     args = parser.parse_args()
     print(json.dumps(recover(storage.Client().bucket(args.bucket), args.offline, args.outside, os.environ.get("ZENODO_TOKEN"))))

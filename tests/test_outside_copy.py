@@ -1,7 +1,9 @@
+import io
 import json
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -163,3 +165,27 @@ class OutsideCopy(unittest.TestCase):
         due = lambda software, record, day: preserve_public.due(made, software, {"release": record}, datetime(2026, 12, day, tzinfo=UTC))
         self.assertTrue(preserve_public.due(None, "a", {}, datetime.now(UTC)))
         self.assertEqual([due("b", "one", 21), due("a", "two", 21), due("a", "two", 27), due("a", "one", 31)], [True, False, True, False])
+
+    def test_the_recovery_job_makes_the_first_copy_only_when_told_to(self):
+        with mock.patch.dict(sys.modules, {"google": mock.MagicMock(), "google.cloud": mock.MagicMock()}):
+            import preserve_public
+        seed = self.root / "seed"
+        seed.mkdir()
+        (seed / "one.txt").write_text("one")
+        packed = self.root / "public-archive.tar.gz"
+        with tarfile.open(packed, "w:gz") as tar:
+            tar.add(seed, arcname="objects")
+        blob = mock.MagicMock(generation=1)
+        blob.download_to_filename.side_effect = lambda path, **_: shutil.copyfile(packed, path)
+        bucket = mock.MagicMock()
+        bucket.get_blob.return_value = blob
+        checked = lambda output, objects: dict(release="one", collections=3, records=7)
+        with mock.patch.object(preserve_public, "verify", checked), mock.patch.object(preserve_public, "urlopen", lambda *_, **__: io.BytesIO(json.dumps({"software_commit": "a" * 40}).encode())):
+            run = lambda *args: preserve_public.recover(bucket, False, *args).get("outside")
+            self.assertIsNone(run("", TOKEN), "a token alone publishes nothing")
+            with self.assertRaisesRegex(ValueError, "ZENODO_TOKEN"):
+                run("1", None)
+            first = run("new", TOKEN)
+            self.assertEqual((first["record"], first["published"]), (1, True))
+            self.assertEqual(run("1", TOKEN)["published"], False, "nothing has changed since")
+        self.assertEqual(len(Zenodo.versions), 1)

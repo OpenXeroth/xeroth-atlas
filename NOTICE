@@ -7,9 +7,8 @@ Original Atlas explanatory material: Creative Commons Attribution 4.0 Internatio
 Aether origin: OpenXeroth/aether, commit 3574fbf23063ba2fdaf0e30ba2ce96c566615b8d.
 The public MCP transport and review account design adapt site/assistant-mcp.mjs,
 site/desk-account.py and site/claim-review.sql. Their Aether Git history credits
-Graham Wallington. The specification is from commit 641d6aad63f16d03979dd05e9d916911efb2f9ba,
-whose Git author is Claude. Graham Wallington authorized the release of Aether-owned
-material. Atlas conversion and implementation used Codex.
+Graham Wallington. He authorized the release of Aether-owned material. Atlas conversion and
+implementation used Codex and Claude.
 
 Matthias Hofer and Sophie Brasselet are the scientific authors of arXiv:1904.10695v1.
 The paper is referenced externally. The optics formal statement is credited upstream to

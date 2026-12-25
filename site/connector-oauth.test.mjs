@@ -1631,7 +1631,7 @@ test("setup offers a server URL, real connection test and a task without sign-in
     ["codex","codex mcp login atlas"],["claude-code","claude mcp login atlas"],["other","Streamable HTTP"]]){
     const r=await worker.fetch(new Request(origin+"/assistants?app="+app),{},ctx);
     const html=await r.text();
-    for(const text of [marker,"https://atlas.xeroth.ai/mcp","next_milestone","/account/agents","Copy task"]) assert.ok(html.includes(text),text);
+    for(const text of [marker,"https://atlas.xeroth.ai/mcp","atlas_connection","/account/agents","Copy task","You are not asked to find the faults in your assistant’s work"]) assert.ok(html.includes(text),text);
     assert.doesNotMatch(html,/atlas_agent_/);
   }
 });

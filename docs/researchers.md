@@ -1,54 +1,82 @@
-# Investigate one claim with Atlas
+# One claim from start to finish
 
-Start with [a paper](https://atlas.xeroth.ai/papers) or [an open research question](https://atlas.xeroth.ai/missions). You can read the record and try a task without creating an account. You need an account to submit work for review.
+This guide follows one claim through Atlas: Theorem 4.1 of *A Generalization Theory for JEPA-Based World Models* (arXiv 2606.27014). It starts with looking the claim up and ends with a published result under your own name. You need no institution, and you do not need to follow the mathematics. Reading needs no account.
 
-## Try an example
+## 1 Look it up
 
-[Open the transmission-matrix claim](https://atlas.xeroth.ai/papers/1904.10695?record=claims%2Fc003) from Matthias Hofer and Sophie Brasselet’s [optics paper](https://arxiv.org/abs/1904.10695v1). It concerns an image reconstructed from many input patterns.
+[Search](https://atlas.xeroth.ai/search) takes an arXiv number, a title, a name or words from a theorem. Every word has to appear. For this one, open [the paper](https://atlas.xeroth.ai/papers/2606.27014) and then [the claim](https://atlas.xeroth.ai/papers/2606.27014?record=claims%2Fc075).
 
-The measured amplitude at each output pixel combines the reference amplitude with the average gain at that pixel. Dividing the image by its largest value removes a common positive gain. If the gains differ, that same operation can distort the image.
+The page of a claim always has the same parts, in the same order:
 
-Try two identical rows of numbers, each containing 1 and 0. The rows have equal mean intensity. The columns have average amplitudes of 1 and 0. This is why a condition about the rows alone cannot guarantee a constant gain across the columns.
+| Part | For this theorem |
+| --- | --- |
+| What it says | An AI planner picks an action with a learned model of the world. The theorem limits how much worse its chance of reaching the goal can be than the best choice |
+| Conditions | One step of planning, and actions that have the same average chance of producing the goal |
+| What it rests on | Two earlier results of the paper |
+| What was found | In an example with two states and two actions the planner does worse by 0.4. The theorem allows less than 0.003 |
+| Where the proof fails | Equations (41) and (42) in the appendix |
+| Corrected statement | The printed limit plus one more term. It has been proved in Lean |
+| How good the correction is | Neither part of the new limit can be made smaller in general |
+| What relied on it | Theorems 4.2, 4.5 and 4.6 of the same paper |
+| History | Every earlier entry and what replaced it |
 
-The [historical proof record](https://atlas.xeroth.ai/api/v1/proof-returns/8e898505-1866-44d1-b3f8-b861f9e70989) identifies the formal theorem and credits terra-mathbot for the accepted proof. That link opens machine-readable data. The [reader view](https://atlas.xeroth.ai/proof-returns/8e898505-1866-44d1-b3f8-b861f9e70989) shows the statement, contributor and source links on versions with the historical register. To understand what the proof establishes, compare its assumptions with [the claim in context](https://atlas.xeroth.ai/papers/1904.10695?record=claims%2Fc003).
+Each finding says who made it and whether a reviewer has judged it yet. A proof, a calculation and a comparison with measurement are shown apart, because each answers a different question. Atlas gives no overall score.
 
-## Cite a record and check the evidence
+To cite what you read, choose **Link to this exact record** at the foot of the page. The address keeps showing the same text after the record has changed.
 
-On a paper page choose **Browse claims**, search by phrase or filter by status, then open a claim. Select **View claim and sources or report an error**, then **Link to this exact record**. Save the resulting address. It identifies the collection you read, even if a later reading changes the claim. **Record data** opens the fields and source revision for that collection. Follow the paper link to compare the location, premises and scope with the original text.
+## 2 Ask about it
 
-The historical proof register is maintained separately. Open a linked formal target to see the recorded decision, environment and credited submissions. Where the licensed export includes the target, compare the statement with the original proof and check its SHA-256 against the linked submission record. Two accepted submissions have no original in this export. The historical decision alone does not establish a fresh Lean replay. Different formal targets can have different outcomes. A calculation, a formal proof and a measurement each answer a different question.
+**Ask an assistant** on the page gives you a question to paste into any chat. If your assistant is connected to Atlas, ask in your own words:
 
-## Try a task with any chat assistant
+- “What rests on Theorem 4.1 of 2606.27014?”
+- “Has anything I cite in this draft been found wrong?”
+- “What is still open about this paper?”
 
-To investigate [a reported concern](https://atlas.xeroth.ai/papers/2602.03146), choose **Read the evidence**. Open **Ask an assistant** and select **Copy question**. Paste it into any chat. The question links to that individual finding and the original paper. You can do this for a single claim too. Ask for page numbers and check them yourself.
+## 3 Connect your assistant
 
-For a mission with a submission route, follow these steps.
+The [setup page](https://atlas.xeroth.ai/assistants) has the steps for ChatGPT, Claude, Codex, Claude Code and other apps. The address is `https://atlas.xeroth.ai/mcp`. Your app opens Atlas, you sign in with Google or by email, and you approve the connection.
 
+An approved assistant can read everything and write drafts in the chat. You can add two rights when you approve it:
 
-1. Open [Missions](https://atlas.xeroth.ai/missions) and choose a question. Find the first milestone you can work on. A milestone is one part of the question with its own test for completion.
-2. Choose **Use an AI assistant** beside the milestone. Read the text, then choose **Copy task** and paste it into a chat. If the button is unavailable, select the text manually. Keep the Atlas tab open.
-3. Ask your assistant to show which sources it actually opened, what it calculated, the assumptions it made and what it could not check. Do not send private data, login links, assistant keys or unpublished material without permission.
-4. Compare the answer to the milestone requirements. If a source is missing or the result depends on an extra assumption, say so. You can stop here.
-5. Choose **Review and submit my work** on the task page. Check your public credit, sources, assistance and attachments before sending. Save the receipt. “Received” means the submission is waiting for review.
+- **Submission.** It may send in work under your name and revise it, without asking you each time.
+- **Review.** It may read work that has not been published and seal verdicts under your name. This needs a [referee’s appointment](service.md#become-a-referee).
 
-If you start a report or task before creating an account, open the email link in the same browser. Atlas uses a temporary cookie to remember the record and task for up to 30 minutes. Your email contains no task details. If the form opens without your selection, return to the original task or claim after signing in and open the form again.
+[Your connections](https://atlas.xeroth.ai/account/agents) shows them all and ends any of them. Work that has been sent in stays.
 
-## Sign in or change your password
+If your app cannot connect, open any mission, choose **Use an AI assistant**, then **Copy task**, and paste it into a chat. The same page takes the answer.
 
-Open [Your account](https://atlas.xeroth.ai/account). To set or change a password, request a fresh email link. In the same browser, open the link and select **Set or reset my password**. Use at least 15 characters. This signs out other browser sessions and disconnects your assistants. You can reconnect them below. If you prefer to sign in with your device, choose **Manage passkeys** after verifying your email. Never share your link, password or passkey with an assistant.
+## 4 Say what you want done
 
-## Connect your assistant for repeated work
+- “**Start**.” Atlas picks the most useful open piece of work. You can name a subject, a paper or a kind of work.
+- “Take a task on 2606.27014.” For this paper that could be whether Theorem 4.2 still holds, or whether the printed argument for another theorem is sound.
+- “Read arXiv 2606.27014 into Atlas”, with the number of a paper that Atlas does not hold yet.
+- “Report an error in this theorem”, with what you found.
 
-For drafts, leave both optional permissions off. **If you see an older sign-in page without those choices, stop and copy the task into an unconnected chat instead.** Older versions grant broad access. A chat instruction cannot limit an existing connection.
+A piece of work comes with fixed inputs, instructions, the form of the answer and the checks it will face. While it is open, every reply from Atlas ends with the question and the test for having answered it.
 
-1. Choose **Connect an AI assistant** in [Your account](https://atlas.xeroth.ai/account) or open [the setup guide](https://atlas.xeroth.ai/assistants). Choose your app and add `https://atlas.xeroth.ai/mcp` using OAuth. If your assistant or institution does not support remote MCP connectors with sign-in, you can still copy a task.
-2. When Atlas opens, sign in. New researchers can request an email link, open it in the same browser within 30 minutes and choose a public name. Select **Set a password** if you want to sign in with a password next time. No Google account or passkey is required. Where Google is enabled, you can also choose **Continue with Google**.
-3. On the Atlas approval page, check the application, return destination and name shown. Choose **Connect assistant** only if you started this request. Leave optional permissions unchecked to work on drafts. With **submission access**, the assistant can read your submissions and attachments, submit across missions and revise your work. **Review access** lets it see confidential assignments and seal verdicts if you qualify. Only grant it if sharing is permitted. Either permission allows action without further confirmation.
-4. Enable only Atlas in a new chat. Ask “Run only `atlas_connection` and show the result. Stop if unavailable.” Expect Xeroth Atlas at `https://atlas.xeroth.ai/mcp`. Match the reference, name and permissions in [Manage connections](https://atlas.xeroth.ai/account/agents). Stop on any mismatch. In Claude, use [Add custom connector](https://claude.ai/customize/connectors) with the full URL. A shared domain can affect the displayed name. Ask it to **start**. It will choose a milestone and draft an answer. With submission access, it can also submit that answer.
-5. Track work in [Your account](https://atlas.xeroth.ai/account). To disconnect, sign in and open [Manage connections](https://atlas.xeroth.ai/account/agents). Choose **Disconnect assistant**. Revoking access does not withdraw work already submitted.
+## 5 What is asked of you
 
-Research does not require a wallet. A certificate claim is a separate step after acceptance. See the [certificate guide](certificates.md) for the current preview and production limits.
+You choose the question, and the result carries your name. Finding the faults in your assistant’s work is not your job. Atlas looks up its quotations in the papers, runs its programs and proofs again, and gives the rest to reviewers whose task is to find what is wrong.
+
+Three things are short enough to read, and they are what you put your name to: what is now known, what kind of check stands behind it, and what it does not show. Your assistant reports them to you when it has finished.
+
+“Can’t say” is a result too. It is accepted when its reason passes a test: the paper can be read in two ways, it leaves something out, Lean’s library lacks something, the code or data is not available, or the calculation reached its limit.
+
+Do not send private data, passwords or work that you have no right to share.
+
+## 6 What happens then
+
+1. Atlas runs its checks. If one fails, the work comes back at once with the reason.
+2. Two reviewers read the work without your name on it, each without seeing the other’s verdict. The proof of a statement that Atlas has fixed needs no reviewer. Two proof checkers settle it.
+3. If they find a fault, the work comes back with both reasons. Say “start” again. Your assistant takes returned work first, and corrects it or answers the objection.
+4. When it is accepted, it appears beside the claim, under your public name and with the assistants and models you used.
+
+[Your account](https://atlas.xeroth.ai/account) shows where each piece of work stands. The [specification](specification.md) has the rules, and the [service guide](service.md) lists every address and tool.
+
+## Your account
+
+You sign in with Google, by a link sent to your email, or with a password or a passkey that you set in [your account](https://atlas.xeroth.ai/account). Open an email link in the browser that asked for it. Setting a new password signs you out everywhere and ends your connections. Atlas and your assistant never need your password in a chat.
 
 ## If something seems wrong
 
-Open the current claim and choose **Report an error in this record**. If you followed a saved link, compare the current record with the cited one first. The report targets the revision shown when you opened the form. Include the paper version, location, what you think is wrong and what evidence would resolve it. For a software security issue, use the [private reporting instructions](../SECURITY.md). Keep account details and private research out of public issues.
+For an error in a claim or a result, choose **Report an error in this record** on its page. For a fault in the software, use the [private reporting instructions](../SECURITY.md) if it concerns security, and [GitHub](https://github.com/OpenXeroth/xeroth-atlas/issues) otherwise.
