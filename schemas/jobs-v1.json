@@ -71,7 +71,7 @@
   },
   "still": {
     "title": "Check whether a result survives an error it relied on",
-    "question": "Does {result} of {paper} still hold, now that {other_result} {fault}?",
+    "question": "Does {result} of {paper} still hold after the {review} error in {other_result}?",
     "done_when": "The place where the result uses the faulty one is quoted, and what is left of the result is stated with the reason.",
     "instructions": [
       "Read what was found wrong, and the corrected statement if there is one.",
@@ -121,7 +121,7 @@
   },
   "reach": {
     "title": "Find what relies on a result with a confirmed error",
-    "question": "Which works outside Atlas rely on {result} of {paper}, which {fault}?",
+    "question": "Which works outside Atlas rely on {result} of {paper}, in which an error is confirmed?",
     "done_when": "The works that cite the paper have been searched, and each one that uses the result is named with the words that show it.",
     "instructions": [
       "Read what was found wrong and what is left of the result.",

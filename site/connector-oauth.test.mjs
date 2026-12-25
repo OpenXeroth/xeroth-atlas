@@ -4458,7 +4458,7 @@ test("an error confirmed in an accepted result is followed to the results that r
 
   // The result that rests on it becomes a task.
   const author=await x.bea.fresh(),text=(await author("next_task",{kind:"still"})).content[0].text,task="still:"+later.id.split(":").at(-1)+":"+report.split(":").at(-1);
-  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold, now that something it relied on has a confirmed error?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
+  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold after the confirmed error in something it relied on?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
   const send={task,inputs_sha256:/inputs_sha256 ([a-f0-9]{64})/.exec(text)[1],learned:"The general case has lost its base case.",assistance:"An assistant followed the induction.",author_models:"Claude Sonnet 5.5",effort:"high",
     answer:{verdict:"falls",quote:"by induction from the base case",because:"The induction starts at n=1, where the two sides differ. No other start is given in the record.",case:"n=1: the two sides differ by 2."}};
   assert.match((await author("submit",{...send,answer:{...send.answer,quote:"by induction from another case"}})).structuredContent.message,/not in the source/);
@@ -4518,7 +4518,7 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   // A confirmed error leads to whoever relies on it outside Atlas. The collections carry the confirmation.
   const confirmed=published({},{review:"own",severity:"main result"});env.ARCHIVE=confirmed.ARCHIVE;
   const task=(await x.claude("next_task",{kind:"reach"})).content[0].text;
-  assert.match(task,/TASK reach:M-2: Find what relies on a result with a confirmed error\nQUESTION: Which works outside Atlas rely on Theorem 4\.2 of 2606\.27014v2, which has a confirmed error\?/);
+  assert.match(task,/TASK reach:M-2: Find what relies on a result with a confirmed error\nQUESTION: Which works outside Atlas rely on Theorem 4\.2 of 2606\.27014v2, in which an error is confirmed\?/);
   assert.match(task,/ATLAS HAS RECORDED THESE USES ALREADY\n- Theorem 7 of 2701\.00001v1/);
   env.ARCHIVE=held.ARCHIVE;
   assert.match((await x.claude("get_task",{task:"reach:M-2"})).content[0].text,/have not confirmed this error/);

@@ -152,7 +152,7 @@ def found_wrong(answers, title_of):
         yield error(
             a, title_of(job["paper"]),
             severity="result" if broken else "proof gap only", outcome="condition" if part else "fails" if broken else "",
-            headline=f"{result[0].upper() + result[1:]} " + ("holds only in part" if part else "is false as printed" if broken else "has lost its proof") + f". It rests on {origin}, which {cause.get('fault') or 'has a reported error'}.",
+            headline=f"{result[0].upper() + result[1:]} " + ("holds only in part" if part else "is false as printed" if broken else "has lost its proof") + f". It rests on {origin}, in which an error is {'confirmed' if cause.get('review') in ('confirmed', 'own') else 'reported'}.",
             paper_says=" ".join(c["says"] for c in job["inputs"]["claims"][:4] if c.get("says")) or answer["quote"],
             truth=f"{answer['because']} It uses {origin} at these words: “{answer['quote']}”", how_shown=answer.get("case") or "The argument was followed with the corrected step in place.",
         ), names(job), dict(fails_at=f"“{answer['quote']}”\n\n{answer['because']}", **({"corrected_statement": answer["left"]} if answer.get("left") else {}))

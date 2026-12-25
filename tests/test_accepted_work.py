@@ -157,7 +157,7 @@ class AcceptedWork(unittest.TestCase):
         fell = still("falls", case="n = 0")
         fell["job"].update(result="c002", inputs=dict(claims=[dict(record="c002", says="The bound holds.")], error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
         found = self.project([fell], errors=reported)[3]["J-bbbbbbbbbb"]
-        self.assertEqual((found["result"], found["headline"], found["paper_says"]), ("claim c002", "Claim c002 is false as printed. It rests on Theorem 1, which has a reported error.", "The bound holds."))
+        self.assertEqual((found["result"], found["headline"], found["paper_says"]), ("claim c002", "Claim c002 is false as printed. It rests on Theorem 1, in which an error is reported.", "The bound holds."))
         self.assertEqual(found["truth"], "I followed it. It uses Theorem 1 at these words: “By Theorem 1.”")
 
     def test_reviews_confirm_refute_and_repair_a_reported_error(self):
