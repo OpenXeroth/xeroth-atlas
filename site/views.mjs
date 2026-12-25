@@ -298,6 +298,7 @@ export function showRecord(v) {
         "</p>"
       : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
+    (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +
     (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +
     (v.earlier_work ? "<p><strong>Earlier work.</strong> "+(v.earlier_work.length ? v.earlier_work.map(e=>esc({known:"Known before Atlas accepted it.","known in part":"Known in part before Atlas accepted it.","not found":"A search found no earlier statement of it."}[e.verdict])+" "+link("/records/"+url(e.id)+"/revisions/"+e.revision,"Read the search of "+e.day)).join(" ") : "Nobody has searched for it yet.")+"</p>" : "") +
     (c.fault ? "" : recordBody(c.body)) +

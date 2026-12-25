@@ -375,7 +375,7 @@ def details(folder):
 
 
 # The public fields of a reported error, in the order the site prints them.
-ERROR = ("result", "severity", "headline", "paper_says", "truth", "how_shown", "consequences", "known", "told", "admitted", "checks", "paper_title", "review", "withdrawal")
+ERROR = ("result", "severity", "headline", "paper_says", "truth", "how_shown", "consequences", "known", "told", "authors_reply", "admitted", "checks", "paper_title", "review", "withdrawal")
 
 
 def paper_slug(paper):

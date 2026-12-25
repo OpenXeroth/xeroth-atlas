@@ -2,6 +2,7 @@ import {metadataFor} from "./metadata-correction.mjs";
 import { broadSQL } from "./referee-fields.mjs";
 import { fromResearchRegister } from "./record.mjs";
 import { foundation, standing } from "./accepted-work.mjs";
+import { correspondence } from "./author-letters.mjs";
 import { resultFaults } from "./confirmed-faults.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames, searchableExport } from "./current-formal-index.mjs";
@@ -263,6 +264,7 @@ export async function query(env, path, params) {
           FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE e.target=? AND e.consumed=? AND v.seq<=? AND v.kind='investigation' AND json_extract(v.body,'$.content.job.kind')='still'
           AND json_type(v.body,'$.content.gap') IS NULL ORDER BY v.seq DESC LIMIT 10`,r.record.id,r.record.revision,cp.archived)).map(x=>({...x}));
         if(again.length)r.checked_after_errors=again;
+        if(r.record.content.gap?.reason==="ambiguous_source" && r.record.content.job)r.authors_asked=(await correspondence(env)).get(r.record.id);
         // What a search for earlier work found. Until someone has made one, the page says so.
         if(await first(env,`SELECT 1 FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.id=? AND v.revision=? AND ${foundation}`,r.record.id,r.record.revision))
           r.earlier_work=(await all(env,`SELECT v.id,v.revision,json_extract(v.body,'$.content.job.answer.verdict') AS verdict,substr(json_extract(v.body,'$.content.created_at'),1,10) AS day

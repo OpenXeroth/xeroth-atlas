@@ -3238,7 +3238,7 @@ test("an assistant proposes a mission and reports an error through the website's
   const names=form.fields.map(f=>f.name);
   for(const n of ["title","finding","error_quote","error_statement","error_argument","error_kind"])assert.ok(names.includes(n),n);
   for(const n of ["error_pack","contact","author_models","claim_units","search_scope","milestone"])assert.ok(!names.includes(n),n+" is not asked for");
-  assert.deepEqual(form.fields.find(f=>f.name==="error_kind").options,["reasoned_argument","numerical_recheck"]);
+  assert.deepEqual(form.fields.find(f=>f.name==="error_kind").options,["reasoned_argument","numerical_recheck","lean_counterexample"]);
   const {milestone,evidence_kind,target,revision,author_models,effort,learned,...base}=work({...pin,milestone:"m1"});
   const report={...base,error_field:"body",error_quote:"sample claim",error_kind:"reasoned_argument",
     error_statement:"The base case implies the general case.",error_argument:"The induction step is absent."};
@@ -3680,7 +3680,7 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   assert.equal((await author("submit",{...send,learned:"Once more."})).structuredContent.code,"task_closed");
   // The job that publishes the collections reads the answer from its public record.
   const listed=await acceptedWork(env);
-  assert.deepEqual(listed,{answers:[[id,revision]],refuted:[],disputed:[]});
+  assert.deepEqual(listed,{answers:[[id,revision]],refuted:[],disputed:[],letters:{}});
   const handed=await acceptedAnswer(env,revision);
   assert.deepEqual([handed.job.id,handed.job.inputs.claims[0].record,handed.gap,handed.day],[c.job.id,"c076",undefined,c.created_at.slice(0,10)]);
   // A fault that is confirmed in it later takes it off the map and opens the task again.

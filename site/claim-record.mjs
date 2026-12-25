@@ -65,7 +65,7 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     found: {
       errors: errors.map(([e, basis]) => ({ id: e.key.split("/")[1], url: "/papers/" + url(g.slug) + "?finding=" + url(e.key.split("/")[1]),
         result: e.fields.result, severity: SEVERITY[e.fields.severity], headline: e.fields.headline, finding: e.fields.truth, how_shown: e.fields.how_shown,
-        checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + (c.detail ? ": " + c.detail : "")), already_known: e.fields.known, authors_told: e.fields.told, tie: TIE[basis], reviewed: REVIEWED[e.fields.review] })),
+        checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + (c.detail ? ": " + c.detail : "")), already_known: e.fields.known, authors_told: e.fields.told, authors_reply: e.fields.authors_reply, tie: TIE[basis], reviewed: REVIEWED[e.fields.review] })),
       checks: (index.tests.get(key) || []).map((t) => ({ key: t.key, url: own(t.key), kind: NAMES[evidenceKind(t)] || t.kind,
         title: paperText(t.fields.title || t.fields.reason || t.fields.quantity || t.title), status: checkStatus(t, proofs.get(t.key.split("/")[1]), index)[1] })),
       missions,
@@ -165,7 +165,7 @@ export function claimHtml(p, { root }) {
     c.definition && "Definitions: " + mathText(c.definition), c.quantity && "Quantity: " + mathText(c.quantity) + (c.units && !/^(dimensionless|inapplicable)$/i.test(c.units) ? " (" + mathText(c.units) + ")" : "")].filter(Boolean);
   const errors = p.found.errors.map((e) => "<strong>" + esc(e.severity || "Error reported") + ".</strong> " + mathText(e.headline || "") + " " + link(e.url, "Read the evidence") +
     "<ul class=dim>" + e.checked_by.map((x) => "<li>Checked by " + mathText(x) + "</li>").join("") + (e.already_known ? "<li>Already known? " + mathText(e.already_known) + "</li>" : "") +
-    (e.authors_told ? "<li>Authors told? " + mathText(e.authors_told) + "</li>" : "") + "<li>" + esc(e.reviewed || REVIEWED.none) + "</li><li>" + esc(e.tie) + "</li></ul>");
+    (e.authors_told ? "<li>Authors told? " + mathText(e.authors_told) + "</li>" : "") + (e.authors_reply ? "<li>The authors’ reply: " + mathText(e.authors_reply) + "</li>" : "") + "<li>" + esc(e.reviewed || REVIEWED.none) + "</li><li>" + esc(e.tie) + "</li></ul>");
   const checks = p.found.checks.map((t) => esc(t.kind) + ": " + link(t.url, t.title || t.key.split("/")[1]) + " · " + esc(t.status));
   const missions = p.found.missions.map((m) => (m.kind === "mission" ? "Mission: " : "Published result: ") + link(m.url, m.title) + (m.kind === "mission" ? " · " + esc(m.state) : ""));
   const found = [...errors, ...checks, ...missions];

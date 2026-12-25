@@ -287,7 +287,7 @@ def version_read(pid, rows):
     return next((name + m[1] for m in found if m), None)
 
 
-NOTHING_ACCEPTED = dict(answers=[], refuted=[], disputed=[])
+NOTHING_ACCEPTED = dict(answers=[], refuted=[], disputed=[], letters={})
 
 
 def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None, accepted=NOTHING_ACCEPTED, written=None):
@@ -877,9 +877,10 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
 
 
 def accepted_pages(accepted, store):
-    """The accepted answers fifty to an object, so that a new answer changes one object. The last holds what was refuted or is disputed."""
+    """The accepted answers fifty to an object, so that a new answer changes one object. The last holds what was refuted, what is
+    disputed and what the authors were told."""
     answers = accepted["answers"]
-    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"], disputed=accepted["disputed"]))]
+    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"], disputed=accepted["disputed"], letters=accepted["letters"]))]
 
 
 PUBLISHED = "https://archive.atlas.xeroth.ai/collections/aether/"
@@ -954,7 +955,7 @@ def service(origin, headers):
 def inputs(head, request):
     """The reported errors, the paper details and the accepted answers that a projection needs besides the research revision."""
     listed, known = json.loads(request("accepted")), {a["revision"]: a for a in published_accepted(head)["answers"]}
-    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"], disputed=listed["disputed"])
+    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"], disputed=listed["disputed"], letters=listed["letters"])
     try:
         errors = json.loads(request("errors"))["errors"]
     except OSError as err:

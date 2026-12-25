@@ -68,7 +68,7 @@ function findingCard(f, held, group, single = false, names = new Map()) {
       part("Where the proof fails", richText(detail.fails_at || "")) + part("Corrected statement", richText([detail.corrected_statement, detail.correction_check].filter(Boolean).join("\n\n")) + (detail.corrected_in ? "<p>" + link(exact(detail.corrected_in), "The accepted correction") + "</p>" : "")) +
       part("How good the correction is", richText(detail.correction_quality || "")) +
       part("What depends on it", (detail.relied_on ? richText(detail.relied_on) : mathText(f.consequences || "")) + (detail.reach ? outsideWorks({ works: detail.reach, url: exact(detail.reach_in), day: detail.reach_on }) : "")) +
-      (f.kind === "error" ? part("Already known?", mathText(sentence(f.known || "not recorded"))) + part("Authors told?", mathText(sentence(f.told || "not recorded"))) : "") +
+      (f.kind === "error" ? part("Already known?", mathText(sentence(f.known || "not recorded"))) + part("Authors told?", mathText(sentence(f.told || "not recorded"))) + part("The authors’ reply", richText(f.authors_reply || "")) : "") +
       "<dt>Recorded checks</dt><dd>" + (f.checks?.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + (c.detail ? ": " + mathText(c.detail) : "") + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd>" + (f.kind === "error" ? part("Reviewed?", esc(REVIEWED[f.review] || REVIEWED.none) + (f.record ? " " + link(exact(f.record), "Read the accepted work") : "")) : "") + "</dl>" +
       claimed + "</details>") +
     (held ? "<p class=finding-meta>" + esc(checkLine(f)) + "</p>" : "") + "</article>";

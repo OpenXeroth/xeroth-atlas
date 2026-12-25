@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
 import {answer, open, receiveMail, state, stopRoute} from "./author-mail.mjs";
+import {correspondence} from "./author-letters.mjs";
 
 function envFor(extra = {}) {
   const db = new DatabaseSync(":memory:");
@@ -16,7 +17,7 @@ function envFor(extra = {}) {
     DB: {prepare: (q) => stmt(q), batch: (list) => list.map((s) => s.run())},
     STAGING: {async put(k, v) { objects.set(k, v); }},
     CLAIM_EMAIL: {async send(m) { sent.push(m); return {messageId: "cf-" + sent.length}; }},
-    CERTIFICATE_EMAIL_FROM: "atlas@notify.example",
+    CERTIFICATE_EMAIL_FROM: "atlas@notify.example", AUTHOR_LETTERS: "on",
     ...extra,
   };
 }
@@ -58,7 +59,7 @@ test("nothing is sent without a machine check, the latest version, and a search 
   await assert.rejects(open(env, {finding: {...finding, checks: [{kind: "two_ai_sessions", detail: "x"}]}, preparation: prep, recipients: people}), /machine check/);
   await assert.rejects(open(env, {finding, preparation: {...prep, latest_version: "1807.03858v6"}, recipients: people}), /latest arXiv version/);
   await assert.rejects(open(env, {finding, preparation: {...prep, known_search: {known: true}}, recipients: people}), /not already known/);
-  await assert.rejects(open(env, {finding, preparation: {...prep, machine_check_shows_error: false}, recipients: people}), /machine check establishes/);
+  await assert.rejects(open(env, {finding, preparation: {...prep, machine_check_shows_error: false}, recipients: people}), /machine check must have established/);
   assert.equal(env.sent.length, 0);
 });
 
@@ -106,4 +107,39 @@ test("automatic replies and unknown senders are stored but not queued for an ans
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM mail_suppressions").get().n, 0);
   await stopRoute(new Request("https://atlas.example/mail/stop?t=" + token, {method: "POST"}), env);
   assert.equal(env.db.prepare("SELECT email FROM mail_suppressions").get().email, "luo@example.edu");
+});
+
+test("no first letter goes out until the owner turns letters on", async () => {
+  const env = envFor({AUTHOR_LETTERS: undefined});
+  await assert.rejects(open(env, {finding, preparation: prep, recipients: people}), /turned off/);
+  assert.deepEqual([env.sent.length, (await state(env)).letters], [0, false]);
+});
+
+test("a passage that two reviewers found ambiguous is put to its authors, in the words of the record and nobody else's", async () => {
+  const env = envFor(), id = "urn:xeroth-atlas:investigation:00000000-0000-4000-8000-000000000001";
+  const evidence = {passage: "for all sufficiently small n", first_reading: "n below a fixed bound", second_reading: "n below a bound that depends on x"};
+  env.db.exec("CREATE TABLE publications(seq,archived);CREATE TABLE revisions(id,revision,kind,seq,body);INSERT INTO publications VALUES(1,1)");
+  env.db.prepare("INSERT INTO revisions VALUES(?,'r','investigation',1,?)").run(id, JSON.stringify({content: {job: {paper: "2606.27014v2", result: "Theorem 2"}, gap: {reason: "ambiguous_source", evidence}}}));
+  const [question] = (await state(env)).questions;
+  assert.deepEqual(question, {id, revision: "r", paper: "2606.27014v2", result: "Theorem 2", ...evidence});
+  const ask = {...question, paper_title: "Small cases"}, latest = {latest_version: "2606.27014v2"};
+  await assert.rejects(open(env, {question: {...ask, second_reading: "something else"}, preparation: latest, recipients: people}), /two reviewers found ambiguous/);
+  const {ref} = await open(env, {question: ask, preparation: latest, recipients: [people[0]]});
+  assert.match(env.sent[0].subject, /^A question about Theorem 2 of "Small cases"/);
+  for (const part of ["The passage\nfor all sufficiently small n", "First reading\nn below a fixed bound", "Which of the two did you mean, or is it neither?", "/records/" + encodeURIComponent(id) + "/revisions/r"]) assert.ok(env.sent[0].text.includes(part), part);
+  assert.deepEqual((await state(env)).questions, []);
+  await receiveMail(raw("luo@example.edu", "Re: A question [Atlas ref " + ref + "]", "The second reading.\r\npublish\r\nY. Luo, luo@example.edu\r\n\r\nOn Friday, Atlas wrote:\r\n> The passage"), env);
+  const {told, reply} = (await correspondence(env)).get(id);
+  assert.match(told, /^Yes, on \d+ \w+ \d{4}\. They replied on \d+ \w+ \d{4}\.$/);
+  assert.equal(reply, "The second reading.\nY. Luo,");
+});
+
+test("the record says whether the authors agree, and shows their words only when they ask for it", async () => {
+  const env = envFor(), {ref} = await open(env, {finding, preparation: prep, recipients: [people[0]]});
+  const say = async (text) => { await receiveMail(raw("luo@example.edu", "Re: An error [Atlas ref " + ref + "]", text), env); return (await correspondence(env)).get(finding.id); };
+  assert.match((await correspondence(env)).get(finding.id).told, /They have not replied\.$/);
+  assert.equal((await say("The assumption is stated in Section 2.")).reply, undefined);
+  await answer(env, {message: (await state(env)).waiting[0], action: "no_reply", state: "disputed", model: "m"});
+  assert.match((await correspondence(env)).get(finding.id).told, /They replied on .* and disagree\.$/);
+  assert.equal((await say("Section 2 states it.\nPublish.")).reply, "Section 2 states it.");
 });

@@ -186,10 +186,14 @@ def apply_reviews(errors, accepted, title_of):
             e = {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": "Two reviewers found that this report is wrong. " + r["reasons"][0]}
         elif e["id"] in disputed:
             e = {**e, "review": "disputed"}
-        out.append(e)
+        out.append(dict(e))
     for e, claims, detail in found_wrong(answers, title_of):
         out.append(e)
         tied[e["id"]], worked[e["id"]] = claims, detail
+    for e in out:
+        letter = accepted["letters"].get(e["id"])
+        if letter:
+            e.update(told=letter["told"], **({"authors_reply": letter["reply"]} if letter.get("reply") else {}))
     for a in done(answers, "repair"):
         answer = a["job"]["answer"]
         for e in a["job"]["inputs"]["errors"]:

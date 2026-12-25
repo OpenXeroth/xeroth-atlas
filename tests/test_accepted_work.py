@@ -55,8 +55,8 @@ class AcceptedWork(unittest.TestCase):
         B: [claim(1, "Theorem 7"), claim(2, "Corollary 8", depends_on=f"{B}/claims/c001")],
     }
 
-    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES, results=None, checks=None, disputed=()):
-        accepted = dict(answers=list(answers), refuted=list(refuted), disputed=list(disputed))
+    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES, results=None, checks=None, disputed=(), letters=None):
+        accepted = dict(answers=list(answers), refuted=list(refuted), disputed=list(disputed), letters=letters or {})
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             records = root / "aether2/records"
@@ -142,6 +142,16 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual(self.project(errors=reported)[2]["error"], [["M-1", 0], ["M-2", 0]], "the most serious report waits first")
         split = self.project(errors=reported, disputed=[["error:M-1", 1]])
         self.assertEqual((split[3]["M-1"]["review"], split[2]["error"]), ("disputed", [["M-2", 0]]))
+
+    def test_a_letter_to_the_authors_and_their_reply_stand_beside_the_error(self):
+        letters = {"M-1": dict(told="Yes, on 3 January 2027. They replied on 5 January 2027 and disagree.", reply="Section 2 states it."), "J-bbbbbbbbbb": dict(told="Yes, on 4 January 2027. They have not replied.")}
+        reported = [dict(error(1, A, "Theorem 1"), records=["claims/c001"])]
+        fell = answer("still", A + "v1", revision="b", result="Theorem 2", inputs=dict(claims=named("c002"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")),
+                      given=dict(verdict="falls", quote="By Theorem 1.", because="I followed it.", case="n = 0"))
+        rows, _, _, findings, manifest, objects = self.project([fell], errors=reported, letters=letters)
+        self.assertEqual([(findings[i]["told"], findings[i].get("authors_reply")) for i in letters], [(v["told"], v.get("reply")) for v in letters.values()])
+        self.assertEqual(rows[A]["errors/M-1"]["fields"]["authors_reply"], "Section 2 states it.")
+        self.assertEqual(objects[manifest["accepted"][-1]]["letters"], letters)
 
     def test_what_a_reader_of_atlas_recorded_carries_the_reviewers_ruling(self):
         words = "By Theorem 1 of~\\cite{a} it holds."
