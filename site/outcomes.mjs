@@ -11,6 +11,7 @@ const OUTCOME = {
   proof: (result) => "The proof of " + lower(result) + " fails, and the result may still be true",
   condition: (result) => result + " holds once a condition is added",
   slip: (result) => result + " holds once a slip is corrected",
+  empty: (result) => result + " says nothing as printed",
 };
 // Errors that concern a proof, a number or the print, and no result by name.
 const OTHER = {
@@ -33,8 +34,9 @@ export const note = (f) => outcomeOf(f) && f.note ? (LEAD[f.outcome] || "") + f.
 // Whether the printed result is false and nothing on record restores it.
 export const fails = (f) => outcomeOf(f) === "fails";
 
-// Most serious first: results that fail, results not yet graded, proofs that fail, missing conditions, slips, misprints.
-const ORDER = ["fails", "", "proof", "condition", "slip"];
+// Most serious first: results that fail, results not yet graded, results that say nothing, proofs that fail, missing
+// conditions, slips, misprints.
+const ORDER = ["fails", "", "empty", "proof", "condition", "slip"];
 const RESULTS = Object.keys(SUBJECT);
 export function weight(f) {
   const place = RESULTS.indexOf(f.severity);
@@ -47,6 +49,7 @@ const ranked = (outcome) => (f) => Math.floor(weight(f) / 10) === ORDER.indexOf(
 export const SERIOUSNESS = {
   fails: ["Results that fail", ranked("fails")],
   open: ["Results not graded yet", ranked("")],
+  empty: ["Results that say nothing as printed", ranked("empty")],
   proof: ["Proofs that fail", ranked("proof")],
   condition: ["Results that need a condition", ranked("condition")],
   slip: ["Results with a slip to correct", ranked("slip")],

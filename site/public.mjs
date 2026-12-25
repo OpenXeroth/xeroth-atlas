@@ -51,8 +51,12 @@ const ADDRESS = /\s*\(?[^\s()@]+@[^\s()@]+\)?/g;
 const told = (t) => /^(no|not contacted|no author contacted)\b/i.test(t || "") ? "No" :
   !t || /^not recorded/i.test(t) ? "Not recorded" : atlasText(t).replace(ADDRESS, "").trim();
 const ledgerCache = new WeakMap();
-// Merlin's admitted findings, with only the fields that describe the science.
+// Merlin's admitted findings, with only the fields that describe the science. A finding that Atlas has withdrawn is in
+// no list and no count. It keeps its own page, and its paper names it, with the reason.
 export async function findings(env) {
+  return (await everyFinding(env))?.filter((f) => !f.withdrawn) ?? null;
+}
+async function everyFinding(env) {
   const cached = ledgerCache.get(env.STAGING);
   if (cached && Date.now() - cached.at < 60000) return cached.list;
   let ledger, changed;
@@ -68,6 +72,7 @@ export async function findings(env) {
         severity: e.severity, outcome: e.outcome || null, note: atlasText(e.outcome_note || ""), headline: atlasText(e.headline), paper_says: e.paper_says, truth: atlasText(e.truth), how_shown: atlasText(e.how_shown),
         consequences: atlasText(e.consequences), admitted: e.admitted,
         known: atlasText(e.known_already || "").replace(ADDRESS, "").trim(), told: told(e.authors_told), published: atlasText(e.published || ""),
+        later: atlasText(e.later || ""), withdrawn: atlasText(e.withdrawal || ""),
         // Later versions of the paper that this finding has not been compared with, and what Atlas has corrected in it.
         newer: (changed?.[e.id] || []).map((n) => ({ paper: n.paper, version: n.version, date: n.date, comment: String(n.comment || "").slice(0, 300) })),
         corrections: (e.corrections || []).map((c) => ({ date: c.date, why: atlasText(c.why) })),
@@ -77,9 +82,9 @@ export async function findings(env) {
   ledgerCache.set(env.STAGING, { at: Date.now(), list });
   return list;
 }
-// The same findings as data, newest first. `since` keeps those admitted or corrected on or after a date.
+// The same findings as data, newest first. `since` keeps those admitted, corrected or withdrawn on or after a date.
 export async function findingsList(env, sp) {
-  const all = await findings(env);
+  const all = await everyFinding(env);
   insist(all, "Findings are temporarily unavailable", 503);
   const since = sp.get("since") || "", limit = Number(sp.get("limit") || 100), page = Number(sp.get("page") || 1);
   insist(!since || !Number.isNaN(Date.parse(since)), "Give since as a date, such as 2026-12-25", 400);
@@ -87,12 +92,15 @@ export async function findingsList(env, sp) {
   const kind = sp.get("kind") || "", serious = sp.get("serious") || "";
   insist(["", "error", "discovery"].includes(kind), "The kind is error or discovery", 400);
   insist(!serious || Object.hasOwn(SERIOUSNESS, serious), "Unknown seriousness. Choose one of " + Object.keys(SERIOUSNESS).join(", "), 400);
-  const rows = all.map((f) => ({ ...f, updated: [String(f.admitted || ""), ...f.corrections.map((c) => c.date)].sort().at(-1) }))
-    .filter((f) => (!since || f.updated.slice(0, since.length) >= since) && (!kind || f.kind === kind) && (!serious || f.kind === "error" && SERIOUSNESS[serious][1](f)))
+  const address = (f) => "https://atlas.xeroth.ai/findings?finding=" + url(f.id);
+  const found = all.map((f) => ({ ...f, updated: [String(f.admitted || ""), ...f.corrections.map((c) => c.date)].sort().at(-1) }))
+    .filter((f) => (!since || f.updated.slice(0, since.length) >= since) && (!kind || f.kind === kind))
     .sort((a, b) => b.updated.localeCompare(a.updated) || weight(a) - weight(b) || a.id.localeCompare(b.id));
-  return { total: rows.length, page, results: rows.slice((page - 1) * limit, page * limit).map((f) => ({
-    ...f, url: "https://atlas.xeroth.ai/findings?finding=" + url(f.id), happens: f.kind === "error" ? label(f) : null, note: note(f) || null })),
-    next: rows.length > page * limit ? page + 1 : null };
+  const rows = found.filter((f) => !f.withdrawn && (!serious || f.kind === "error" && SERIOUSNESS[serious][1](f)));
+  return { total: rows.length, page, results: rows.slice((page - 1) * limit, page * limit).map(({ withdrawn, ...f }) => ({
+    ...f, url: address(f), happens: f.kind === "error" ? label(f) : null, note: note(f) || null })),
+    next: rows.length > page * limit ? page + 1 : null,
+    withdrawn: found.filter((f) => f.withdrawn).map((f) => ({ id: f.id, kind: f.kind, paper: f.paper, headline: f.headline, withdrawn: f.withdrawn, updated: f.updated, url: address(f) })) };
 }
 const machineChecked = (f) => f.checks.some((c) => MACHINE.includes(c.kind));
 const base = (v) => String(v || "").replace(/v\d+$/, "");
@@ -124,10 +132,10 @@ function findingCard(f, held, group, single = false) {
   const own = group ? "/papers/" + url(group.slug) + "?finding=" + url(f.id) : "/findings?finding=" + url(f.id);
   return '<article class=finding id="' + esc(f.id) + '"><p class=finding-kind data-kind="' + esc(f.kind) + '">'  +
     (f.kind === "error" ? "Reported concern" : "Reported result") + (f.result ? " in " + esc(f.result) : "") +
-    "</p>" +
+    (f.withdrawn ? ", withdrawn by Atlas" : "") + "</p>" +
     (held ? "<h3>" + link(findingPath(f, held), f.paper_title || f.paper || "Read this result") + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
-    (label(f) ? "<p class=finding-meta><strong>" + esc(label(f)) + ".</strong>" + (note(f) ? " " + mathText(note(f)) : "") + "</p>" : "") +
+    (f.withdrawn ? "<p class=finding-meta><strong>Atlas was wrong here.</strong> " + mathText(sentence(f.withdrawn)) + "</p>" : label(f) ? "<p class=finding-meta><strong>" + esc(label(f)) + ".</strong>" + (note(f) ? " " + mathText(note(f)) : "") + "</p>" : "") +
     f.newer.map((n) => "<p class=finding-meta>The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
       " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "") + ". Atlas has not compared this finding with it yet.</p>").join("") +
     (held ? "" :
@@ -138,6 +146,7 @@ function findingCard(f, held, group, single = false) {
       (f.consequences ? "<dt>What depends on it</dt><dd>" + mathText(f.consequences) + "</dd>" : "") +
       "<dt>Already known?</dt><dd>" + mathText(sentence(f.known || "not recorded")) + "</dd>" +
       (f.published ? "<dt>In the published version</dt><dd>" + mathText(sentence(f.published)) + "</dd>" : "") +
+      (f.later ? "<dt>Later papers that use it</dt><dd>" + mathText(sentence(f.later)) + "</dd>" : "") +
       (f.kind === "error" ? "<dt>Authors told?</dt><dd>" + mathText(sentence(f.told)) + "</dd>" : "") +
       "<dt>Recorded checks</dt><dd>" + (f.checks.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + ": " + mathText(c.detail) + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd>" +
       (f.corrections.length ? "<dt>Corrected on Atlas</dt><dd>" + f.corrections.map((c) => esc(c.date) + ". " + mathText(sentence(c.why))).join("<br>") + "</dd>" : "") + "</dl>" +
@@ -162,12 +171,13 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   const d = await paperRows(env, slug);
   insist(d, "Atlas has not read this paper", 404);
   const { group: g, rows } = d;
-  const [all, feed] = await Promise.all([findings(env), proofFeed(env)]);
-  const mine = (all || []).filter((f) => slugOf(f.paper) === slugOf(g.paper_version || g.slug)).sort((a, b) => weight(a) - weight(b));
+  const [all, feed] = await Promise.all([everyFinding(env), proofFeed(env)]);
+  const about = (all || []).filter((f) => slugOf(f.paper) === slugOf(g.paper_version || g.slug)).sort((a, b) => weight(a) - weight(b));
+  const mine = about.filter((f) => !f.withdrawn), withdrawn = about.filter((f) => f.withdrawn);
   // A fragment is invisible to a non-browser reader. Give a shared question just its own evidence.
   if (sp.has("finding")) {
     insist(all, "Findings are temporarily unavailable", 503);
-    const selected = mine.find(f => f.id === sp.get("finding"));
+    const selected = about.find(f => f.id === sp.get("finding"));
     insist(selected, "This finding is unavailable for this paper", 404);
     return page(g.title, '<p class=crumb>' + link("/papers/" + url(g.slug), "Back to the paper") +
       '</p><h1 class=paper-title>' + mathText(g.title) + '</h1><p>' +
@@ -229,6 +239,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
       "<li>" + link(record(r), r.key.split("/")[1]) + " · " + mathText(paperText(r.fields.reason || r.title)) + "</li>").join("") + "</ul></details>" : "") +
     (claims.length > current.length ? "<details><summary>Withdrawn by Atlas (" + (claims.length-current.length) + ")</summary><ol class=claims>" +
       claims.filter((c) => c.fields.withdrawal).map(claimBlock).join("") + "</ol></details>" : "") +
+    (withdrawn.length ? "<details><summary>Concerns and results that Atlas has withdrawn (" + withdrawn.length + ")</summary>" + withdrawn.map((f) => findingCard(f, null, g)).join("") + "</details>" : "") +
     "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
 }
 
@@ -273,7 +284,7 @@ export async function findingsPage(env, sp) {
   if (!all) return page("Findings","<h1>Findings</h1>"+unavailable,503,{"retry-after":"60"});
   const held = heldPapers(groups);
   if (sp.has("finding")) {
-    const one = all.find((f) => f.id === sp.get("finding"));
+    const one = (await everyFinding(env))?.find((f) => f.id === sp.get("finding"));
     insist(one, "Atlas has no finding with this number", 404);
     if (held.has(slugOf(one.paper))) return new Response(null, { status: 302, headers: { location: findingPath(one, held) } });
     const arxiv = /^(?:[a-z-]+\/)?[\d.]+(?:v\d+)?$/.test(one.paper || "") && "https://arxiv.org/abs/" + one.paper;
