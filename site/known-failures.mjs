@@ -1,5 +1,6 @@
 // Work that a reader let through and whose fault is known now, in the form of the private set of known cases. The next version
 // of the instructions has to find every one of them. Only the owner reads this list.
+import {stagedAttachment} from "./attachments.mjs";
 import {jobInputs} from "./jobs.mjs";
 import {plantedShow} from "./planted-faults.mjs";
 import {all} from "./record.mjs";
@@ -21,10 +22,12 @@ const sources={
 let packet=null;
 export const writePacketsWith=write=>{packet=write;};
 // What the reviewer was shown. A task is kept without the text of its instructions, which are added when a case is read again.
+// Its program and files go with it, because the fault may show only there.
 async function shown(env,row,p){
   if(p.job){
-    const {inputs,sha256,...job}=p.job,show=await plantedShow(env,row.id,row.nonce) || (await jobInputs(env,job.id)).show;
-    return {job,show};
+    const {inputs,sha256,...job}=p.job,show=await plantedShow(env,row.id,row.nonce) || (await jobInputs(env,job.id)).show,attached=[];
+    for(const a of p.artifacts||[])attached.push({purpose:a.purpose,media_type:a.media_type,text:new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a))});
+    return {title:p.title,...(p.body?{learned:p.body}:{}),job,show,...(attached.length?{attached}:{})};
   }
   return {given:await packet(env,row,p)};
 }

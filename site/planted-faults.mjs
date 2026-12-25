@@ -7,7 +7,7 @@ import {copiedAnswer,falseStatement} from "./alter.mjs";
 import {stage,stagedAttachment} from "./attachments.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {conversationSchema} from "./conversations.mjs";
-import {founder,phaseField,preparePhase} from "./founding-review.mjs";
+import {phaseField,preparePhase} from "./founding-review.mjs";
 import {packs} from "./job-form.mjs";
 import {jobId,jobInputs} from "./jobs.mjs";
 import {paperLinks} from "./connections.mjs";
@@ -115,14 +115,13 @@ export async function plantFaults(env,prepared){
   if(reviewMode(env)!=="human")return;
   await preparePlants(env);
   await preparePhase(env);
-  const owner=await first(env,`SELECT id,credit,role FROM desk_accounts WHERE id=${founder} AND disabled=0`);
-  if(!owner)return;
   // Every submission that comes to review has the same chance of being followed by a planted one.
   const fresh=await all(env,`SELECT d.id,d.nonce FROM drafts d WHERE ${open("d")} AND d.owner<>? AND NOT EXISTS(SELECT 1 FROM plant_draws p WHERE p.draft=d.id AND p.revision=d.nonce) LIMIT 200`,plantAccount);
   for(const d of fresh)await sql(env,"INSERT OR IGNORE INTO plant_draws VALUES(?,?,?)",d.id,d.nonce,Number(random(share)===0)).run();
   const {due,made}=await first(env,"SELECT (SELECT COALESCE(SUM(due),0) FROM plant_draws) AS due,(SELECT COUNT(*) FROM planted_faults) AS made");
   if(due<=made)return;
-  await sql(env,"INSERT OR IGNORE INTO desk_accounts(id,credit,role,key_hash) VALUES(?,'Xeroth Atlas','contributor',?)",plantAccount,await sha(crypto.randomUUID()+crypto.randomUUID())).run();
+  const owner={id:plantAccount,credit:"Xeroth Atlas",role:"contributor"};
+  await sql(env,"INSERT OR IGNORE INTO desk_accounts(id,credit,role,key_hash) VALUES(?,?,?,?)",owner.id,owner.credit,owner.role,await sha(crypto.randomUUID()+crypto.randomUUID())).run();
   // One in each pass. The next pass makes the next one.
   const waiting=shuffled(await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,${phaseField} AS field FROM drafts d WHERE ${open("d")} AND d.owner<>? AND json_extract(d.proposal,'$.mode')='investigation' AND json_type(d.proposal,'$.gap') IS NULL
     AND json_type(d.proposal,'$.text_correction') IS NULL AND json_type(d.proposal,'$.revision_response') IS NULL

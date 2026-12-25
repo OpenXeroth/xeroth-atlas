@@ -1,4 +1,4 @@
-import {foundDraw,preparePhase,activeFounder} from "./founding-review.mjs";
+import {foundDraw,founder,preparePhase,activeFounder} from "./founding-review.mjs";
 import {byCheckersSQL} from "./proof-admission.mjs";
 import {pauseIndex,assignmentsTable,boundSide,delegated,prepareDelegations,reviewSeats,sideTable,teamRules,teamSchema,pairedGuard,unreservedSeat} from "./paired-review.mjs";
 import {pairedDispute,answerRequired} from "./revision-loop.mjs";
@@ -102,9 +102,8 @@ export async function drawRounds(env, draft = null) {
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
         AND NOT EXISTS(SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce AND ${broadSQL("c.field")}<>f.field)
-        AND (NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
-          OR EXISTS(SELECT 1 FROM review_controls c JOIN review_holds h ON h.reviewer=a.id AND h.field=c.field
-            WHERE c.owner=d.owner AND c.revision=d.nonce AND ${broadSQL("c.field")}=f.field AND c.kind='requalification' AND h.cleared_score IS NULL))
+        AND NOT EXISTS(SELECT 1 FROM planted_faults p WHERE p.draft=d.id AND p.author=a.id${mode==="human" ? ` AND a.id<>COALESCE(${founder},'')` : ""})
+        AND NOT EXISTS(SELECT 1 FROM review_holds h WHERE h.reviewer=a.id AND h.cleared_score IS NULL)
         AND NOT EXISTS (SELECT 1 FROM review_recusals c WHERE c.draft=d.id AND c.reviewer=a.id)
         AND NOT EXISTS (SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce AND r.reviewer=a.id)
         AND a.id<>? AND NOT EXISTS (SELECT 1 FROM assessments s

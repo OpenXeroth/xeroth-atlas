@@ -4137,12 +4137,15 @@ test("a printed number is recomputed by a program that Atlas runs, and a number 
     assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
   }
   // Where only a picture shows the number, the caption is quoted and the reviewers read the picture.
-  const {prepareJob,comparedNote}=await import("./jobs.mjs"),from=body=>prepareJob(env,{job:JSON.stringify({task:send.task,inputs_sha256:send.inputs_sha256,answer:{...answer,quote:"The accuracy of each method on set A."}})},false,
-    async()=>new Response(gzipSync("\\documentclass{article}\\begin{document}\\caption{The accuracy of each method on set A.}"+body+"\\end{document}")));
+  const {prepareJob,comparedNote}=await import("./jobs.mjs"),from=(body,open="",close="")=>prepareJob(env,{job:JSON.stringify({task:send.task,inputs_sha256:send.inputs_sha256,answer:{...answer,quote:"The accuracy of each method on set A."}})},false,
+    async()=>new Response(gzipSync("\\documentclass{article}\\begin{document}"+open+"\\caption{The accuracy of each method on set A.}"+close+body+"\\end{document}")));
   const {record:shown}=await from(" It rests on 25 cases. % 0.91 was the old value");
   assert.deepEqual(shown.not_compared,["answer.printed"]);
   assert.match(comparedNote(shown),/stands inside a picture\. Open the paper and read it there/);
   await assert.rejects(from(" The text says 0.91."),{code:"answer_invalid",message:/must hold the printed number whole/});
+  const {record:under}=await from(" We sample 0.91 of the cases.","\\begin{figure*}\\includegraphics{map.pdf}","\\end{figure*}");
+  assert.deepEqual(under.not_compared,["answer.printed"],"the words under a picture answer for a number in it, also when the text prints the same digits for another reason");
+  await assert.rejects(from(" We sample 0.91 of the cases.","\\begin{table}","\\end{table}\\begin{figure}\\caption{Another.}\\end{figure}"),{code:"answer_invalid"});
   const sent=await author("submit",send);
   assert.ok(!sent.isError,JSON.stringify(sent));
   // Atlas's calculation worker takes the program without its author's name, runs it and returns the output.
@@ -4629,6 +4632,13 @@ test("a planted fault in something Atlas recorded shows only the reviewer the al
   assert.match(seen.claim.text,/Then \$r \\le B\$/);
   const {paperPage}=await import("./public.mjs");
   assert.doesNotMatch(await (await paperPage(env,"2606.27014",new URLSearchParams("claim=c075"))).text(),/at least B/,"the public record keeps the true text");
+  // Copies are made after the founding phase has ended, too.
+  await x.phase("off");
+  db.exec("UPDATE drafts SET status='withdrawn' WHERE status IN ('received','screening','review');DELETE FROM offered_records;DELETE FROM planted_faults;DELETE FROM review_controls;DELETE FROM plant_draws;PRAGMA foreign_keys=OFF;DELETE FROM drafts WHERE owner='atlas-planted'");
+  for(let n=1;n<=5;n++)db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,'b','',?,?,'received')").run(crypto.randomUUID(),"c"+String(n).repeat(63),claim.proposal);
+  db.exec("INSERT INTO plant_draws SELECT id,nonce,0 FROM drafts;UPDATE plant_draws SET due=1 WHERE rowid=1");
+  await (await import("./planted-faults.mjs")).plantFaults(env,(await import("./desk.mjs")).prepared);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM planted_faults").get().n,1);
 });
 
 test("a finished task given out again shows whether an assistant says it cannot be done to avoid the work",async t=>{
@@ -4704,7 +4714,7 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   await pass();
   const again=of("SELECT d.id,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id");
   assert.ok(again,JSON.stringify(db.prepare("SELECT * FROM offered_evidence").all()));
-  assert.deepEqual(JSON.parse(again.proposal).republishes,{id,revision,type:"explores",weak:because});
+  assert.deepEqual(JSON.parse(again.proposal).republishes,{id,revision,type:"explores",weak:because,under:was.sha256});
   const [read]=await judge(again.id,"accept");
   assert.match(read,/later found weak: Reviewers passed a step whose condition was never checked\. Hold it to the same test as new work/);
   assert.match(read,/THE ANSWER/);
@@ -4712,6 +4722,28 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   assert.notEqual(head,revision,"the same record has a new revision");
   assert.match(JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,head).body).content.supersedes[0].reason,/later found weak/);
   assert.equal(of("SELECT COUNT(*) n FROM accepted_jobs").n,1);
+
+  // Then the instructions for the work itself turn out to be weak. The answer keeps naming them, and two new reviews settle it.
+  // The text that reviewers read has not changed in this test, so the first mark is taken away.
+  db.exec("DELETE FROM weak_instructions");
+  const {packs}=await import("./job-form.mjs"),{canonical,sha}=await import("./record.mjs"),{instructionsPage,weakFor}=await import("./instructions.mjs"),before=history.argument.at(-1);
+  packs.argument.instructions.push("Test each step with one case of your own.");
+  history.argument.push({version:before.version+1,date:"2026-12-27",sha256:await sha(canonical(packs.argument)),changed:"Asks for a case in every step."});
+  t.after(()=>{packs.argument.instructions.pop();history.argument.pop();});
+  assert.equal((await markWeak(env,{set:"argument",version:before.version,because:"Steps passed that no case had tested."})).reviewed_again,1);
+  assert.equal((await weakFor(env,id,head)).because,"Steps passed that no case had tested.");
+  await pass();
+  await judge(of("SELECT d.id FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1").id,"accept");
+  const last=db.prepare("SELECT revision FROM heads WHERE id=?").get(id).revision,body=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,last).body).content;
+  assert.notEqual(last,head);
+  assert.equal(body.job.instructions,before.sha256,"it was made under the earlier version, and says so");
+  assert.ok(body.supersedes[0].reason.includes(before.sha256));
+  assert.equal(await weakFor(env,id,last),undefined,"two reviews that knew of the weakness have accepted it");
+  const text2=await (await instructionsPage(env,"argument")).text(),[newest,...older]=text2.slice(text2.indexOf("<li><strong>Version ")).split("<li><strong>Version ").slice(1);
+  assert.ok(!newest.includes("/records/") && older[0].includes("/records/"+encodeURIComponent(id)),"the page lists it under the version it was made under");
+  const offered=of("SELECT COUNT(*) n FROM offered_evidence").n;
+  await pass();await pass();
+  assert.equal(of("SELECT COUNT(*) n FROM offered_evidence").n,offered,"nothing is offered a third time");
 });
 
 test("when instructions turn out to be weak, one of the two claims that wait for review is from a paper read under them",async t=>{
