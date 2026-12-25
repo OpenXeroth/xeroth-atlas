@@ -1135,6 +1135,29 @@ test("an answer signed before a lock was taken off can be corrected without know
   assert.equal(now.prerequisites,undefined);
 });
 
+test("an answer to a mission filed under Papers is drawn in the subject of its paper and published",async()=>{
+  const {env,author,bea,cal}=await refereeSession(),{db}=env;
+  const {processScienceDecisions}=await import("./desk.mjs");
+  // One of the three missions of 29 November 2026. Their records keep the label "Papers".
+  const mission="urn:xeroth-atlas:question:e40f55b5-002c-8ebd-a26d-248a74069666",revision="9".repeat(64);
+  const content={...JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body).content,field:"Papers"};
+  db.prepare("INSERT INTO revisions VALUES(?,?,'question','Papers',?,?,1)").run(mission,revision,JSON.stringify({id:mission,revision,kind:"question",title:"Papers",content}),JSON.stringify({question_disposition:"available"}));
+  db.prepare("INSERT INTO heads VALUES(?,?)").run(mission,revision);
+  for(const account of ["b","c"])db.prepare("INSERT INTO reviewer_fields VALUES(?,'Statistics','test','fixture','2000-01-01T00:00:00.000Z')").run(account);
+  const pin={record:mission,revision,milestone:"m1"};
+  const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+  const id=(await author("submit",{...work(pin),pack_sha256})).structuredContent.submission_id;
+  for(const referee of [bea,cal]){
+    const next=await referee("next_review",{id});
+    assert.ok(!next.isError,JSON.stringify(next));
+    const sealed=await referee("submit_review",verdict(pinOf(next.content[0].text)));
+    assert.ok(!sealed.isError,JSON.stringify(sealed));
+  }
+  await processScienceDecisions(env,ctx,id);
+  const draft=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+});
+
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
   const {env,author,bea,id:draft}=await refereeSession();
   const id="urn:xeroth-atlas:source:"+crypto.randomUUID();
