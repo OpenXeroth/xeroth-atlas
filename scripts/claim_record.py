@@ -166,6 +166,13 @@ def likeness(a, b):
     return len(a & b) / (len(a) ** 0.5 + 1) if a else 0
 
 
+def quoted(source):
+    """Every quotation of a record as its length and SHA-256, after each run of white space is made one space. Whoever has the
+    paper's source can find each quotation in it, also where the licence lets Atlas print one sentence only."""
+    even = [(name, " ".join(text.split()).encode()) for name, text in QUOTE.findall(source)]
+    return [dict(file=name, bytes=len(t), sha256=hashlib.sha256(t).hexdigest()) for name, t in even if t]
+
+
 def own_words(source, statement, licence, table_row=False):
     """The paper's own words for a claim: the whole passage where its licence allows, one sentence where it does not."""
     passages = [(name, readable(text)) for name, text in QUOTE.findall(source)]
@@ -505,6 +512,8 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
         words = own_words(text, statement, licence, table_row=is_cell(source))
         if words and not hidden(words["text"]):
             row["words"] = words
+        if quoted(text):
+            row["quoted"] = quoted(text)
         event(key, dates.get(path_of(source["file"])), "recorded")
         for old in record.earlier(prefix + key):
             event(key, dates.get(path_of(record.nodes[old]["file"])), "recorded first as", key=old[len(prefix):])

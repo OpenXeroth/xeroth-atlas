@@ -1,13 +1,16 @@
-"""Run a proof or a calculation of the record again, from a copy of the public archive and with no account anywhere.
+"""Repeat a check of the record from a copy of the public archive, with no account anywhere.
 
-    python -m atlas rerun list|calculation|proof [WHICH] --copy FOLDER
+    python -m atlas rerun list|calculation|proof|quotations [WHICH] --copy FOLDER
 
-FOLDER is what `scripts/verify_archive.py` writes: `public.sqlite` and `objects/`. The program runs in a container that has no
-network. Docker builds the container from the recipes in `scripts/` the first time, from public sources only.
+FOLDER is what `scripts/verify_archive.py` writes: `public.sqlite` and `objects/`. A program or a proof runs in a container that
+has no network. Docker builds the container from the recipes in `scripts/` the first time, from public sources only.
+Quotations are looked up in the paper's LaTeX, which comes from arXiv.
 """
 
 import gzip
+import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -15,7 +18,9 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
+from urllib.request import Request, urlopen
 
 from . import archive, collections
 
@@ -141,13 +146,17 @@ def desk_proof(copy, key, result, fixed):
     return dict(result=key, title=result["title"], outcome="accepted by Lean and Nanoda", receipt=json.loads(done.stdout))
 
 
-def recorded_proofs(copy, paper=None):
-    """Proofs that are recorded with the papers, as (paper, rows, texts, result)."""
+def papers(copy, paper=None):
+    """Each paper of the copy with its records."""
     head = json.loads(copy.files.get(collections.HEAD))
     for group in copy.collection(head["snapshot"])["groups"]:
-        if paper and group["slug"] != paper:
-            continue
-        rows = {row["key"]: row for _, part, _ in group["parts"] for row in copy.collection(part)}
+        if paper in (None, "", group["slug"]):
+            yield group, {row["key"]: row for _, part, _ in group["parts"] for row in copy.collection(part)}
+
+
+def recorded_proofs(copy, paper=None):
+    """Proofs that are recorded with the papers, as (paper, rows, result)."""
+    for group, rows in papers(copy, paper):
         for row in rows.values():
             if row["kind"] == "proof" and row["fields"].get("replay_bundle") and "withdrawal" not in row["fields"]:
                 yield group["slug"], rows, row
@@ -235,6 +244,60 @@ def proof(copy, which=None):
     return recorded_proof(copy, *min(held, key=size))
 
 
+# ---- Quotations ----
+
+def latex(version, given=None):
+    """The files of a paper as arXiv sends them, or from the same download kept in a file."""
+    if given:
+        packed = Path(given).read_bytes()
+    else:
+        with urlopen(Request("https://arxiv.org/src/" + version, headers={"User-Agent": "Atlas quotation check"}), timeout=90) as answer:
+            packed = answer.read()
+    raw = gzip.decompress(packed) if packed.startswith(b"\x1f\x8b") else packed
+    if raw.startswith(b"%PDF"):
+        raise ValueError("arXiv holds this paper only as a PDF. Its quotations were taken from the text of the PDF")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw)) as packet:
+            return {m.name.removeprefix("./"): packet.extractfile(m).read() for m in packet if m.isreg()}
+    except tarfile.ReadError:
+        return {"": raw}
+
+
+def quotations(copy, paper, given=None):
+    """Look for every quotation of a paper in the paper's own LaTeX, by its length and SHA-256. Only the amount of white space is set aside."""
+    found = next(papers(copy, paper), None) if paper else None
+    if not found:
+        raise ValueError("Name a paper of the copy by its arXiv number")
+    group, rows = found
+    if "paper_version" not in group:
+        raise ValueError("arXiv does not hold this paper. Its page in the record links to the publisher's copy")
+    files = {name: " ".join(data.decode("utf-8", "replace").split()).encode() for name, data in latex(group["paper_version"], given).items()}
+    wanted, elsewhere = {}, []
+    for row in rows.values():
+        for q in row.get("quoted", []):
+            name = "" if "" in files else q["file"].removeprefix("tex/")
+            if name in files:
+                wanted.setdefault((name, q["bytes"]), {}).setdefault(q["sha256"], []).append(row["key"])
+            else:
+                elsewhere.append(dict(record=row["key"], file=q["file"]))
+    places = {}
+    for (name, size), sought in wanted.items():
+        text, last = memoryview(files[name]), len(files[name]) - size
+        # Most quotations begin a word. The others are looked for at every place.
+        for starts in (lambda: (i for i in range(last + 1) if i == 0 or text[i - 1] == 32), lambda: range(last + 1)):
+            left = {h for h in sought if (name, h) not in places}
+            for i in starts() if left else ():
+                h = hashlib.sha256(text[i:i + size]).hexdigest()
+                if h in left:
+                    places[name, h] = i
+                    left.discard(h)
+                    if not left:
+                        break
+    absent = [dict(record=key, file=name) for (name, _), sought in wanted.items() for h, keys in sought.items() if (name, h) not in places for key in keys]
+    return dict(paper=group["paper_version"], quotations_in_the_paper=sum(len(keys) for (name, _), sought in wanted.items() for h, keys in sought.items() if (name, h) in places),
+                not_in_the_paper=absent, from_another_file=elsewhere)
+
+
 def listed(copy):
     return dict(calculations=[dict(result=k, title=r["title"]) for k, r, _ in calculations(copy)],
                 proofs=[dict(result=k, title=r["title"]) for k, r, _ in desk_proofs(copy)] +
@@ -245,4 +308,6 @@ def main(args):
     copy = Copy(args.copy)
     if args.what == "list":
         return listed(copy)
+    if args.what == "quotations":
+        return quotations(copy, args.which, args.source)
     return (calculation if args.what == "calculation" else proof)(copy, args.which)

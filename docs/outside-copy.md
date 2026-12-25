@@ -19,15 +19,18 @@ uv run --locked python scripts/outside_copy.py rebuild ../atlas --folder ..
 
 `--folder` names the folder that holds the three files. The command compares every file with its SHA-256, checks every record, and writes `atlas/public.sqlite` with the contributions and `atlas/objects` with the files and the papers. [The record format](https://github.com/OpenXeroth/xeroth-atlas/blob/main/docs/record-format.md) explains both. It is in `docs/record-format.md` too.
 
-## Run a calculation or a proof again
+## Run a calculation, a proof or the check of the quotations again
 
 ```sh
 uv run --locked python -m atlas rerun list --copy ../atlas
 uv run --locked python -m atlas rerun calculation --copy ../atlas
 uv run --locked python -m atlas rerun proof --copy ../atlas
+uv run --locked python -m atlas rerun quotations 2009.02824 --copy ../atlas
 ```
 
-Without a name each command takes one that is quick. Give it an entry of the list to choose. Docker first builds the container from a recipe in `scripts/`: Python with its numerical libraries for calculations, Lean with its mathematics library for proofs. The second is about 10 GB. The programs run without a network.
+Without a name each command takes one that is quick. Give it an entry of the list to choose. Docker first builds the container from a recipe in `scripts/`: Python with its numerical libraries for calculations, Lean with its mathematics library for proofs. The second takes about 13 GB of disk. The programs run without a network.
+
+The last command fetches the paper's LaTeX from arXiv and looks for every quotation in it. The record holds the length and the SHA-256 of each one, because many licences let Atlas print one sentence only.
 
 A calculation prints the same bytes on most machines. Where the last digits differ, the command says by how much. A proof is accepted by two separate checkers, Lean and Nanoda, or it is refused.
 

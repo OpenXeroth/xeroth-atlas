@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -90,6 +91,33 @@ class Rerun(unittest.TestCase):
         self.assertTrue(all(c[c.index("--network") + 1] == "none" for c in ran if c[0] == "run"))
         with self.assertRaisesRegex(ValueError, "no accepted calculation"):
             rerun.calculation(copy, "z")
+
+    def test_quotations_are_found_in_the_paper_by_their_hash(self):
+        def quoted(name, text):
+            even = " ".join(text.split()).encode()
+            return {"file": name, "bytes": len(even), "sha256": archive.digest(even)}
+        rows = [{"key": "claims/c001", "kind": "claim", "suffix": "a", "fields": {}, "quoted": [quoted("tex/main.tex", "Then $r \\le B$ for  every é."), quoted("tex/main.tex", "heorem 2 holds")]},
+                {"key": "claims/c002", "kind": "claim", "suffix": "b", "fields": {}, "quoted": [quoted("tex/main.tex", "Then $r < B$."), quoted("paper.txt", "A value in the PDF.")]}]
+        manifest = self.collection({"groups": [{"slug": "2601.00001", "paper_version": "2601.00001v2", "parts": [["z", self.collection(rows), 2]]}, {"slug": "zenodo-1", "parts": []}]})
+        self.files.put("collections/aether/current.json", json.dumps({"snapshot": manifest}).encode())
+        copy = rerun.Copy(self.root / "copy")
+        packet = self.root / "source.tar.gz"
+        with tarfile.open(packet, "w:gz") as out:
+            text = "Theorem 2 holds.\nThen $r \\le B$\n  for every é.".encode()
+            member = tarfile.TarInfo("./main.tex")
+            member.size = len(text)
+            out.addfile(member, io.BytesIO(text))
+        found = rerun.quotations(copy, "2601.00001", packet)
+        self.assertEqual(found, {"paper": "2601.00001v2", "quotations_in_the_paper": 2, "not_in_the_paper": [{"record": "claims/c002", "file": "main.tex"}],
+                                 "from_another_file": [{"record": "claims/c002", "file": "paper.txt"}]})
+        # arXiv sends a paper of one file without its name.
+        single = self.root / "single.gz"
+        single.write_bytes(gzip.compress(b"Then $r < B$."))
+        self.assertEqual(rerun.quotations(copy, "2601.00001", single)["quotations_in_the_paper"], 1)
+        single.write_bytes(b"%PDF-1.5")
+        for paper, source, reason in (("2601.00001", single, "only as a PDF"), ("zenodo-1", None, "arXiv does not hold"), ("2601.00002", None, "Name a paper"), (None, None, "Name a paper")):
+            with self.assertRaisesRegex(ValueError, reason):
+                rerun.quotations(copy, paper, source)
 
     def test_a_recorded_proof_is_put_together_from_the_published_files(self):
         earlier, later = "theorem solution : A.x := rfl", "import Theorems.Thm_A_b\nimport Definitions.Def_A\ntheorem solution : 1 = 1 := A.b"

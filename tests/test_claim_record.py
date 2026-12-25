@@ -1,6 +1,7 @@
 """One record for each claim: its own words, its comment, its table, its errors and its history."""
 
 import gzip
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -41,6 +42,9 @@ class Text(unittest.TestCase):
         self.assertEqual(whole["text"], "Bound. \nLet $x>0$. Then regret is at most $2x$.\nA later remark.".replace(". \n", ".\n"))
         one = record.own_words(source, "Regret is at most 2x", record.reuse("http://arxiv.org/licenses/nonexclusive-distrib/1.0/"))
         self.assertEqual((one["text"], one["whole"], one["licence"]), ("Then regret is at most $2x$.", False, None))
+        # The length and the hash say which words were quoted, whatever the licence lets Atlas print.
+        even = " ".join(THEOREM.split()).encode()
+        self.assertEqual(record.quoted(source + "\n--- quote tex/b.tex\n\n--- end quote"), [{"file": "tex/a.tex", "bytes": len(even), "sha256": hashlib.sha256(even).hexdigest()}])
 
     def test_a_newer_version_is_searched_for_each_recorded_passage(self):
         import io
