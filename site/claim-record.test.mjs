@@ -18,7 +18,7 @@ test("a claim's page holds the ten parts of its record in one order", async (t) 
   assert.match(html, /Ann Author and others, <em>A theory of planning/);
   assert.match(html, /One sentence of the paper’s own words\. Its licence does not allow more/);
   assert.match(html, /recorded first as c002/);
-  assert.match(html, /A main result is wrong as printed.*The bound fails.*Both found 0\.4.*A reader matched this error to this claim/s);
+  assert.match(html, /A main result fails\..*The horizon is random\. The bound fails.*Both found 0\.4.*A reader matched this error to this claim/s);
   assert.match(html, /record=claims%2Fc072">c072<\/a>: Regret is at most B \+ D.*record=results%2Fp003/s);
   assert.match(html, /First recorded as <a[^>]*>c004<\/a> · 2 November 2026/);
   assert.match(html, /Atlas read version 2.*version 3<\/a> on 20 December 2026\. The passage behind this claim stands there word for word/s);
@@ -33,7 +33,7 @@ test("an assistant, the data address and the page read the same record of a clai
   assert.deepEqual(claim, JSON.parse(await read(paperPage(env, "2606.27014", new URLSearchParams({ record: "claims/c075", data: "1" })))));
   assert.equal(claim.says, "Regret is at most B.");
   assert.equal(claim.comment, "The proof drops a term.");
-  assert.equal(claim.found.errors[0].severity, "A main result is wrong as printed");
+  assert.deepEqual([claim.found.errors[0].severity, claim.found.errors[0].note], ["A main result fails", "The horizon is random."]);
   assert.deepEqual(claim.corrected.records.map((r) => r.key), ["claims/c072", "results/p003"]);
   assert.deepEqual(claim.rests_on.map((r) => [r.key, r.kind, r.state, r.replaces]), [["claims/c050", "requires", "recorded", "claims/c002"]]);
   assert.deepEqual(claim.relied_on_by.claims.map((r) => [r.key, r.state, r.passage]), [["claims/c076", "recorded", "By Theorem 4.1 each step is bounded."]]);
@@ -51,7 +51,7 @@ test("anyone who opens a claim is told of an error in what it rests on, through 
   t.mock.method(console, "error", () => {});
   const env = published(), page = (paper, record) => read(paperPage(env, paper, new URLSearchParams({ record })));
   assert.match(await page("2606.27014", "claims/c076"), />Theorem 4\.2<\/text><text[^>]*>this claim</, "the drawing names the claim by its result");
-  assert.match(await page("2606.27014", "claims/c076"), /An error is reported in something this claim rests on.*It rests on <a[^>]*>Theorem 4\.1<\/a>\. A main result is wrong as printed\. The bound fails\./s);
+  assert.match(await page("2606.27014", "claims/c076"), /An error is reported in something this claim rests on.*It rests on <a[^>]*>Theorem 4\.1<\/a>\. A main result fails\. The bound fails\./s);
   assert.match(await page("2701.00001", "claims/c002"), /It rests on <a[^>]*>Theorem 4\.1<\/a> of 2606\.27014 through <a[^>]*>Theorem 4\.2<\/a>/);
   assert.doesNotMatch(await page("2606.27014", "claims/c072"), /An error is reported in something/, "a mention is not support");
   assert.match(await page("2701.00001", "claims/c001"), /It rests on <a[^>]*>Theorem 4\.2<\/a> of 2606\.27014\. A misprint\. A wrong index\. <a[^>]*>Read the evidence<\/a>\. Atlas matched the two by the number of the result\. No reader has yet confirmed/, "an unconfirmed match is not passed on as a fact");

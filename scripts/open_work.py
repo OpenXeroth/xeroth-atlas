@@ -16,10 +16,20 @@ from connections import KINDS, label
 
 ARGUED = ("Theorem", "Lemma", "Proposition", "Corollary")
 NAMED = (*ARGUED, "Conjecture", "Definition", "Assumption", "Algorithm", "Remark", "Example", "Table", "Equation")
-# A result with one of these is wrong as printed. A failed proof or a misprint leaves the result itself standing.
+# An error with one of these concerns a result itself. A failed proof or a misprint leaves the result standing.
 WRONG = ("headline result", "main result", "result", "secondary result", "ambiguity / missing condition")
 GRADES = {s: i for i, s in enumerate((*WRONG, "proof gap only", "number", "misprint"))}
 CERTAIN = ("reviewed", "read", "named")
+
+
+def standing(e):
+    """What an error does to its result: 2 the result fails, says nothing, or has not been graded; 1 it holds once a condition is added
+    or a slip is corrected; 0 the error leaves the result alone."""
+    if e.get("severity") not in WRONG or e.get("outcome") == "proof":
+        return 0
+    return 1 if e.get("outcome") in ("condition", "slip") or e["severity"] == WRONG[-1] else 2
+
+
 # A rule that a program could have copied from a paper.
 RULE = re.compile(r"\b(?:algorithms?|procedures?|pseudo-?code|estimators?|update rules?|step sizes?|learning rates?|test statistics?|p-values?|e-values?|thresholds?|(?:confidence|prediction) (?:intervals?|sets?|sequences?|regions?)|filters?|recursions?|quadratures?|discreti[sz]ations?|optimi[sz]ers?|software|library|implementations?|code)\b", re.I)
 PRINTED = ("Algorithm", "Equation", "Table")
@@ -90,10 +100,11 @@ def resting(graph):
 def raised(rows, versions, weights, claims, repair, still, errors):
     """The questions that the map raises and no single task answers, the most depended on first.
 
+    open        the authors of a paper ask a question that they leave open: what is the answer?
     stands      an error is reported in a result and several others rest on it: which of them still hold?
-    software    a published rule is wrong: has it reached the software that people use?
+    software    an error is reported in a published rule: has it reached the software that people use?
     departure   the recorded conditions of results ask for something that is met only nearly: what does a small departure cost?
-    strongest   a theorem is false as printed: what is the strongest true version?"""
+    strongest   a theorem fails as printed: what is the strongest true version?"""
     of = {e["id"]: e for e in errors if e.get("kind") == "error" and paper_slug(e.get("paper")) in versions}
     confirmed = lambda e: int(of[e].get("review") in ("confirmed", "own"))
     place = lambda e: [versions[paper_slug(of[e]["paper"])], label(of[e].get("result", "")) or of[e].get("result", "")[:80]]
@@ -112,15 +123,18 @@ def raised(rows, versions, weights, claims, repair, still, errors):
                     needs[slug, kind].append([result, weights[slug, result], said[:2]])
     used = lambda e: max((weights[r] for r in at[e]), default=0)
     stands = [dict(error=e, paper=place(e)[0], result=place(e)[1], rests=[list(r) for r in sorted(on, key=lambda r: (r[0], natural(r[1])))], weight=len(on), confirmed=confirmed(e))
-              for e, on in reached.items() if e in of and len(on) > 1]
+              for e, on in reached.items() if e in of and len(on) > 1 and of[e].get("outcome") != "slip"]
     software = [dict(error=e, paper=place(e)[0], result=place(e)[1], weight=used(e), confirmed=confirmed(e)) for e in of
-                if of[e].get("severity") in WRONG and (place(e)[1].startswith(PRINTED) or RULE.search(" ".join(str(of[e].get(k) or "") for k in ("result", "headline", "paper_says"))))]
+                if standing(of[e]) and (place(e)[1].startswith(PRINTED) or RULE.search(" ".join(str(of[e].get(k) or "") for k in ("result", "headline", "paper_says"))))]
     departure = [dict(condition=kind, paper=versions[slug], needed=sorted(on, key=lambda r: (-r[1], natural(r[0])))[:12], of=len(on), weight=sum(n for _, n, _ in on), confirmed=0) for (slug, kind), on in needs.items()]
-    strongest = [dict(paper=version, result=result, errors=sorted(e for e, on in at.items() if e in of and (paper_slug(version), result) in on and of[e].get("severity") in WRONG), weight=n, confirmed=len(sure))
+    strongest = [dict(paper=version, result=result, errors=sorted(e for e, on in at.items() if e in of and (paper_slug(version), result) in on and standing(of[e]) == 2), weight=n, confirmed=int(bool(sure and sure[0])))
                  for version, result, n, *sure in repair if result.startswith(ARGUED)]
+    strongest = [q for q in strongest if q["errors"]]
+    asked_by = [dict(paper=versions[slug], record=key.split("/")[1], asks=r["fields"]["statement"], place=r["fields"].get("location", ""), weight=0, confirmed=0) for slug in versions for key, r in rows[slug].items()
+                if r["kind"] == "open question" and not r["fields"].get("answer") and not r["fields"].get("withdrawal")]
     # Each kind of condition gets its turn. Otherwise one that every statistics paper states would come first every time.
     turns = [sorted((q for q in departure if q["condition"] == kind), key=lambda q: (-q["weight"], q["paper"])) for kind in IDEAL]
-    return dict(stands=sorted(stands, key=order), software=sorted(software, key=lambda q: (-q["confirmed"], not q["result"].startswith(PRINTED), *order(q))),
+    return dict(open=sorted(asked_by, key=lambda q: (q["paper"], q["record"])), stands=sorted(stands, key=order), software=sorted(software, key=lambda q: (-q["confirmed"], not q["result"].startswith(PRINTED), *order(q))),
                 departure=[kind[n] for n in range(max(map(len, turns), default=0)) for kind in turns if n < len(kind)], strongest=sorted(strongest, key=order))
 
 def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
@@ -136,8 +150,8 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         return printed if printed.startswith(NAMED) else key.split("/")[1]
 
     def faults(slug, key):
-        """The errors known to concern a claim that make it wrong as printed."""
-        return [l["key"].split("/")[1] for l in rows[slug][key].get("errors", []) if l["basis"] in CERTAIN and rows[slug][l["key"]]["fields"].get("severity") in WRONG]
+        """The errors known to concern a claim itself, and not only its proof or its print."""
+        return [l["key"].split("/")[1] for l in rows[slug][key].get("errors", []) if l["basis"] in CERTAIN and standing(rows[slug][l["key"]]["fields"])]
 
     finished = {(a["job"]["kind"], paper_slug(a["job"].get("paper", "")), a["job"].get("result"), a["job"]["inputs"].get("error", {}).get("id")) for a in answers if not a.get("gap")}
     weights, claims = defaultdict(int), defaultdict(set)
@@ -164,6 +178,11 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
                 count[2] += 1
     faulty = {slug for slug in versions if any(faults(slug, k) for k, r in rows[slug].items() if r["kind"] == "claim")}
 
+    def marks(errors):
+        """Whether reviewers confirmed one of these errors, and whether the result holds all the same once a condition or a symbol is put right."""
+        confirmed, minor = any(ties[e].get("review") == "confirmed" for e in errors), max(standing(ties[e]) for e in errors) < 2
+        return [int(confirmed), 1] if minor else [1] if confirmed else []
+
     argument, repair, still = [], [], []
     for (slug, result), keys in claims.items():
         n = weights[slug, result]
@@ -172,7 +191,7 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         if n and result.startswith(ARGUED) and not reported and ("argument", slug, result, None) not in finished:
             argument.append([versions[slug], result, n])
         if wrong and not all(rows[slug]["errors/" + e].get("detail", {}).get("corrected_statement") for e in wrong):
-            repair.append([versions[slug], result, n, *([1] if any(ties[e].get("review") == "confirmed" for e in wrong) else [])])
+            repair.append([versions[slug], result, n, *marks(wrong)])
     known = defaultdict(set, {(slug, result): {e for k in keys for e in faults(slug, k)} for (slug, result), keys in claims.items()})
     relied = set()
     for a, b, how in graph["edges"]:
@@ -181,7 +200,7 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
             relied |= {(slug, name(slug, key), e) for e in known[other, name(other, below)]}
     for slug, result, e in relied:
         if ("still", slug, result, e) not in finished and e not in known[slug, result]:
-            still.append([versions[slug], result, e, weights[slug, result] + 1, *([1] if ties[e].get("review") == "confirmed" else [])])
+            still.append([versions[slug], result, e, weights[slug, result] + 1, *marks([e])])
 
     missing, number = [], []
     searched = {paper_slug(a["job"]["paper"]) for a in answers if a["job"]["kind"] == "missing" and not a.get("gap")}
@@ -206,7 +225,7 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
 
     # A confirmed error that makes a result wrong can reach works that Atlas does not hold.
     reach = [[e["id"], versions[paper_slug(e["paper"])], label(e.get("result", "")) or e.get("result", "")[:80], max((weights[paper_slug(e["paper"]), name(paper_slug(e["paper"]), c["key"])] for c in rows[paper_slug(e["paper"])]["errors/" + e["id"]]["claims"]), default=0)]
-             for e in errors if e.get("review") in ("confirmed", "own") and e.get("severity") in WRONG and paper_slug(e.get("paper")) in versions and ("reach", paper_slug(e["paper"]), e.get("result"), e["id"]) not in finished]
+             for e in errors if e.get("review") in ("confirmed", "own") and standing(e) and paper_slug(e.get("paper")) in versions and ("reach", paper_slug(e["paper"]), e.get("result"), e["id"]) not in finished]
     affected = {}
     for a in answers:
         if a["job"]["kind"] == "reach" and not a.get("gap"):
@@ -228,8 +247,9 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         connection=sorted(([versions[a], versions[b], min(c[2], 9) if (a, b) in begun else 10 + 10000 * (b in faulty) + 100 * min(c[0], 99) + 10 * min(c[1], 9) + min(c[2], 9)]
                            for (a, b), c in connection.items()), key=order),
         argument=sorted(argument, key=order),
-        still=sorted(still, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
-        repair=sorted(repair, key=order),
+        # What needs only a condition or a corrected symbol comes after what fails.
+        still=sorted(still, key=lambda e: (len(e) > 5, -e[3], e[0], natural(e[1]), e[2])),
+        repair=sorted(repair, key=lambda e: (len(e) > 4, *order(e))),
         reach=sorted(reach, key=lambda e: (-e[3], e[0])),
         missing=sorted(missing, key=lambda e: (-e[1], e[0])),
         number=sorted(number, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),

@@ -1,5 +1,10 @@
 """Check a dependent milestone using only records earlier in the public archive."""
 import json
+from pathlib import Path
+
+# Steps that Atlas has stopped from waiting for a result they do not use. The mission's own text still names the lock.
+FREED = {(x["mission"], x["revision"], x["step"]): x["from"] for x in
+         json.loads((Path(__file__).resolve().parents[1] / "schemas/freed-steps-v1.json").read_text())["steps"]}
 
 
 def verify_prerequisites(db, content):
@@ -20,6 +25,8 @@ def verify_prerequisites(db, content):
         raise ValueError("Prerequisite mission revision is absent")
     steps = json.loads(mission[0])["content"]["mission"]["milestones"]
     required = next((m.get("depends_on", []) for m in steps if m["id"] == step["id"]), None)
+    freed = FREED.get((target["id"], target["revision"], step["id"]), [])
+    required = required and [name for name in required if name not in freed]
     if not required or required != [r["milestone"] for r in signed] or required != task["depends_on"]:
         raise ValueError("Prerequisites differ from the fixed mission")
     expected_edges = [{**{k:r[k] for k in ("id", "revision")}, "type":"requires",

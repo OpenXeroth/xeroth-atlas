@@ -134,7 +134,7 @@ def found_wrong(answers, title_of):
         f, result = answer["failure"], spoken(job["result"])
         yield error(
             a, title_of(job["paper"]),
-            severity="result" if f["result"] == "false" else "proof gap only",
+            severity="result" if f["result"] == "false" else "proof gap only", outcome="fails" if f["result"] == "false" else "",
             headline={"false": f"{result[0].upper() + result[1:]} is false as printed. A step of its proof fails, and a case breaks the result.",
                       "true": f"A step of the printed proof of {result} fails. The result holds for another reason.",
                       "open": f"A step of the printed proof of {result} fails. Nobody has shown whether the result holds."}[f["result"]],
@@ -151,8 +151,8 @@ def found_wrong(answers, title_of):
         broken = part or bool(answer.get("case"))
         yield error(
             a, title_of(job["paper"]),
-            severity="result" if broken else "proof gap only",
-            headline=f"{result[0].upper() + result[1:]} " + ("holds only in part" if part else "is false as printed" if broken else "has lost its proof") + f". It rests on {origin}, which is wrong as printed.",
+            severity="result" if broken else "proof gap only", outcome="condition" if part else "fails" if broken else "",
+            headline=f"{result[0].upper() + result[1:]} " + ("holds only in part" if part else "is false as printed" if broken else "has lost its proof") + f". It rests on {origin}, which {cause.get('fault') or 'has a reported error'}.",
             paper_says=" ".join(c["says"] for c in job["inputs"]["claims"][:4] if c.get("says")) or answer["quote"],
             truth=f"{answer['because']} It uses {origin} at these words: “{answer['quote']}”", how_shown=answer.get("case") or "The argument was followed with the corrected step in place.",
         ), names(job), dict(fails_at=f"“{answer['quote']}”\n\n{answer['because']}", **({"corrected_statement": answer["left"]} if answer.get("left") else {}))

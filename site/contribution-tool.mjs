@@ -10,6 +10,8 @@ import {ruleSets} from "./rule-sets.mjs";
 // of the fields: this tool reads that form, so the two cannot drift apart.
 const kinds={
   mission_proposal:{title:"Propose a mission",page:"/missions/propose",path:"mission-"},
+  // A test, calculation or measurement of one's own about a public source, such as a field study. It names no task type.
+  result:{title:"Report a result of your own about a public source",own:/^$/},
   source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_(conditions|definitions|units|regime|pack_sha256)$/},
   claim_check:{title:"Check one public claim",task:"claim_check",own:/^claim_(number|outcome|field)$/},
   reading_gap:{title:"Record a reading gap",task:"2",own:/^reading_/},
@@ -31,6 +33,7 @@ export const contributionKinds=Object.keys(kinds);
 // Where get_rules knows a kind by another name.
 const ruleName={lean_statement:"formal_statement",counterexample:"target_disproof",correction:"scientific_correction",challenge:"accepted_challenge",metadata:"metadata_correction"};
 const checkRules="Compare one numbered statement of the record with its source, or work it out yourself. Say whether your evidence supports, qualifies or contradicts it, under which assumptions, and what does not follow from it.";
+const ownRules="Report one result that you established yourself from public data or a public source. Name the exact version of every source and file. Attach the program and what it printed. Say what was fixed before the data were read, and what was chosen afterwards. Give the size of the effect with its uncertainty, and say what the result does not show.";
 const blocked="Send only what you have established. If a value that this needs stands only in a figure, or the paper never defines a symbol, contribute a reading_gap. If this is work on a step of a mission or a task from next_task, call report_attempt with what you tried and what stopped you. In any other case send nothing, and tell the researcher what stopped you.";
 const shared=/^(field|title|finding|method|evidence|locator|limits|next|builds_on|assistance|source_passage|revision_response|numeric_[a-z]+)$/;
 const outside=/^(author_models|effort|contact|mode|preview|attest)$/;
@@ -62,14 +65,14 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
 }
 
 export function contributionTool(server,env,via,{guarded,text,model,effort,number,receipt}){
-  server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report or challenge an error, state a claim or a mission step in Lean, disprove a statement and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
+  server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report a result of your own, report or challenge an error, state a claim or a mission step in Lean, disprove a statement and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
     inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
       submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async({kind,record,revision,submission_id,claim_number,fields:sent,author_models,effort})=>{
       const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id,claim_number});
       if(!sent)return text({chat:await number(),kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
-        rules:kind==="claim_check" ? checkRules : (await ruleSets(env)[ruleName[kind]||kind](kind==="mission_proposal" && fixed.target && fixed.target!=="new" ? {record:fixed.target,revision:fixed.revision} : {})).body,
+        rules:kind==="claim_check" ? checkRules : kind==="result" ? ownRules : (await ruleSets(env)[ruleName[kind]||kind](kind==="mission_proposal" && fixed.target && fixed.target!=="new" ? {record:fixed.target,revision:fixed.revision} : {})).body,
         if_you_cannot:blocked,
         fields:fields.filter(f=>!/^milestone([2-9]|10)_/.test(f.name)).map(f=>({name:f.name,label:f.label,required:f.required,...(f.options?{options:f.options}:{}),...(fieldLimits[f.name]?{limit:fieldLimits[f.name]}:{})})),
         ...(k.page?{milestones:"Give two to ten. Repeat the milestone1 fields as milestone2, milestone3 and so on."}:{attachments:"Optional: attachment1_purpose ("+attachmentLimits.purposes.join(", ")+") and attachment1_text, up to "+attachmentLimits.count}),
@@ -77,7 +80,7 @@ export function contributionTool(server,env,via,{guarded,text,model,effort,numbe
       for(const name of Object.keys(sent))
         demand(fields.some(f=>f.name===name) || !k.page && /^attachment[1-6]_(purpose|text)$/.test(name) || k.page && /^milestone(?:[1-9]|10)_[a-z_]+$/.test(name),"field_unknown",name,null);
       for(const f of fields)demand(!f.options || !sent[f.name] || f.options.includes(sent[f.name]),"field_choice_invalid",f.name,null);
-      const d={...(k.task?{mode:"investigation",task_type:k.task}:{proposer_kind:"agent"}),...sent,...fixed,author_models,effort};
+      const d={...(k.page?{proposer_kind:"agent"}:{mode:"investigation",...(k.task?{task_type:k.task}:{})}),...sent,...fixed,author_models,effort};
       const checked=await action(via.request,env,(k.path||"")+"preview",d,via.ctx);
       return text(await receipt(d,checked,(k.path||"")+"submit"));
     }));

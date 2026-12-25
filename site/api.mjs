@@ -601,6 +601,12 @@ export async function query(env, path, params) {
     where.push("instr(r.body,?)>0");
     args.push(paper);
   }
+  const since = params.get("since");
+  if (since) {
+    insist(!Number.isNaN(Date.parse(since)), "Give since as a date, such as 2026-12-25", 400);
+    where.push("json_extract(r.body,'$.content.created_at')>=?");
+    args.push(since);
+  }
   for (const [key, field] of [
     ["prerequisite", "prerequisites"],
     ["resources", "resources"],
@@ -617,7 +623,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,${statusSQL} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,json_extract(r.body,'$.content.created_at') AS created_at,${statusSQL} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,

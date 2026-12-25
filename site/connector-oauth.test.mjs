@@ -1074,7 +1074,7 @@ const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics
   importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
-  milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
+  milestone2_title:"Extension",milestone2_task:"Extend milestone 1 to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
   deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5",effort:"high"};
 const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
@@ -1215,13 +1215,14 @@ test("a mission that began from a question of the map says so, and the question 
   env.db.prepare("DELETE FROM drafts").run();
   env.ARCHIVE=held.ARCHIVE;arxiv(t);
   const anyone=await assistantFor(env,"a"),listed=(await anyone("find_questions",{q:"planning"})).structuredContent.raised;
-  assert.deepEqual(listed.map(q=>q.id),["stands:M-1","software:M-2","departure:2606.27014v2:exact","strongest:2606.27014v2:Theorem-4.1"]);
-  assert.equal(listed[0].question,"An error is reported in Theorem 4.1 of “A theory of planning”, and 2 recorded results rest on it. Which of them still hold?");
+  assert.deepEqual(listed.map(q=>q.id),["open:2606.27014v2:q001","stands:M-1","software:M-2","departure:2606.27014v2:exact","strongest:2606.27014v2:Theorem-4.1"]);
+  assert.equal(listed[1].question,"An error is reported in Theorem 4.1 of “A theory of planning”, and 2 recorded results rest on it. Which of them still hold?");
   const whole=(await anyone("find_questions",{raised:id})).structuredContent;
   for(const part of ["WHAT WAS FOUND WRONG","Theorem 7 of 2701.00001v1","- c001, Theorem 7: The planner is safe."])assert.ok(whole.text.includes(part),"it holds: "+part);
   const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}}),asked=await (await worker.fetch(new Request(origin+"/missions/propose?question="+encodeURIComponent(id),{headers:{cookie:await signedIn(env,0,"a")}}),env,ctx)).text();
   for(const part of ['name="raised_by" value="stands:M-1"','value="https://arxiv.org/abs/2606.27014v2"',"arXiv 2606.27014v2, Theorem 4.1"])assert.ok(asked.includes(part),"the form holds: "+part);
   await assert.rejects(action(author,env,"mission-preview",{...proposalForm,raised_by:"stands:M-9"},ctx),{code:"question_closed"});
+  for(const q of listed)assert.ok((await action(author,env,"mission-preview",{...proposalForm,raised_by:q.id},ctx)).data.preview,"a mission can begin from "+q.id);
   // Its second step can be settled by a Lean proof, which will show that two records define the same thing.
   const form={...proposalForm,raised_by:id,milestone2_evidence:"argument, lean_proof",milestone2_links:"equivalent_to "+missionId},{data:previewed}=await action(author,env,"mission-preview",form,ctx),{data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
   for(const referee of [await assistantFor(env,"b"),await assistantFor(env,"c")]){
@@ -3585,6 +3586,20 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.match((await tool("contribute",{kind:"claim_check",...pin,claim_number:1})).structuredContent.rules,/supports, qualifies or contradicts/);
   const unfit=(await tool("contribute",{kind:"correction",...pin})).structuredContent;
   assert.deepEqual([unfit.code,/starts from a confirmed error report/.test(unfit.message)],["kind_unavailable_for_record",true]);
+
+  // A field study starts from the public data it used. It is a result of its own, not a claim taken from a paper.
+  const own=(await tool("contribute",{kind:"result"})).structuredContent;
+  assert.equal(own.record,"new");
+  assert.match(own.fields.find(f=>f.name==="field").label,/(?:Referees cover|A referee can qualify in) Statistics; /,"a result without a referee's field would wait for ever");
+  assert.ok(!own.fields.some(f=>/^(claim|error|reading|measurement|milestone)/.test(f.name)),JSON.stringify(own.fields.map(f=>f.name)));
+  const study={field:"Signals, optics and imaging: ocean waves",title:"A current correction halves a pressure gauge's error",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
+    evidence:"https://doi.org/10.4121/534d00ae-4355-49f4-91a9-740575481cb5",locator:"Version 1, adcp_signature_F2.nc",limits:"One frame.",next:"A second frame.",assistance:"Claude ran the comparison.",
+    attachment1_purpose:"calculation",attachment1_text:"print(0.130)"};
+  const measured=await tool("contribute",{kind:"result",...who,fields:study});
+  assert.ok(!measured.isError,JSON.stringify(measured));
+  const kept=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(measured.structuredContent.submission_id).proposal);
+  assert.deepEqual([kept.mode,kept.new_source,kept.field,kept.source],["investigation",true,study.field,study.evidence]);
+  assert.ok(!["source_claim","error_report","measurement","milestone","claim_check"].some(k=>kept[k]));
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{
@@ -4355,7 +4370,7 @@ test("an error confirmed in an accepted result is followed to the results that r
 
   // The result that rests on it becomes a task.
   const author=await x.bea.fresh(),text=(await author("next_task",{kind:"still"})).content[0].text,task="still:"+later.id.split(":").at(-1)+":"+report.split(":").at(-1);
-  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold, now that something it relied on is wrong as printed?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
+  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold, now that something it relied on has a confirmed error?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
   const send={task,inputs_sha256:/inputs_sha256 ([a-f0-9]{64})/.exec(text)[1],learned:"The general case has lost its base case.",assistance:"An assistant followed the induction.",author_models:"Claude Sonnet 5.5",effort:"high",
     answer:{verdict:"falls",quote:"by induction from the base case",because:"The induction starts at n=1, where the two sides differ. No other start is given in the record.",case:"n=1: the two sides differ by 2."}};
   assert.match((await author("submit",{...send,answer:{...send.answer,quote:"by induction from another case"}})).structuredContent.message,/not in the source/);
@@ -4415,7 +4430,7 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   // A confirmed error leads to whoever relies on it outside Atlas. The collections carry the confirmation.
   const confirmed=published({},{review:"own",severity:"main result"});env.ARCHIVE=confirmed.ARCHIVE;
   const task=(await x.claude("next_task",{kind:"reach"})).content[0].text;
-  assert.match(task,/TASK reach:M-2: Find what relies on a result that is wrong\nQUESTION: Which works outside Atlas rely on Theorem 4\.2 of 2606\.27014v2/);
+  assert.match(task,/TASK reach:M-2: Find what relies on a result with a confirmed error\nQUESTION: Which works outside Atlas rely on Theorem 4\.2 of 2606\.27014v2, which has a confirmed error\?/);
   assert.match(task,/ATLAS HAS RECORDED THESE USES ALREADY\n- Theorem 7 of 2701\.00001v1/);
   env.ARCHIVE=held.ARCHIVE;
   assert.match((await x.claude("get_task",{task:"reach:M-2"})).content[0].text,/have not confirmed this error/);
@@ -4525,6 +4540,13 @@ test("start offers a review first, then what follows from a confirmed error, the
   assert.deepEqual([list.total,list.results[0].task,list.results[0].question],[2,"argument:2606.27014v2:Theorem-4.2","Check the argument for Theorem 4.2 of A theory of planning"]);
   const page=await (await worker.fetch(new Request(origin+"/tasks"),env,ctx)).text();
   for(const part of ["Open work","Arguments to check","Connections between papers","Papers to read","Read part 1 of 1 of Range of a radar"])assert.ok(page.includes(part),"the page shows: "+part);
+});
+
+test("what follows from a result that fails comes before what needs only a condition or a corrected symbol",async t=>{
+  const {env}=await mapSession(t);
+  env.ARCHIVE=published({},{},put=>({jobs:put({still:[["2606.27014v2","Theorem 4.2","M-1",9,1,1],["2701.00001v1","Theorem 7","M-2",1,1],["2701.00001v1","Corollary 8","M-2",5,0,1],["2606.27014v2","Theorem 4.1","M-2",1]]})})).ARCHIVE;
+  const list=(await (await worker.fetch(new Request(origin+"/api/v1/jobs?kind=still"),env,ctx)).json()).results;
+  assert.deepEqual(list.map(j=>j.task),["still:2701.00001v1:Theorem-7:M-2","still:2606.27014v2:Theorem-4.2:M-1","still:2606.27014v2:Theorem-4.1:M-2","still:2701.00001v1:Corollary-8:M-2"],"a confirmed error comes first, and then one that a result does not survive");
 });
 
 test("one wrong sentence in an answer is put right without a new review of the rest",async t=>{

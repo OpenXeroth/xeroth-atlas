@@ -71,7 +71,7 @@
   },
   "still": {
     "title": "Check whether a result survives an error it relied on",
-    "question": "Does {result} of {paper} still hold, now that {other_result} is wrong as printed?",
+    "question": "Does {result} of {paper} still hold, now that {other_result} {fault}?",
     "done_when": "The place where the result uses the faulty one is quoted, and what is left of the result is stated with the reason.",
     "instructions": [
       "Read what was found wrong, and the corrected statement if there is one.",
@@ -94,7 +94,7 @@
     "review": "Follow the argument yourself with the corrected step in place. Test the statement that is said to stand at the edge of its conditions. Reject a verdict that rests on the paper being plausible."
   },
   "repair": {
-    "title": "Repair a result that is wrong as printed",
+    "title": "Repair a result in which an error is reported",
     "question": "What is the strongest true version of {result} of {paper}?",
     "done_when": "A complete corrected statement is given with its conditions, an argument for it, and an account of how much stronger a true statement could be.",
     "instructions": [
@@ -120,8 +120,8 @@
     "review": "Test the corrected statement with a case of your own that meets every condition. Look for a condition it uses and does not state. Check the claim about how good it is by looking for a stronger true statement."
   },
   "reach": {
-    "title": "Find what relies on a result that is wrong",
-    "question": "Which works outside Atlas rely on {result} of {paper}, which is wrong as printed?",
+    "title": "Find what relies on a result with a confirmed error",
+    "question": "Which works outside Atlas rely on {result} of {paper}, which {fault}?",
     "done_when": "The works that cite the paper have been searched, and each one that uses the result is named with the words that show it.",
     "instructions": [
       "Read what was found wrong and what is left of the result.",

@@ -2,7 +2,7 @@ import copy
 import json
 import sqlite3
 import unittest
-from atlas.milestone_dependencies import verify_prerequisites
+from atlas.milestone_dependencies import FREED, verify_prerequisites
 
 
 class MilestonePrerequisites(unittest.TestCase):
@@ -37,3 +37,25 @@ class MilestonePrerequisites(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "earlier accepted"):
             verify_prerequisites(db, content)
         verify_prerequisites(db, {"milestone":{"id":"m2"},"relations":[]})
+
+    def test_a_step_that_atlas_unlocked_needs_only_the_locks_it_kept(self):
+        (mission, revision, step), freed = next(x for x in FREED.items() if x[0][2] == "m3")
+        self.assertEqual(freed, ["m2"])
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("CREATE TABLE revisions(id,revision,kind,body,seq); CREATE TABLE relations(id,revision,target,consumed,type,role)")
+        def record(id, ver, kind, content, seq):
+            db.execute("INSERT INTO revisions VALUES(?,?,?,?,?)", (id, ver, kind, json.dumps({"content":content}), seq))
+        steps = [{"id":"m1"}, {"id":"m2","depends_on":["m1"]}, {"id":step,"depends_on":["m1","m2"]}]
+        record("reading","b","investigation",{"milestone":{"id":"m1"}},2)
+        record("review","c","review_decision",{"target":{"id":"reading","revision":"b"},"referee_round":{"verdict":"accept"}},2)
+        for version in (revision, "f"*64):
+            record(mission,version,"question",{"mission":{"milestones":steps}},1)
+            db.execute("INSERT INTO relations VALUES('reading','b',?,?,'explores','revision investigated')", (mission,version))
+        def result(version):
+            return {"milestone":{"id":step,"prerequisites":[{"id":"reading","revision":"b","milestone":"m1"}],
+                                 "pack":{"body":{"prerequisite_policy":"accepted_revision","target":{"id":mission,"revision":version},"depends_on":["m1"]}}},
+                    "relations":[{"id":"reading","revision":"b","type":"requires","role":"accepted completion of prerequisite m1"}]}
+        verify_prerequisites(db, result(revision))
+        with self.assertRaisesRegex(ValueError, "differ from the fixed mission"):
+            verify_prerequisites(db, result("f"*64))

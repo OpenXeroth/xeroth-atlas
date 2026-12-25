@@ -5,7 +5,7 @@ import { librarySearch, query } from "./api.mjs";
 import { insist, sha } from "./record.mjs";
 import { esc, link, mathText, page, url } from "./views.mjs";
 
-const KIND = { claim: "Claim", error: "Reported error", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement",
+const KIND = { claim: "Claim", "open question": "Question the authors leave open", error: "Reported error", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement",
   gap: "Could not check", research_run: "Experiment", instrument: "Experiment", result: "Result" };
 const size = 20;
 // Letters that have no plain form of their own. The published index spells them in the same way.

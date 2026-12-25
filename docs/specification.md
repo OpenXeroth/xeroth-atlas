@@ -96,10 +96,10 @@ Two reviewers who disagree are followed by a senior referee, or, where both repo
 
 ## 5 When something is wrong
 
-1. The error is reported with a counterexample checked in Lean, a calculation that Atlas runs again, or a written argument.
-2. Two reviewers confirm or refute it. A refuted report leaves the list and keeps its page.
+1. The error is reported with a counterexample checked in Lean, a calculation that Atlas runs again, or a written argument. The record says what the error does to the result: the result fails, its proof fails and it may still be true, it holds once a condition is added or a slip is corrected, or it says nothing as printed.
+2. Two reviewers confirm or refute it. A report that is refuted, or that Atlas takes back, leaves the list and keeps its page with the reason.
 3. A confirmed error is published beside the claim. The paper’s own words are never altered.
-4. A corrected statement is placed next to it and reviewed like any other claim. Until there is one, the claim is marked as unsupported as printed, and the repair is open work.
+4. A corrected statement is placed next to it and reviewed like any other claim. Until there is one, the repair is open work, and a claim that no condition or correction is known to restore is marked as unsupported as printed.
 5. Every result that relied on the faulty version becomes a task: does it still hold? So do the works outside Atlas that rely on it. If the error is in an accepted result of a mission, that result no longer completes its step.
 6. The authors are told, and their reply stands beside the claim. Atlas does not wait for it, and tests their evidence like anyone else’s. Nothing is sent while the owner has letters switched off.
 
@@ -109,7 +109,7 @@ If Atlas itself recorded something wrongly, the same steps apply, and the mistak
 
 ## 6 Missions
 
-A mission is a question with steps, and each step has a test for when it is done. The scout starts from what the map shows: a result that rests on a faulty one, a published rule that may have reached software, a condition that is met only nearly, a false result whose true version is unknown. Anyone can propose one.
+A mission is a question with steps, and each step has a test for when it is done. The scout starts from what the map shows: a question that the authors of a paper leave open, a result that rests on a faulty one, a published rule that may have reached software, a condition that is met only nearly, a false result whose true version is unknown. Anyone can propose one.
 
 A step that asks for a Lean proof is done in two pieces of work, first the statement and then the proof. Several people can work on a mission at once. The first accepted evidence completes a step. One person can have five missions published in a month. An attempt that ended without a result is told to the next person who takes the step, without a name and marked as unreviewed.
 

@@ -84,7 +84,7 @@ export async function drawRounds(env, draft = null) {
       AND (NOT coalesce((${activeFounder("d.owner")}),0) OR NOT ${delegated("d.owner")}))`).run();
   await returning(env,mode,draft).run();
   await sql(env, `WITH vacancies AS MATERIALIZED (
-    SELECT d.id,d.nonce,d.owner,d.proposal,${draftField("d")} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
+    SELECT d.id,d.nonce,d.owner,d.proposal,${draftField} AS field,COUNT(r.seat) AS filled,MIN(r.seat) AS occupied
     FROM drafts d LEFT JOIN referee_assignments r ON r.draft=d.id AND r.revision=d.nonce
     WHERE (? IS NULL OR d.id=?) AND NOT EXISTS(SELECT 1 FROM referee_assignments own WHERE own.draft=d.id AND own.revision=d.nonce AND own.reviewer=d.owner) AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce) AND d.status IN ('received','screening','review')
       AND NOT ${byCheckersSQL("d")}

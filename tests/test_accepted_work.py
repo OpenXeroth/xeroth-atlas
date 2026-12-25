@@ -90,7 +90,9 @@ class AcceptedWork(unittest.TestCase):
                 for r in claims:
                     path = records / paper / "claims" / (r["id"] + ".txt")
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text("\n".join(f"{k}: {v}" for k, v in {"paper": paper + "v1", **r}.items()) + "\n--- quote a.tex\nIt holds.\n--- end quote\n")
+                    fields = {"paper": paper + "v1", "quote": "It holds.", **r}
+                    quote = fields.pop("quote")
+                    path.write_text("\n".join(f"{k}: {v}" for k, v in fields.items()) + f"\n--- quote a.tex\n{quote}\n--- end quote\n")
             for paper, found in (results or {}).items():
                 for r in found:
                     path = records / paper / "results" / (r["id"] + ".txt")
@@ -155,7 +157,7 @@ class AcceptedWork(unittest.TestCase):
         fell = still("falls", case="n = 0")
         fell["job"].update(result="c002", inputs=dict(claims=[dict(record="c002", says="The bound holds.")], error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
         found = self.project([fell], errors=reported)[3]["J-bbbbbbbbbb"]
-        self.assertEqual((found["result"], found["headline"], found["paper_says"]), ("claim c002", "Claim c002 is false as printed. It rests on Theorem 1, which is wrong as printed.", "The bound holds."))
+        self.assertEqual((found["result"], found["headline"], found["paper_says"]), ("claim c002", "Claim c002 is false as printed. It rests on Theorem 1, which has a reported error.", "The bound holds."))
         self.assertEqual(found["truth"], "I followed it. It uses Theorem 1 at these words: “By Theorem 1.”")
 
     def test_reviews_confirm_refute_and_repair_a_reported_error(self):
@@ -165,7 +167,8 @@ class AcceptedWork(unittest.TestCase):
                         given=dict(statement="It holds for n > 1.", changed="n > 1", argument="Because.", cases="n = 0", quality="No smaller bound works."))
         refuted = dict(job="error:M-2", record=dict(id="urn:xeroth-atlas:fault:1", revision="f" * 64), day="2026-12-27", reasons=["The paper corrects it."])
         rows, _, jobs, findings, manifest, objects = self.project([confirmed, repair], [refuted], reported)
-        self.assertEqual((list(findings), findings["M-1"]["review"], rows[A]["errors/M-1"]["claims"][0]["basis"]), (["M-1"], "confirmed", "reviewed"))
+        self.assertEqual(([i for i, e in findings.items() if not e.get("withdrawal")], findings["M-1"]["review"], rows[A]["errors/M-1"]["claims"][0]["basis"]), (["M-1"], "confirmed", "reviewed"))
+        self.assertEqual((findings["M-2"]["review"], findings["M-2"]["withdrawal"]), ("refuted", "Two reviewers found that this report is wrong. The paper corrects it."), "a refuted report stays with its reason")
         self.assertEqual((rows[A]["errors/M-1"]["detail"]["corrected_statement"], jobs["repair"], jobs["error"]), ("It holds for n > 1.", [], []))
         self.assertEqual([h["event"] for h in rows[A]["claims/c001"]["history"] if h["event"].startswith("corrected")], ["corrected statement accepted"])
         self.assertIn("The paper corrects it.", rows[B]["errors/M-2"]["fields"]["withdrawal"])
@@ -174,6 +177,43 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual(self.project(errors=reported)[2]["error"], [["M-1", 0], ["M-2", 0]], "the most serious report waits first")
         split = self.project(errors=reported, disputed=[["error:M-1", 1]])
         self.assertEqual((split[3]["M-1"]["review"], split[2]["error"]), ("disputed", [["M-2", 0]]))
+
+    def test_a_result_that_needs_only_a_condition_or_a_symbol_comes_after_one_that_fails(self):
+        def one(outcome, severity="main result", **more):
+            return dict(error(1, A, "Theorem 1", severity), records=["claims/c001"], outcome=outcome, note="n is at least 2.", **more)
+
+        fails = dict(error(2, B, "Theorem 7"), records=["claims/c001"], outcome="fails", note="It is false for n = 1.")
+        jobs = self.project(errors=[one("slip"), fails])[2]
+        self.assertEqual(jobs["still"], [[B + "v1", "Corollary 8", "M-2", 1], [A + "v1", "Theorem 2", "M-1", 2, 0, 1]])
+        self.assertEqual(jobs["repair"], [[B + "v1", "Theorem 7", 1], [A + "v1", "Theorem 1", 2, 0, 1]])
+        self.assertEqual([(q["paper"], q["result"]) for q in jobs["questions"]["strongest"]], [(B + "v1", "Theorem 7")], "a result that a condition restores has its strongest version")
+        confirm = answer("error", A + "v1", revision="c", result="Theorem 1", inputs=dict(claims=named("c001"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
+        self.assertEqual(self.project([confirm], errors=[one("condition")])[2]["still"], [[A + "v1", "Theorem 2", "M-1", 2, 1, 1]])
+        jobs = self.project(errors=[one("proof")])[2]
+        self.assertEqual((jobs["still"], jobs["repair"], "Theorem 1" in [a[1] for a in jobs["argument"]]), ([], [], False), "a failed proof leaves the result standing, and its argument needs no second check")
+        # Two results rest on Theorem 1. A corrected symbol does not put them in doubt. A missing condition can.
+        papers = {**self.PAPERS, A: [*self.PAPERS[A][:2], claim(3, "Lemma 3", depends_on=f"{A}/claims/c001")]}
+        self.assertEqual([len(self.project(errors=[one(o)], papers=papers)[2]["questions"]["stands"]) for o in ("slip", "condition", "fails")], [0, 1, 1])
+        row = self.project(errors=[one("condition")])[0][A]["errors/M-1"]["fields"]
+        self.assertEqual((row["outcome"], row["note"]), ("condition", "n is at least 2."))
+
+    def test_a_report_that_atlas_withdrew_keeps_its_reason_and_opens_no_work(self):
+        taken_back = dict(error(1, A, "Theorem 1"), records=["claims/c001"], withdrawal="The paper’s own definition excludes the example.", corrections=[dict(date="2026-12-25", why="Atlas used another definition.")])
+        rows, _, jobs, findings, _, _ = self.project(errors=[taken_back])
+        self.assertEqual((findings["M-1"]["withdrawal"], rows[A]["errors/M-1"]["fields"]["corrections"][0]["date"]), ("The paper’s own definition excludes the example.", "2026-12-25"))
+        self.assertEqual([jobs[k] for k in ("still", "repair", "reach", "error")], [[], [], [], []])
+        self.assertIn("Theorem 1", [a[1] for a in jobs["argument"]], "its argument can be checked like any other")
+        self.assertNotIn("errors", rows[A]["claims/c001"])
+        self.assertEqual([(h["event"], h.get("date")) for h in rows[A]["claims/c001"]["history"]][-2:], [("error reported", None), ("report withdrawn", "2026-12-25")])
+
+    def test_a_question_that_the_authors_leave_open_is_raised_until_a_later_work_answers_it(self):
+        asks = dict(id="q001", type="open question", location="Section 4", statement="Is the constant sharp?", quote="We do not know whether this constant is sharp.")
+        rows, _, jobs, *_ = self.project(papers={**self.PAPERS, A: [*self.PAPERS[A], asks]})
+        self.assertEqual((rows[A]["claims/q001"]["kind"], jobs["questions"]["open"]), ("open question", [dict(paper=A + "v1", record="q001", asks="Is the constant sharp?", place="Section 4", weight=0, confirmed=0)]))
+        self.assertEqual(rows[A]["claims/q001"]["words"]["text"], "We do not know whether this constant is sharp.", "it keeps the authors' own words")
+        self.assertEqual(jobs["argument"], self.project()[2]["argument"], "a question is no claim")
+        for more in (dict(answer="No: arXiv:2704.00004v1 gives a smaller one."), dict(withdrawal="The paper answers it in Section 6.")):
+            self.assertEqual(self.project(papers={**self.PAPERS, A: [*self.PAPERS[A], {**asks, **more}]})[2]["questions"]["open"], [])
 
     def test_a_letter_to_the_authors_and_their_reply_stand_beside_the_error(self):
         letters = {"M-1": dict(told="Yes, on 3 January 2027. They replied on 5 January 2027 and disagree.", reply="Section 2 states it."), "J-bbbbbbbbbb": dict(told="Yes, on 4 January 2027. They have not replied.")}

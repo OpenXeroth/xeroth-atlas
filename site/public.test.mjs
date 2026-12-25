@@ -3,6 +3,7 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { homePage, papersPage, paperPage, findingsPage } from "./public.mjs";
+import { findingsList } from "./findings.mjs";
 
 const hash = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
 function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
@@ -12,6 +13,8 @@ function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
     { key: "claims/c002", suffix: "b", kind: "claim", title: "Second", fields: { statement: "The second claim.", location: "Theorem 2" } },
     { key: "claims/c001", suffix: "a", kind: "claim", title: "First", fields: { statement: "The first claim, $x^2$.", location: "Theorem 1" } },
     { key: "results/p001", suffix: "c", kind: "proof", title: "Theorem 1", fields: { claim: "c001", type: "proof", title: "Theorem 1 in Lean" } },
+    { key: "claims/q002", suffix: "f", kind: "open question", title: "Is the phase needed?", fields: { type: "open question", statement: "Is the phase needed?", location: "Section 4, PDF p. 9", answer: "No: arXiv:1601.00001v1 does without it." } },
+    { key: "claims/q001", suffix: "e", kind: "open question", title: "Is the constant sharp?", fields: { type: "open question", statement: "Is the constant sharp?", location: "Section 3, PDF p. 7" } },
     { key: "lean-agent/captain/missions/a013/paper.txt", suffix: "d", kind: "Captain mission", title: "lean-agent/captain/missions/a013/paper.txt", fields: {} },
   ];
   const group = { slug: "1503.02159", family: "Papers", title: "Phaseless inverse scattering", bibliographic_title: "Phaseless inverse scattering",
@@ -49,6 +52,23 @@ test("a paper page states the paper, its errors and its claims in order, and no 
   assert.match(html, /data-status=proved id=c001/);
   assert.match(html, /data-status=error id=c002/);
   assert.doesNotMatch(html, /lean-agent|Captain|secret/);
+  // Nobody has compared this error with the published paper, and the page says so.
+  assert.match(html, /<dt>In the published version<\/dt><dd>Not compared yet\.<\/dd>/);
+});
+
+test("a paper page lists the questions its authors leave open, with a later answer where one is known", async () => {
+  const e = env(), html = await (await paperPage(e, "1503.02159")).text();
+  const part = html.slice(html.indexOf("<section id=questions>"), html.indexOf("</section>", html.indexOf("<section id=questions>")));
+  assert.match(part, /<h2>Questions the authors leave open<\/h2>/);
+  assert.ok(part.indexOf("Is the constant sharp?") > 0 && part.indexOf("Is the constant sharp?") < part.indexOf("Is the phase needed?"), "questions in the paper's order");
+  assert.match(part, /Section 3, PDF p\. 7/);
+  assert.equal(part.match(/Answered since\./g).length, 1);
+  assert.match(part, /No: arXiv:1601\.00001v1 does without it\./);
+  // A question is not a claim: it is not counted as one and not listed among them.
+  assert.match(html, /Browse 2 claims/);
+  assert.doesNotMatch(html, /id=q001/);
+  const files = await (await paperPage(e, "1503.02159", new URLSearchParams("view=files"))).text();
+  assert.match(files, /Question the authors leave open \(2\)/);
 });
 
 test("an unread paper is a 404", async () => {
@@ -186,17 +206,77 @@ test("every reported finding opens, whether or not Atlas has read its paper", as
   await assert.rejects(alone("M-9"), { status: 404 });
 });
 
-test("a false theorem is told apart from a misprint, and no author's address is shown", async () => {
-  const grades = ["misprint", "proof gap only", "secondary result", "headline result"];
-  const e = listed(grades.map((severity, i) => ({ id: "M-" + i, kind: "error", paper: "1503.02159v1", severity, headline: "Error " + i, checks: [] })));
+test("each error says what happens to the result, and only a failure says that it fails", async () => {
+  const say = (severity, outcome, note = "") => ({ kind: "error", paper: "1503.02159v1", severity, outcome, outcome_note: note, checks: [] });
+  const rows = [say("misprint"), say("secondary result", "slip", "Reverse the sign."), say("headline result", "condition", "There are at least two classes."),
+    say("main result", "proof", "It covers one sample size."), say("proof gap only"), say("headline result"), say("secondary result", "fails", "It is false for two points."),
+    say("headline result", "fails", "It is false."), say("main result", "empty", "The bound is never below the largest possible loss.")].map((e, i) => ({ ...e, id: "M-" + i, headline: "Error " + i }));
+  const e = listed(rows);
   const all = await (await findingsPage(e, new URLSearchParams())).text();
-  assert.deepEqual([...all.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["3", "2", "1", "0"], "the most serious first");
-  assert.match(all, /main result is wrong as printed.*supporting result is wrong as printed.*may still be true.*A misprint/s);
-  assert.match(all, /Results wrong as printed \(2\).*Proofs that fail \(1\).*Misprints \(1\)/s);
-  const wrong = await (await findingsPage(e, new URLSearchParams({ serious: "wrong" }))).text();
-  assert.deepEqual([...wrong.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["3", "2"]);
+  assert.deepEqual([...all.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["7", "6", "5", "8", "3", "4", "2", "1", "0"], "the most serious first");
+  const said = Object.fromEntries([...all.matchAll(/<article class=finding id="(M-\d)">.*?<strong>(.*?)<\/strong>(.*?)<\/p>/gs)].map((m) => [m[1], m[2] + m[3]]));
+  assert.equal(said["M-7"], "The paper’s main result fails. It is false.");
+  assert.equal(said["M-5"], "An error is reported in the paper’s main result.");
+  assert.equal(said["M-3"], "The proof of a main result fails, and the result may still be true. It covers one sample size.");
+  assert.equal(said["M-2"], "The paper’s main result holds once a condition is added. Condition: There are at least two classes.");
+  assert.equal(said["M-1"], "A supporting result holds once a slip is corrected. Correction: Reverse the sign.");
+  assert.equal(said["M-8"], "A main result says nothing as printed. The bound is never below the largest possible loss.");
+  assert.doesNotMatch(all, /wrong as printed/);
+  assert.match(all, /Results that fail \(2\).*Results not graded yet \(1\).*Results that say nothing as printed \(1\).*Proofs that fail \(2\).*Results that need a condition \(1\).*Results with a slip to correct \(1\).*Misprints \(1\)/s);
+  const failing = await (await findingsPage(e, new URLSearchParams({ serious: "fails" }))).text();
+  assert.deepEqual([...failing.matchAll(/>Error (\d)</g)].map((m) => m[1]), ["7", "6"]);
   const paper = await (await paperPage(env(), "1503.02159")).text();
-  assert.match(paper, /A main result is wrong as printed/);
   assert.match(paper, /Already known\?<\/dt><dd>Not searched\..*Authors told\?<\/dt><dd>No\./s);
   assert.doesNotMatch(paper, /example\.edu/);
+});
+
+test("a result says what was known before it, and a finding shows that its paper has changed and what Atlas corrected", async () => {
+  const e = listed([{ id: "M-1", kind: "discovery", paper: "2504.10143v8", paper_title: "Traced", headline: "New", checks: [], known_already: "Cai and co-authors printed the example first",
+    published: "The proceedings still print the theorem", corrections: [{ file: "a.json", date: "2026-12-25", by: "x", why: "The card named no source", before: { truth: "secret" } }] }]);
+  const get = e.STAGING.get;
+  e.STAGING.get = async () => ({ json: async () => ({ ...await (await get()).json(), changed: { "M-1": [{ paper: "2504.10143", version: 9, date: "2026-10-25", comment: "v9: <b>corrected</b>", judged: 8 }] } }) });
+  const html = await (await findingsPage(e, new URLSearchParams({ finding: "M-1" }))).text();
+  assert.match(html, /Already known\?<\/dt><dd>Cai and co-authors printed the example first\.<\/dd>.*In the published version<\/dt><dd>The proceedings still print the theorem\./s);
+  assert.match(html, /The paper has changed since Atlas judged it\. <a href="https:\/\/arxiv\.org\/abs\/2504\.10143v9">Version 9<\/a> is dated 2026-10-25, with the authors’ note “v9: &lt;b&gt;corrected/);
+  assert.match(html, /Corrected on Atlas<\/dt><dd>2026-12-25\. The card named no source\./);
+  assert.doesNotMatch(html, /Authors told|secret/);
+});
+
+test("a withdrawn finding leaves every list and count, and its own page and its paper keep the reason", async () => {
+  const row = (id, more) => ({ id, kind: "error", paper: "1503.02159v1", paper_title: "T", severity: "headline result", outcome: "fails", outcome_note: "It is false.", headline: "Finding " + id,
+    checks: [{ kind: "lean_kernel", detail: "d" }], admitted: "2026-12-01", ...more });
+  const e = env(), wrong = { withdrawal: "The paper’s own definition excludes the example", corrections: [{ date: "2026-12-25", why: "Atlas used another definition" }] };
+  e.STAGING = { get: async () => ({ json: async () => ({ ledger: [row("M-1", { later: "One later paper states it as proved" }), row("M-2", wrong), row("M-3", { ...wrong, paper: "1234.56789v1" })] }) }) };
+  const list = await (await findingsPage(e, new URLSearchParams())).text();
+  assert.match(list, /Reported errors \(1\).*With recorded machine checks \(1\).*Results that fail \(1\)/s);
+  assert.doesNotMatch(list, /M-2|M-3/);
+  assert.match(await (await papersPage(e, new URLSearchParams())).text(), /1 reported error</);
+  const paper = await (await paperPage(e, "1503.02159")).text();
+  assert.match(paper, /Read 1 reported error<.*Later papers that use it<\/dt><dd>One later paper states it as proved\..*Errors and results that Atlas reported and has withdrawn \(1\)/s);
+  for (const html of [await (await paperPage(e, "1503.02159", new URLSearchParams({ finding: "M-2" }))).text(), await (await findingsPage(e, new URLSearchParams({ finding: "M-3" }))).text()]) {
+    assert.match(html, /withdrawn by Atlas<\/p>.*<strong>Atlas was wrong here\.<\/strong> The paper’s own definition excludes the example\./s);
+    assert.match(html, /Corrected on Atlas<\/dt><dd>2026-12-25\. Atlas used another definition\./);
+    assert.doesNotMatch(html, /main result fails/);
+  }
+  const data = await findingsList(e, new URLSearchParams({ since: "2026-12-25" }));
+  assert.deepEqual([data.total, data.withdrawn.map((f) => f.id)], [0, ["M-2", "M-3"]]);
+  assert.equal((await findingsList(e, new URLSearchParams())).results[0].id, "M-1");
+});
+
+test("the findings are served as data, by the day they were admitted or corrected", async () => {
+  const row = (id, more) => ({ id, kind: "error", paper: "1503.02159v1", severity: "main result", checks: [], admitted: "2026-12-01T08:00:00+00:00", ...more });
+  const e = listed([row("M-old", { authors_told: "no author contacted (someone@example.edu)", found_by: "secret" }), row("M-new", { admitted: "2026-12-26T08:00:00+00:00", outcome: "fails", outcome_note: "It is false." }),
+    row("M-corrected", { corrections: [{ date: "2026-12-25", why: "w" }], outcome: "slip", outcome_note: "Double it." }), row("M-result", { kind: "discovery", severity: null, admitted: "2026-12-25T09:00:00+00:00" })]);
+  const ask = async (q) => findingsList(e, new URLSearchParams(q));
+  const today = await ask({ since: "2026-12-25" });
+  assert.deepEqual(today.results.map((f) => f.id), ["M-new", "M-result", "M-corrected"]);
+  assert.equal(today.results[0].happens, "A main result fails");
+  assert.equal(today.results[2].note, "Correction: Double it.");
+  assert.deepEqual((await ask({ since: "2026-12-25", kind: "discovery" })).results.map((f) => f.id), ["M-result"]);
+  assert.deepEqual((await ask({ serious: "fails" })).results.map((f) => f.id), ["M-new"]);
+  const first = await ask({ limit: "3" });
+  assert.deepEqual([first.total, first.next, (await ask({ limit: "3", page: "2" })).next], [4, 2, null]);
+  assert.deepEqual([(await ask({ paper: "arXiv:1503.02159" })).total, (await ask({ paper: "1503.0215" })).total], [4, 0], "a paper is named by its whole number");
+  assert.doesNotMatch(JSON.stringify(await ask({})), /example\.edu|secret/);
+  for (const q of [{ since: "yesterday" }, { limit: "0" }, { page: "1.5" }, { kind: "all" }, { serious: "wrong" }]) await assert.rejects(ask(q), { status: 400 });
 });

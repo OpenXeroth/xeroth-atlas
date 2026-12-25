@@ -3,7 +3,8 @@
 import { checkStatus, evidenceIndex, evidenceKind, leavesOpen, openAfter, sourceLink } from "./evidence.mjs";
 import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
-import { CHECKS, REVIEWED, SEVERITY, TIE, unsupported } from "./findings.mjs";
+import { CHECKS, REVIEWED, TIE, unsupported } from "./findings.mjs";
+import { fault, label, note, restored } from "./outcomes.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
 const NAMES = { argument: "Printed argument", survival: "After an error", recomputed: "Recomputed number", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
@@ -59,15 +60,15 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     part_of: r.part_of && { key: r.part_of, url: own(r.part_of) },
     errors_in_what_it_rests_on: node === undefined ? undefined : errorsBelow(map, [node]).map(({ errors, through, ...e }) => ({ ...e, url: address(e.key, e.paper),
       ...(through ? { through: { ...through, url: address(through.key, through.paper) } } : {}),
-      errors: errors.map(({ id, tie }) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), severity: SEVERITY[report.get(id)?.severity], headline: report.get(id)?.headline, tie, checked_since: survived(id) })) })),
+      errors: errors.map(({ id, tie }) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), ...(report.has(id) ? { severity: label(report.get(id)) || undefined, note: note(report.get(id)) || undefined, happens: fault(report.get(id)) } : {}), headline: report.get(id)?.headline, tie, checked_since: survived(id) })) })),
     rests_on: outward.filter((l) => l.rests),
     also_names: outward.filter((l) => !l.rests),
     // What the reader of the paper named, and no claim of the paper is called by.
     rests_on_unrecorded: f.rests_on_unrecorded,
     found: {
       errors: errors.map(([e, basis]) => ({ id: e.key.split("/")[1], url: "/papers/" + url(g.slug) + "?finding=" + url(e.key.split("/")[1]),
-        result: e.fields.result, severity: SEVERITY[e.fields.severity], headline: e.fields.headline, finding: e.fields.truth, how_shown: e.fields.how_shown,
-        checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + (c.detail ? ": " + c.detail : "")), already_known: e.fields.known, authors_told: e.fields.told, authors_reply: e.fields.authors_reply, tie: TIE[basis], reviewed: REVIEWED[e.fields.review] })),
+        result: e.fields.result, severity: label(e.fields) || undefined, note: note(e.fields) || undefined, headline: e.fields.headline, finding: e.fields.truth, how_shown: e.fields.how_shown,
+        checked_by: (e.fields.checks || []).map((c) => CHECKS[c.kind] + (c.detail ? ": " + c.detail : "")), already_known: e.fields.known, in_the_published_version: e.fields.published, later_papers_that_use_it: e.fields.later, paper_changed_since: e.fields.newer?.length ? e.fields.newer : undefined, corrected_on_atlas: e.fields.corrections?.length ? e.fields.corrections : undefined, authors_told: e.fields.told, authors_reply: e.fields.authors_reply, tie: TIE[basis], reviewed: REVIEWED[e.fields.review] })),
       checks: (index.tests.get(key) || []).map((t) => ({ key: t.key, url: own(t.key), kind: NAMES[evidenceKind(t)] || t.kind,
         title: paperText(t.fields.title || t.fields.reason || t.fields.quantity || t.title), status: checkStatus(t, proofs.get(t.key.split("/")[1]), index)[1],
         type: evidenceKind(t), leaves_open: t.fields.withdrawal ? undefined : leavesOpen(evidenceKind(t)) })),
@@ -77,6 +78,8 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     corrected: detail("corrected_statement") || named.length ? { statement: detail("corrected_statement"), checked: detail("correction_check"), accepted_in: worked.map((d) => d.corrected_in).filter(Boolean).map(recordAddress)[0],
       records: named.map((k) => ({ key: k, url: own(k), title: paperText(index.records.get(k)?.title) })) } : undefined,
     correction_quality: detail("correction_quality"),
+    // The condition or the correction with which the record of an error says that the printed result holds.
+    holds_with: errors.filter(([e]) => restored(e.fields)).map(([e]) => note(e.fields)),
     relied_on_by: { account: detail("relied_on"), claims: inward.filter((l) => l.rests), further: further.length || undefined, papers: new Set(further.map((f) => nodeOf(map, f.node).paper)).size || undefined,
       reported: errors.filter(([e]) => !e.detail?.relied_on && e.fields.consequences).map(([e]) => e.fields.consequences),
       outside: errors.filter(([e]) => e.detail?.reach).map(([e]) => ({ works: e.detail.reach, url: recordAddress(e.detail.reach_in), day: e.detail.reach_on })) },
@@ -138,6 +141,7 @@ export const outsideWorks = ({ works, url: address, day: on }) => (works.length 
 const AFTER = { stands: "This claim still stands.", "not used": "This claim does not use it.", "stands in part": "This claim stands only in part.", falls: "This claim does not stand as printed." };
 const EVENT = {
   "report refuted": (h) => link(h.url, "The reported error was refuted"),
+  "report withdrawn": (h) => link(h.url, "Atlas withdrew the report"),
   "corrected statement accepted": (h) => link(h.url, "Corrected statement accepted"),
   "recorded": () => "Recorded",
   "recorded first as": (h) => "First recorded as " + link(h.url, h.key.split("/")[1]),
@@ -161,20 +165,26 @@ function valuesTable(values) {
     rows.join("") + "</tbody></table></div></details>";
 }
 
+// A later version of the paper, with which nobody has compared the finding yet.
+export const changedSince = (n) => "The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
+  " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "") + ". Atlas has not compared this finding with it yet.";
+
 // The claim as a page: ten parts, in one order. A part that Atlas does not hold says so.
 export function claimHtml(p, { root }) {
   const part = (label, body) => "<dt>" + label + "</dt><dd>" + body + "</dd>";
   const c = p.conditions, conditions = [c.premises && mathText(c.premises), c.applies_in && "Where it applies: " + mathText(c.applies_in),
     c.definition && "Definitions: " + mathText(c.definition), c.quantity && "Quantity: " + mathText(c.quantity) + (c.units && !/^(dimensionless|inapplicable)$/i.test(c.units) ? " (" + mathText(c.units) + ")" : "")].filter(Boolean);
-  const errors = p.found.errors.map((e) => "<strong>" + esc(e.severity || "Error reported") + ".</strong> " + mathText(e.headline || "") + " " + link(e.url, "Read the evidence") +
+  const errors = p.found.errors.map((e) => "<strong>" + esc(e.severity || "Error reported") + ".</strong> " + (e.note ? mathText(e.note) + " " : "") + mathText(e.headline || "") + " " + link(e.url, "Read the evidence") +
+    (e.paper_changed_since || []).map((n) => "<br>" + changedSince(n)).join("") +
     "<ul class=dim>" + e.checked_by.map((x) => "<li>Checked by " + mathText(x) + "</li>").join("") + (e.already_known ? "<li>Already known? " + mathText(e.already_known) + "</li>" : "") +
+    (e.in_the_published_version ? "<li>In the published version: " + mathText(e.in_the_published_version) + "</li>" : "") + (e.later_papers_that_use_it ? "<li>Later papers that use it: " + mathText(e.later_papers_that_use_it) + "</li>" : "") +
     (e.authors_told ? "<li>Authors told? " + mathText(e.authors_told) + "</li>" : "") + (e.authors_reply ? "<li>The authors’ reply: " + mathText(e.authors_reply) + "</li>" : "") + "<li>" + esc(e.reviewed || REVIEWED.none) + "</li><li>" + esc(e.tie) + "</li></ul>");
   const checks = p.found.checks.map((t) => esc(t.kind) + ": " + link(t.url, t.title || t.key.split("/")[1]) + " · " + esc(t.status));
   const missions = p.found.missions.map((m) => (m.kind === "mission" ? "Mission: " : "Published result: ") + link(m.url, m.title) + (m.kind === "mission" ? " · " + esc(m.state) : ""));
   const found = [...errors, ...checks, ...missions], left = openAfter(p.found.checks.filter((t) => t.leaves_open).map((t) => t.type));
   // An error whose effect on this claim has been followed is no longer a warning.
   const reached = p.errors_in_what_it_rests_on || [], open = reached.map((e) => ({ ...e, errors: e.errors.filter((x) => !x.checked_since) })).filter((e) => e.errors.length);
-  const followed = reached.flatMap((e) => e.errors.filter((x) => x.checked_since).map((x) => link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) + " is wrong as printed. " +
+  const followed = reached.flatMap((e) => e.errors.filter((x) => x.checked_since).map((x) => link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) + " " + x.happens + ". " +
     AFTER[x.checked_since.verdict] + (x.checked_since.what_stands ? " " + mathText(x.checked_since.what_stands) : "") + " " + link(x.checked_since.url, x.checked_since.by) + "."));
   const below = open.slice(0, 6).map((e) => (e.how === "proof" ? "Its proof refers to " : "It rests on ") + link(e.url, e.result || e.key.split("/")[1]) + (e.paper === p.paper ? "" : " of " + esc(e.paper.replace("_", "/"))) +
     (e.through ? " through " + link(e.through.url, e.through.result || e.through.key.split("/")[1]) : "") + ". " + e.errors.slice(0, 1).map((x) => esc(x.severity || "Error reported") + ". " + (x.headline ? mathText(x.headline) + " " : "") + link(x.url, "Read the evidence") + (x.tie === TIE.number ? ". " + esc(TIE.number) : "")).join("") +
@@ -194,9 +204,9 @@ export function claimHtml(p, { root }) {
     part("What was found", found.length ? list(found) + (left ? "<p class=dim>" + left + "</p>" : "") : "Nobody has checked this claim yet.") +
     part("Where the proof fails", p.fails_at ? paragraphs(p.fails_at) : p.found.errors.length ? "Atlas has not yet written this part. The evidence of each error is linked above." : "No failure is recorded.") +
     part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? paragraphs(p.corrected.checked) : "") + (p.corrected.accepted_in ? "<p>" + link(p.corrected.accepted_in, "The accepted correction") + "</p>" : "") +
-      list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : "None is recorded." +
+      list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : p.holds_with.length ? "<p>" + p.holds_with.map(mathText).join("</p><p>") + "</p><p class=dim>Nobody has written out the corrected statement yet.</p>" : "None is recorded." +
       (p.not_supported ? " Reviewers confirmed the error, so this claim is not supported as printed. " + link("/tasks?kind=repair&paper=" + url(p.paper), "Its repair is open work") + "." : "")) +
-    part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
+    part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected || p.holds_with.length ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
     part("What relied on it", (p.relied_on_by.account ? paragraphs(p.relied_on_by.account) : "") + (p.relied_on_by.reported || []).map((t) => "<p>" + mathText(t) + "</p>").join("") +
       (p.relied_on_by.claims.length ? linkList(p.relied_on_by.claims, "in") : p.relied_on_by.account || p.relied_on_by.reported?.length ? "" : "<p>Atlas has recorded nothing that rests on this claim.</p>") +
       (p.relied_on_by.further ? "<p>" + p.relied_on_by.further + " more " + (p.relied_on_by.further === 1 ? "claim rests" : "claims rest") + " on those" + (p.relied_on_by.papers > 1 ? ", in " + p.relied_on_by.papers + " papers" : "") + ".</p>" : "") + p.relied_on_by.outside.map(outsideWorks).join("") +

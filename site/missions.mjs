@@ -16,6 +16,7 @@ import { missionProposalPack } from "./mission-proposal-pack.mjs";
 import { sourceFidelity } from "./statement-checks.mjs";
 import { statementsInTurn, statementsOf } from "./formal-statement.mjs";
 import { fixedTheorem } from "./mission-theorem.mjs";
+import freedSteps from "../schemas/freed-steps-v1.json" with {type:"json"};
 // Atlas missions. A mission is a published research question (record kind
 // "question") with milestones. Anyone signed in can propose one; the proposal
 // waits in the review queue until a reviewer, normally the Atlas mission
@@ -27,7 +28,7 @@ import {all, edge, external, first, insist, demand, make, now, pin, sha, sql, wo
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
-import { fieldAdvice, subjectOf } from "./referee-fields.mjs";
+import { fieldAdvice, fieldOf } from "./referee-fields.mjs";
 
 export const evidenceKinds = {
   lean_proof: "Lean proof checked by the Lean kernel",
@@ -59,6 +60,16 @@ const lines = (value, label, required = true, max = 20) => {
   return items.map((x) => words(x, label, 1500));
 };
 
+// A step that no longer waits for a result it does not use. The mission's own text stays as it was published.
+const free = new Map(freedSteps.steps.map(x => [[x.mission,x.revision,x.step].join(" "),x]));
+function withoutIdleLocks(q,m) {
+  const x=free.get([q.id,q.revision,m.id].join(" "));
+  if(!x)return m;
+  const {depends_on=[],...rest}=m,left=depends_on.filter(id=>!x.from.includes(id));
+  return {...rest,...(left.length?{depends_on:left}:{}),freed:{from:x.from,date:x.date,why:x.why}};
+}
+const freedNote = m => m.freed ? "Atlas unlocked this step on "+m.freed.date+". It no longer waits for "+m.freed.from.join(", ")+". "+m.freed.why : "";
+
 // Questions published before missions existed have no milestone list. Their
 // opportunity already names a first action and a deliverable, which serve as
 // the two milestones.
@@ -67,7 +78,7 @@ export function milestonesOf(q, statements = new Map()) {
   // one only when its statement has been fixed: with the mission, or later in an accepted statement of its own.
   if (q.content.mission) return q.content.mission.milestones.map(m =>
     m.formal_challenge || !m.evidence?.includes("lean_proof") ? m :
-      statements.has(m.id) ? {...m,...statements.get(m.id)} : {...m,unstated:true,evidence:m.evidence.filter(k=>k!=="lean_proof")});
+      statements.has(m.id) ? {...m,...statements.get(m.id)} : {...m,unstated:true,evidence:m.evidence.filter(k=>k!=="lean_proof")}).map(m => withoutIdleLocks(q,m));
   const o = q.content.opportunity;
   return [
     {
@@ -86,6 +97,10 @@ export function milestonesOf(q, statements = new Map()) {
     },
   ];
 }
+
+// The steps that a text names, as in "milestone 1", "milestones 2 and 3", "step 4" or "m5".
+const namedSteps = text => new Set([...text.matchAll(/\b(?:(?:milestones?|steps?)\s+|(?=m\d))((?:m?\d+)(?:\s*(?:,|and|or|&)\s*(?:and\s+|or\s+)?m?\d+\b)*)/gi)]
+  .flatMap(x => x[1].match(/\d+/g).map(Number)));
 
 export async function readMilestones(d) {
   const out = [];
@@ -147,6 +162,7 @@ export async function readMilestones(d) {
   insist(out.length >= 2, "A mission needs at least two milestones");
   // Dependencies may name the form's own numbering; renumber to the stored ids.
   const milestones=out.map(({ source, after, ...m }) => {
+    const used = namedSteps(m.task + "\n" + m.done_when);
     const deps = after.map((a) => {
       const k = /^m?(\d+)$/.exec(a);
       const target = k && out.find((x) => x.source === Number(k[1]));
@@ -154,6 +170,9 @@ export async function readMilestones(d) {
         target && target.id !== m.id,
         "Milestone " + source + " depends on an unknown milestone",
       );
+      // One slow review stops everything behind a lock, so a lock has to say what it is for.
+      insist(used.has(target.source),"Milestone "+source+" waits for milestone "+target.source+" and does not say what it uses from it. Say so in its task, for example: Uses milestone "+target.source+
+        ": the constant of the bound. If it uses nothing, take the lock off, so that anyone can start on it at once.",422,{code:"lock_without_use",field:"milestone"+source+"_after",limit:null});
       return target.id;
     });
     return deps.length ? { ...m, depends_on: [...new Set(deps)] } : m;
@@ -707,7 +726,7 @@ export async function missionView(env, view) {
     revision: q.revision,
     title: paperText(q.content.title),
     statement: paperText(q.content.body),
-    field: subjectOf(q.id, q.content.field),
+    field: fieldOf(q.id, q.content.field),
     disposition: view.status?.question_disposition || "candidate",
     decision: view.question_review
       ? {
@@ -809,7 +828,7 @@ export function missionBrief(m) {
         x.evidence.map(kind => kind.replaceAll("_"," ")).join(" or ") + "." : "\n\nAwaiting a fixed Lean statement.") +
         (x.depends_on?.length
           ? "\n\nStart after: " + x.depends_on.join(", ")
-          : ""),
+          : "") + (x.freed ? "\n\n" + freedNote(x) : ""),
     ),
     "## Prerequisites and resources",
     ...o.prerequisites.map((x) => "- " + x),
@@ -847,7 +866,7 @@ export async function missionList(env, results) {
       id: q.id,
       revision: q.revision,
       title: paperText(q.content.title),
-      field: subjectOf(q.id, q.content.field),
+      field: fieldOf(q.id, q.content.field),
       disposition: r.status?.question_disposition || "candidate",
       decision_basis: r.decision_basis || null,
       decision_referee_verdict: r.decision_referee_verdict ?? null,
@@ -1091,7 +1110,7 @@ export function missionPage(m, a) {
             (x.depends_on?.length
               ? " · start after " + esc(x.depends_on.join(", "))
               : "") +
-            "</p>" +
+            "</p>" + (x.freed ? "<p>" + richText(freedNote(x)) + "</p>" : "") +
             "<p>"+x.evidence.map(kind=>link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:kind}),"Assistant instructions: "+kind.replaceAll("_"," "))).join(" · ")+"</p>"+
             (x.evidence.length ? '<p>'+link("/api/v1/task-pack?"+new URLSearchParams({record:m.id,revision:m.revision,milestone:x.id,evidence_kind:x.evidence[0],gap:"1"}),"Evidence required to report an obstacle")+"</p>" : "")+
             (x.source_fidelity ? "<blockquote>"+esc(x.source_fidelity.quote)+"</blockquote><p>"+link("https://arxiv.org/abs/"+x.source_fidelity.paper,x.source_fidelity.paper)+" · "+esc(x.source_fidelity.file)+" · byte "+esc(String(x.source_fidelity.offset))+"</p>" : "") +
@@ -1329,12 +1348,12 @@ export async function proposePage(a, anchor, suggestion=null, raised=null, cover
               '_evidence"' +
               (n <= 2 ? " required" : "") +
               "></label>" +
-              '<label>Done when<textarea name="milestone' +
+              '<label>Done when (only what the answer needs)<textarea name="milestone' +
               n +
               '_done"' +
               (n <= 2 ? " required" : "") +
               "></textarea></label>" +
-              '<label>Start after milestones (optional, for example 1, 2)<input name="milestone' +
+              '<label>Start after milestones (only those whose result this one uses, for example 1, 2. Say in the task what it uses)<input name="milestone' +
               n +
               '_after"></label>' +
               '<details><summary>For a step that accepts a Lean proof (optional)</summary>'+

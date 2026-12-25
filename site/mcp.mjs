@@ -135,7 +135,7 @@ export async function mcp(req, env, researcher, via) {
     ],
     get_changes: [{before:position,limit:size}, "changes"],
   };
-  reads.find_investigations = [{ q, ...cataloguePage }, "investigations"];
+  reads.find_investigations = [{ q, since: z.string().max(40).optional().describe("Keep findings published on or after this date, such as 2026-12-25"), ...cataloguePage }, "investigations"];
   reads.find_missions = [{ q, disposition: q, ...cataloguePage }, "missions"];
   reads.get_mission = [{ id }, "missions/:id"];
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
@@ -155,7 +155,7 @@ export async function mcp(req, env, researcher, via) {
     get_question_brief:"Read a question as a short text overview.",
     get_dependencies:"Answer “what rests on this result?” (in) and “what does it rest on?” (out). Send a paper and a result, such as 2009.02824 and Theorem 2. The answer names each result, how one uses the other, the passage that shows it, and any error reported in what it rests on. With id it lists the links of an Atlas record.",
     get_changes:"List recent publications, newest first.",
-    find_investigations:"List accepted findings, by topic.",
+    find_investigations:"List accepted findings, by topic and by the day they were published.",
     find_missions:"List research missions with their milestone progress, by topic and disposition.",
     get_mission:"Read a mission: its question, known results, sources and every milestone with its state.",
     get_mission_brief:"Read a mission as a short text overview.",

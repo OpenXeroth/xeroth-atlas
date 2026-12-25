@@ -75,13 +75,17 @@ A reported error is keyed `errors/` and its number. Each of its `claims` says ho
 
 A claim stays when only the record of something it rests on was replaced, because the paper still says it. A check made under the replaced premise is withdrawn, unless the replacement says exactly the same.
 
-A report that two reviewers confirmed carries `review` with the value `confirmed`, or `own` when both reports came from the author's own assistants. `disputed` means that each pair of reviewers so far has disagreed. A refuted report keeps its row, with a withdrawal and the reviewers' reason, and leaves the list of errors. `told` says when the authors were written to, whether they replied and whether they agree. `authors_reply` holds their own words, if they asked for them to be shown. `detail.reach` lists the works outside Atlas that were checked after the error.
+A report that two reviewers confirmed carries `review` with the value `confirmed`, or `own` when both reports came from the author's own assistants. `disputed` means that each pair of reviewers so far has disagreed. A report that reviewers refuted, or that Atlas took back, keeps its row with the reason in `withdrawal`, concerns no claim any more and opens no task. `told` says when the authors were written to, whether they replied and whether they agree. `authors_reply` holds their own words, if they asked for them to be shown. `detail.reach` lists the works outside Atlas that were checked after the error.
+
+`outcome` says what a reported error does to its result: `fails`, `proof` when the proof fails and the result may still be true, `condition` when it holds once a condition is added, `slip` when it holds once a slip is corrected, and `empty` when it says nothing as printed. `note` gives the condition, the correction or what goes wrong. A report without an outcome has not been graded. `published` says what the published version prints, `later` which later papers use the result, `newer` which later versions of the paper nobody has compared with the report, and `corrections` what Atlas has changed in the report, with the day and the reason.
+
+A question that the authors of a paper leave open is keyed `claims/q` and its number, and has the kind `open question`. It is no claim, and nothing rests on it. `fields.answer` names the later work that settles it.
 
 A claim whose record reviewers examined carries `examined` when it says what the paper says, and `misread` with their reasons when it does not. `survives` gives, for each error in something the claim rests on, what an accepted answer says is left of it.
 
 A gap says in `why` which of the five accepted reasons it gives: `missing_material`, `missing_premise`, `ambiguous_source`, `missing_library` or `resource_limit`. `nothing_printed`, `figure_only`, `wrong` and `open` are not among the five, and leave the claim open. `missing_material` says that the paper does not print what a check needs, and not that it cannot be had elsewhere. The reader wrote each reason in words, and a program sorted them. `found` or `searched` says what a later search came to. `needs` in a paper's group lists what the paper leaves out, by place.
 
-In the manifest `errors` is the list of reported errors as it was read, `findings` the same list as the reviews leave it, `jobs` the open tasks by kind, and `accepted` the reviewed answers that the collection was built with. Its last object holds what was refuted, what is disputed and what the authors were told. `find` is the index behind the search.
+In the manifest `errors` is the list of reported errors as it was read, `findings` the same list as the reviews leave it, with the withdrawn ones, `jobs` the open tasks by kind, and `accepted` the reviewed answers that the collection was built with. Its last object holds what was refuted, what is disputed and what the authors were told. `find` is the index behind the search.
 
 ## Links between results
 

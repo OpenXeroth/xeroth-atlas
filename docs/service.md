@@ -45,7 +45,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
 | 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
 | 6 | Telling the authors, asking them about a passage with two readings, and showing their reply beside the claim | Built, and switched off |
-| 7.1 | The map raises the questions | Built, not used. [All four kinds](https://atlas.xeroth.ai/missions/questions) are listed with what Atlas holds on each. No mission has come from one yet |
+| 7.1 | The map raises the questions | Built, not used. [All five kinds](https://atlas.xeroth.ai/missions/questions) are listed with what Atlas holds on each. No mission has come from one yet |
 | 7.2 | Missions, found by subject, that several people can work on | Running |
 | 7.2 | Published evidence that nobody refereed goes through review | Running |
 | 7.3 | A long proof split into steps | Built, not used |
@@ -90,7 +90,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Search everything | /search?q= and /api/v1/search?q= | `search_atlas`. Every word has to appear. Numbers such as 4.1 count as words |
 | Read one claim whole | /papers/{slug}?record=claims/{id}, with &data=1 for the same record as data | `read_collection` with slug and record. The reply holds it under `claim` |
 | See what rests on a result, and what it rests on | /papers/{slug}?record=claims/{id}, /papers/{slug}?view=connections and /api/v1/connections?paper={arXiv number}&result=Theorem 2 | `get_dependencies` with paper and result. Without a result it lists the papers that use this one and the papers it uses |
-| List reported errors | /findings, and /api/v1/errors?paper={arXiv number} | `read_collection` with slug and kind=error |
+| List reported errors and new results | /findings, and /api/v1/findings?paper={arXiv number}&kind=error&since={date}, the newest first. `withdrawn` names those that Atlas took back, with the reason | `read_collection` with slug and kind=error |
 | Share a finding | /papers/{slug}?finding={id} | Open that address. The server returns one finding |
 | Browse Lean statements | /api/v1/library and /api/v1/imports/formalpedia for dates and coverage | `search_formalpedia` for imported records, `search_current_formal_names` for the current export |
 | Find a mission | /missions?q=, /api/v1/missions and /api/v1/missions/{id} | `find_missions` and `get_mission`. `next_milestone` suggests a step and `get_task` gives its exact revision |
@@ -153,8 +153,8 @@ Each task can be done in one chat. It has fixed inputs, published instructions, 
 | connection | Which results of one paper another uses, and how |
 | argument | Does the printed argument establish a result? Every step is confirmed, or the first that fails is quoted with a case |
 | still | Does a result of a paper or of a mission stand after an error it relied on? |
-| repair | The strongest true version of a result that is wrong as printed |
-| reach | Which works outside Atlas rely on a result that is wrong as printed |
+| repair | The strongest true version of a result in which an error is reported |
+| reach | Which works outside Atlas rely on a result with a confirmed error |
 | missing | Where the data, code, definitions and steps are that a paper leaves out |
 | number | Does a printed number follow from the paper's own inputs? Atlas runs the attached program again |
 | earlier | Was an accepted result known before? |

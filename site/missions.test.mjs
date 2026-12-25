@@ -101,10 +101,31 @@ test("a mission can reach every milestone even with forward references",async()=
   for(let i=1;i<=3;i++){
     for(const [key,value] of Object.entries({title:"Stage "+i,task:"Inspect the source",evidence:"argument",done:"Evidence reviewed"}))form["milestone"+i+"_"+key]=value;
   }
-  const graph={...form,milestone1_after:"3",milestone2_after:"1,3"};
+  const graph={...form,milestone1_after:"3",milestone1_task:"Inspect the source found in milestone 3",milestone2_after:"1,3",milestone2_task:"Compare milestones 1 and 3",milestone3_task:"Inspect the source. Uses m2"};
   assert.deepEqual((await readMilestones(graph)).map(m=>m.depends_on||[]),[["m3"],["m1","m3"],[]]);
   await assert.rejects(readMilestones({...graph,milestone3_after:"2"}),/cycle/);
   await assert.rejects(readMilestones({...form,milestone1_evidence:"constructor"}),/evidence kinds/);
+});
+
+test("a step waits for another only when it says what it uses from it",async()=>{
+  const form={milestone1_title:"Bound",milestone1_task:"Prove the bound.",milestone1_evidence:"argument",milestone1_done:"Every step follows.",
+    milestone2_title:"Counterexample",milestone2_task:"Look for a counterexample in dimension 1.",milestone2_evidence:"counterexample",milestone2_done:"It meets every condition.",milestone2_after:"1"};
+  await assert.rejects(readMilestones(form),e=>e.code==="lock_without_use" && e.field==="milestone2_after" && /does not say what it uses/.test(e.message));
+  const [,second]=await readMilestones({...form,milestone2_task:"Show that the bound is attained. Uses milestone 1: the constant of the bound."});
+  assert.deepEqual(second.depends_on,["m1"]);
+  const [,open]=await readMilestones({...form,milestone2_after:""});
+  assert.equal(open.depends_on,undefined);
+});
+
+test("a step that Atlas has unlocked no longer waits, and says so",async()=>{
+  const {default:{steps}}=await import("../schemas/freed-steps-v1.json",{with:{type:"json"}});
+  const x=steps.find(s=>s.step==="m3"),mission={milestones:["m1","m2","m3"].map((id,i,all)=>({id,title:id,task:"t",evidence:["argument"],done_when:"d",...(i?{depends_on:all.slice(0,i)}:{})}))};
+  const held=milestonesOf({id:x.mission,revision:x.revision,content:{opportunity,mission}});
+  assert.deepEqual(held.map(m=>m.depends_on||[]),[[],["m1"],["m1"]]);
+  assert.deepEqual(held[2].freed,{from:["m2"],date:x.date,why:x.why});
+  assert.deepEqual(milestonesOf({id:x.mission,revision:"f".repeat(64),content:{opportunity,mission}})[2].depends_on,["m1","m2"],"another version of the mission keeps its locks");
+  const text=missionBrief({id:x.mission,revision:x.revision,title:"Q",statement:"S",disposition:"available",opportunity,milestones:[{...held[2],state:"open"}],mission_url:"https://atlas.xeroth.ai/missions/x"});
+  assert.match(text,/Atlas unlocked this step on 2026-12-25\. It no longer waits for m2\./);
 });
 
 test("a step that accepts a Lean proof can name the records whose definitions the proof links, before anybody has stated it",async()=>{

@@ -8,7 +8,8 @@ import {catalogue, object, paperRows} from "./aether.mjs";
 import {paperText, sourceLine} from "./atlas-copy.mjs";
 import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
-import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
+import {TIE, findings, slugOf} from "./findings.mjs";
+import {fault, label as happens, note} from "./outcomes.mjs";
 import {rule,splitResult} from "./open-question.mjs";
 import {marked, partsOf, shorthandsFor, unmarked} from "./paper-parts.mjs";
 import {pdfName} from "./pdf-text.mjs";
@@ -105,9 +106,9 @@ async function argument(env,[paper,label]){
 export async function reported(env,id){
   const e=(await findings(env))?.find(f=>f.id===id && f.kind==="error");
   refuse(e,"task_closed","task","This error is no longer reported.",404);
-  return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:SEVERITY[e.severity]||e.severity,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
+  return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:happens(e)||e.severity,fault:fault(e),needs:note(e)||undefined,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
 }
-export const errorLines=e=>["- "+e.id+", "+spoken(e.result)+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
+export const errorLines=e=>["- "+e.id+", "+spoken(e.result)+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.needs?["  "+e.needs]:[]),...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
 export async function correctionOf(env,e){
   const d=await paperRows(env,slugOf(e.paper)),row=d?.rows.find(r=>r.key==="errors/"+e.id);
   return row?.detail?.corrected_statement ? {...e,corrected:row.detail.corrected_statement} : e;
@@ -121,13 +122,13 @@ async function stillNative(env,[id,report]){
   const uses=(await all(env,"SELECT t.title,e.role,e.type FROM relations e JOIN revisions t ON t.id=e.target AND t.revision=e.consumed WHERE e.id=? AND e.revision=?",r.id,r.revision)).map(u=>u.title+" ("+u.type+", "+u.role+")");
   return {target:{id:r.id,revision:r.revision},field:r.c.field,papers:{paper:{version:"the record of this result",members:new Map([["the record",text]]),title:r.c.title,group:{}}},
     inputs:{result:r.c.title,finding:JSON.parse(JSON.stringify({id:r.id,revision:r.revision,known:learned,finding,method:r.c.method,limits:r.c.limits})),error:{id:e.id,revision:e.revision,result:e.c.title,quote:x.quote,statement:x.statement,argument:x.argument}},
-    words:{result:"the result “"+brief(r.c.title,160)+"”",paper:"Atlas",other_result:"something it relied on"},
+    words:{result:"the result “"+brief(r.c.title,160)+"”",paper:"Atlas",other_result:"something it relied on",fault:"has a confirmed error"},
     show:["RESULT: "+r.c.title,"The whole record: "+path(r),...(learned?["WHAT IT SAYS IS KNOWN: "+learned]:[]),"",finding,"","HOW IT WAS REACHED",r.c.method||"",...(r.c.limits?["ITS LIMITS: "+r.c.limits]:[]),"","WHAT WAS FOUND WRONG","- "+e.c.title+", "+path(e),"  It concerns: “"+x.quote+"”","  "+x.statement,"  "+x.argument,...(uses.length?["","WHAT THE RESULT NAMES",...uses.map(u=>"- "+u)]:[])]};
 }
 async function still(env,[paper,label,id]){
   if(id===undefined)return stillNative(env,[paper,label]);
   const {a,claims,uses}=await result(env,paper,label),error=await correctionOf(env,await reported(env,id));
-  return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,error},words:{other_result:spoken(error.result)+(slugOf(error.paper)===a.group.slug?"":" of "+error.paper)},
+  return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,error},words:{other_result:spoken(error.result)+(slugOf(error.paper)===a.group.slug?"":" of "+error.paper),fault:error.fault},
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(error),...(uses.length?["ATLAS HAS RECORDED THAT THE RESULT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 async function repair(env,[paper,label]){
@@ -144,7 +145,7 @@ async function reach(env,[id]){
   refuse(e.review,"task_closed","task","Reviewers have not confirmed this error.",404);
   const a=await held(env,d.group.paper_version),rows=current(a.rows).filter(r=>(r.errors||[]).some(x=>x.key==="errors/"+id)),claims=rows.map(claim);
   const map=await wholeMap(env),links=await paperLinks(env,a.group),known=linksOf(links,map,a.group.slug,rows.map(r=>r.key),"in").filter(l=>l.rests && l.paper!==a.group.slug).map(l=>(l.result||"a result")+" of "+(map?.titles.get(l.paper)?.paper_version||l.paper));
-  return {papers:{paper:a},inputs:{paper:a.version,result:e.result,error:e,claims},
+  return {papers:{paper:a},inputs:{paper:a.version,result:e.result,error:e,claims},words:{fault:e.fault},
     show:["PAPER: "+a.title+", arXiv "+a.version,"RESULT: "+spoken(e.result),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(e),...(known.length?["ATLAS HAS RECORDED THESE USES ALREADY",...[...new Set(known)].map(u=>"- "+u)]:[])]};
 }
 // What the paper leaves out, gathered from every result that Atlas could not check.
@@ -446,7 +447,7 @@ const describe={
     method:"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
   repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+named(i)+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,
     limits:"How good it is: "+a.quality+"\n\nEarlier corrections searched for: "+a.prior,next:"Prove the corrected statement in Lean, and check what rests on the original.",locator:i.result}),
-  reach:({inputs:i,papers:p},a)=>({title:"What relies on "+named(i)+" of "+brief(p.paper.title,90)+", which is wrong as printed",
+  reach:({inputs:i,papers:p},a)=>({title:"What relies on "+named(i)+" of "+brief(p.paper.title,90)+", which "+i.error.fault,
     finding:a.works.length?one(a.works.length,"work")+(a.works.length===1?" uses":" use")+" the result:\n"+a.works.map(w=>"- "+w.title+", "+w.source+", "+w.place+": "+w.uses+". "+({yes:"It needs the part that is wrong.",no:"It does not need the part that is wrong.","not known":"Whether it needs the part that is wrong is not known."})[w.affected]+" "+w.why).join("\n"):"No work outside Atlas was found that uses the result.",
     method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+s.found).join("\n"),limits:"It covers these searches on the day they were run. Works that no index lists are not in it.",
     next:a.works.some(w=>w.affected!=="no")?"Read the affected works into Atlas and check them.":"Search again when the paper has been cited more.",locator:i.result}),

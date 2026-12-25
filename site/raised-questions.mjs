@@ -14,6 +14,8 @@ const CONDITIONS={exact:"something known, measured or solved exactly",uniform:"s
   infinite:"an unlimited amount of something",linear:"a linear model"};
 const one=(n,s)=>n+" "+s+(n===1?"":"s"),verb=(n,s)=>s+(n===1?"s":"");
 export const RAISED={
+  open:{title:"What do the authors leave open?",why:"The authors of a paper ask these themselves. Atlas knows no later answer.",
+    ask:q=>"The authors of “"+q.title+"” leave this open: "+q.asks},
   stands:{title:"Which results still hold?",why:"An error is reported in one result, and others rest on it.",
     ask:q=>"An error is reported in "+q.result+" of “"+q.title+"”, and "+one(q.rests,"recorded result")+" "+verb(q.rests,"rest")+" on it. Which of them still hold?"},
   software:{title:"Has a wrong rule reached software?",why:"An error is reported in a rule that a program could have copied.",
@@ -24,7 +26,7 @@ export const RAISED={
     ask:q=>"An error is reported in "+q.result+" of “"+q.title+"”. What is the strongest true version?"},
 };
 export const raisedKinds=Object.keys(RAISED);
-const idOf={stands:e=>["stands",e.error],software:e=>["software",e.error],departure:e=>["departure",e.paper,e.condition],strongest:e=>["strongest",e.paper,e.result.replace(/\s+/g,"-")]};
+const idOf={open:e=>["open",e.paper,e.record],stands:e=>["stands",e.error],software:e=>["software",e.error],departure:e=>["departure",e.paper,e.condition],strongest:e=>["strongest",e.paper,e.result.replace(/\s+/g,"-")]};
 
 // The missions that began from a question of the map, with where each stands.
 async function missionsOn(env){
@@ -38,8 +40,8 @@ async function missionsOn(env){
 export async function raised(env,{kind,subject,paper}={}){
   const {groups,jobs}=await published(env),missions=await missionsOn(env),words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
   return (kind?[kind]:raisedKinds).flatMap(k=>(jobs.questions?.[k]||[]).map(e=>{
-    const g=groups.get(slugOf(e.paper)),id=idOf[k](e).join(":"),q={id,kind:k,paper:e.paper,title:paperText(g?.title)||e.paper,...(e.result?{result:e.result}:{condition:e.condition,needed:e.of}),
-      ...(k==="departure"?{}:{rests:e.weight}),...(e.confirmed?{confirmed:true}:{}),field:fieldName(g?.category),subject:paperField(g?.category)};
+    const g=groups.get(slugOf(e.paper)),id=idOf[k](e).join(":"),q={id,kind:k,paper:e.paper,title:paperText(g?.title)||e.paper,...(k==="open"?{asks:paperText(e.asks),place:e.place}:e.result?{result:e.result}:{condition:e.condition,needed:e.of}),
+      ...(k==="departure" || k==="open"?{}:{rests:e.weight}),...(e.confirmed?{confirmed:true}:{}),field:fieldName(g?.category),subject:paperField(g?.category)};
     return {...q,question:RAISED[k].ask(q),missions:missions.get(id)||[],entry:e};
   })).filter(q=>(!only || slugOf(q.paper)===only) && words.every(w=>[q.title,q.field,q.subject,q.paper].join(" ").toLowerCase().includes(w)));
 }
@@ -55,6 +57,12 @@ const tied=(a,ids)=>a.rows.filter(r=>r.kind==="claim" && !r.fields.withdrawal &&
 const onIt=(a,map,rows)=>linksOf(a.links,map,a.group.slug,rows.map(r=>r.key),"in").filter(l=>l.rests);
 const named=(map,l)=>"- "+(l.result||l.place||l.key?.split("/")[1]||"A result")+" of "+(map?.titles.get(l.paper)?.paper_version||l.paper)+(l.title?": "+l.title:"");
 const material={
+  async open(e,{open,add}){
+    const a=await open(e.paper),row=a.rows.find(r=>r.key==="claims/"+e.record);
+    add(a,row?[row]:[]);
+    return ["THE QUESTION: "+paperText(e.asks),"WHERE THE AUTHORS ASK IT: "+e.place+" of "+a.title+", arXiv "+e.paper,...(row?.words?["THEIR WORDS"+(row.words.whole?"":", one sentence of them")+": “"+row.words.text+"”"]:[]),
+      "","Look first for a later paper that answers it. A mission on it asks the whole question. A narrower case can be a step of it."];
+  },
   async stands(e,{env,open,map,add}){
     const a=await open(e.paper),failed=tied(a,[e.error]),keys=failed.map(r=>r.key),lines=[];
     add(a,failed);
@@ -65,7 +73,7 @@ const material={
       const uses=linksOf(b.links,map,b.group.slug,rows.map(r=>r.key),"out").filter(l=>l.paper===a.group.slug && keys.includes(l.key));
       lines.push("",label+" of "+version,...rows.flatMap(r=>claimLines(claim(r))),...uses.flatMap(l=>[...(l.how?["  How it uses the result: "+paperText(l.how)]:[]),...(l.passages||[]).slice(0,2).map(p=>"  The paper says: “"+p+"”")]));
     }
-    return ["WHAT FAILED: "+e.result+" of "+a.title+", arXiv "+e.paper,...failed.flatMap(r=>claimLines(claim(r))),"","WHAT WAS FOUND WRONG",...errorLines(await correctionOf(env,await reported(env,e.error))),"","THE RESULTS THAT REST ON IT",...lines];
+    return ["THE RESULT: "+e.result+" of "+a.title+", arXiv "+e.paper,...failed.flatMap(r=>claimLines(claim(r))),"","WHAT WAS FOUND WRONG",...errorLines(await correctionOf(env,await reported(env,e.error))),"","THE RESULTS THAT REST ON IT",...lines];
   },
   async software(e,{env,open,map,add}){
     const a=await open(e.paper),rows=tied(a,[e.error]),uses=rows.length?onIt(a,map,rows):[];
@@ -91,7 +99,7 @@ const material={
 };
 const shown=({entry,...q})=>q;
 // The results and the reports that a question is about. While these stay the same, so does the question.
-const about=({entry:e})=>({concerns:(e.rests || (e.needed ? e.needed.map(([label])=>[e.paper,label]) : [[e.paper,e.result]])).map(([version,label])=>label+" of "+version),errors:e.errors||(e.error?[e.error]:[])});
+const about=({entry:e})=>({concerns:(e.rests || (e.needed ? e.needed.map(([label])=>[e.paper,label]) : [[e.paper,e.result||e.place]])).map(([version,label])=>label+" of "+version),errors:e.errors||(e.error?[e.error]:[])});
 export async function raisedQuestion(env,id){
   const q=(await raised(env)).find(q=>q.id===id);
   insist(q,"The map does not raise this question any more",404);

@@ -1746,6 +1746,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "open",
                 "stands",
                 "software",
                 "departure",
@@ -2089,24 +2090,85 @@
         }
       }
     },
-    "/api/v1/errors": {
+    "/api/v1/findings": {
       "get": {
-        "operationId": "listErrors",
-        "summary": "List the reported errors, and the results that follow from the papers",
+        "operationId": "listFindings",
+        "summary": "List the errors and new results that Atlas reports, and those it has withdrawn",
         "parameters": [
           {
             "name": "paper",
             "in": "query",
             "required": false,
-            "description": "The start of an arXiv number",
+            "description": "An arXiv number",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Errors or new results",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "error",
+                "discovery"
+              ]
+            }
+          },
+          {
+            "name": "serious",
+            "in": "query",
+            "required": false,
+            "description": "What an error does to its result",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fails",
+                "open",
+                "empty",
+                "proof",
+                "condition",
+                "slip",
+                "misprint"
+              ]
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "A date, such as 2026-12-25. Keeps what was reported, corrected or withdrawn on or after it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Findings on one page, up to 500",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "The page, from 1",
+            "schema": {
+              "type": "integer"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "The public fields of each report"
+            "description": "The public fields of each finding, the newest first, how many there are, the next page, and each withdrawn one with its reason"
+          },
+          "400": {
+            "description": "A value that the list does not know"
           },
           "503": {
             "description": "The list is unavailable"

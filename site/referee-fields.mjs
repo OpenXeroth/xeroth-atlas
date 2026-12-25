@@ -59,22 +59,27 @@ export const paperField = category => SUBJECTS.find(([codes]) => codes.test(cate
 // The same lookup for a SQL expression that holds a field label.
 const quote = text => "'" + text.replaceAll("'", "''") + "'";
 const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THEN " + quote(broad)).join(" ");
-const matched = (columns, more = "") =>
-  `(SELECT CASE lower(trim(substr(x,1,instr(x||':',':')-1))) ${cases}${more} ELSE x END FROM (SELECT ${columns}))`;
-export const broadSQL = expression => matched(`trim(${expression}) AS x`);
-
-// Three missions of December 2026 carry the name of a collection where a subject belongs, so no referee could be drawn for their answers.
-const NAMED = Object.entries({"6c2e1e44-828f-882b-abab-6b520a5c4119":"Machine learning theory","e40f55b5-002c-8ebd-a26d-248a74069666":"Statistics","f4fae21a-966d-83fc-aa7d-4cc45bfa14f1":"Machine learning theory"})
-  .map(([id, name]) => ["urn:xeroth-atlas:question:" + id, name]);
-export const subjectOf = (id, label) => subject(label) || NAMED.find(([k]) => k === id)?.[1] || label;
-// The subject in which a submission is reviewed, for a row of drafts under the name `d`. SQLite lets an expression be 100 levels deep, and the longest question that holds this one comes close.
-export const draftField = d => matched(`trim(coalesce(nullif(json_extract(${d}.proposal,'$.field'),''),(SELECT json_extract(v.body,'$.content.field') FROM revisions v
-  WHERE v.id=json_extract(${d}.proposal,'$.target.id') AND v.revision=json_extract(${d}.proposal,'$.target.revision')))) AS x,json_extract(${d}.proposal,'$.target.id') AS t`,
-  " WHEN 'papers' THEN CASE t " + NAMED.map(([id, name]) => "WHEN " + quote(id) + " THEN " + quote(name)).join(" ") + " ELSE x END");
+export const broadSQL = expression =>
+  `(SELECT CASE lower(trim(substr(x,1,instr(x||':',':')-1))) ${cases} ELSE x END FROM (SELECT trim(${expression}) AS x))`;
 
 // What a proposer needs to know to name the field. `covered` lists the fields in which somebody can review now.
 export const fieldAdvice = covered => (covered.length ? "Referees cover " + covered.join("; ") : "A referee can qualify in " + broadFields.join("; ")) +
   ". Add detail after a colon, for example Statistics: multiple testing. Work in a field without a referee waits until it has one.";
+
+// Three missions came in on 29 November 2026 with the name of a collection, "Papers", in place of a subject, so no
+// referee was ever drawn for the work on them. Their records keep that label. Atlas reads the subject from here.
+const subjects = {
+  "urn:xeroth-atlas:question:6c2e1e44-828f-882b-abab-6b520a5c4119": "Machine learning theory",
+  "urn:xeroth-atlas:question:e40f55b5-002c-8ebd-a26d-248a74069666": "Statistics",
+  "urn:xeroth-atlas:question:f4fae21a-966d-83fc-aa7d-4cc45bfa14f1": "Machine learning theory",
+};
+export const fieldOf = (id, label) => subjects[id] ?? label;
+
+// The broad field of a submission in a query over drafts d: its own label, or that of the record it is about.
+export const draftField = broadSQL(`CASE json_extract(d.proposal,'$.target.id') ${Object.entries(subjects).map(([id, field]) =>
+  "WHEN " + quote(id) + " THEN " + quote(field)).join(" ")} ELSE coalesce(nullif(json_extract(d.proposal,'$.field'),''),
+  (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
+    AND v.revision=json_extract(d.proposal,'$.target.revision'))) END`);
 
 // Claims imported from papers carry the label of their collection. It names no subject, so no
 // referee can be drawn for it. Work on such a record states its own field.

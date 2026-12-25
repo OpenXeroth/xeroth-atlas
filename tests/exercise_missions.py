@@ -59,7 +59,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
         milestone1_evidence="argument",
         milestone1_done="A written inequality uniform in the input profile.",
         milestone2_title="General bound",
-        milestone2_task="Extend to n pixels.",
+        milestone2_task="Extend the bound of milestone 1 to n pixels.",
         milestone2_evidence="argument",
         milestone2_done="A proof or a counterexample.",
         milestone2_after="1",
@@ -75,6 +75,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     act("mission-preview", {**proposal, "milestone1_evidence": "telepathy"}, key=proposer, expected=422)
     act("mission-preview", {**proposal, "field": "Papers"}, key=proposer, expected=422)
     act("mission-preview", {**proposal, "milestone2_after": "7"}, key=proposer, expected=422)
+    act("mission-preview", {**proposal, "milestone2_task": "Extend to n pixels."}, key=proposer, expected=422)
     preview = act("mission-preview", proposal, key=proposer)
     assert preview["public_fields"]["milestones"][1]["depends_on"] == ["m1"]
     draft = act(

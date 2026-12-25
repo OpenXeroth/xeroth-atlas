@@ -4,7 +4,7 @@ import {reviseMission} from "./mission-revision.mjs";
 import {teamRoute,teamPage} from "./paired-review.mjs";
 import {deskPage,submissionPage} from "./review-desk.mjs";
 import {activityPage,logged} from "./desk-activity.mjs";
-import {subject,subjectField} from "./referee-fields.mjs";
+import {fieldAdvice,subject,subjectField} from "./referee-fields.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
@@ -98,7 +98,7 @@ import { jobsApi, tasksPage } from "./job-queue.mjs";
 import { raised, raisedApi, raisedPage } from "./raised-questions.mjs";
 import { instructionsApi, instructionsPage } from "./instructions.mjs";
 import { readers, readersPage } from "./readers.mjs";
-import { findings } from "./findings.mjs";
+import { findingsList } from "./findings.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
 import { accountEmail, contributionTask, loginPage, emailLinks } from "./account-email.mjs";
@@ -292,6 +292,10 @@ async function site(req, env, ctx, viaConnector = false) {
   if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(p.endsWith("/reading-gap") ? await readingGapPack() : await listReadingGaps(env,new URL(req.url).searchParams));
+  }
+  if(p==="/api/v1/findings"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    return Response.json(await findingsList(env,new URL(req.url).searchParams));
   }
   if(p==="/api/v1/claim-checks"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
@@ -551,7 +555,7 @@ async function site(req, env, ctx, viaConnector = false) {
       link("/api/v1/imports/formalpedia","Formalpedia export and index status (JSON)")+"</p>");
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nWhat a printed result rests on and what rests on it: /api/v1/connections?paper={arXiv id}&result=Theorem 2. One search over papers, claims, errors, missions and theorems: /search and /api/v1/search?q=.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief. Other open work on the papers, such as reading part of one or repairing a false result: /tasks and /api/v1/jobs.\nThe texts that Atlas gives an assistant for each kind of work, with their versions: /instructions. How often each model misses a planted fault: /readers. Every address with its parameters: /openapi.json.\nThe Xeroth Atlas connector serves scientific research only. Use /assistants for setup. Verify the full endpoint with atlas_connection. Stop if this tool is missing or the address differs. To contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant’s connector settings, signs in on Atlas and checks the permissions before connecting. The start prompt takes the most useful open piece of work and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings, and as data /api/v1/findings?since={date}. The other pages as data: /api/v1/collections and /api/v1/collections/{arXiv id}.\nWhat a printed result rests on and what rests on it: /api/v1/connections?paper={arXiv id}&result=Theorem 2. One search over papers, claims, errors, missions and theorems: /search and /api/v1/search?q=.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief. Other open work on the papers, such as reading part of one or repairing a false result: /tasks and /api/v1/jobs.\nThe texts that Atlas gives an assistant for each kind of work, with their versions: /instructions. How often each model misses a planted fault: /readers. Every address with its parameters: /openapi.json.\nThe Xeroth Atlas connector serves scientific research only. Use /assistants for setup. Verify the full endpoint with atlas_connection. Stop if this tool is missing or the address differs. To contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant’s connector settings, signs in on Atlas and checks the permissions before connecting. The start prompt takes the most useful open piece of work and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/missions" || p === "/api/v1/missions") {
     const params = new URLSearchParams(sp);
@@ -738,11 +742,6 @@ async function site(req, env, ctx, viaConnector = false) {
   if (p === "/readers") return readersPage(env);
   if (p === "/api/v1/readers") return json(await readers(env));
   if (p === "/api/v1/connections") return json(await dependencies(env, { paper: sp.get("paper") || "", result: sp.get("result") || "", direction: sp.get("direction") }));
-  if (p === "/api/v1/errors") {
-    const list = await findings(env);
-    insist(list, "The list of reported errors is unavailable", 503);
-    return json({ errors: list.filter((f) => !sp.get("paper") || String(f.paper).startsWith(sp.get("paper"))) });
-  }
   if (p === "/take-part") return takePartPage();
   if (p === "/about") return aboutPage();
   // A paper's address from before the papers pages leads to its paper page; its working files stay at ?view=files.
@@ -1037,7 +1036,7 @@ async function site(req, env, ctx, viaConnector = false) {
             hidden("target", r?.id || "new") +
             (r
               ? hidden("revision", r.revision)
-              : field("field", "Research field", false, old.field || "")) +
+              : field("field", "Research field. " + fieldAdvice(await coveredFields(env)), false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"
               ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +

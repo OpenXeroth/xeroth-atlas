@@ -87,3 +87,30 @@ test("Reciprocal selection evidence combines entire histories and ignores forced
   assert.equal(selectionEvidence([{pool:2,seats:2,selected:1}]),0);
   assert(Number.isFinite(selectionEvidence(Array(10000).fill({pool:24,seats:2,selected:1}))));
 });
+
+test("work on a mission that was imported without a subject is drawn in the subject of its paper",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE desk_accounts(id TEXT PRIMARY KEY,role TEXT,disabled INTEGER DEFAULT 0);
+    CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback,publication);
+    CREATE TABLE assessments(id TEXT PRIMARY KEY,draft,reviewer,proposal_sha,body);
+    CREATE TABLE revisions(id,revision,body); CREATE TABLE publications(id TEXT PRIMARY KEY);`);
+  const env={DB:{prepare:q=>({bind:(...args)=>({all:()=>({results:db.prepare(q).all(...args)}),first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)})}),
+    batch(statements){return statements.map(s=>s.all());}},STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture"};
+  await prepareRounds(env);
+  db.exec("INSERT INTO desk_accounts(id,role) VALUES('author','contributor')");
+  const referees={s1:"Statistics",s2:"Statistics",l1:"Machine learning theory",l2:"Machine learning theory",p1:"Papers",p2:"Papers"};
+  for(const [id,field] of Object.entries(referees)){
+    db.prepare("INSERT INTO desk_accounts(id,role) VALUES(?,'reviewer')").run(id);
+    db.prepare("INSERT INTO referee_identity(account,mode,attempt,verified_at) VALUES(?,'test',?,'now')").run(id,id);
+    db.prepare("INSERT INTO reviewer_fields VALUES(?,?,'test','fixture','now')").run(id,field);
+  }
+  const libraries="urn:xeroth-atlas:question:e40f55b5-002c-8ebd-a26d-248a74069666",texts="urn:xeroth-atlas:question:f4fae21a-966d-83fc-aa7d-4cc45bfa14f1";
+  const drawn=async(id,proposal)=>{
+    db.prepare("INSERT INTO drafts VALUES(?,'author',?,'received',?,'',NULL)").run(id,id,JSON.stringify(proposal));
+    await drawRounds(env,id);
+    return db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=? ORDER BY reviewer").all(id).map(r=>r.reviewer);
+  };
+  assert.deepEqual(await drawn("libraries",{field:"Papers",target:{id:libraries,revision:"r"}}),["s1","s2"]);
+  assert.deepEqual(await drawn("texts",{target:{id:texts,revision:"r"}}),["l1","l2"]);
+  assert.deepEqual(await drawn("other",{field:"Causal inference",target:{id:"urn:xeroth-atlas:question:other",revision:"r"}}),["s1","s2"]);
+});

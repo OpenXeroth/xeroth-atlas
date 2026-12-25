@@ -44,7 +44,7 @@ export async function appointSenior(env, appointment) {
         AND NOT EXISTS(SELECT 1 FROM author_exchanges x WHERE x.id=json_extract(d.proposal,'$.author_response.exchange') AND x.recipient=a.id)
         AND NOT EXISTS(SELECT 1 FROM original_gap_parties x WHERE json_extract(d.proposal,'$.gap_resolution.outcome')='refuted'
         AND x.id=json_extract(d.proposal,'$.gap_resolution.gap.id') AND x.revision=json_extract(d.proposal,'$.gap_resolution.gap.revision') AND x.account=a.id)
-    AND ${draftField("d")}=? COLLATE NOCASE
+    AND ${draftField}=? COLLATE NOCASE
     AND NOT EXISTS (SELECT 1 FROM review_recusals WHERE draft=d.id AND reviewer=a.id)
     AND NOT EXISTS (SELECT 1 FROM review_holds WHERE reviewer=a.id AND cleared_score IS NULL)
     AND NOT EXISTS (SELECT 1 FROM review_controls WHERE owner=d.owner AND revision=d.nonce)

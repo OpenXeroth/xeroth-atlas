@@ -29,7 +29,7 @@ comparison_basis independence_evidence artifact_digest uncertainty claim_dataset
 measured_source measured_dataset lineage source_digest reported_value qualification outcome study finding computed
 related_source observable version_note historical_evidence method reading contrast assessment diagnostic controls
 precision validation observation version scope_review sources source_span printed_form test mission origin result
-implementation replay_bundle artifact expect support_digests withdrawal why rests_on_unrecorded""".split()
+implementation replay_bundle artifact expect support_digests withdrawal why rests_on_unrecorded answer""".split()
 )
 SENSITIVE = re.compile(
     r"\b(?:weapon(?:ization|isation|s)?|warhead|missiles?|munition|pathogen|virulence|bioweapon|malware|exploit chain|remote code execution|synthesis screening)\b",
@@ -809,7 +809,8 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
                 row["suffix"] = digest(row["key"].encode())[:8]
                 totals[row["kind"]] += 1
     links, graph = connections.link_papers(rows, record, *connections.load(root), groups, hidden, accepted_work.links(accepted["answers"]), accepted_work.ruled(accepted))
-    findings = [e for e in judged if e.get("review") != "refuted"]
+    # A report that Atlas withdrew, or that reviewers found wrong, stays in the list with its reason and opens no work.
+    findings = [e for e in judged if not e.get("withdrawal")]
     jobs = open_work.open_work(groups, rows, links, graph, findings, open_work.table(root / "aether2/papers.tsv"), open_work.table(root / "aether2/wanted.tsv"), accepted["answers"])
     packed = []
     for i, slug in enumerate(sorted(k for k in groups if rows[k])):
@@ -908,7 +909,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         # What went in, kept so that the same collections can be made again, and the list of errors as the reviews leave it.
         errors=store(list(errors)),
         accepted=accepted_pages(accepted, store),
-        findings=store(findings),
+        findings=store(judged),
         graph=store(graph),
         jobs=store(jobs),
         # The texts that Atlas's own reader works under, and how each text did on known faults.

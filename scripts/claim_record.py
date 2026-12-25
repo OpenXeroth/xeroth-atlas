@@ -576,7 +576,8 @@ def details(folder):
 
 
 # The public fields of a reported error, in the order the site prints them.
-ERROR = ("result", "severity", "headline", "paper_says", "truth", "how_shown", "consequences", "known", "told", "authors_reply", "admitted", "checks", "paper_title", "review", "withdrawal")
+ERROR = ("result", "severity", "headline", "paper_says", "truth", "how_shown", "consequences", "known", "told", "authors_reply", "admitted", "checks", "paper_title", "review", "withdrawal",
+         "outcome", "note", "published", "later", "newer", "corrections")
 
 
 def paper_slug(paper):
@@ -680,6 +681,13 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
     def event(on, day, what, **more):
         events[on].append({**({"date": day} if day else {}), "event": what, **more})
 
+    # A question that the authors leave open keeps their words, and is no claim.
+    for key, source in ((k[len(prefix):], r) for k, r in record.nodes.items() if k.startswith(prefix + "claims/q")):
+        if key in rows and "availability" not in rows[key]["fields"]:
+            words = own_words(Path(source["file"]).read_text(encoding="utf-8", errors="replace"), source.get("statement", ""), licence)
+            if words and not hidden(words["text"]):
+                rows[key]["words"] = words
+
     for key, source in claims.items():
         row = rows[key]
         if "availability" in row["fields"]:
@@ -743,7 +751,7 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
                 claim.setdefault("errors", []).append(dict(key=row["key"], basis=link["basis"]))
             event(link["key"], row["fields"].get("admitted"), "error reported", key=row["key"])
             if refuted:
-                event(link["key"], row.get("day"), "report refuted", key=row["key"])
+                event(link["key"], row.get("day") or max((c["date"] for c in row["fields"].get("corrections", [])), default=None), "report refuted" if row["fields"].get("review") == "refuted" else "report withdrawn", key=row["key"])
             elif row.get("detail", {}).get("corrected_in"):
                 event(link["key"], row["detail"]["corrected_on"], "corrected statement accepted", record=row["detail"]["corrected_in"])
         for part in ("corrected_by", "relied_on"):
@@ -759,7 +767,7 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
         rows[key]["history"] = in_order(found)
 
 
-SEARCHED = {"error": 0, "claim": 1, "proof": 2, "local_proof": 2, "operator": 2, "measurement": 2, "research_run": 2, "instrument": 2, "result": 2, "gap": 3}
+SEARCHED = {"error": 0, "claim": 1, "open question": 1, "proof": 2, "local_proof": 2, "operator": 2, "measurement": 2, "research_run": 2, "instrument": 2, "result": 2, "gap": 3}
 
 
 # Letters that have no plain form of their own, spelled as site/search.mjs spells them.

@@ -32,7 +32,7 @@ test("an accepted check stands beside the claim it tested, and an error it follo
   });
   const html=await page(env,"2606.27014",{record:"claims/c076"});
   assert.doesNotMatch(html,/An error is reported in something this claim rests on/);
-  assert.match(html,/Theorem 4\.1<\/a> is wrong as printed\. This claim stands only in part\. One step only\. <a href="[^"]*checks%2F1111111111[^"]*">Confirmed by two reviewers<\/a>\./);
+  assert.match(html,/Theorem 4\.1<\/a> fails\. This claim stands only in part\. One step only\. <a href="[^"]*checks%2F1111111111[^"]*">Confirmed by two reviewers<\/a>\./);
   assert.match(html,/After an error: <a[^>]*>Theorem 4\.2 after the error in Theorem 4\.1<\/a> · Still stands/);
   assert.match(html,/Printed argument: <a[^>]*>The printed argument for Theorem 4\.2<\/a> · A step of the printed argument fails/);
   const check=await page(env,"2606.27014",{record:"checks/1111111111"});
@@ -46,7 +46,7 @@ test("the record says which errors reviewers confirmed, and a refuted report lea
   const env=reviewed(({rows:[a]})=>{
     const one=a.of("errors/M-1"),two=a.of("errors/M-2");
     Object.assign(one,{record:record(3),fields:{...one.fields,review:"confirmed",checks:[...one.fields.checks,{kind:"two_reviewers",detail:""}]},detail:{...one.detail,corrected_statement:"Add the term.",correction_check:"What differs: a term.\n\nWhy it holds: a proof.",corrected_in:record(4)}});
-    Object.assign(two,{record:record(5),fields:{...two.fields,withdrawal:"Two reviewers found that this report is wrong. The index is right."}});
+    Object.assign(two,{record:record(5),fields:{...two.fields,review:"refuted",withdrawal:"Two reviewers found that this report is wrong. The index is right."}});
     Object.assign(a.of("claims/c076"),{errors:undefined,history:[{event:"error reported",key:"errors/M-2"},{event:"report refuted",key:"errors/M-2",date:"2026-12-27"}]});
     return {findings:[{id:"M-1",kind:"error",paper:"2606.27014v2",severity:"main result",headline:"The bound fails.",review:"confirmed",checks:[]}]};
   });
@@ -56,10 +56,40 @@ test("the record says which errors reviewers confirmed, and a refuted report lea
   assert.match(claim,/Add the term\.<\/p><p>What differs: a term\.<\/p><p>Why it holds: a proof\.<\/p>.*The accepted correction<\/a>/s);
   const paper=await page(env,"2606.27014");
   assert.match(paper,/Read 1 reported error/);
-  assert.doesNotMatch(paper,/A wrong index/);
-  assert.match(await page(env,"2606.27014",{finding:"M-2"}),/A report about Theorem 4\.2 said: A wrong index\..*The report was refuted\..*The index is right\./s);
+  assert.doesNotMatch(paper.split("has withdrawn (1)")[0],/A wrong index/,"a refuted report stands only among the withdrawn ones");
+  assert.match(await page(env,"2606.27014",{finding:"M-2"}),/Reported error in Theorem 4\.2, found wrong by two reviewers<\/p>.*A wrong index\..*Atlas was wrong here\.<\/strong> Two reviewers found that this report is wrong\. The index is right\. <a[^>]*>Read the reviewers’ reasons/s);
   assert.match(await page(env,"2606.27014",{record:"claims/c076"}),/Error reported<\/a><\/li><li><a[^>]*>The reported error was refuted<\/a> · 27 December 2026/);
   assert.match(await read(findingsPage(env,new URLSearchParams())),/Reported errors \(1\)/);
+});
+
+test("a claim shows the condition with which its result holds, what became of the paper since, and that Atlas withdrew a report",async t=>{
+  t.mock.method(console,"error",()=>{});
+  const env=reviewed(({rows:[a]})=>{
+    const one=a.of("errors/M-1"),two=a.of("errors/M-2");
+    Object.assign(two,{fields:{...two.fields,severity:"secondary result",outcome:"condition",note:"The horizon is fixed.",published:"The journal prints the same theorem",later:"One later paper uses it for a random horizon",
+      newer:[{paper:"2606.27014",version:3,date:"2026-12-20",comment:"Typos corrected"}]}});
+    Object.assign(one,{fields:{...one.fields,withdrawal:"The paper’s own definition excludes the example",corrections:[{date:"2026-12-25",why:"Atlas used another definition"}]}});
+    Object.assign(a.of("claims/c075"),{errors:undefined,history:[{event:"error reported",key:"errors/M-1",date:"2026-12-16"},{event:"report withdrawn",key:"errors/M-1",date:"2026-12-25"}]});
+  });
+  const html=await page(env,"2606.27014",{record:"claims/c076"});
+  assert.match(html,/A supporting result holds once a condition is added\.<\/strong> Condition: The horizon is fixed\. A wrong index\./);
+  assert.match(html,/The paper has changed since Atlas judged it\. <a href="https:\/\/arxiv\.org\/abs\/2606\.27014v3">Version 3<\/a> is dated 2026-12-20, with the authors’ note “Typos corrected”\./);
+  assert.match(html,/In the published version: The journal prints the same theorem<\/li><li>Later papers that use it: One later paper uses it for a random horizon/);
+  assert.match(html,/<dt>Corrected statement<\/dt><dd><p>Condition: The horizon is fixed\.<\/p><p class=dim>Nobody has written out the corrected statement yet\./);
+  assert.match(await page(env,"2606.27014",{record:"claims/c075"}),/Error reported<\/a> · 16 December 2026<\/li><li><a[^>]*>Atlas withdrew the report<\/a> · 25 December 2026/);
+  const [standing,withdrawn]=(await page(env,"2606.27014")).split("Errors and results that Atlas reported and has withdrawn (1)");
+  assert.ok(!standing.includes("The bound fails.") && withdrawn.includes("The bound fails."),"a withdrawn report stands among the withdrawn ones only");
+  assert.match(await page(env,"2606.27014",{finding:"M-1"}),/withdrawn by Atlas<\/p>.*Atlas was wrong here\.<\/strong> The paper’s own definition excludes the example\..*Corrected on Atlas<\/dt><dd>2026-12-25\. Atlas used another definition\./s);
+});
+
+test("a task says what the error does to the result",async t=>{
+  t.mock.method(console,"error",()=>{});
+  const asked=error=>jobInputs(published({},error),"still:2701.00001v1:Theorem-7:M-2"),condition=await asked({severity:"secondary result",outcome:"condition",note:"The horizon is fixed.",review:"confirmed"});
+  assert.equal(condition.question,"Does Theorem 7 of 2701.00001v1 still hold, now that Theorem 4.2 of 2606.27014v2 needs a condition that it does not state?");
+  assert.deepEqual([condition.inputs.error.severity,condition.inputs.error.needs],["A supporting result holds once a condition is added","Condition: The horizon is fixed."]);
+  assert.ok(condition.show.includes("  Condition: The horizon is fixed."),"the task shows the condition");
+  for(const [error,said] of [[{severity:"result",outcome:"fails"},"fails"],[{severity:"result",outcome:"slip"},"holds only once a slip is corrected"],[{severity:"result",outcome:"proof"},"has lost its proof"],[{severity:"result"},"has a reported error"],[{severity:"result",review:"confirmed"},"has a confirmed error"]])
+    assert.ok((await asked(error)).question.endsWith("now that Theorem 4.2 of 2606.27014v2 "+said+"?"),said);
 });
 
 test("a connection that reviewers confirmed says so, with what goes beyond the cited result",async t=>{

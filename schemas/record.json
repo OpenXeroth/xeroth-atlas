@@ -2369,7 +2369,7 @@
               "additionalProperties": false,
               "required": ["question", "text"],
               "properties": {
-                "question": {"type": "string", "pattern": "^(stands|software|departure|strongest):.{3,200}$"},
+                "question": {"type": "string", "pattern": "^(open|stands|software|departure|strongest):.{3,200}$"},
                 "text": {"type": "string", "minLength": 10, "maxLength": 1000}
               }
             }

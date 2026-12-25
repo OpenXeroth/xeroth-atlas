@@ -19,7 +19,7 @@
   {
    "version": 1,
    "date": "2026-12-25",
-   "sha256": "4e352646ac14646b70042415d32988d8612e062167cf73dba113bb9fb3c4cf65",
+   "sha256": "1982435f3334c102ebb3deb141e3b382443fdf699982ad5935a08a2ead063f92",
    "changed": "First version."
   }
  ],
@@ -27,7 +27,7 @@
   {
    "version": 1,
    "date": "2026-12-25",
-   "sha256": "b856cc44f17a564a6d9f4a04439087f31121a41ea36f4ccb8b40070169c63a3c",
+   "sha256": "49f55e23ee317f86777e41104c7cf4507404b6b02a3af146481dbf7e46c40c21",
    "changed": "First version."
   }
  ],
@@ -35,7 +35,7 @@
   {
    "version": 1,
    "date": "2026-12-25",
-   "sha256": "ca1ef10561f42c87c8494b48c9d1514554362e48c8d3f4ec66145f6aac7e34d3",
+   "sha256": "cd0a65c35c4fcbcfd9a7e24f227c9bb60ca70883809ce44ac947f34ac79b5381",
    "changed": "First version."
   }
  ],
@@ -359,7 +359,7 @@
   {
    "version": 1,
    "date": "2026-12-25",
-   "sha256": "53280965e725ea093bf098f0e559f21b4af26e2944c590e23735f38e74a1895f",
+   "sha256": "156facc77ce37c8c8e34d57483cd01883492e52e7126b1336a2c9b6d9cac2bf0",
    "changed": "First version with a number."
   }
  ]

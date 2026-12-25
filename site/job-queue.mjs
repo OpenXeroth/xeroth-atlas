@@ -27,8 +27,8 @@ export async function published(env){
 }
 const label=id=>spoken(id.split(":")[2]?.replace("-"," "));
 const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>j.paper?"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?":"Does this result survive an error it relied on? "+j.title,
-  repair:j=>"Repair "+label(j.id)+" of "+j.title,reach:j=>"Find what relies on "+j.result+" of "+j.title+", which is wrong as printed",missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,earlier:j=>"Was it known before? "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
-// Every open task, most depended on first. subject keeps the tasks whose papers or field hold all of its words.
+  repair:j=>"Repair "+label(j.id)+" of "+j.title,reach:j=>"Find what relies on "+j.result+" of "+j.title+", in which an error is confirmed",missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,earlier:j=>"Was it known before? "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
+// Every open task, most depended on first. What follows from a result that fails comes before what needs only a condition or a corrected symbol. subject keeps the tasks whose papers or field hold all of its words.
 export async function openJobs(env,{kind,subject,paper}={}){
   const {groups,jobs}=await published(env),wanted=k=>!kind || kind===k,done=await settled(env),list=[];
   const known=v=>groups.get(slugOf(v)),add=(id,k,version,weight,more={})=>{
@@ -37,14 +37,14 @@ export async function openJobs(env,{kind,subject,paper}={}){
   };
   if(wanted("connection"))for(const [a,b,w] of jobs.connection||[])add(jobId.connection(a,b),"connection",a,w,{other:b,other_title:paperText(known(b)?.title)||b});
   if(wanted("argument"))for(const [a,l,w] of jobs.argument||[])add(jobId.argument(a,l),"argument",a,w);
-  if(wanted("still"))for(const [a,l,e,w,confirmed] of jobs.still||[])add(jobId.still(a,l,e),"still",a,w,confirmed?{confirmed:true}:{});
+  if(wanted("still"))for(const [a,l,e,w,confirmed,minor] of jobs.still||[])add(jobId.still(a,l,e),"still",a,w,{...(confirmed?{confirmed:true}:{}),...(minor?{minor:true}:{})});
   // Results of missions that rest on something in which an error was confirmed, and that nobody has checked again.
   if(wanted("still"))for(const r of await all(env,`SELECT DISTINCT i.id,i.report_id,v.title,json_extract(v.body,'$.content.field') AS field,(SELECT COUNT(DISTINCT u.id) FROM relations u WHERE u.target=v.id AND u.type='requires') AS uses
     FROM confirmed_error_impacts i JOIN heads h ON h.id=i.id AND h.revision=i.revision JOIN revisions v ON v.id=i.id AND v.revision=i.revision WHERE v.kind='investigation' AND i.id<>i.source_id AND json_type(v.body,'$.content.error_report') IS NULL AND json_type(v.body,'$.content.job') IS NULL`)){
     const id=jobId.stillNative(r.id,r.report_id);
     if(!done.has(id))list.push({id,kind:"still",paper:"",title:r.title,field:r.field||"",subject:r.field||"",weight:r.uses+1,confirmed:true});
   }
-  if(wanted("repair"))for(const [a,l,w,confirmed] of jobs.repair||[])add(jobId.repair(a,l),"repair",a,w,confirmed?{confirmed:true}:{});
+  if(wanted("repair"))for(const [a,l,w,confirmed,minor] of jobs.repair||[])add(jobId.repair(a,l),"repair",a,w,{...(confirmed?{confirmed:true}:{}),...(minor?{minor:true}:{})});
   if(wanted("reach"))for(const [e,a,l,w] of jobs.reach||[])add(jobId.reach(e),"reach",a,w,{result:l,confirmed:true});
   if(wanted("missing"))for(const [a,w] of jobs.missing||[])add(jobId.missing(a),"missing",a,w);
   if(wanted("number"))for(const [a,id,n,w,place] of jobs.number||[])add(jobId.number(a,id,n),"number",a,w,{place});
@@ -63,7 +63,7 @@ export async function openJobs(env,{kind,subject,paper}={}){
   }
   const words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
   return list.filter(j=>(!only || j.paper && slugOf(j.paper)===only || j.other && slugOf(j.other)===only) && words.every(w=>[j.title,j.other_title,j.field,j.subject,j.paper].join(" ").toLowerCase().includes(w)))
-    .sort((a,b)=>Number(b.confirmed||0)-Number(a.confirmed||0) || b.weight-a.weight || a.id.localeCompare(b.id));
+    .sort((a,b)=>Number(b.confirmed||0)-Number(a.confirmed||0) || Number(a.minor||0)-Number(b.minor||0) || b.weight-a.weight || a.id.localeCompare(b.id));
 }
 // Work that somebody has handed in and that is not yet decided, and everything this person has handed in before or has just given up.
 async function taken(env,owner){
@@ -147,8 +147,8 @@ export async function jobsApi(env,params){
   return {total:list.length,results:list.slice(offset,offset+limit).map(j=>JSON.parse(JSON.stringify(shown(j)))),next:offset+limit<list.length?String(offset+limit):null};
 }
 const KIND={connection:"Connections between papers",earlier:"Results to look for in earlier work",argument:"Arguments to check",still:"Results that relied on an error",reach:"Works outside Atlas that may rely on an error",repair:"Results to repair",missing:"Data, code and definitions to find",number:"Printed numbers to recompute",reading:"Papers to read"};
-const WHY={connection:"One paper names another, and nobody has said which result it uses.",earlier:"Atlas has accepted these results, and nobody has searched for them elsewhere. Until someone has, nobody may call them new.",argument:"Other recorded results rest on these, and nobody has checked the printed argument.",still:"Something these results use is wrong as printed.",reach:"Reviewers confirmed that these results are wrong. Nobody has looked at who else relies on them.",
-  repair:"These are wrong as printed, and nobody has recorded a corrected statement.",missing:"These papers leave out something that their results need. Whoever finds it makes the results checkable.",
+const WHY={connection:"One paper names another, and nobody has said which result it uses.",earlier:"Atlas has accepted these results, and nobody has searched for them elsewhere. Until someone has, nobody may call them new.",argument:"Other recorded results rest on these, and nobody has checked the printed argument.",still:"An error is reported in something that these results use.",reach:"Reviewers confirmed an error in these results. Nobody has looked at who else relies on them.",
+  repair:"An error is reported in these results, and nobody has written out what holds instead. The ones that fail come first.",missing:"These papers leave out something that their results need. Whoever finds it makes the results checkable.",
   number:"Atlas’s own program gives another value, or the input that was missing has been found.",reading:"Papers that Atlas has not read. The ones that the most papers on Atlas cite come first."};
 export async function tasksPage(env,params){
   const kind=mapKinds.includes(params.get("kind"))?params.get("kind"):null,q=(params.get("q")||"").trim().slice(0,120),paper=(params.get("paper")||"").trim().slice(0,64),sections=[];
@@ -156,7 +156,7 @@ export async function tasksPage(env,params){
     const list=await openJobs(env,{kind:k,subject:q||undefined,paper:paper||undefined});
     if(!list.length && !kind)continue;
     sections.push("<h2>"+KIND[k]+' <span class=dim>('+list.length.toLocaleString("en-GB")+")</span></h2><p>"+WHY[k]+"</p>"+(list.length?"<ul class=tasks>"+list.slice(0,kind?100:8).map(j=>"<li>"+esc(TITLES[k](j))+' <span class=dim>· '+esc(j.field)+
-      (j.affected?" · it relies on a result that is wrong":j.weight?" · "+(k==="reading"?j.weight%1000+" papers on Atlas cite it":k==="connection"?"":k==="missing"?j.weight+(j.weight===1?" result waits":" results wait")+" for it":k==="number"?(j.weight?j.weight+(j.weight===1?" result rests":" results rest")+" on it":""):j.weight+(j.weight===1?" result rests":" results rest")+" on it"):"")+"</span>"+(j.id?"<br><code>"+esc(j.id)+"</code>":"")+"</li>").join("")+"</ul>":"<p>Nothing is open here"+(q?" for “"+esc(q)+"”":"")+".</p>")+
+      (j.affected?" · it relies on a result with a confirmed error":j.weight?" · "+(k==="reading"?j.weight%1000+" papers on Atlas cite it":k==="connection"?"":k==="missing"?j.weight+(j.weight===1?" result waits":" results wait")+" for it":k==="number"?(j.weight?j.weight+(j.weight===1?" result rests":" results rest")+" on it":""):j.weight+(j.weight===1?" result rests":" results rest")+" on it"):"")+"</span>"+(j.id?"<br><code>"+esc(j.id)+"</code>":"")+"</li>").join("")+"</ul>":"<p>Nothing is open here"+(q?" for “"+esc(q)+"”":"")+".</p>")+
       (!kind && list.length>8?"<p>"+link("/tasks?kind="+k+(q?"&q="+url(q):"")+(paper?"&paper="+url(paper):""),"All "+list.length.toLocaleString("en-GB"))+"</p>":""));
   }
   return page("Open work",'<h1>Open work</h1><p class=lead>Each of these can be done by your assistant in one chat. Tell it “start” and it takes the most useful one, or give it the name of a task from this page.</p>'+
