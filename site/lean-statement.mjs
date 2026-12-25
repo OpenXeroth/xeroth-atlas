@@ -104,6 +104,13 @@ export function codeOnly(source){
   return {code:out.join("\n").replace(/\n*$/,"\n"),quoted};
 }
 
+// Whether a file that nobody reads says something to people: a web address, a long quoted text, or a sentence as a name of its own.
+const NAME=/[\p{L}_][\p{L}\p{N}_'!?]*/gu,STARTS=/(?<![\p{L}\p{N}_'!?.])(?:(?:theorem|lemma|def|abbrev|structure|class|inductive|instance|namespace|section|have|let|set|suffices|obtain|intros?|rintro|rename_i|next|case|with|fun|λ)(?![\p{L}\p{N}_'!?.])|\|)([^:=↦\n]*)|(?:∀|∃)([^:,\n]*)|[({⦃[]([^:=,(){}[\]⦃⦄\n]*):(?!=)/gu;
+export function speaks({code,quoted}){
+  const own=[...code.matchAll(STARTS)].flatMap(m=>(m[1]??m[2]??m[3]).match(NAME)||[]);
+  return /:\/\/|\bwww\./i.test(code) || quoted.some(q=>[...q].length>40 || /[\p{L}\p{N}-]\.\p{L}{2,}/u.test(q)) || own.some(name=>[...name].length>40);
+}
+
 const TACTICS={standard:["rfl","assumption","decide","simp","omega","simp_all","grind"]};
 TACTICS.mathlib=[...TACTICS.standard,"norm_num","linarith","positivity","aesop","tauto","ring"];
 // The attempt that Atlas makes on its own. A statement that it proves is trivial or weaker than what it stands for.
@@ -115,12 +122,12 @@ export function automaticProof(source,profile){
 export const EXAMPLE="AtlasExample.assumptions_hold",DISPROOF="AtlasDisproof.statement_is_false";
 const MEANS=`
 open Lean Elab Term Meta in
-/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, and in each part of an "and". -/
+/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, in each part of an "and" and behind "there is". -/
 partial def atlasFail (type : Expr) : MetaM Expr := withTransparency .all <| forallTelescope type fun xs body => do
   let env ← getEnv
   let name := body.getAppFn.constName?.getD \`\`False
   let mut parts := #[]
-  if name == \`\`And || (env.getModuleIdxFor? name).isNone then
+  if [\`\`And, \`\`Exists, \`ExistsUnique].contains name || (env.getModuleIdxFor? name).isNone then
     if let some next ← unfoldDefinition? body then
       parts := #[← atlasFail (← whnfCore next)]
     else if let some (.inductInfo i) := env.find? name then

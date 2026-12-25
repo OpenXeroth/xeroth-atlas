@@ -59,7 +59,7 @@ import {printedNumber,reproductionAward} from "./printed-number.mjs";
 import { experimentPlan,registerExperiment,lodgingReceipt } from "./preregistered-experiment.mjs";
 import { requiredCalculation } from "./calculation-admission.mjs";
 import { byCheckers, machineChecked, proofFault, requiredProof, reviewedProofDigest } from "./proof-admission.mjs";
-import { codeOnly } from "./lean-statement.mjs";
+import { codeOnly, speaks } from "./lean-statement.mjs";
 import { claimAction } from "./certificate-claim.mjs";
 import { contributionAward,identityMode,onceProved,reviewMode } from "./contribution-certificates.mjs";
 import { adjudicate } from "./senior-review.mjs";
@@ -406,8 +406,8 @@ export async function prepared(env, d, a, recorded=false) {
     demand(!await provedBefore(env,fields.milestone.pack.body.fixed_theorem),"statement_proved","milestone",null,409);
     // Both checkers settle it and nobody reads it, so the file is published as code, without what it says to people.
     for(const [i,f] of files.entries())if(f.meta.purpose==="proof"){
-      const {code,quoted}=codeOnly(new TextDecoder().decode(f.data)),bare=await proofFile(code);
-      demand(!/:\/\/|\bwww\./i.test(code) && quoted.every(q=>[...q].length<=40),"proof_holds_words",f.field,40);
+      const read=codeOnly(new TextDecoder().decode(f.data)),bare=await proofFile(read.code);
+      demand(!speaks(read),"proof_holds_words",f.field,40);
       demand(!files.some((x,k)=>k<i && x.meta.sha256===bare.meta.sha256),"attachment_duplicate",f.field,null);
       files[i]={...bare,field:f.field};
     }

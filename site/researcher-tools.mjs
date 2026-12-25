@@ -100,7 +100,7 @@ const reviewHelp={
   task_closed:"Work on this task has already been accepted. Call next_task for another one.",
   statement_not_fixed:"The Lean statement of this step has not been fixed yet, so nobody can prove it. To state it, call contribute with kind lean_statement and give the step as statement_milestone.",
   statement_proved:"Both checkers have already accepted a proof of this statement. Call next_task for other work.",
-  proof_holds_words:"Nobody reads a proof that the checkers settle before it is published. So the file can't hold a web address, or a quoted text or name of more than 40 characters. Atlas has already taken the comments out.",
+  proof_holds_words:"Nobody reads a proof that the checkers settle before it is published. So the file can't hold a web address, or a quoted text or a name of its own of more than 40 characters. Atlas has already taken the comments out.",
   task_not_open:"This chat does not have this task open. Call get_task for it first. A task stays open in a chat for a day.",
   tried_required:"Say what you tried, in 40 to 2,000 characters.",
   stopped_required:"Say what stopped you, in 20 to 1,000 characters.",

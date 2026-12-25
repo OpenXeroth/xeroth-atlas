@@ -181,8 +181,9 @@ test("every mission label maps to one of at most six broad fields and unknown la
   assert.equal(broadField("Anytime-valid inference: betting tests for a bounded mean"),"Statistics","detail after a colon does not hide the field");
   assert.equal(broadField("Signals, optics and imaging: Mueller matrices"),"Signals, optics and imaging");
   assert.equal(broadField("Geometry: minimal surfaces"),"Geometry: minimal surfaces");
+  for(const field of broadFields)assert.equal(broadField(field+": a detail"),field,"every subject that a referee can qualify in is found behind its detail");
   const db=new DatabaseSync(":memory:");
-  for(const text of [label,"Seismic interferometry","Geometry","  Papers ","",":","Polarization optics : Mueller matrices","signals, OPTICS and imaging: x","Geometry: minimal surfaces"])
+  for(const text of [label,"Seismic interferometry","Geometry","  Papers ","",":","Polarization optics : Mueller matrices","signals, OPTICS and imaging: x","Geometry: minimal surfaces",...broadFields.map(f=>f+": a detail")])
     assert.equal(db.prepare("SELECT "+broadSQL("?")+" AS f").get(text).f,broadField(text));
 });
 

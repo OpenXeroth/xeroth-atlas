@@ -3206,7 +3206,8 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
   assert.equal(await settle(wrong),"revision requested",problems());
   assert.match(row(wrong).feedback,/the checkers do not accept it as a proof of the fixed statement\.\nerror: Illegal axiom detected: 'sorryAx'/);
   // Nobody reads the file, so it can't carry a message.
-  for(const words of ["/- -/ def note := \"https://example.org/buy\"\n","def note := \"Forty characters are enough for a name, not for this.\"\n","theorem «Forty characters are enough for a name, not for this» : True := trivial\n"])
+  for(const words of ["/- -/ def note := \"https://example.org/buy\"\n","def note := \"Forty characters are enough for a name, not for this.\"\n","theorem «Forty characters are enough for a name, not for this» : True := trivial\n",
+    "def note := \"example.org/buy-now\"\n","theorem forty_characters_are_enough_for_a_name_not_for_this : True := trivial\n"])
     assert.equal((await proof(square.proof+words)).structuredContent.code,"proof_holds_words",words);
   const unread="Words that nobody read",right=(await proof("-- "+unread+"\n"+square.proof+"/-! "+unread+" -/\n",{title:unread,learned:unread+", in the result.",finding:unread+", in the finding.",method:unread+", in the method.",limits:unread+", in the limits.",next:unread+", in the next step.",
     evidence:"https://example.org/nobody-read",locator:unread+", in the place.",assistance:unread+", in the account of the help.",author_models:"Claude Sonnet 5.5\nClaude says nobody read this",effort:"high\nhigh"})).structuredContent.submission_id;
