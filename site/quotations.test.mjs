@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {DatabaseSync} from "node:sqlite";
-import {compared,printed,quotationReport,readQuotations,requireSources,saysOf} from "./quotations.mjs";
+import {compared,printed,quotationReport,readerOf,readQuotations,requireSources,saysOf} from "./quotations.mjs";
 
 const tex=String.raw`\documentclass{article}\begin{document}
 % a comment that is not printed: independent vectors with i.i.d. entries
@@ -62,6 +62,32 @@ test("a page's names, years and shorthands are found where the source holds a re
   assert.deepEqual(read("The estimator x̂ converges to the true value of the parameter").left_out,["never"]);
   for(const quote of ["Very recently, Klindt et al. (2026) disproved the identifiability of the regularized world model","Very recently, it was shown by nobody that this proved the identifiability of the regularized","CroMAE consistently surpasses all baselines"])
     assert.equal(read(quote).check,"not found",quote);
+});
+
+const turned=String.raw`Note that we do not assume that the noise has a finite variance in this section. We denote by $X$ not the input itself but the code that the encoder gives.
+The bound detects a signal when the older inequality does not. The estimate can\-not be improved, and it does not converge to the value that the theory gives.
+It learns the state of the world, thereby supporting accurate future prediction~\citep{klindt}. The estimator removes the noise level $s$. For all $K$ denoted by $L$ the procedure is applied once and only once.`;
+test("a quotation that loses a \"not\", or a word beside a reference or a symbol, is refused or gets a remark",()=>{
+  const read=compared(turned,true,list),clean={check:"found",apart:[],left_out:[],changed:[]};
+  for(const quote of ["Note that we do not assume that the noise has a finite variance in this section.","We denote by X not the input itself but the code that the encoder gives","The bound detects a signal when the older inequality does not",
+    "it does not converge to the value that the theory gives","thereby supporting accurate future prediction (Klindt et al., 2026)","The estimator removes the noise level s","The estimate cannot be improved"])
+    assert.deepEqual(read(quote),clean,quote);
+  assert.equal(read("Note that we do assume that the noise has a finite variance in this section.").check,"not found");
+  for(const [quote,left_out] of [["We denote by X the input itself but the code that the encoder gives","not"],["The bound detects a signal when the older inequality does","not"],["converge to the value that the theory gives","not"],["The estimate can","not"],
+    ["thereby supporting accurate future (Klindt et al., 2026)","prediction"],["The estimator removes the noise s","level"]])
+    assert.deepEqual(read(quote),{...clean,left_out:[left_out]},quote);
+  assert.deepEqual(read("For all K not L the procedure is applied once and only once").apart,["not"]);
+});
+
+test("a title can be quoted from the list of works, and nothing else that only the database of works holds",()=>{
+  const title="Difficult examples hurt contrastive learning: a theoretical view",bbl=String.raw`\bibitem[Joshi(2025)]{j} S. Joshi. \newblock Difficult examples hurt contrastive learning: a theoretical view. \newblock In \emph{ICLR}, 2025. \end{thebibliography}`;
+  const bib=String.raw`@inproceedings{j, title = {Difficult examples hurt {Contrastive} learning: a theoretical view}, abstract = {We show that examples near the boundary slow the learner down.}}`;
+  for(const references of [bbl,bib]){
+    const read=readerOf({text:"Harder pairs were studied before \\citep{j}.",tex:true,references});
+    assert.equal(read(title).check,"found");
+    assert.equal(read(title.replace("hurt","help")).check,"not found");
+    assert.equal(read("We show that examples near the boundary slow the learner down").check,"not found");
+  }
 });
 
 test("each quotation names its version and place, and is checked once",async()=>{

@@ -3,7 +3,7 @@
 // it found. It settles nothing by itself.
 import {stagedAttachment} from "./attachments.mjs";
 import {byCheckers} from "./proof-admission.mjs";
-import {compared,differs,doubtful,exceptFor,letters,marks,sourceText,whole} from "./quotations.mjs";
+import {compared,differs,doubtful,exceptFor,letters,marks,readerOf,sourceText,whole} from "./quotations.mjs";
 import {Failure,first,sql} from "./record.mjs";
 
 const table="CREATE TABLE IF NOT EXISTS quoted_words(draft TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(draft,revision))";
@@ -38,7 +38,7 @@ export async function quotedWords(env,row,p,fetcher=fetch){
       try{text=await sourceText(env,source,(url,o)=>fetcher(url,{...o,signal:AbortSignal.timeout(patience)}));}
       catch(e){passing||=!(e instanceof Failure) || e.status>=500;}
       if(!text){unread.push(paper);continue;}
-      const read=compared(text.text,text.tex,text.references);
+      const read=readerOf(text);
       for(const w of open){
         const r=read(w.text);
         // The paper that prints every word and number, or else the first that comes near.

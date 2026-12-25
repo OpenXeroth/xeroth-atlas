@@ -45,6 +45,15 @@ function writtenOut(tex,own){
 }
 // Words that a page prints for a reference: names, years, numbers, and what stands before a number.
 const referring=/^(?:[\p{Lu}\d].*|and|et|al|see|also|eg|cf|in|of|van|von|de|der|den|di|da|du|la|le|del|ter|ten|eqs?|eqns?|equations?|figs?|figures?|tab|tables?|secs?|sections?|app|appendix|appendices|chapters?|theorems?|thm|lemmas?|propositions?|prop|corollary|corollaries|definitions?|def|algorithms?|alg|assumptions?|examples?|remarks?|conjectures?|steps?|lines?|parts?|[a-z])$/u;
+// Whole words, so that "note" does not stand for "not". A word that a hyphen or the end of a line divides counts as one word and as its parts.
+const NEGATION=/^(?:not?|nor|non|never|[a-z]*n['’]t)$/;
+const divided=t=>[...t.normalize("NFKD").replace(/\\[`'^"~=.]\s*(?:\{\\?([A-Za-z])\}|([A-Za-z]))|\\[uvHtcdbkr]\s*\{([A-Za-z])\}|\\-|\p{M}/gu,"$1$2$3")
+  .matchAll(/(?<![\\\p{L}])(?<!\\[A-Za-z]+\*?\s*\{)\p{L}+(?:['’]\p{L}+|[-‐]\s*\p{L}+)*/gu)].map(m=>({whole:letters(m[0]),parts:m[0].split(/[-‐]\s*/)}));
+// The words of one text that do not stand in the other, of four letters or more, and every "not".
+function unmatched(text,other){
+  const there=new Set(divided(other).flatMap(w=>[w.whole,...w.parts.map(letters)]));
+  return divided(text).flatMap(w=>there.has(w.whole)?[]:w.parts.filter(p=>(/^[a-z]{4,}$/.test(p) || NEGATION.test(p)) && !there.has(letters(p))));
+}
 // The works that a paper lists, each with its number and its words, from the TeX of the list or from the files of BibTeX and Biber.
 const plainWords=t=>(t.normalize("NFC").replace(/\\(?:[`'^"~=.uvHtcdbkr](?![A-Za-z]{2})|(?:[oOlL]|ss)(?![A-Za-z]))\s*/g,"").replace(/\\[A-Za-z]+/g," ").replace(/[{}]/g,"").match(/[\p{L}'’-]+|\d+/gu)||[])
   .flatMap(w=>/^\d/.test(w)?[w]:[w,...w.split("-")].map(letters));
@@ -70,7 +79,7 @@ function prose(quote){
   };
   for(const m of quote.matchAll(/\S+/g)){
     const plain=m[0].replace(/^[("“‘\[]+|[)"”’\],.;:!?]+$/g,"");
-    if(!/^[\p{L}'’‐-]{3,}$/u.test(plain) && !/^(?:a|al|an|as|at|be|by|et|eq|he|if|in|is|it|no|of|on|or|so|to|us|we)$/i.test(plain))close(/\d/.test(plain));
+    if(!/^[\p{L}'’‐-]{3,}$/u.test(plain) && !/^(?:a|al|am|an|as|at|be|by|do|et|eq|go|he|if|in|is|it|me|my|no|of|on|or|so|to|up|us|vs|we)$/i.test(plain))close(/\d/.test(plain));
     else words.push({plain,start:m.index,end:m.index+m[0].length});
   }
   close();
@@ -92,17 +101,22 @@ export function compared(source,isTex=true,rest=""){
   // Each printed number answers one number of the quotation.
   const missing=(said,there)=>{const left=digitRuns(there);return digitRuns(said).filter(r=>{const n=left.findIndex(t=>r.ways.some(w=>t.ways.includes(w)));if(n>=0)left.splice(n,1);return n<0;}).map(r=>r.text);};
   // Words that only the source prints between two formulas.
-  const unsaid=(there,said)=>{const has=letters(said);return [...there.replace(/\$\$?[^$]*\$\$?|\\\([^]*?\\\)|\\\[[^]*?\\\]/g," ").matchAll(/(?<![\\\p{L}])(?<!\\[A-Za-z]+\*?\s*\{)(?:[a-z]{4,}|not?|nor)(?!\p{L})/gu)].map(m=>m[0]).filter(w=>!has.includes(w));};
+  const unsaid=(there,said)=>unmatched(there.replace(/\$\$?[^$]*\$\$?|\\\([^]*?\\\)|\\\[[^]*?\\\]/g," "),said);
+  // A "not" right before the quoted words, or right after them, turns them round.
+  const edges=(a,b)=>[a===null ? null : /(?<!\p{L})(not?|nor|never|cannot|[a-z]+n['’]t)[^\p{L}.,;:!?]*$/u.exec(page.plain.slice(Math.max(0,page.before(a)-12),page.after(a))),
+    b===null ? null : /^[^\p{L}.,;:!?]*(not?|nor|never|n['’]t)(?!\p{L})/u.exec(page.plain.slice(page.before(b),page.after(b)+8))].flatMap(m=>m?[m[1]]:[]);
   // The digits in a row, for pages that lose a superscript or space out a long number.
   const row=t=>t.replace(/[−–-]+/g,"-").replace(/[^\d.-]/g,"").replace(/^[.-]+(?!\d)|[.-]+$/g,"");
   // Where each reference stands among the letters, and the works that it names.
   const marks=[];
-  for(let at=page.plain.indexOf(REFERENCE),n=0;at>=0;at=page.plain.indexOf(REFERENCE,at+1))marks.push({at:page.count(at),...named[n++]});
+  for(let at=page.plain.indexOf(REFERENCE),n=0;at>=0;at=page.plain.indexOf(REFERENCE,at+1))marks.push({at:page.count(at),place:at,...named[n++]});
   const marksAt=j=>{let low=0,high=marks.length;while(low<high){const half=low+high>>1;if(marks[half].at<j)low=half+1;else high=half;}const out=[];while(marks[low]?.at===j)out.push(marks[low++]);return out;};
   // Whether the names, years and numbers that a page prints for these references are those of the works they name.
   function cited(said,refs){
     const found=[...new Set(refs.flatMap(r=>r.works))].map(k=>booksOf(about).get(k)||booksOf(here).get(k)),notes=new Set(refs.flatMap(r=>plainWords(r.notes||"")));
     if(!found.length || found.some(b=>!b))return false;
+    // The list of works holds their titles too. A page prints no word of a title for a reference.
+    if((said.match(/(?<![\p{L}'’-])\p{Ll}{4,}(?![\p{L}'’-])/gu)||[]).some(w=>!referring.test(w) && !notes.has(letters(w))))return false;
     return plainWords(said).every(w=>w.length<2 && !/\d/.test(w) || /^(?:and|et|al|see|eg|cf|also)$/.test(w) || notes.has(w) || found.some(b=>b.said.has(w) || b.n===Number(w)));
   }
   // The same letters from one end to the other: each number has its place between two of them. `ends` tells which end is the quotation's own.
@@ -125,6 +139,7 @@ export function compared(source,isTex=true,rest=""){
       if(!inside)there=i ? /^a\s*\S*(?:\s+10\s*\^\S+)?/.exec(there)[0] : /\S*\s*$/.exec(there)[0];
       left_out.push(...missing(there,said));
     }
+    left_out.push(...edges(ends[0]?at:null,ends[1]?at+last-first:null));
     return {apart,left_out,changed,end:at+last-first};
   }
   // A page prints names, years and "Theorem 3" where the TeX holds a reference and no letters. The quotation is followed along the source from
@@ -176,6 +191,21 @@ export function compared(source,isTex=true,rest=""){
     }
     return null;
   }
+  // The part of the source between two of its letters that answers the words, names and symbols of a quotation, one after another: up to the
+  // last of them that it holds, or back to the first.
+  function answered(said,x,y,back){
+    const start=page.before(x),there=page.plain.slice(start,page.after(y)),tokens=t=>{const all=[...t.matchAll(/\u0001|[\p{L}\p{M}]+|\d+/gu)];return back?all.reverse():all;},source=tokens(there);
+    const names=(mark,w)=>plainWords(mark.notes||"").includes(w) || mark.works.some(k=>{const b=booksOf(about).get(k)||booksOf(here).get(k);return b && (b.said.has(w) || b.n===Number(w));});
+    let i=0,far=back?there.length:0;
+    for(const [q] of tokens(said.normalize("NFKD"))){
+      const w=letters(q)||q,room=w.length<3?4:12;
+      for(let n=i;n<source.length && n<i+room;n++){
+        const {0:t,index}=source[n],mark=t===REFERENCE && marks.find(m=>m.place===start+index);
+        if(mark ? /^[\p{Lu}\d]/u.test(q) && names(mark,w) : (letters(t)||t)===w){far=back?index:index+t.length;i=mark?n:n+1;break;}
+      }
+    }
+    return back?there.slice(far):there.slice(0,far);
+  }
   // Prose with formulas in between. Each longer stretch has to follow the one before it, with no more than a formula between them.
   function loose(quote,from){
     const part=quote.normalize("NFC"),runs=prose(part),long=runs.filter(r=>r.said.length>=12 && !r.refers);
@@ -187,12 +217,13 @@ export function compared(source,isTex=true,rest=""){
       for(let k=0;k<=long.length;k++){
         const a=k?long[k-1].end:0,b=k<long.length?long[k].start:part.length,said=part.slice(a,b),room=2*letters(said).length+60;
         const [x,y]=[k?at[k-1][1]:Math.max(from,at[0][0]-room),k<long.length?at[k][0]:Math.min(page.letters.length,at[k-1][1]+room)],there=between(x,y),near=letters(there);
-        // Before the first long stretch, and after the last one, the place reaches as far as the quotation's own words do.
-        const own=runs.filter(r=>r.start>=a && r.end<=b && r.said.length>2),far=own.length && (k ? page.letters.indexOf(own.at(-1).said,x) : page.letters.lastIndexOf(own[0].said,y-own[0].said.length));
+        // Before the first long stretch, and after the last one, the place reaches as far as the quotation does.
         if(k && k<long.length)left_out.push(...unsaid(there,said));
-        else if(own.length && far>=x && far<=y)left_out.push(...unsaid(k ? between(x,far) : between(far+own[0].said.length,y),said));
+        else if(/[\p{L}\d]/u.test(said))left_out.push(...unsaid(answered(said,x,y,!k),said));
+        else left_out.push(...edges(k?null:y,k?x:null));
         const refs=marks.filter(m=>m.at>=x && m.at<=y),known=t=>refs.length>0 && cited(t,refs);
-        apart.push(...missing((k?"a":"")+said,"a"+there).filter(t=>!known(t)),...runs.filter(r=>r.start>=a && r.end<=b && r.said.length>2 && !near.includes(r.said) && !(r.refers && known(r.text))).map(r=>r.text));
+        const added=unmatched(said,there).filter(w=>NEGATION.test(w)),unseen=r=>r.said.length>2 && !near.includes(r.said) && !(r.refers && known(r.text)) || r.text.split(" ").some(w=>added.includes(w));
+        apart.push(...missing((k?"a":"")+said,"a"+there).filter(t=>!known(t)),...runs.filter(r=>r.start>=a && r.end<=b && unseen(r)).map(r=>r.text));
       }
       return {apart,left_out,changed:[],end:at.at(-1)[1]};
     }
@@ -227,6 +258,21 @@ export const printed=(quote,source,isTex=true)=>compared(source,isTex)(quote).ch
 // Every word and number of the quotation stands there, and no other number between them.
 export const whole=r=>r.check==="found" && !r.apart.length && !r.left_out.length;
 
+// What a page prints of the list of works: the entries as BibTeX wrote them, or the titles where the source holds only its database.
+const printedWorks=t=>[...t.split(/(?=\\bibitem\b)/).filter(p=>p.startsWith("\\bibitem")).map(p=>p.split("\\end{thebibliography}")[0].replace(/\\newblock(?![A-Za-z])/g," ")),
+  ...[...t.matchAll(/(?<![A-Za-z])title\s*=\s*(\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|"[^"]*")/gi)].map(m=>m[1])].join("\n");
+// Compares a quotation with a paper: first with its text, then with its list of works, which a title can be quoted from.
+export function readerOf({text,tex,references=""}){
+  const read=compared(text,tex,references);let list;
+  return quote=>{
+    const r=read(quote);
+    if(r.check!=="not found" || !references)return r;
+    list??=compared(printedWorks(references));
+    const s=list(quote);
+    return s.check==="found"?s:r;
+  };
+}
+
 const table="CREATE TABLE IF NOT EXISTS quotation_checks(source TEXT NOT NULL,quote TEXT NOT NULL,result TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(source,quote))";
 const paperOf=source=>/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#]+?)(?:\.pdf)?$/.exec(source)?.[1];
 const recordOf=source=>/^https:\/\/atlas\.xeroth\.ai\/records\/([^/]+)\/revisions\/([a-f0-9]{64})$/.exec(source);
@@ -259,7 +305,7 @@ export async function readQuotations(env,text,fetcher=fetch){
   if(!quotes.length)return [];
   await sql(env,table).run();
   const opened=new Map();
-  const open=source=>{if(!opened.has(source))opened.set(source,sourceText(env,source,fetcher).then(t=>t && {read:compared(t.text,t.tex,t.references)}).catch(e=>{if(e.status && e.status<600)return null;throw e;}));return opened.get(source);};
+  const open=source=>{if(!opened.has(source))opened.set(source,sourceText(env,source,fetcher).then(t=>t && {read:readerOf(t)}).catch(e=>{if(e.status && e.status<600)return null;throw e;}));return opened.get(source);};
   const checked=[];
   for(const q of quotes){
     const key=await sha(q.text),before=await first(env,"SELECT result FROM quotation_checks WHERE source=? AND quote=?",q.source,key);
