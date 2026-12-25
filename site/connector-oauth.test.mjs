@@ -4242,6 +4242,23 @@ test("a planted fault looks like the work it was copied from, each report on it 
   assert.equal((await next("next_review",{id:waiting[0].id===original.id?waiting[1].id:waiting[0].id,models:"unavailable",effort:"unavailable"})).structuredContent.code,"assistant_on_hold");
   const other=await codex.fresh();await other("review");
   assert.ok(!(await other("next_review",{models:"unavailable",effort:"unavailable"})).isError);
+
+  // It takes the assessment in that subject again. One that fails leaves it stopped, and one that passes lets it go on.
+  const items=Array.from({length:24},(_,i)=>({source:"https://example.org/"+i,passage:"Passage "+i,work:"Work "+i,verdict:i<8?"reject":"accept",...(i<8?{fault:"changed number"}:{})})),{STAGING}=env;
+  env.STAGING={...STAGING,get:async(key,...more)=>key==="referee-qualification/items.json"?{json:async()=>({Mathematics:items})}:STAGING.get(key,...more),put:STAGING.put?.bind(STAGING),head:STAGING.head?.bind(STAGING)};
+  const answer=async wrong=>{
+    const paper=(await next("get_assessment")).structuredContent;
+    const said=paper.items.map((q,i)=>({item:q.item,verdict:(items.find(x=>x.work===q.work).verdict==="accept")!==(i<wrong)?"accept":"reject",reason:"Compared the work with the passage."}));
+    return (await next("draft_assessment",{invitation:paper.invitation,models:"claude-opus-5-6",effort:"high",answers:said})).structuredContent;
+  };
+  assert.equal((await answer(3)).passed,false);
+  assert.equal((await next("get_assessment")).structuredContent.code,"assessment_retry_later");
+  assert.equal((await next("next_review",{models:"unavailable",effort:"unavailable"})).structuredContent.code,"assistant_on_hold");
+  db.exec("UPDATE referee_qualifications SET completed_at='2026-01-01T00:00:00.000Z'");
+  assert.equal((await answer(1)).passed,true);
+  const back=await next("next_review",{models:"unavailable",effort:"unavailable"});
+  assert.ok(!back.isError,JSON.stringify(back));
+  assert.ok(db.prepare("SELECT cleared FROM assistant_holds").get().cleared);
 });
 
 test("asking for a correction finds a planted fault only if it quotes the planted words",async()=>{

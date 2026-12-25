@@ -29,7 +29,6 @@ const table = {
 };
 const lookup = new Map(Object.entries(table).map(([label, broad]) => [label.toLowerCase(), broad]));
 
-export const broadFields = [...new Set(Object.values(table))];
 export const broadField = label => typeof label === "string" ? lookup.get(label.trim().toLowerCase()) ?? label.trim() : label;
 
 // The subject in which work on a paper is reviewed, from its arXiv category.
@@ -40,6 +39,8 @@ const SUBJECTS = [
   [/^(?:math\b|math-ph)/, "Mathematics"],
   [/^(?:physics|quant-ph|cond-mat|hep-|gr-qc|nucl-|nlin)/, "Physics"],
 ];
+// Every subject in which a referee can qualify.
+export const broadFields = [...new Set([...Object.values(table), ...SUBJECTS.map(([, name]) => name)])];
 export const paperField = category => SUBJECTS.find(([codes]) => codes.test(category || ""))?.[1] || "Mathematics";
 
 // The same lookup for a SQL expression that holds a field label.

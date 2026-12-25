@@ -343,3 +343,27 @@ test("a prior pass can gain a dated self-report without changing the original re
   assert.deepEqual(original(),before);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM reviewer_fields").get().n,1);
 });
+
+test("a sitting draws ten from a larger set, unseen ones first, with work that is sound and work that is not",async()=>{
+  const {db,env,researcher,verify,ask,sit}=fixture(),field="Physics";
+  const item=(i,verdict)=>({source:"arXiv 2501.0000"+i+"v1, Theorem "+i,passage:"Passage "+i,work:verdict+" "+i,verdict,...(verdict==="reject"?{fault:"condition left out"}:{})});
+  env.STAGING=staging({[field]:[...Array.from({length:4},(_,i)=>item(i,"reject")),...Array.from({length:14},(_,i)=>item(i+4,"accept"))]});
+  const eve=researcher("eve");await verify(eve);
+  const drawn=[];
+  for(let n=0;n<4;n++){
+    await sit(eve,field,2);
+    drawn.push(JSON.parse(db.prepare("SELECT items FROM referee_qualifications WHERE account='eve' ORDER BY rowid DESC LIMIT 1").get().items));
+  }
+  for(const items of drawn){
+    assert.equal(new Set(items.map(i=>i.work)).size,10);
+    assert.ok(items.filter(i=>i.verdict==="reject").length>=3 && items.filter(i=>i.verdict==="accept").length>=3);
+    assert.ok(items.every(i=>!("fault" in i)));
+  }
+  const first=new Set(drawn[0].map(i=>i.work)),again=drawn[1].filter(i=>first.has(i.work));
+  assert.ok(again.length<=10-(18-10)+2,"what was not seen before comes first: "+again.length);
+  const html=await (await ask(eve,"POST",{field,previous:db.prepare("SELECT id FROM referee_qualifications WHERE account='eve' ORDER BY rowid DESC LIMIT 1").get().id})).text();
+  assert.match(html,/Pinned source <code>arXiv 2501\.0000/);
+  assert.doesNotMatch(html,/Mission <code>undefined/);
+  env.STAGING=staging({[field]:[...Array.from({length:8},(_,i)=>item(i,"reject")),item(8,"accept"),item(9,"accept")]});
+  await assert.rejects(ask(eve,"GET","field=Physics"),{status:503},"too little sound work would let anyone pass by rejecting");
+});

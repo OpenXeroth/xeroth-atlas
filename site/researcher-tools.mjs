@@ -833,7 +833,7 @@ export function researcherTools(server,env,researcher,via){
     guarded(async args=>text(await softwareProblem(env,researcher,args))));
   const model=z.string().min(1).max(720).describe("Exact model and version, one per line. Use unavailable only when hidden.");
   const effort=z.string().min(1).max(720).describe("Actual reasoning effort for each model in order, one per line. Use unavailable when hidden.");
-  server.registerTool("get_assessment",{description:"Read the ten private referee assessment items for this connection. During the founding phase the owner's review connection opens the next field not yet passed. Otherwise, if refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:{destructiveHint:false}},
+  server.registerTool("get_assessment",{description:"Read the ten private referee assessment items for this connection. During the founding phase the owner's review connection opens the next field not yet passed, or one in which this assistant accepted work with a known fault in it. Otherwise, if refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:{destructiveHint:false}},
     guarded(async()=>text(await assistantAssessment(env,researcher,via.origin,null,via.review===true))));
   server.registerTool("draft_assessment",{description:"Send ten answers. They go to the researcher for confirmation, or straight to grading when get_assessment says so. "+reporting,
     inputSchema:{invitation:z.string(),models:model,effort,answers:z.array(z.object({item:z.number().int().min(1).max(10),verdict:z.enum(["accept","reject"]),reason:z.string().min(1).max(600)})).length(10)},
