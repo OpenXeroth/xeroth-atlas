@@ -146,6 +146,26 @@ class Projection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verdict"):
             self.project(claims, errors=[error(1)], extra={f"aether2/error_details/M-{1:010x}.txt": f"id: M-{1:010x}\nverdict: false\n"})
 
+    def test_the_readers_instructions_are_published_with_the_version_each_paper_was_read_under(self):
+        import json
+
+        older, commit = "a" * 64, "b" * 40
+        said = corpus.digest(b"Read the whole paper.\nQuote exactly.")
+        sets = {"paper-reading": dict(title="Read a whole paper", stage="reader", parts=["aether/READER_PROMPT.md", "skill.md"],
+                                      versions=[dict(version=1, date="2026-12-02", sha256=older, changed="First version.", commits=[commit]), dict(version=2, date="2026-12-24", sha256=said, changed="Asks for exact words.")])}
+        run = dict(set="paper-reading", sha256=said, model="m-1", effort="high", date="2026-12-27", faults=8, found=7, sound=4, passed=4, missed=["r3"], file="raw.jsonl")
+        extra = {"referee/instructions.json": json.dumps(sets), "referee/instruction_runs.json": json.dumps([run]), "aether/READER_PROMPT.md": "Read the whole paper.\n\n", "skill.md": "Quote exactly.\n",
+                 "aether2/records/2606.27014/harness.txt": f"reader {commit}\nreferee {commit}\n"}
+        manifest, group, _, objects = self.project([claim(1, "Bound A.")], extra=extra)
+        [text] = objects[manifest["instructions"]]
+        self.assertEqual((text["id"], text["title"], text["text"], text["versions"][-1]["sha256"]), ("paper-reading", "Read a whole paper", "Read the whole paper.\nQuote exactly.", said))
+        self.assertEqual(objects[manifest["measured"]], [{k: v for k, v in run.items() if k not in ("missed", "file")}], "which case was missed stays private")
+        self.assertEqual(group["read_under"], {"reader": dict(set="paper-reading", sha256=older)})
+        extra["aether2/records/2606.27014/harness.txt"] = f"reader {'c' * 40} claude claude-opus-5-6 {said}\n"
+        self.assertEqual(self.project([claim(1, "Bound A.")], extra=extra)[1]["read_under"], {"reader": dict(set="paper-reading", sha256=said, model="claude-opus-5-6")})
+        plain = self.project([claim(1, "Bound A.")])
+        self.assertEqual([plain[3][plain[0][k]] for k in ("instructions", "measured")] + [plain[1].get("read_under")], [[], [], None])
+
     def test_a_new_error_or_an_old_look_at_the_paper_publishes_again(self):
         errors, now = [dict(id="M-1")], corpus.today()
         none, one = corpus.NOTHING_ACCEPTED, dict(answers=[dict(revision="a")], refuted=[], disputed=[], letters={})

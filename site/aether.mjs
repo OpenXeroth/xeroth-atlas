@@ -130,6 +130,8 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       ...(manifest.graph ? [manifest.graph] : []),
       ...(manifest.jobs ? [manifest.jobs] : []),
       ...(manifest.findings ? [manifest.findings] : []),
+      ...(manifest.instructions ? [manifest.instructions] : []),
+      ...(manifest.measured ? [manifest.measured] : []),
       ...(manifest.accepted || []),
       ...manifest.groups.flatMap((g) => [g.links, g.needs]).filter(Boolean),
       ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),

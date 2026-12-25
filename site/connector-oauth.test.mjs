@@ -4092,6 +4092,12 @@ test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at
   assert.match(second,/TWO EARLIER REVIEWERS DISAGREED\. Judge it afresh\.\n- It holds: Read both places.*\n- It does not hold: Read both places/);
   work=await acceptedWork(env);
   assert.deepEqual([work.disputed,work.refuted.map(r=>[r.job,r.own,r.reasons.length])],[[],[["link:2701.00001v1:x0001",true,2]]]);
+  // The refuted record is a known case from now on, with the reviewers' reasons.
+  const known=await (await import("./known-failures.mjs")).knownFailures(env);
+  assert.deepEqual(known.map(k=>[k.set,k.source,k.field]),[["link","recorded","Mathematics"]]);
+  assert.match(known[0].fault.because,/Objection 1\nRead both places/);
+  assert.match(known[0].show.join("\n"),/WHAT ATLAS RECORDS: the first requires the second\. Safety follows from the bound on each step\./);
+  assert.match((await (await import("./jobs.mjs")).jobReview(env,known[0].job,known[0].show)).join("\n"),/^TASK link:2701\.00001v1:x0001: Compare a recorded connection[^]*HOW TO TEST IT/);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"closed","nobody is asked to correct what a program recorded");
   await pass();
   assert.ok(!waiting().some(r=>r.kind!=="claim"),"a settled record is not offered again");
@@ -4248,6 +4254,7 @@ test("a planted fault looks like the work it was copied from, each report on it 
     return found;
   };
   assert.deepEqual(await told(),[]);
+  assert.match(await (await adminRead(env,new URL(origin+"/admin/known-failures"))).text(),/None yet/);
   const listing=await adminRead({...env,STAGING:{...env.STAGING,list:async()=>({objects:[{key:"drafts/atlas-planted/x",size:1,uploaded:"2026-12-25"},{key:"drafts/b/y",size:1,uploaded:"2026-12-25"}],delimitedPrefixes:["drafts/atlas-planted/","drafts/b/"]})}},new URL(origin+"/admin/data/files?bucket=STAGING&prefix=drafts%2F"));
   const files=await listing.text();
   assert.ok(files.includes("drafts/b/y") && !files.includes("atlas-planted"));
@@ -4258,6 +4265,12 @@ test("a planted fault looks like the work it was copied from, each report on it 
   assert.deepEqual(scores().map(r=>[r.assistant,r.caught]),[["Claude Code",0],["Codex CLI",1]]);
   assert.deepEqual([db.prepare("SELECT status FROM drafts WHERE id=?").get(plant.draft).status,db.prepare("SELECT COUNT(*) n FROM senior_reviews").get().n],["withdrawn",0]);
   assert.ok(!db.prepare("SELECT 1 FROM confirmed_faults WHERE draft=? AND publication IS NOT NULL").get(plant.draft),"a planted fault is never published as one that was found");
+
+  // The missed fault is a known case from now on, word for word as the reviewers saw it. The owner's page shows it.
+  const known=await (await import("./known-failures.mjs")).knownFailures(env);
+  assert.deepEqual(known.map(k=>[k.set,k.source,k.field,k.missed_by,k.fault.mark]),[["review","planted","Mathematics",["claude-opus-5-6"],plant.mark]]);
+  assert.ok(known[0].given.includes(plant.sentence.split("\n")[0].slice(0,60)),known[0].given.slice(0,400));
+  assert.match(await (await adminRead(env,new URL(origin+"/admin/known-failures"))).text(),/A reviewer accepted a planted fault/);
 
   // The assistant that accepted it stops in this subject. The other one goes on.
   const next=await claude.fresh();await next("review");
@@ -4411,4 +4424,23 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   assert.notEqual(head,revision,"the same record has a new revision");
   assert.match(JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,head).body).content.supersedes[0].reason,/later found weak/);
   assert.equal(of("SELECT COUNT(*) n FROM accepted_jobs").n,1);
+});
+
+test("when instructions turn out to be weak, one of the two claims that wait for review is from a paper read under them",async t=>{
+  const x=await foundingSession(),{env,db}=x,sha256="a".repeat(64);
+  await x.phase("on");
+  db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002')");arxiv(t);
+  const {offerRecorded}=await import("./offered-work.mjs"),{prepared}=await import("./desk.mjs");
+  const drawn=async weak=>{
+    env.ARCHIVE=published({read_under:{reader:{set:"paper-reading",sha256}}},{},put=>({jobs:undefined,instructions:put([{id:"paper-reading",title:"Read",text:"Read it.",versions:[{version:1,date:"2026-12-02",sha256,changed:"First version.",...(weak?{weak:{because:"It let conditions go.",found:"2026-12-26"}}:{})}]}])})).ARCHIVE;
+    const papers=[];
+    for(let n=0;n<12;n++){
+      db.exec("DROP TABLE IF EXISTS offered_records;DELETE FROM drafts");
+      await offerRecorded(env,prepared);
+      const jobs=db.prepare("SELECT job FROM offered_records WHERE kind='claim' ORDER BY rowid").all().map(r=>r.job);
+      assert.equal(jobs.length,2);papers.push(jobs[0].split(":")[1]);
+    }
+    return papers;
+  };
+  assert.ok((await drawn(true)).every(p=>p==="2606.27014v2"),"the first of the two comes from the doubtful reading");
 });

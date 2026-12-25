@@ -1,3 +1,4 @@
+import {knownFailures} from "./known-failures.mjs";
 import {problemInbox} from "./software-problems.mjs";
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
@@ -234,6 +235,7 @@ async function show(req, env, u, p) {
   if (p === "/admin/submissions") return view("Submissions", await submissions(env, q), p);
   if (p.startsWith("/admin/submissions/")) return view("Submission", await submission(env, decodeURIComponent(p.slice(19))), "/admin/submissions");
   if (p === "/admin/reviews") return view("Reviews and referees", await reviews(env), p);
+  if (p === "/admin/known-failures") return view("Faults that a reader missed", await missed(env), "/admin/reviews");
   if (p === "/admin/certificates") return view("Certificates, claims and identity checks", await certificates(env), p);
   if (p === "/admin/correspondence") return view("Correspondence", await correspondence(env, q), p);
   const closing = /^\/admin\/correspondence\/threads\/([^/]+)\/close$/.exec(p);
@@ -552,7 +554,7 @@ async function submission(env, id) {
 async function reviews(env) {
   const have = await tables(env);
   const map = await people(env);
-  const out = [];
+  const out = ["<p>" + a("/admin/known-failures", "Faults that a reader missed") + "</p>"];
   out.push(await block("Referee seats", async () => table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Seat", (r) => h(r.seat)], ["Referee", (r) => who(map, r.reviewer)], ["Assigned", (r) => when(r.assigned_at)], ["Verdict", (r) => r.body ? tree(json(r.body, r.body)) : "not yet sealed"]],
     await rows(env, have, "referee_assignments", "SELECT * FROM referee_assignments ORDER BY assigned_at DESC"))));
   out.push(await block("Referees appointed to fields", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]],
@@ -575,6 +577,13 @@ async function reviews(env) {
   out.push(await block("Senior reviews", async () => table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Reviewer", (r) => who(map, r.reviewer)], ["Assigned", (r) => when(r.assigned_at)], ["Verdict", (r) => r.body ? tree(json(r.body, r.body)) : "not yet sealed"]],
     await rows(env, have, "senior_reviews", "SELECT * FROM senior_reviews"))));
   return out.join("");
+}
+
+async function missed(env) {
+  const list = await knownFailures(env);
+  return "<p>Each of these joins the known cases for its kind of work, and the next version of the instructions has to find it. The text under a case is the case as the private set keeps it.</p>" +
+    (list.length ? list.map((c) => "<h2>" + h(c.why) + "</h2><p>" + h(c.field) + " · " + h(c.set) + " · " + when(c.found) + (c.missed_by ? " · accepted by " + h(c.missed_by.join(", ")) : "") + "</p><p>" + h(c.fault.sentence || "") + "</p><p>" + h(c.fault.because) + "</p>" +
+      "<details><summary>The case as data</summary><pre class=admin-pre>" + h(JSON.stringify(c)) + "</pre></details>").join("") : "<p>None yet.</p>");
 }
 
 // ---------- certificates ----------

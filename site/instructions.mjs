@@ -69,6 +69,15 @@ async function sets(env){
   return list.map(s=>({...s,tests:tests.filter(t=>t.set===s.id)}));
 }
 
+// The versions behind a paper that Atlas's own reader recorded, where the reader wrote them down.
+export async function readUnder(env,g){
+  if(!g.read_under)return [];
+  const {reader}=await collected(env);
+  return Object.values(g.read_under).flatMap(u=>{const s=reader.find(s=>s.id===u.set),v=s?.versions.find(v=>v.sha256===u.sha256);return v ? [{set:s.id,title:s.title,version:v.version,model:u.model||null,weak:v.weak||null}] : [];});
+}
+// The reader's versions that turned out to be weak. The research repository marks them.
+export const weakReadings=async env=>new Set((await collected(env)).reader.flatMap(s=>s.versions.filter(v=>v.weak).map(v=>v.sha256)));
+
 // ---- A version that turned out to be weak ----
 
 export const weakTable="CREATE TABLE IF NOT EXISTS weak_instructions(sha256 TEXT PRIMARY KEY,kind TEXT NOT NULL,because TEXT NOT NULL,found TEXT NOT NULL)";
@@ -104,11 +113,12 @@ export async function instructionsPage(env,id){
   }
   const s=list.find(s=>s.id===id);
   insist(s,"Atlas has no instructions with this name",404);
-  const weak=await weakRows(env),v=s.versions.at(-1),rows=[];
+  const weak=await weakRows(env),v=s.versions.at(-1),rows=[],papers=(await catalogue(env).catch(()=>null))?.m.groups||[];
   for(const x of [...s.versions].reverse()){
-    const made=await under(env,x.sha256),w=weak.get(x.sha256);
+    const w=x.weak || weak.get(x.sha256),read=papers.filter(g=>Object.values(g.read_under||{}).some(u=>u.sha256===x.sha256));
+    const made=[...(await under(env,x.sha256)).map(r=>["/records/"+url(r.id)+"/revisions/"+r.revision,r.title]),...read.map(g=>["/papers/"+url(g.slug),g.title])];
     rows.push("<li><strong>Version "+x.version+"</strong>, "+esc(day(x.date))+". "+esc(x.changed)+(w?" <strong>Found to be weak on "+esc(day(w.found.slice(0,10)))+":</strong> "+esc(w.because)+" What was made under it is reviewed again.":"")+
-      (made.length?"<details><summary>"+made.length+(made.length===1?" result":" results")+" made or reviewed under it</summary><ul>"+made.map(r=>"<li>"+link("/records/"+url(r.id)+"/revisions/"+r.revision,r.title)+"</li>").join("")+"</ul></details>":"")+
+      (made.length?"<details><summary>"+made.length+(made.length===1?" result":" results")+" made or reviewed under it</summary><ul>"+made.map(([to,title])=>"<li>"+link(to,title)+"</li>").join("")+"</ul></details>":"")+
       "<br><span class=dim>SHA-256 "+esc(x.sha256)+"</span></li>");
   }
   return page(s.title,"<p class=dim>"+link("/instructions","Instructions")+" · "+esc(s.group)+"</p>"+heading(s.title)+"<p class=lead>Version "+v.version+", "+esc(day(v.date))+".</p><pre class=task>"+esc(s.text())+"</pre>"+
@@ -116,7 +126,7 @@ export async function instructionsPage(env,id){
     "<h2>Versions</h2><ul>"+rows.join("")+"</ul>");
 }
 export async function instructionsApi(env,id){
-  const weak=await weakRows(env),shown=s=>({id:s.id,group:s.group,title:s.title,versions:s.versions.map(v=>({...v,...(weak.has(v.sha256)?{weak:weak.get(v.sha256).because}:{})})),tests:s.tests});
+  const weak=await weakRows(env),shown=s=>({id:s.id,group:s.group,title:s.title,versions:s.versions.map(({weak:marked,commits,...v})=>({...v,...(marked||weak.has(v.sha256)?{weak:(marked||weak.get(v.sha256)).because}:{})})),tests:s.tests});
   const list=await sets(env);
   if(!id)return {instructions:list.map(s=>({...shown(s),text:s.text()}))};
   const s=list.find(s=>s.id===id);

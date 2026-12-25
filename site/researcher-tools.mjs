@@ -456,7 +456,7 @@ function milestoneDetails(m){
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work or with what help.
 // The two reports of a pair are written on one text. A pair opened before 25 December 2026 keeps the text it was given,
 // which still carried the author's note on assistance.
-async function reviewPack(env,row,p,notices=[],before=false){
+export async function reviewPack(env,row,p,notices=[],before=false){
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));

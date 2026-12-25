@@ -48,6 +48,10 @@ A new Lean proof milestone or port requires each accepting referee to open its t
 
 `referee_round.assistant_pair` means one accountable referee took responsibility for two reports, written in two separate chats. Each entry gives the assistant's name, the reported model and effort, the seal time, the common evidence packet hash and `session`, the number of the chat. Atlas issues the chat numbers and compares the packets. Assistants name themselves and their models. The record API gives the decision as `review_attribution` with status `paired_assistants` and both entries. A senior ruling is marked separately. Decisions made before 25 December 2026 have no `session` and came from one Claude and one Codex connection.
 
+`referee_round.review_methods` says for each report who wrote it: an independent person, a second model or the author's own assistant. `instructions` is the SHA-256 of the reviewing instructions that the report was written under. An answer to a task from the map names its instructions in `job.instructions`. [The instructions](https://atlas.xeroth.ai/instructions) list the versions with the same digests.
+
+When a version is later found weak, the record API adds `weak_instructions` to each result that was made or reviewed under it, with the date and the reason. The result goes through two new reviews. If they accept it, a new revision of the same record takes its place, and `supersedes` says why.
+
 ## One claim of a paper
 
 The collections at `collections/aether/` hold one row for each claim, check, file and reported error of a paper. A claim's row carries these parts.

@@ -4,6 +4,7 @@ import { claimHtml, claimParts, newerNotice, outsideWorks, ownWords } from "./cl
 import { KINDS as USES, STATES, account, linkedPapers, paperLinks, recordAddress as exact, wholeMap } from "./connections.mjs";
 import { CHECKS, REVIEWED, SEVERITY, errorStatus, findings, machineChecked, reportedErrors, slugOf, weight } from "./findings.mjs";
 import { copyText, guideHeaders, guideScript } from "./assistants.mjs";
+import { readUnder } from "./instructions.mjs";
 import { fieldName } from "./fields.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
 // Every page is built from the records Atlas already keeps; nothing here is hand-written per paper.
@@ -145,7 +146,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   const d = await paperRows(env, slug);
   insist(d, "Atlas has not read this paper", 404);
   const { group: g, rows } = d;
-  const [all, feed, reported, work, links, held, needs] = await Promise.all([findings(env), proofFeed(env), reportedErrors(env, g, rows), paperWork(env, g), paperLinks(env, g), paperGroups(env), g.needs ? object(env, g.needs) : []]);
+  const [all, feed, reported, work, links, held, needs, under] = await Promise.all([findings(env), proofFeed(env), reportedErrors(env, g, rows), paperWork(env, g), paperLinks(env, g), paperGroups(env), g.needs ? object(env, g.needs) : [], readUnder(env, g)]);
   const errors = reported.map((r) => flat(r, g));
   const discoveries = (all || []).filter((f) => f.kind !== "error" && slugOf(f.paper) === slugOf(g.paper_version || g.slug));
   const names = new Map(rows.filter((r) => r.kind === "claim").map((r) => [r.key, (r.fields.location || "").replace(/,? PDF p.*$/, "").slice(0, 60) || r.key.split("/")[1]]));
@@ -220,6 +221,8 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     "<p>" + link("/tasks?paper=" + url(g.slug), "Open work on this paper") + "</p>" +
     (withdrawn.length ? "<details><summary>Withdrawn by Atlas (" + withdrawn.length + ")</summary><ul>" + withdrawn.map((c) => "<li id=" + esc(c.key.split("/")[1]) + ">" +
       link(record(c), c.key.split("/")[1]) + " · " + esc(paperText(c.fields.location || "")) + " · " + esc(paperText(c.fields.withdrawal)) + "</li>").join("") + "</ul></details>" : "") +
+    under.filter((u) => u.weak).map((u) => "<p><strong>The instructions behind this reading were later found weak.</strong> " + esc(u.weak.because) + " Claims of such papers go first when Atlas draws claims for review.</p>").join("") +
+    (under.length ? "<details><summary>How Atlas read this paper</summary><ul>" + under.map((u) => "<li>" + link("/instructions/" + url(u.set), u.title) + ", version " + u.version + (u.model ? ", " + esc(u.model) : "") + "</li>").join("") + "</ul></details>" : "") +
     "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
 }
 
@@ -378,7 +381,7 @@ export function takePartPage() {
   return page("Take part", "<h1>Take part in Atlas</h1><p class=lead>Start with a question. You can read the sources and try a calculation before creating an account.</p>" +
     "<section class=steps><h2>How it works</h2><ol>" +
     "<li><strong>Pick a task.</strong> "+link("/tasks","Open work")+" lists tasks on papers that fit one chat. "+link("/missions","Missions")+" ask larger questions, one milestone at a time.</li>" +
-    "<li><strong>Gather evidence.</strong> Work independently or "+link("/assistants","try a task with your assistant")+". Check the sources and record any limits.</li>" +
+    "<li><strong>Gather evidence.</strong> Work independently or "+link("/assistants","try a task with your assistant")+". "+link("/instructions","The instructions")+" for each kind of work are public. Check the sources and record any limits.</li>" +
     "<li><strong>Submit for review.</strong> "+link("/account/email","Sign in or create an account")+". Preview the evidence, public credit and assistance on the milestone page before sending.</li>" +
     "<li><strong>Follow the decision.</strong> Two reports, each sealed until both are in, decide every submission. They come from two referees, or from two separate chats with one referee’s assistants. If they disagree, you are asked to correct the work or answer the objection. "+esc(submissionPublicity)+"</li></ol></section>" +
     "<p>You can contribute without a wallet. "+link("/certificates","Read about certificates")+".</p>" +
@@ -394,6 +397,7 @@ export function aboutPage() {
     "<li><strong>Proof.</strong> A statement is written in the Lean proof language and proved; the Lean kernel checks the proof. A proof shows a consequence of stated premises, not that a model describes nature.</li>" +
     "<li><strong>Calculation and measurement.</strong> A number is recomputed from recorded code, or compared with a published measurement.</li>" +
     "<li><strong>Reported errors.</strong> Check each report’s evidence. AI readings can share mistakes. A formal proof, calculation or milestone check has its own assumptions and scope.</li>" +
+    "<li><strong>Judgement.</strong> No program can say whether a sentence means what a paper means, so readers decide that, people and AI models. " + link("/instructions", "The instructions they work under") + " are public, and so is " + link("/readers", "how often they are wrong") + ".</li>" +
     "<li><strong>Can't say.</strong> When a claim cannot be checked, Atlas says so and records why.</li></ul></section>" +
     "<section><h2>What to look for</h2><ul><li>Read each check separately. A calculation and a measurement can disagree.</li><li>Trace numbers back to the source, units and method.</li><li>\"Can't say\" is an answer.</li><li>Look for later corrections before citing a result.</li></ul></section>" +
     "<section><h2>Who runs it</h2><p>Atlas is maintained by Graham Wallington for Xeroth AI Limited, registered in England and Wales, company number 15994337. To dispute a claim or a finding, open it on its paper's page and choose Report an error; a referee assesses the report and the decision is published.</p><p>Atlas's software and proof tooling are released under the Apache 2.0 licence and its own research text under CC BY 4.0. Quoted papers keep their original terms. " +

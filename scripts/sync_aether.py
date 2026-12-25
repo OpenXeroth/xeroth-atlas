@@ -15,6 +15,7 @@ import accepted_work
 import claim_record
 import connections
 import gaps
+import instructions
 import open_work
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
@@ -144,7 +145,7 @@ def clean(text):
 
 def exporter():
     """What produced a projection. A change to any of these files rebuilds an unchanged source revision."""
-    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, open_work.__file__)))
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, instructions.__file__, open_work.__file__)))
 
 
 def arxiv(path):
@@ -765,6 +766,8 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         if left := gaps.left_out(rows[slug]):
             groups[slug]["needs"] = store(left)
             groups[slug]["left_out"] = sum(i["results"] for i in left)
+        if made := instructions.read_under(root, root / "aether2/records" / slug):
+            groups[slug]["read_under"] = made
         for row in rows[slug].values():
             if "suffix" not in row:
                 row["suffix"] = digest(row["key"].encode())[:8]
@@ -872,6 +875,9 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         findings=store(findings),
         graph=store(graph),
         jobs=store(jobs),
+        # The texts that Atlas's own reader works under, and how each text did on known faults.
+        instructions=store(instructions.texts(root)),
+        measured=store(instructions.runs(root)),
         find=claim_record.search_index(packed, rows, store),
     )
 

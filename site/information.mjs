@@ -35,7 +35,7 @@ export function participation() {
 export async function discovery(env,path) {
   const origin="https://atlas.xeroth.ai";
   if(path==="/robots.txt")return new Response("User-agent: *\nAllow: /\nSitemap: "+origin+"/sitemap.xml\n",{headers:{"content-type":"text/plain"}});
-  const routes=["/","/about","/papers","/findings","/missions","/take-part","/assistants","/privacy","/terms","/review-desk",
+  const routes=["/","/about","/papers","/findings","/missions","/tasks","/take-part","/assistants","/instructions","/readers","/privacy","/terms","/review-desk",
     ...(await paperGroups(env)).map(g=>"/papers/"+encodeURIComponent(g.slug))];
   return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
     routes.map(p=>"<url><loc>"+esc(origin+p)+"</loc></url>").join("")+"</urlset>",{headers:{"content-type":"application/xml"}});

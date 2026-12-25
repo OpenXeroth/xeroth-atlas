@@ -7,7 +7,7 @@ export const row = (key, kind, fields, more = {}) => ({ key, suffix: sha(key).sl
 // A paper with a false theorem, its correction, a table of two values and a claim that rests on the theorem. A second
 // paper uses that claim, and its own corollary rests on the result that does.
 // error changes the second reported error, as a review would.
-export function published(change = {}, error = {}) {
+export function published(change = {}, error = {}, more = () => ({})) {
   const objects = new Map(), put = (o) => { const b = gzipSync(JSON.stringify(o)), h = sha(b); objects.set("collections/aether/" + h + ".gz", b); return h; };
   const rows = [
     row("claims/c075", "claim", { statement: "Regret is at most B.", comment: "The proof drops a term.", location: "§4.1, Theorem 4.1, PDF p. 5", premises: "One step.", paper: "2606.27014v2" }, {
@@ -41,7 +41,7 @@ export function published(change = {}, error = {}) {
   ];
   group.links = put([...own, ...across]);
   group.needs = put([{ place: "Table 1", why: "missing_material", results: 1, says: "The scores of set B are not published.", gaps: ["results/g001"] }, { place: "The paper", why: "missing_premise", results: 1, says: "The probability is not defined.", gaps: ["results/g002"] }]);
-  const second = { ...group, slug: "2701.00001", title: "Safe planning", paper_version: "2701.00001v1", authors: ["Di Other"], latest: undefined, compared: undefined, unchanged: undefined, identity: "b".repeat(24), needs: undefined, counts: { claim: 2 }, values: 0, count: 2,
+  const second = { ...group, slug: "2701.00001", title: "Safe planning", paper_version: "2701.00001v1", authors: ["Di Other"], latest: undefined, compared: undefined, unchanged: undefined, identity: "b".repeat(24), needs: undefined, read_under: undefined, counts: { claim: 2 }, values: 0, count: 2,
     parts: [[other.at(-1).suffix, put(other), 2]], links: put([...across, { state: "recorded", kind: "requires", from: ["2701.00001", ["claims/c002"]], to: ["2701.00001", ["claims/c001"]] }]) };
   const graph = put({ kinds: ["requires", "definition", "proves", "contradicts", "corrects", "cites"], papers: ["2606.27014", "2701.00001"],
     nodes: [[0, "claims/c050", "", "Goal probability."], [0, "claims/c072", "", "Regret is at most B + D."], [0, "claims/c075", "Theorem 4.1", "Regret is at most B."], [0, "claims/c076", "Theorem 4.2", "Regret over T steps."], [1, "claims/c001", "Theorem 7", "The planner is safe."], [1, "claims/c002", "Corollary 8", "The planner is fast."]],
@@ -57,7 +57,7 @@ export function published(change = {}, error = {}) {
   const jobs = put({ connection: [["2701.00001v1", "2606.27014v2", 3]], argument: [["2606.27014v2", "Theorem 4.2", 2], ["2701.00001v1", "Theorem 7", 1]], still: [["2701.00001v1", "Theorem 7", "M-2", 1]], repair: [["2606.27014v2", "Theorem 4.2", 2]],
     missing: [["2606.27014v2", 2]], number: [["2606.27014v2", "c010", 1, 0, "b in Table 1"]],
     reading: [["2501.01234", "cs.LG", 4, "A queued paper on radar"]], reach: error.review ? [["M-2", "2606.27014v2", "Theorem 4.2", 2]] : [], error: [["M-2", 0]], link: [["2701.00001v1", "x0001", 1001]] });
-  const snapshot = put({ version: 1, commit: "c".repeat(40), groups: [group, second], counts: {}, index: {}, errors, graph, find, jobs });
+  const snapshot = put({ version: 1, commit: "c".repeat(40), groups: [group, second], counts: {}, index: {}, errors, graph, find, jobs, ...more(put) });
   const file = (b) => b && { body: new Response(b).body, json: async () => JSON.parse(b.toString()) };
   return { ARCHIVE: { head: async (k) => (k.endsWith("current.json") ? { customMetadata: { snapshot } } : null), get: async (k) => file(objects.get(k)) }, STAGING: { get: async () => null }, objects, put, group, second, find, errors, graph };
 }

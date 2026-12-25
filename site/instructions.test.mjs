@@ -60,15 +60,8 @@ test("a version found to be weak names what was made under it",async()=>{
 });
 
 test("the site says how often each model misses a fault, and gives planted faults only in tens",async()=>{
-  const {env,db}=site(),objects=published(),tests=[{set:"claim",sha256:history.claim[0].sha256,model:"claude-opus-5-6",effort:"high",date:"2026-12-25",faults:20,found:19,sound:18,passed:17}];
-  env.ARCHIVE={head:async()=>({customMetadata:{snapshot:"s"}}),get:async()=>null};
-  const held=published(),index=held.put(tests);
-  env.ARCHIVE=held.ARCHIVE;
-  // The snapshot of this fixture has no tests of its own, so they are added to the object it names.
-  const {gzipSync,gunzipSync}=await import("node:zlib"),head=(await held.ARCHIVE.head("collections/aether/current.json")).customMetadata.snapshot,key="collections/aether/"+head+".gz";
-  const manifest=JSON.parse(gunzipSync(held.objects.get(key)));manifest.measured=index;
-  const again=held.put(manifest);
-  env.ARCHIVE={...held.ARCHIVE,head:async k=>k.endsWith("current.json")?{customMetadata:{snapshot:again}}:null};
+  const {env,db}=site(),tests=[{set:"claim",sha256:history.claim[0].sha256,model:"claude-opus-5-6",effort:"high",date:"2026-12-25",faults:20,found:19,sound:18,passed:17}];
+  env.ARCHIVE=published({},{},put=>({measured:put(tests)})).ARCHIVE;
   let shown=await (await readersPage(env)).text();
   assert.ok(shown.includes("claude-opus-5-6 · high"),shown.slice(0,400));
   assert.match(shown,/<td>1 of 20<td>1 of 18/);
@@ -86,4 +79,24 @@ test("the site says how often each model misses a fault, and gives planted fault
   assert.deepEqual({...(await readers(env)).finished[0]},{assistant:"Codex",given:2,refused:1,agreed:1,differed:0});
   shown=await (await readersPage(env)).text();
   assert.match(shown,/<td>Codex<td>2<td>1<td>1<td>0/);
+});
+
+test("a paper names the version it was read under, and a weak version sends its claims to review first",async()=>{
+  const {env}=site(),older="a".repeat(64),newer="b".repeat(64),because="It let the reader leave out a condition stated at the head of a section.";
+  const reading=weak=>published({read_under:{reader:{set:"paper-reading",sha256:older,model:"claude-opus-5-5"}}},{},put=>({instructions:put([{id:"paper-reading",title:"Read a whole paper",text:"Read the WHOLE paper.",
+    versions:[{version:1,date:"2026-12-02",sha256:older,changed:"First version.",commits:["c"],...(weak?{weak:{because,found:"2026-12-26"}}:{})},{version:2,date:"2026-12-26",sha256:newer,changed:"Asks for conditions stated once."}]}])})).ARCHIVE;
+  const {paperPage}=await import("./public.mjs"),{weakReadings}=await import("./instructions.mjs"),paper=async()=>(await paperPage(env,"2606.27014")).text();
+  env.ARCHIVE=reading(false);
+  assert.match(await paper(),/How Atlas read this paper<\/summary><ul><li><a href="\/instructions\/paper-reading">Read a whole paper<\/a>, version 1, claude-opus-5-5/);
+  assert.equal((await weakReadings(env)).size,0);
+  env.ARCHIVE=reading(true);
+  const text=await paper();
+  assert.ok(text.includes("The instructions behind this reading were later found weak.</strong> "+because));
+  const page=await (await instructionsPage(env,"paper-reading")).text();
+  assert.match(page,/Read the WHOLE paper\./);
+  assert.match(page,/Version 1<\/strong>, 2 December 2026\. First version\. <strong>Found to be weak on 26 December 2026/);
+  assert.match(page,/1 result made or reviewed under it<\/summary><ul><li><a href="\/papers\/2606\.27014">/);
+  assert.deepEqual([...await weakReadings(env)],[older]);
+  assert.equal((await instructionsApi(env,"paper-reading")).versions[0].weak,because);
+  assert.ok(!("commits" in (await instructionsApi(env,"paper-reading")).versions[0]));
 });
