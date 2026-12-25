@@ -1,10 +1,11 @@
 import {disputedRevision,ownDispute,queuedDispute,reportDispute,revisionTable} from "./revision-loop.mjs";
 import {companions} from "./paired-review.mjs";
+import {seats} from "./accepted-work.mjs";
 import {all,first,sql} from "./record.mjs";
 
 // These packs already have a publication rule for the exact scientific evidence. A milestone submission
 // requires two matching sealed verdicts or a senior ruling for a final decision.
-const standalone=["claim_check","source_claim","reading_gap","printed_number","replication","measurement","error_report","scientific_correction","explanation","prior_work","metadata_correction","author_response","target_disproof","formal_statement","republishes"];
+const standalone=["claim_check","source_claim","reading_gap","printed_number","replication","measurement","error_report","scientific_correction","explanation","prior_work","metadata_correction","author_response","target_disproof","formal_statement","republishes","job"];
 const eligibleDraft=d=>`json_extract(${d}.proposal,'$.mode')='investigation' AND (json_type(${d}.proposal,'$.milestone')='object' OR ${standalone.map(k=>"json_type("+d+".proposal,'$."+k+"')='object'").join(" OR ")})`;
 export const isStandaloneScience=p=>p.mode==="investigation" && Boolean(p.milestone || standalone.some(k=>p[k]));
 const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
@@ -12,10 +13,9 @@ const pending=`CREATE TABLE IF NOT EXISTS pending_science_decisions(
   attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, problem TEXT,
   PRIMARY KEY(draft,revision))`;
 const installed=(env,name,type)=>first(env,"SELECT 1 FROM sqlite_master WHERE name=? AND type=?",name,type);
-const seats="(SELECT draft,revision,body,commitment FROM referee_assignments UNION ALL SELECT draft,revision,body,commitment FROM referee_companions)";
 function enqueue(table,senior){
   const outcome=senior?"json_extract(NEW.body,'$.verdict')":"min(json_extract(peer.body,'$.verdict'))";
-  return `CREATE TRIGGER IF NOT EXISTS science_decision_v8_${table} AFTER UPDATE OF commitment ON ${table}
+  return `CREATE TRIGGER IF NOT EXISTS science_decision_v9_${table} AFTER UPDATE OF commitment ON ${table}
     WHEN OLD.commitment IS NULL AND NEW.commitment IS NOT NULL BEGIN
     INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,${outcome} FROM drafts d JOIN ${seats} peer ON peer.draft=d.id AND peer.revision=d.nonce
@@ -25,9 +25,9 @@ function enqueue(table,senior){
     GROUP BY d.id,d.nonce HAVING count(peer.commitment)=2 AND count(DISTINCT json_extract(peer.body,'$.verdict'))=${senior?2:1}; END`;
 }
 export async function enableScienceDecisions(env){
-  const held=await first(env,"SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN ('science_decision_v8_referee_companions','paired_dispute_v2_referee_companions')");
+  const held=await first(env,"SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN ('science_decision_v9_referee_companions','paired_dispute_v2_referee_companions')");
   if(held.n===2)return;
-  const upgrading=await installed(env,"paired_dispute_v1_referee_companions","trigger") || await installed(env,"science_decision_v7_referee_companions","trigger");
+  const upgrading=await installed(env,"paired_dispute_v1_referee_companions","trigger") || await installed(env,"science_decision_v7_referee_companions","trigger") || await installed(env,"science_decision_v8_referee_companions","trigger");
   const disputes=(filter="")=>`INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict)
     SELECT d.id,d.nonce,'split' FROM drafts d WHERE d.status IN ('received','screening','review')
     ${filter} AND ${queuedDispute("d")}`;
@@ -47,7 +47,7 @@ export async function enableScienceDecisions(env){
           CASE WHEN json_extract(s.body,'$.verdict')='reject' THEN 1 ELSE 0 END >= 2))`;
   await env.DB.batch([sql(env,companions),sql(env,pending),sql(env,revisionTable)]);
   await env.DB.batch([
-    ...["referee_assignments","referee_companions","senior_reviews"].flatMap(t=>["v6_","v7_"].map(v=>sql(env,"DROP TRIGGER IF EXISTS science_decision_"+v+t))),
+    ...["referee_assignments","referee_companions","senior_reviews"].flatMap(t=>["v6_","v7_","v8_"].map(v=>sql(env,"DROP TRIGGER IF EXISTS science_decision_"+v+t))),
     ...["science_decision_","science_decision_v2_","science_decision_v3_","science_decision_v4_","science_decision_v5_"].flatMap(prefix=>["referee_assignments","senior_reviews"].map(table=>sql(env,"DROP TRIGGER IF EXISTS "+prefix+table))),
     sql(env,enqueue("referee_assignments",false)),sql(env,enqueue("referee_companions",false)),sql(env,enqueue("senior_reviews",true)),sql(env,backfill),
     ...["referee_assignments","referee_companions"].map(t=>sql(env,"DROP TRIGGER IF EXISTS paired_dispute_v1_"+t)),
@@ -55,6 +55,11 @@ export async function enableScienceDecisions(env){
     sql(env,`CREATE TRIGGER IF NOT EXISTS paired_dispute_appointed AFTER INSERT ON senior_reviews BEGIN
       DELETE FROM pending_science_decisions WHERE draft=NEW.draft AND revision=NEW.revision AND verdict='split'; END`)]);
 
+}
+// The checkers can settle work without a reviewer: a proof of a fixed statement, a file that Lean refuses, a statement that fails its tests.
+export async function queueDecision(env,draft,revision,verdict){
+  await sql(env,pending).run();
+  await sql(env,"INSERT OR IGNORE INTO pending_science_decisions(draft,revision,verdict) SELECT id,nonce,? FROM drafts WHERE id=? AND nonce=? AND status IN ('received','screening','review')",verdict,draft,revision).run();
 }
 export async function settleScienceDecisions(env,decide,only=null,revision=null){
   if(!await installed(env,"pending_science_decisions","table"))return;
@@ -111,7 +116,7 @@ async function settleReports(env,decide,only,revision){
 
 export async function recordedDecision(env,draft,revision){
   const row=await first(env,`SELECT d.status,d.publication,r.id,r.revision,
-    json_extract(v.body,'$.content.referee_round.proof_award_status') AS proof_status
+    json_extract(v.body,'$.content.referee_round.decided_by') AS decided_by
     FROM drafts d LEFT JOIN publications p ON p.id=d.publication
     LEFT JOIN revisions v ON v.seq=p.seq AND v.kind='review_decision'
       AND json_extract(v.body,'$.content.referee_round.revision')=d.nonce
@@ -123,5 +128,5 @@ export async function recordedDecision(env,draft,revision){
   if(!row)return null;
   if(row.status==="closed")return {status:row.status};
   return {status:row.status,publication:row.publication,...(row.id?{record:{id:row.id,revision:row.revision}}:{}),
-    ...(row.proof_status?{proof_award_status:row.proof_status}:{})};
+    ...(row.decided_by?{decided_by:row.decided_by}:{})};
 }

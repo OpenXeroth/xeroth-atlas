@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { appointField, contributionAward, myCertificates, prepareCertificates } from "./contribution-certificates.mjs";
+import { appointField, contributionAward, coveredFields, myCertificates, prepareCertificates } from "./contribution-certificates.mjs";
+import { proposePage } from "./missions.mjs";
 
 test("only independently qualified work creates an entitlement for the submitting account",async()=>{
   const db=new DatabaseSync(":memory:");
@@ -27,6 +28,10 @@ test("only independently qualified work creates an entitlement for the submittin
     await assert.rejects(appointField({...env,STRIPE_IDENTITY_MODE:"live"},application),{status:409});
     await appointField(env,application);
   }
+  assert.deepEqual(await coveredFields(env),[],"a label outside the list is no field that a proposer can choose");
+  await appointField(env,{reviewer:"first",field:"Statistics: multiple testing",standing:"Recorded field qualification"});
+  assert.deepEqual([await coveredFields(env),await coveredFields({...env,STRIPE_IDENTITY_MODE:"live"})],[["Statistics"],[]]);
+  assert.match(await (await proposePage({id:"a"},null,null,null,await coveredFields(env))).text(),/Research field\. Referees cover Statistics\. Add detail after a colon/,"the form names the fields that have a referee now");
   const draft={id:"draft",nonce:"draft-revision",proposal:"{}"}, record={id:"result",revision:"result-revision",content:{field:"Optics"}};
   const author={id:"author",role:"contributor"};
   async function publish(target=record,round={revision:draft.nonce}){await env.DB.batch((await contributionAward(env,draft,target,round)).write("publication"));}
@@ -53,14 +58,14 @@ test("only independently qualified work creates an entitlement for the submittin
   assert.deepEqual(await myCertificates(human,author),[]);
   assert.equal(db.prepare("SELECT researcher FROM independent_publications").get().researcher,"author");
   db.exec("UPDATE referee_identity SET mode='test'; UPDATE reviewer_fields SET mode='test'");
-  const withheld=await contributionAward(env,draft,record,{revision:draft.nonce,proof_award_status:"closed_by_standard_automation"});
+  const withheld=await contributionAward(env,draft,record,{revision:draft.nonce,plan_approval:{}});
   assert.equal(withheld.qualified,true);
   assert.equal(withheld.contribution,null);
   db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='first'");
   assert.throws(()=>env.DB.batch(withheld.write("publication")),/NOT NULL/);
   db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='first'");
   env.DB.batch(withheld.write("publication"));
-  assert.equal(db.prepare("SELECT reason FROM reviewed_proof_awards").get().reason,"closed_by_standard_automation");
+  assert.equal(db.prepare("SELECT reason FROM reviewed_proof_awards").get().reason,"approved_plan_target_open");
   assert.deepEqual(await myCertificates(env,author),[]);
   const gap=await contributionAward(env,draft,record,{revision:draft.nonce,gap_return:{sha256:"a".repeat(64),certificate:"none_for_proving"}});
   assert.equal(gap.qualified,true);
@@ -88,7 +93,7 @@ test("a certificate hold lifts only for the decision on the same scientific revi
   const put=db.prepare("INSERT INTO revisions VALUES (?,?,?,?,?)");
   put.run("result","v1",4,"investigation",JSON.stringify({content:{milestone:{evidence_kind:"lean_proof"}}}));
   const check=()=>db.prepare(`SELECT ${proofOnHoldSQL} AS held FROM revisions r WHERE r.kind='investigation'`).get().held;
-  const decision=(seq,revision)=>put.run("decision","d",seq,"review_decision",JSON.stringify({content:{target:{id:"result",revision},referee_round:{proof_award_status:"qualified_before_opening"}}}));
+  const decision=(seq,revision)=>put.run("decision","d",seq,"review_decision",JSON.stringify({content:{target:{id:"result",revision},referee_round:{decided_by:"proof_checkers"}}}));
   assert.equal(check(),1);
   decision(5,"v1");decision(4,"v2");assert.equal(check(),1);
   decision(4,"v1");assert.equal(check(),0);

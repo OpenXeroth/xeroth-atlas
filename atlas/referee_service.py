@@ -10,8 +10,8 @@ CODE = json.loads((SCHEMAS / "calculation-review-pack-v1.json").read_bytes())
 SENIOR = json.loads((SCHEMAS / "senior-review-pack-v1.json").read_bytes())
 
 
-MISSION = {task:json.loads((SCHEMAS / (kind+"-review-pack-v1.json")).read_bytes())
-           for task,kind in [(7,"fidelity"),(24,"proposal"),(26,"milestone")]}
+MISSION = {task:json.loads((SCHEMAS / (kind+".json")).read_bytes())
+           for task,kind in [(7,"fidelity-review-pack-v2"),(24,"proposal-review-pack-v1"),(26,"milestone-review-pack-v1")]}
 
 def verify_referee_service(db, record, manifest, release):
     c = record["content"]

@@ -2,6 +2,25 @@
 
 **Preview status, 22 December 2026.** Live issuance and payments are off. Free referee verification conveys no financial rights. This document describes the certificate design and isolated tests.
 
+## What earns one
+
+Every accepted contribution earns one certificate, wherever its author lives, and no wallet is needed to do the work. Nothing is given for effort, length or time.
+
+- **One for each distinct result.** A shared result credits everybody whose accepted part it holds. The first accepted evidence for a step of a mission earns the certificate for that step.
+- **A review earns one whichever way it goes.** One that passes a planted fault earns none.
+- **“Can’t say” earns one** when its reason has passed its test and a wrong result could have got through the checks. For a proof that Lean checks it earns none, because a false proof cannot pass.
+- **A lemma earns one** only when it stands in a plan that was approved before the work.
+- **Code earns one** when the merged change that closes a labelled issue has gone live, and so do a merged guide, a maintainer’s review of somebody else’s change and a security report that was confirmed and fixed.
+- **Proposing a paper earns none.** It is a suggestion.
+
+## What happens when something is found later
+
+A certificate that has been issued cannot be taken back, so acceptance has to be right the first time. A wrong record is corrected, and the original stays beside the correction. Whoever finds the fault earns a certificate for the challenge. An account that cheated loses the right to claim certificates and every review role for good, and its other accepted work is reviewed again. Reviewers who let it through lose their review roles.
+
+Xeroth never holds a certificate for anybody, never sells one and runs no exchange. The owner’s taxes are the owner’s affair. The [regulatory position](regulatory-position.md) gives the reasons, and lists what a certificate must never promise.
+
+## How one is claimed
+
 Atlas records one entitlement for a distinct accepted contribution. The public register links the result, revision, sealed review commitments and scientific acceptance manifest. A contributor can work and receive credit before connecting a wallet.
 
 Open your contribution desk and select the entitlement to claim. Prove control of the receiving wallet, complete the required declaration (legal name, date of birth and country) and sign the claim for the named network, contract, contribution and revision. At the claim Atlas checks your name and date of birth against the UK Sanctions List, your wallet against the sanctioned digital currency addresses on the US OFAC list, and your declared region and network location against the occupied areas of Ukraine named in the UK Russia sanctions regulations. Your date of birth is kept private. A held or cancelled claim stays out of the mint queue, and a held claim is sent to the operator for review. A successful mint delivers the certificate directly to the claimant. The public register shows its finalized transaction. Later transfers are recorded on Base.

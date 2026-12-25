@@ -45,7 +45,8 @@ export async function comparePrintedOutput(spec,row){
   return {outcome:matchesPrinted(m[2],spec.printed)?"matches":"differs",value:m[2]};
 }
 export async function reproductionAward(env,f){
-  if(!f.printed_number)return null;
+  // A number recomputed as a task from the map is closed with its task.
+  if(!f.printed_number || f.job)return null;
   await sql(env,acceptedTable).run();
   insist(!await first(env,"SELECT 1 FROM reproduced_claims WHERE claim=?",f.target.id),"This claim already has an accepted reproduction",409);
   return publication=>sql(env,"INSERT INTO reproduced_claims(claim,revision,publication) VALUES(?,?,?)",f.target.id,f.target.revision,publication);

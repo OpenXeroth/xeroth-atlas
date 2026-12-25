@@ -9,7 +9,7 @@ import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
 import { enrolment, humanIdentity, introduction } from "./referee-enrolment.mjs";
-import { reviewMode } from "./contribution-certificates.mjs";
+import { coveredFields, reviewMode } from "./contribution-certificates.mjs";
 import { atlasText } from "./atlas-copy.mjs";
 import { assistantsPage } from "./assistants.mjs";
 import { integrityResponse } from "./writer-integrity.mjs";
@@ -31,7 +31,7 @@ import { publishBlindReadings } from "./blind-reading-publication.mjs";
 import { contributorPage } from "./contributor-page.mjs";
 import { serviceHealth } from "./service-health.mjs";
 import { blindContributorPack, blindWork } from "./blind-contributor.mjs";
-import { statementPack } from "./formal-statement.mjs";
+import { statementPack, statementsOf } from "./formal-statement.mjs";
 import { priorWorkSearch, priorWorkPack } from "./prior-work-search.mjs";
 import { calculationReviewPack, publishCodeReviews } from "./calculation-review.mjs";
 import { missionReviewPack, publishMissionReviews } from "./mission-review.mjs";
@@ -72,7 +72,7 @@ import { proofSource, sourceAvailable, sourcePath } from "./proof-sources.mjs";
 import { myCertificates } from "./contribution-certificates.mjs";
 import { leanReceipts } from "./lean-receipts.mjs";
 import { pooledCounts } from "./rounded-counts.mjs";
-import { syncCorpus, corpus, coverage } from "./aether.mjs";
+import { syncCorpus, corpus } from "./aether.mjs";
 import { proofPage, proofReturns } from "./proof-returns.mjs";
 import { formalTarget } from "./library.mjs";
 import { currentLibrary } from "./reference.mjs";
@@ -91,7 +91,14 @@ import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
-import { homePage, papersPage, paperPage, findingsList, findingsPage, takePartPage, aboutPage } from "./public.mjs";
+import { dependencies } from "./connections.mjs";
+import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage, collection } from "./public.mjs";
+import { searchAll, searchPage } from "./search.mjs";
+import { jobsApi, tasksPage } from "./job-queue.mjs";
+import { raised, raisedApi, raisedPage } from "./raised-questions.mjs";
+import { instructionsApi, instructionsPage } from "./instructions.mjs";
+import { readers, readersPage } from "./readers.mjs";
+import { findingsList } from "./findings.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
 import { accountEmail, contributionTask, loginPage, emailLinks } from "./account-email.mjs";
@@ -212,7 +219,11 @@ async function site(req, env, ctx, viaConnector = false) {
     if(p==="/internal/mission-proof-queue")return json(await proofOpeningQueue(bindings(env),(await req.json()).after));
     if(p==="/internal/calculator-trial")return json(await receiveCalculator(bindings(env),await req.json()));
     if(p==="/internal/calculation-program")return json(await nextCodeReviewProgram(bindings(env)));
-    return json(await (p==="/internal/milestone-proof" ? receiveProof : p==="/internal/milestone-calculation" ? receiveCalculation : receiveOpening)(bindings(env),await req.json()));
+    if(p==="/internal/milestone-calculation")return json(await receiveCalculation(bindings(env),await req.json()));
+    // The checkers have settled what they can. The decision follows at once.
+    const report=await req.json(),kept=await (p==="/internal/milestone-proof" ? receiveProof : receiveOpening)(bindings(env),report);
+    ctx.waitUntil(processScienceDecisions(bindings(env),ctx,report.draft));
+    return json(kept);
   }
   const ledgerRoute = /^\/internal\/certificate-ledger\/(recorder|relayer)\/(next|deliver|complete)$/.exec(p);
   if (ledgerRoute) {
@@ -233,8 +244,10 @@ async function site(req, env, ctx, viaConnector = false) {
   if (p === "/internal/integrity") return integrityResponse(req, env);
   if (p.startsWith("/internal/recovery/")) return privateRecovery(req, env, p.slice("/internal/recovery/".length));
   if (p.startsWith("/internal/formal-index/")) return receiveFormalIndex(req,env,p.slice("/internal/formal-index/".length));
-  if (p.startsWith("/internal/native/"))
-    return json(await manage(req, env, p.slice("/internal/native/".length)));
+  if (p.startsWith("/internal/native/")) {
+    const made = await manage(req, env, p.slice("/internal/native/".length));
+    return made instanceof Response ? made : json(made);
+  }
   if (env.NATIVE_STATE === "frozen" && req.method === "POST")
     return json(
       { error: "The contribution writer is transferring. Retry shortly." },
@@ -542,7 +555,7 @@ async function site(req, env, ctx, viaConnector = false) {
       link("/api/v1/imports/formalpedia","Formalpedia export and index status (JSON)")+"</p>");
   if (p === "/llms.txt")
     return txt(
-      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings. The same data as JSON: /api/v1/collections and /api/v1/collections/{arXiv id}.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief.\nThe Xeroth Atlas connector serves scientific research only. Use /assistants for setup. Verify the full endpoint with atlas_connection. Stop if this tool is missing or the address differs. To contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant’s connector settings, signs in on Atlas and checks the permissions before connecting. The start prompt selects an open milestone and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
+      "Xeroth Atlas\nAtlas (https://atlas.xeroth.ai) is a public scientific record run by Xeroth AI Limited. It reads published papers, records each claim with its source location, checks claims by Lean proof or recalculation, and lists reported concerns and their recorded checks.\nPapers: /papers lists every paper Atlas has read; /papers/{arXiv id} shows its claims, their status and reported concerns. Findings: /findings, and as data /api/v1/findings?since={date}. The other pages as data: /api/v1/collections and /api/v1/collections/{arXiv id}.\nWhat a printed result rests on and what rests on it: /api/v1/connections?paper={arXiv id}&result=Theorem 2. One search over papers, claims, errors, missions and theorems: /search and /api/v1/search?q=.\nMissions are open research questions split into milestones that an assistant can work on: /missions, and /api/v1/missions with a brief for each at /api/v1/missions/{id}/brief. Other open work on the papers, such as reading part of one or repairing a false result: /tasks and /api/v1/jobs.\nThe texts that Atlas gives an assistant for each kind of work, with their versions: /instructions. How often each model misses a planted fault: /readers. Every address with its parameters: /openapi.json.\nThe Xeroth Atlas connector serves scientific research only. Use /assistants for setup. Verify the full endpoint with atlas_connection. Stop if this tool is missing or the address differs. To contribute, the researcher adds https://atlas.xeroth.ai/mcp to their assistant’s connector settings, signs in on Atlas and checks the permissions before connecting. The start prompt takes the most useful open piece of work and prepares a draft by default. Only explicit submission permission enables submit, revise, get_submission and my_work. Review access is separate. Without the connector, copy a milestone's task from its page into any chat and submit the evidence on the milestone's page. Check the review decision for each published contribution. A published investigation can still lack referee acceptance for the milestone.\nCalculators: /checks/reported-test checks a printed test statistic and probability; /checks/fisher-exact a two-by-two table; /checks/pooled-counts rounded subgroup and pooled counts. The MCP tools check_reported_test, check_fisher_exact and check_pooled_proportion do the same.\nNever ask to see or print a secret. If a key was pasted into a chat, the researcher revokes it at /account/agents.",
     );
   if (p === "/missions" || p === "/api/v1/missions") {
     const params = new URLSearchParams(sp);
@@ -574,9 +587,13 @@ async function site(req, env, ctx, viaConnector = false) {
       ? (await query(env, "records/" + url(sp.get("record")), sp)).record
       : null;
     if(sp.has("revision"))insist(anchor?.revision===sp.get("revision"),"The mission source revision changed",409);
-    return proposePage(a, anchor,anchor?null:await suggestedSource(env,a));
+    const question=sp.get("question") && (await raised(env)).find(q=>q.id===sp.get("question"));
+    insist(question || !sp.get("question"),"The map does not raise this question any more",404);
+    return proposePage(a, anchor,anchor || question?null:await suggestedSource(env,a),question,await coveredFields(env));
   }
   if (p === "/missions/how") return howPage();
+  if (p === "/missions/questions" || p.startsWith("/missions/questions/")) return raisedPage(env, decodeURIComponent(p.slice(20)), sp);
+  if (p === "/api/v1/raised-questions" || p.startsWith("/api/v1/raised-questions/")) return json(await raisedApi(env, decodeURIComponent(p.slice(25)), sp));
   const program=/^\/api\/v1\/missions\/([^/]+)\/programs\/([a-f0-9]{64})$/.exec(p);
   if(program) {
     const id=decodeURIComponent(program[1]),rev=sp.get("revision");
@@ -716,6 +733,15 @@ async function site(req, env, ctx, viaConnector = false) {
   if (p === "/papers") return papersPage(env, sp);
   if (/^\/papers\/[^/]+$/.test(p)) return paperPage(env, decodeURIComponent(p.slice(8)), sp);
   if (p === "/findings") return findingsPage(env, sp);
+  if (p === "/search") return searchPage(env, sp);
+  if (p === "/api/v1/search") return json(await searchAll(env, sp));
+  if (p === "/tasks") return tasksPage(env, sp);
+  if (p === "/api/v1/jobs") return json(await jobsApi(env, sp));
+  if (p === "/instructions" || /^\/instructions\/[a-z0-9-]+$/.test(p)) return instructionsPage(env, p.slice(14));
+  if (p === "/api/v1/instructions" || /^\/api\/v1\/instructions\/[a-z0-9-]+$/.test(p)) return json(await instructionsApi(env, p.slice(21)));
+  if (p === "/readers") return readersPage(env);
+  if (p === "/api/v1/readers") return json(await readers(env));
+  if (p === "/api/v1/connections") return json(await dependencies(env, { paper: sp.get("paper") || "", result: sp.get("result") || "", direction: sp.get("direction") }));
   if (p === "/take-part") return takePartPage();
   if (p === "/about") return aboutPage();
   // A paper's address from before the papers pages leads to its paper page; its working files stay at ?view=files.
@@ -729,7 +755,7 @@ async function site(req, env, ctx, viaConnector = false) {
     /^\/(api\/v1\/)?(?:collections|aether)(?:\/([^/]+))?$/.exec(p);
   if (corpusRoute) {
     const slug = corpusRoute[2] && decodeURIComponent(corpusRoute[2]);
-    return json(await corpus(env, sp, slug));
+    return json(await collection(env, sp, slug));
   }
   const sourcesRoute = /^\/api\/v1\/proof-sources\/([a-f0-9]{40})\/([a-f0-9-]{36})(?:\/(statement\.lean|submissions)\b(?:\/([a-f0-9-]{36})\/(original\.lean|exported\.lean))?)?$/.exec(p);
   if (sourcesRoute) {
@@ -955,8 +981,9 @@ async function site(req, env, ctx, viaConnector = false) {
       insist(await sha(raw)===h,"The recorded source attachment changed",503);
       attachedPassage=JSON.parse(new TextDecoder().decode(raw));
     }
-    const selectedStep=r?.kind==="question" && milestonesOf(r).find(x=>x.id===sp.get("milestone"));
-    const replayStep=r?.kind==="question" && milestonesOf(r).find(x=>x.id===(old.milestone?.id || sp.get("milestone")));
+    const steps=r?.kind==="question" ? milestonesOf(r,await statementsOf(env,r)) : [], toState=steps.filter(m=>m.unstated);
+    const selectedStep=steps.find(x=>x.id===sp.get("milestone"));
+    const replayStep=steps.find(x=>x.id===(old.milestone?.id || sp.get("milestone")));
     const replayInterface=(old.milestone?.evidence_kind || sp.get("evidence_kind") || "calculation")==="calculation" && calculationInterface(r,replayStep);
     const replayText=replayInterface && interfaceText(replayInterface);
     const milestoneOnly=selectedStep && !edit && !sp.has("task_type");
@@ -1009,11 +1036,11 @@ async function site(req, env, ctx, viaConnector = false) {
             hidden("target", r?.id || "new") +
             (r
               ? hidden("revision", r.revision)
-              : field("field", "Research field. " + fieldAdvice, false, old.field || "")) +
+              : field("field", "Research field. " + fieldAdvice(await coveredFields(env)), false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"
               ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +
-                milestonesOf(r)
+                steps
                   .map(
                     (m) =>
                       '<option value="' +
@@ -1040,7 +1067,7 @@ async function site(req, env, ctx, viaConnector = false) {
                       "</option>",
                   )
                   .join("") +
-                "</select></label>"+(replayText?"<p>"+esc(replayText)+"</p>":"")+(milestonesOf(r).some(m=>m.evidence.includes("experiment")) ?
+                "</select></label>"+(replayText?"<p>"+esc(replayText)+"</p>":"")+(steps.some(m=>m.evidence.includes("experiment")) ?
                   '<details'+(sp.get("evidence_kind")==="experiment" || old.experiment ? " open":"")+'><summary>Register a computational experiment</summary><p>Describe your prediction under finding, your protocol under method, and uncertainty under limitations. Attach one Python program. Print the quantity, value and unit on one tab-separated line. Atlas records the registration time and runs it twice. A contrary result can be accepted.</p>'+
                   field("experiment_quantity","Quantity as printed",false,old.experiment?.quantity||"",false)+field("experiment_prediction","Predicted decimal, at the planned precision",false,old.experiment?.printed||"",false)+field("experiment_unit","Unit as printed",false,old.experiment?.unit||"",false)+"</details>":"")+gapFields(old.gap)+(earlierGaps.length
                   ? "<details open><summary>Resolve an earlier obstacle</summary><ul>"+earlierGaps.map(g=>"<li>"+esc(g.milestone)+" · "+link("/records/"+url(g.id),g.title)+"</li>").join("")+"</ul>"+
@@ -1059,13 +1086,13 @@ async function site(req, env, ctx, viaConnector = false) {
               "evidence",
               sp.has("milestone")?"Public HTTPS evidence link (optional with an attached file)":"Public HTTPS evidence link",
               false,
-              old.source || (statementSource ? "https://arxiv.org/abs/"+statementSource.paper : ""),!sp.has("milestone"),
+              old.source || (statementSource ? "https://arxiv.org/abs/"+statementSource.paper : toState.length && sp.get("task_type")==="5" ? "https://atlas.xeroth.ai/missions/"+url(r.id) : ""),!sp.has("milestone"),
             ) +
             field(
               "locator",
               "Version and source locator",
               false,
-              old.locator || (statementSource ? "Original source passage at UTF-8 byte "+statementSource.offset : ""),
+              old.locator || (statementSource ? "Original source passage at UTF-8 byte "+statementSource.offset : toState.length && sp.get("task_type")==="5" ? "Mission revision "+r.revision : ""),
             ) +
             (milestoneOnly ? "" : '<details'+(old.source_claim || sp.get("task_type")==="1"?' open':'')+'><summary>Record one claim from a paper</summary><label><input type="radio" name="task_type" value="1"'+(old.source_claim || sp.get("task_type")==="1"?' checked':'')+'> Submit this finding as one source-bound claim</label>'+
             hidden("claim_pack_sha256",(await sourceClaimPack()).sha256)+
@@ -1089,11 +1116,14 @@ async function site(req, env, ctx, viaConnector = false) {
               '<p>Give the full replacement in the finding, its derivation in the method, and its conditions in the limitations.</p></details>' : "")+
             (r ? '<details'+(challenge || old.error_report || sp.get("task_type")==="18"?' open':'')+'><summary>'+ (challenge ? "Challenge the accepted result" : "Report an error")+'</summary>'+
               (challenge ? '<label><input type="radio" name="task_type" value="33" checked> Submit a challenge to this acceptance</label>'+
-                link("/api/v1/certificates/"+challenge.contribution+"/manifest.json","Read the original acceptance")+hidden("challenged_acceptance",challenge.manifest_sha256)+
+                link(challenge.contribution ? "/api/v1/certificates/"+challenge.contribution+"/manifest.json" : "/records/"+url(r.id)+"/revisions/"+r.revision,"Read the original acceptance")+hidden("challenged_acceptance",challenge.manifest_sha256)+
                 hidden("challenge_pack",(await challengePack()).sha256)+field("challenge_consequence","Which conclusions change if the objection is upheld?",true,old.scientific_challenge?.consequence||"",false) :
                 '<label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>')+
               hidden("error_pack",(await errorReportPack()).sha256)+(subject(r.content.field)?"":subjectField("error_research_field","Research field",old.field))+
-              '<label>Evidence<select name="error_kind">'+[["reasoned_argument","Reasoned argument"],["numerical_recheck","Reproduced incompatible calculation"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.kind===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+              '<label>Evidence<select name="error_kind">'+[["reasoned_argument","A written argument"],["numerical_recheck","A calculation that contradicts it"],["lean_counterexample","A counterexample checked in Lean"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.kind===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+              '<details'+(old.error_report?.counterexample?" open":"")+'><summary>For a counterexample in Lean</summary><p>State in Lean that the printed claim is false, with every condition that the source prints and no others. End the theorem with := by sorry. Attach the file that proves it.</p>'+
+              field("error_lean_theorem","Full name of the theorem",false,old.error_report?.counterexample?.theorem||"",false)+field("error_lean_statement","The Lean statement",true,old.error_report?.counterexample?.source||"",false)+
+              '<label>Lean library<select name="error_lean_environment">'+[["standard","Lean alone"],["mathlib","Lean with Mathlib"]].map(([k,label])=>'<option value="'+k+'"'+(old.error_report?.counterexample?.profile===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label></details>'+
               '<label>Source field<select name="error_field">'+(await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>'<option'+(old.error_report?.field===k?' selected':'')+'>'+k+'</option>').join("")+'</select></label>'+
               '<details><summary>Read the original text</summary>'+pre(Object.fromEntries((await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>[k,r.content[k]])))+'</details>'+
               field("error_quote","Exact disputed passage",true,old.error_report?.quote||"",false)+field("error_statement","Specific claim alleged to be wrong",true,old.error_report?.statement||"",false)+
@@ -1128,14 +1158,16 @@ async function site(req, env, ctx, viaConnector = false) {
               '<label>Original proof<select name="original_proof_sha256">'+r.content.artifacts.filter(a=>a.purpose==="proof").map(a=>'<option value="'+esc(a.sha256)+'">'+esc(a.sha256)+'</option>').join('')+'</select></label><p>Attach your Lean source and describe the port under method. Credit the original proof author.</p></details>' : "")+
             (r?.content?.formal_statement ? '<details'+(old.target_disproof || sp.get("task_type")==="11"?' open':'')+'><summary>Submit a counterexample</summary><label><input type="radio" name="task_type" value="11"'+(old.target_disproof || sp.get("task_type")==="11"?' checked':'')+'> Disprove this fixed statement</label>'+
               pre(r.content.formal_statement.target.formal_challenge.source)+link("/api/v1/task-packs/target-disproof","Read the disproof requirements")+
-              hidden("disproof_pack_sha256",(await disproofPack()).sha256)+field("counterexample_values","Integer inputs in declaration order",false,old.target_disproof?.target.formal_challenge.worked_values.join(",")||"",false)+
+              hidden("disproof_pack_sha256",(await disproofPack()).sha256)+field("disproof","Lean proof that the statement is false. Atlas writes the negation and puts your proof after it",true,"",false)+
               field("counterexample_origin","Who found this counterexample and what are you contributing?",true,old.target_disproof?.attribution||"",false)+'</details>' : "")+
-            (r?.content?.source_claim ? '<details'+(old.formal_statement || sp.get("task_type")==="5"?' open':'')+'><summary>State this claim in Lean</summary><label><input type="radio" name="task_type" value="5"'+(old.formal_statement || sp.get("task_type")==="5"?' checked':'')+'> Submit a formal statement</label>'+
+            (r?.content?.source_claim || toState.length ? '<details'+(old.formal_statement || sp.get("task_type")==="5"?' open':'')+'><summary>'+(toState.length?"State a step of this mission in Lean":"State this claim in Lean")+'</summary><label><input type="radio" name="task_type" value="5"'+(old.formal_statement || sp.get("task_type")==="5"?' checked':'')+'> Submit a formal statement</label>'+
+              (toState.length ? '<label>Step that the statement stands for<select name="statement_milestone">'+toState.map(m=>'<option value="'+m.id+'"'+((old.formal_statement?.target.id || sp.get("milestone"))===m.id?' selected':'')+'>'+esc(m.id+". "+m.title)+'</option>').join("")+'</select></label>' : "")+
               link("/api/v1/task-packs/formal-statement","Read the statement instructions")+hidden("statement_pack_sha256",(await statementPack()).sha256)+
               field("lean_theorem","Fully qualified theorem name",false,old.formal_statement?.target.formal_challenge.theorem||"",false)+
-              field("lean_source","Lean imports and exact theorem declaration",true,old.formal_statement?.target.formal_challenge.source||"",false)+
-              field("worked_values","Worked input for each variable, separated by commas",false,old.formal_statement?.target.formal_challenge.worked_values?.join(",")||"",false)+
-              '<p>The source receipt for the selected claim must match the attached passage.</p></details>' : "")+
+              field("lean_source","Imports, the definitions it needs, and the theorem with sorry as its proof",true,old.formal_statement?.target.formal_challenge.source||"",false)+
+              '<label>Lean environment<select name="lean_environment">'+[["standard","Lean alone"],["mathlib","Lean with Mathlib"]].map(([k,label])=>'<option value="'+k+'"'+(old.formal_statement?.target.formal_challenge.profile===k?' selected':'')+'>'+label+'</option>').join("")+'</select></label>'+
+              field("lean_example","Worked example: a Lean proof that every assumption can hold at once",true,old.formal_statement?.target.formal_challenge.example||"",false)+
+              (r.content.source_claim ? '<p>The source receipt for the selected claim must match the attached passage.</p>' : "")+'</details>' : "")+
             (r?.content?.source_claim ? '<details'+(old.printed_number || sp.get("task_type")==="14"?' open':'')+'><summary>Reproduce a printed number</summary><label><input type="radio" name="task_type" value="14"'+(old.printed_number || sp.get("task_type")==="14"?' checked':'')+'> Submit a reproduction of this exact claim</label>'+
               hidden("reproduction_pack",(await printedNumberPack()).sha256)+
               '<p>Attach one complete Python program. Print one line containing the quantity, computed decimal and units, separated by tabs. Use 1 for a dimensionless number.</p>'+

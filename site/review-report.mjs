@@ -3,6 +3,7 @@ import {all,canonical,demand,first} from "./record.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {stagedAttachment} from "./attachments.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
+import {answerTexts} from "./job-form.mjs";
 
 export const hasProbes=d=>Object.keys(probes).some(k=>d[k]!==undefined);
 export const readProbes=d=>Object.fromEntries(Object.keys(probes).map(k=>{
@@ -17,6 +18,8 @@ const fields={method:"Method",limits:"Limits",next_inference:"Next step"};
 const sentenceLimit=1500,most=6;
 const text=data=>new TextDecoder("utf-8",{ignoreBOM:true}).decode(data);
 async function passages(env,owner,p,files=[]){
+  // An answer to a task from the map is corrected in the answer. The other fields are written from it.
+  if(p.job)return new Map([...answerTexts(p.job).texts].map(([k,text])=>[k,{label:k,text}]));
   const found=new Map(Object.entries(fields).filter(([k])=>typeof p[k]==="string").map(([k,label])=>[k,{label,text:p[k]}]));
   for(const [i,a] of (p.artifacts||[]).entries())if(a.purpose==="explanation")
     found.set("file "+(i+1),{label:"Attached file "+(i+1),text:text(files.find(f=>f.meta.sha256===a.sha256)?.data ?? await stagedAttachment(env,owner,a))});
@@ -30,7 +33,7 @@ export async function readCorrections(env,draft,list){
   return list.map(({sentence,because}={})=>{
     demand(typeof sentence==="string" && sentence.trim().length>=12 && sentence.length<=sentenceLimit,"sentence_required","corrections",sentenceLimit);
     demand(typeof because==="string" && because.trim().length>=12 && because.length<=sentenceLimit,"because_required","corrections",sentenceLimit);
-    demand(![p.title,p.body].some(t=>t?.includes(sentence)),"sentence_is_the_finding","corrections",null,409);
+    demand(p.job || ![p.title,p.body].some(t=>t?.includes(sentence)),"sentence_is_the_finding","corrections",null,409);
     const at=[...held].filter(([,x])=>x.text.includes(sentence));
     demand(at.length===1 && at[0][1].text.split(sentence).length===2,"sentence_not_found_once","corrections",null,409);
     return {place:at[0][0],sentence,because:because.trim()};
@@ -53,7 +56,7 @@ export async function askedCorrections(env,id,revision){
   const rows=await all(env,`SELECT body FROM ${accepting()} WHERE draft=? AND revision=? ORDER BY seat`,id,revision);
   return rows.flatMap(r=>JSON.parse(r.body).corrections||[]);
 }
-const place=p=>fields[p]||"Attached "+p;
+const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
 export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
@@ -80,7 +83,8 @@ function replaced(old,now,sentences){
   return changes;
 }
 const free=["method","limits","next_inference","artifacts","assistance","author_models","reported_ai","revision_response","sources_opened","text_correction"];
-const rest=p=>canonical(Object.fromEntries(Object.entries(p).filter(([k])=>!free.includes(k))));
+const rest=p=>p.job ? canonical({target:p.target,field:p.field,id:p.job.id,inputs:p.job.inputs_sha256,answer:answerTexts(p.job).closed}) :
+  canonical(Object.fromEntries(Object.entries(p).filter(([k])=>!free.includes(k))));
 // What changed between the two versions, or a refusal that names the first place where more than a quoted sentence did.
 export async function quotedChanges(env,owner,old,now,files,asked){
   const refuse=where=>demand(false,"only_quoted_sentences_may_change",where,null,409);

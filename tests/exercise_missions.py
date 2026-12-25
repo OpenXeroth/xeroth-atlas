@@ -217,7 +217,7 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
     assert b'href="/missions?disposition=available"' in board and b'href="/assistants"' in board
     assert b'href="/work"' not in board and b"/collections?kind=gap" not in board
     guide = request("/assistants", raw=True)
-    assert b"Copy task" in guide and b'href="/account/agents">review or disconnect assistants' in guide
+    assert b"Copy task" in guide and b'href="/account/agents">Manage connections' in guide
     assert b"Leave both boxes unchecked for drafts" in guide
     for app, label in (("chatgpt", b"ChatGPT"), ("claude", b"Claude"), ("codex", b"Codex"),
                        ("claude-code", b"Claude Code"), ("other", b"Other apps")):
@@ -226,12 +226,13 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
         setup = request(path, raw=True)
         assert b"Add Atlas in " + label in setup and b"https://atlas.xeroth.ai/mcp" in setup
         assert b"Leave both boxes unchecked for drafts" in setup
-        assert b"atlas_connection" in setup and b"next_milestone" in setup and b'href="/account/agents"' in setup
+        assert b"atlas_connection" in setup and b"<code>Start</code>" in setup and b'href="/account/agents"' in setup
     overview = request("/missions/" + quote(mission_id, safe=""), raw=True)
     assert overview.index(b"/assistant?milestone=m1") < overview.index(b"What is already known")
     handoff = request("/missions/" + quote(mission_id, safe="") + "/assistant?milestone=m1", raw=True)
     assert m["revision"].encode() in handoff and b"Two-pixel bound" in handoff
-    assert b"evidence accepted by referees" in board
+    assert b"The milestone count includes only accepted evidence" in board
+    assert b"archived accepted evidence for" in overview
     for kind in m["milestones"][0]["evidence"]:
         params = urlencode(dict(record=mission_id, revision=m["revision"], milestone="m1", evidence_kind=kind))
         pack = request("/api/v1/task-pack?" + params)

@@ -1,4 +1,5 @@
 import pack from "../schemas/independent-replication-pack-v1.json" with {type:"json"};
+import {acceptanceOf,submittedBy} from "./acceptance.mjs";
 import {canonical,external,first,hex,insist,sha,sql,words} from "./record.mjs";
 import {intervalOutcome} from "./measurement.mjs";
 import {esc,field,hidden} from "./views.mjs";
@@ -26,16 +27,14 @@ export async function prepareReplication(env,form,fields,original,account){
   const contract=await replicationPack();
   insist(form.replication_pack===contract.sha256 && form.replication_own==="yes",
     "Read the current requirements and confirm your own contribution",422);
-  const accepted=await first(env,`SELECT c.contribution,c.account FROM contribution_certificates c
-    JOIN publications p ON p.id=c.publication AND p.archived=1 WHERE c.record=? AND c.revision=?`,
-    original.id,original.revision);
-  insist(accepted && accepted.account!==account.id,"A replication requires a different contributor and a previously accepted result",409);
+  const accepted=await acceptanceOf(env,original);
+  insist(accepted && await submittedBy(env,original)!==account.id,"A replication requires a different contributor and a previously accepted result",409);
   const data=Object.fromEntries(inputs.map(([key,label,size])=>[key,words(form["replication_"+key],label,size)]));
   data.dataset=external(data.dataset);
   insist(hex(data.data_sha256),"Supply the SHA-256 of the data file that the referees can retrieve",422);
   insist(data.dataset!==prior.dataset || data.version!==prior.version,"The source data release is the same as the original",409);
   const outcome=intervalOutcome(prior.prediction,data.low,data.high);
-  const body={...data,original:fields.target,original_contribution:accepted.contribution,original_measurement:prior.sha256,
+  const body={...data,original:fields.target,...(accepted.contribution?{original_contribution:accepted.contribution}:{original_publication:accepted.publication}),original_measurement:prior.sha256,
     prediction:prior.prediction,unit:prior.unit,quantity:prior.quantity,regime:prior.regime,original_outcome:prior.outcome,
     outcome,comparison:outcome===prior.outcome?"same_disposition":"changed_disposition",
     report:fields.source,locator:fields.locator,method:fields.method,pack_sha256:contract.sha256};

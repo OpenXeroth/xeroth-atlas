@@ -1,0 +1,1739 @@
+{
+ "mission": {
+  "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+  "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "kind": "question",
+  "title": "A sample mission",
+  "content": {
+   "provenance": {
+    "origin": "native_atlas"
+   },
+   "title": "A sample mission",
+   "body": "Decide whether the sample claim holds.",
+   "field": "Mathematics",
+   "sources": [
+    {
+     "url": "https://example.org/paper",
+     "version": "v1",
+     "locator": "Section 2",
+     "correspondence": "as published"
+    }
+   ],
+   "opportunity": {
+    "known_results": [
+     "The claim holds for n=1."
+    ],
+    "first_action": "x",
+    "deliverable": "y",
+    "distinguishing_result": "z",
+    "review_criteria": "w",
+    "prior_work_search": {
+     "sources": [],
+     "queries": []
+    },
+    "prerequisites": []
+   },
+   "mission": {
+    "milestones": [
+     {
+      "id": "m1",
+      "title": "Base case",
+      "task": "Prove the base case n=1.",
+      "evidence": [
+       "argument",
+       "lean_proof"
+      ],
+      "done_when": "Every step from the assumptions is stated.",
+      "links": [
+       {
+        "type": "equivalent_to",
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+       }
+      ]
+     },
+     {
+      "id": "m2",
+      "title": "General case",
+      "task": "Extend to all n.",
+      "evidence": [
+       "argument"
+      ],
+      "done_when": "The induction closes.",
+      "depends_on": [
+       "m1"
+      ]
+     },
+     {
+      "id": "m3",
+      "title": "Numerical check",
+      "task": "Compute the quantity for n=3.",
+      "evidence": [
+       "calculation",
+       "lean_proof"
+      ],
+      "done_when": "The value matches to the stated tolerance."
+     }
+    ]
+   },
+   "relations": []
+  }
+ },
+ "releases": [
+  {
+   "release_id": "90ab133add3aac2b36e31659a0a63f9b2d09df7d8e4136c56b59d8d804846e3d",
+   "event": {
+    "changes": [
+     {
+      "base": null,
+      "envelope_sha256": "9b939c9816c35004ea3abecd9bd782d8996d698781b615668992aee18bc52eb9",
+      "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+      "record": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+      "status": {
+       "atlas_proof_check": "not_requested",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "editorially_reviewed",
+       "source_correspondence": "not_reviewed"
+      }
+     },
+     {
+      "base": null,
+      "envelope_sha256": "e469d0d1720f10e3ad7142521c9887687310ec2b0131cca3efc524777b631026",
+      "id": "urn:xeroth-atlas:review_decision:b6065617-12e1-4710-9265-2cf8d35fcb90",
+      "record": "c773cbd88d89036dd07bff9f7e2fe38f15545f4527f35d5db996f3ec0fc26644",
+      "status": {
+       "atlas_proof_check": "not_requested",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "editorially_reviewed",
+       "source_correspondence": "not_reviewed"
+      }
+     }
+    ],
+    "observations": [],
+    "parent": "p1",
+    "request": "f48bb3c60332c6eb0222fd186ffcdef1c5c983391c1c12db8220ac60f80094f3",
+    "schema_version": "1.0",
+    "software_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "uncertified_review": {
+     "accepted_at": "2026-12-25T11:00:33.032Z",
+     "claim_sha256": "bd103d2c942bc74bb746b853bfb48bdcb08fad2f22486f94143b1147d50d68d9",
+     "decision": {
+      "id": "urn:xeroth-atlas:review_decision:b6065617-12e1-4710-9265-2cf8d35fcb90",
+      "revision": "c773cbd88d89036dd07bff9f7e2fe38f15545f4527f35d5db996f3ec0fc26644"
+     },
+     "formal_environment": null,
+     "formal_statement_sha256": "6aea7d36d378bc4f1393e9661a095d461c4adcdc55e6e6e2178f3da183416cf7",
+     "prior_work_sources": [],
+     "proof_opening": {
+      "checks": [
+       {
+        "blind_readback": {
+         "declaration": "namespace n1\ndef d1 : Nat → Nat\n  | 0 => 0\n  | n + 1 => d1 n + (2 * n + 1)\ntheorem target (n : Nat) (hn : 0 < n) : d1 n = n * n := by\n  sorry\nend n1\n",
+         "declaration_sha256": "712947d3191beb221d2f6b462bb5285008e6aa56e9dfcf817cd5955a26db2648",
+         "instructions_sha256": "896403905050a4541e9cf7b0074250334f118389f8d739f1261ce24e77be116b",
+         "model": "a reader for tests",
+         "protocol": "atlas.blind-reading/2",
+         "report": {
+          "assumptions": "n is a natural number and 0 < n.",
+          "conclusion": "d1 n = n * n.",
+          "limits": "Nothing is said about n = 0, where both sides are 0.",
+          "reading": "d1 adds up the first n odd numbers, starting from 1. The statement says that for every natural number n above 0 this sum equals n times n."
+         },
+         "status": "read"
+        },
+        "build": "c0ffee00-0000-4000-8000-000000000001",
+        "candidate_sha256": "dd668d16af22b1269f6182d789725b1ada28078e895df70edd0ae8ba690a4d47",
+        "challenge_export_sha256": "f0a512597d7c4a54cecc95548a8c3a4980269013c0ac7c3f3670074cabed513c",
+        "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+        "milestone": "m1",
+        "prior_search": {
+         "native_proof": null,
+         "protocol": "atlas.prior-proof-search/1",
+         "results": [
+          {
+           "matches": [],
+           "mode": "exact",
+           "more": false,
+           "query": "OddSum.eq_square"
+          },
+          {
+           "matches": [],
+           "mode": "exact",
+           "more": false,
+           "query": "eq_square"
+          }
+         ],
+         "snapshot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "result_sha256": "4ba3e8e3765f2970eb37fae535353dd623d40a0507848c3c1dd240a5a7eb995e",
+        "status": "closure_unestablished",
+        "theorem": "OddSum.eq_square",
+        "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+        "worked_instance": {
+         "build": "c0ffee00-0000-4000-8000-000000000001",
+         "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+         "protocol": "atlas.lean-example/1",
+         "receipt": {
+          "challenge_export_sha256": "83ba406b44d7a45dc090a5866698f68631a5fdc275ef411c4e36213ecaaf24ae",
+          "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+          "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+          "kernels": [
+           "Lean",
+           "Nanoda"
+          ],
+          "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
+          "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
+          "state": "checked",
+          "theorem": "AtlasExample.assumptions_hold",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+          "trusted_module_sha256": null
+         },
+         "result_sha256": "e528a97f375bf92c7b9ff25d6d52d1003d103c253969d72c9762e80fc51132cf",
+         "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
+         "status": "verified"
+        }
+       }
+      ],
+      "sha256": "7699de602bffdc6bdec11574f551be7ed7a3b6970326bdc785ae1b8d88a1e42b"
+     },
+     "proofs": [],
+     "referee_commitments": [
+      "ee07a3310dac75792b1ae6be7e8f5de5465785df838569ddd4341defbb48ce6d",
+      "8fe3e702a0574088664a17db24e3a4f8ace15638b6d43e9a37101cc83895289c"
+     ],
+     "result": {
+      "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+      "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+     },
+     "senior_commitment": null,
+     "sources": [
+      {
+       "correspondence": "as submitted",
+       "locator": "Section 2",
+       "url": "https://example.org/paper",
+       "version": "Section 2"
+      }
+     ],
+     "supersedes": [],
+     "verdict": "accept"
+    }
+   },
+   "records": [
+    {
+     "content": {
+      "artifacts": [],
+      "authors": [
+       {
+        "name": "Alice Researcher",
+        "role": "investigation"
+       }
+      ],
+      "body": "The step in Lean.",
+      "contributors": [],
+      "created_at": "2026-12-25T11:00:33.032Z",
+      "field": "Mathematics",
+      "formal_statement": {
+       "claim": {
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+       },
+       "claim_sha256": "29f78023474b9381b4d294d29b16c0a2553436df1cbd49ac2161d37cac7a45bd",
+       "pack_sha256": "039fbea428082889bf6d2988fcc295e860ad18cce2c44aa48a03d3256ba38906",
+       "target": {
+        "formal_challenge": {
+         "example": "fun h => h 1 (by decide)",
+         "profile": "standard",
+         "sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+         "source": "namespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\n-- Lemma 2 of the paper, for at least one term.\ntheorem eq_square (n : Nat) (hn : 0 < n) : oddSum n = n * n := by\n  sorry\nend OddSum\n",
+         "theorem": "OddSum.eq_square",
+         "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c"
+        },
+        "id": "m1"
+       }
+      },
+      "licensing": "CC-BY-4.0",
+      "limits": "None.",
+      "method": "I wrote each quantity as the step has it.",
+      "next_inference": "Prove it.",
+      "outcome": "The step in Lean.",
+      "provenance": {
+       "assistance": "An assistant wrote it.",
+       "locator": "Reviewed browser submission",
+       "origin": "native_atlas",
+       "snapshot": "536646ca5f6180562fe84260614f27c5851d507129326b8ccb018f3dc0e9f0f5",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "revision investigated",
+        "type": "explores"
+       }
+      ],
+      "sources": [
+       {
+        "correspondence": "as submitted",
+        "locator": "Section 2",
+        "url": "https://example.org/paper",
+        "version": "Section 2"
+       }
+      ],
+      "supersedes": [],
+      "title": "The sum of odd numbers"
+     },
+     "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+     "kind": "investigation",
+     "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+     "schema_version": "1.0"
+    },
+    {
+     "content": {
+      "artifacts": [],
+      "authors": [
+       {
+        "name": "Atlas review desk",
+        "role": "records the sealed verdict"
+       }
+      ],
+      "basis": "second_model",
+      "body": "The assigned scientific review accepted this revision.",
+      "conclusion": "I compared every condition.",
+      "contributors": [
+       {
+        "name": "Bea Referee",
+        "role": "assessment"
+       }
+      ],
+      "created_at": "2026-12-25T11:00:33.032Z",
+      "field": "Mathematics",
+      "inspected": [],
+      "licensing": "CC-BY-4.0",
+      "provenance": {
+       "assistance": "An assistant wrote it.",
+       "locator": "Reviewed browser submission",
+       "origin": "native_atlas",
+       "snapshot": "536646ca5f6180562fe84260614f27c5851d507129326b8ccb018f3dc0e9f0f5",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "reasons": "The assigned scientific review accepted this revision.",
+      "referee_round": {
+       "assistant_pair": [
+        {
+         "assistant": "Claude Code",
+         "effort": "high",
+         "label": "Bea Referee Claude Code",
+         "model": "claude-opus-4-6",
+         "packet_sha256": "5e33348d8739bae02a20232ba12a964a8105d3911554aad1b458edb5a64201be",
+         "sealed_at": "2026-12-25T11:00:32.970Z",
+         "session": "C-0Q9XN8RE"
+        },
+        {
+         "assistant": "Codex CLI",
+         "effort": "high",
+         "label": "Bea Referee Codex CLI",
+         "model": "claude-opus-4-6",
+         "packet_sha256": "5e33348d8739bae02a20232ba12a964a8105d3911554aad1b458edb5a64201be",
+         "sealed_at": "2026-12-25T11:00:33.015Z",
+         "session": "C-PREQAVZV"
+        }
+       ],
+       "commitments": [
+        "ee07a3310dac75792b1ae6be7e8f5de5465785df838569ddd4341defbb48ce6d",
+        "8fe3e702a0574088664a17db24e3a4f8ace15638b6d43e9a37101cc83895289c"
+       ],
+       "fidelity_confirmed": true,
+       "prior_search_confirmed": true,
+       "proof_opening": {
+        "checks": [
+         {
+          "blind_readback": {
+           "declaration": "namespace n1\ndef d1 : Nat → Nat\n  | 0 => 0\n  | n + 1 => d1 n + (2 * n + 1)\ntheorem target (n : Nat) (hn : 0 < n) : d1 n = n * n := by\n  sorry\nend n1\n",
+           "declaration_sha256": "712947d3191beb221d2f6b462bb5285008e6aa56e9dfcf817cd5955a26db2648",
+           "instructions_sha256": "896403905050a4541e9cf7b0074250334f118389f8d739f1261ce24e77be116b",
+           "model": "a reader for tests",
+           "protocol": "atlas.blind-reading/2",
+           "report": {
+            "assumptions": "n is a natural number and 0 < n.",
+            "conclusion": "d1 n = n * n.",
+            "limits": "Nothing is said about n = 0, where both sides are 0.",
+            "reading": "d1 adds up the first n odd numbers, starting from 1. The statement says that for every natural number n above 0 this sum equals n times n."
+           },
+           "status": "read"
+          },
+          "build": "c0ffee00-0000-4000-8000-000000000001",
+          "candidate_sha256": "dd668d16af22b1269f6182d789725b1ada28078e895df70edd0ae8ba690a4d47",
+          "challenge_export_sha256": "f0a512597d7c4a54cecc95548a8c3a4980269013c0ac7c3f3670074cabed513c",
+          "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+          "milestone": "m1",
+          "prior_search": {
+           "native_proof": null,
+           "protocol": "atlas.prior-proof-search/1",
+           "results": [
+            {
+             "matches": [],
+             "mode": "exact",
+             "more": false,
+             "query": "OddSum.eq_square"
+            },
+            {
+             "matches": [],
+             "mode": "exact",
+             "more": false,
+             "query": "eq_square"
+            }
+           ],
+           "snapshot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "result_sha256": "4ba3e8e3765f2970eb37fae535353dd623d40a0507848c3c1dd240a5a7eb995e",
+          "status": "closure_unestablished",
+          "theorem": "OddSum.eq_square",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+          "worked_instance": {
+           "build": "c0ffee00-0000-4000-8000-000000000001",
+           "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+           "protocol": "atlas.lean-example/1",
+           "receipt": {
+            "challenge_export_sha256": "83ba406b44d7a45dc090a5866698f68631a5fdc275ef411c4e36213ecaaf24ae",
+            "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+            "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+            "kernels": [
+             "Lean",
+             "Nanoda"
+            ],
+            "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
+            "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
+            "state": "checked",
+            "theorem": "AtlasExample.assumptions_hold",
+            "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+            "trusted_module_sha256": null
+           },
+           "result_sha256": "e528a97f375bf92c7b9ff25d6d52d1003d103c253969d72c9762e80fc51132cf",
+           "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
+           "status": "verified"
+          }
+         }
+        ],
+        "sha256": "7699de602bffdc6bdec11574f551be7ed7a3b6970326bdc785ae1b8d88a1e42b"
+       },
+       "review_methods": [
+        {
+         "author_models": [
+          "Claude Sonnet 5.5"
+         ],
+         "basis": "second_model",
+         "instructions": "e78993f8690191834b8be4dcaec94226773db7d7fcb865b16224a95dd46bfd42",
+         "reviewer_models": [
+          "claude-opus-4-6"
+         ]
+        },
+        {
+         "author_models": [
+          "Claude Sonnet 5.5"
+         ],
+         "basis": "second_model",
+         "instructions": "e78993f8690191834b8be4dcaec94226773db7d7fcb865b16224a95dd46bfd42",
+         "reviewer_models": [
+          "claude-opus-4-6"
+         ]
+        }
+       ],
+       "reviewer_checks": [
+        {
+         "changed_input": "Set n to 2: the formula should then give 4, and it gives 4.",
+         "commitment": "ee07a3310dac75792b1ae6be7e8f5de5465785df838569ddd4341defbb48ce6d",
+         "counterexample": "Tried n from 0 to 12 by hand and found none.",
+         "easiest_pass": "Copying the printed value would pass. The work derives it."
+        },
+        {
+         "changed_input": "Set n to 2: the formula should then give 4, and it gives 4.",
+         "commitment": "8fe3e702a0574088664a17db24e3a4f8ace15638b6d43e9a37101cc83895289c",
+         "counterexample": "Tried n from 0 to 12 by hand and found none.",
+         "easiest_pass": "Copying the printed value would pass. The work derives it."
+        }
+       ],
+       "revision": "536646ca5f6180562fe84260614f27c5851d507129326b8ccb018f3dc0e9f0f5",
+       "verdict": "accept"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+        "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+        "role": "scope of acceptance",
+        "type": "interprets"
+       }
+      ],
+      "reviewer": {
+       "name": "Bea Referee",
+       "role": "reviewer"
+      },
+      "sources": [
+       {
+        "correspondence": "as submitted",
+        "locator": "Section 2",
+        "url": "https://example.org/paper",
+        "version": "Section 2"
+       }
+      ],
+      "supersedes": [],
+      "target": {
+       "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+       "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+      },
+      "title": "Review of The sum of odd numbers"
+     },
+     "id": "urn:xeroth-atlas:review_decision:b6065617-12e1-4710-9265-2cf8d35fcb90",
+     "kind": "review_decision",
+     "revision": "c773cbd88d89036dd07bff9f7e2fe38f15545f4527f35d5db996f3ec0fc26644",
+     "schema_version": "1.0"
+    }
+   ]
+  },
+  {
+   "release_id": "28c1c06590859c4ee30cd11c45b481c76d49a40805c6f6245b1fb89fea191d0f",
+   "event": {
+    "changes": [
+     {
+      "base": null,
+      "envelope_sha256": "e68392094eed1dc10d0946925c1f740129605d8a0737ee0fe80f60623f392d62",
+      "id": "urn:xeroth-atlas:investigation:c5cf02d2-40e0-4084-9d3e-74e7960dc134",
+      "record": "862961fc3b4cc47e280991ea81fc8045e71c0bbc1556c85f2860e949e8db9d45",
+      "status": {
+       "atlas_proof_check": "replayed",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "mechanically_checked",
+       "source_correspondence": "not_reviewed"
+      }
+     },
+     {
+      "base": null,
+      "envelope_sha256": "725b12a74cc141e675a8b77116dd60ba306d32128cdf7a6a173e369e0548b052",
+      "id": "urn:xeroth-atlas:review_decision:9671167b-c6a2-4fff-b2ec-cbbc9dca590d",
+      "record": "d9029292f8876b7117d0c2ce425edb534aa8f56a4ff6403455473e825c5b786c",
+      "status": {
+       "atlas_proof_check": "replayed",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "mechanically_checked",
+       "source_correspondence": "not_reviewed"
+      }
+     }
+    ],
+    "observations": [],
+    "parent": "90ab133add3aac2b36e31659a0a63f9b2d09df7d8e4136c56b59d8d804846e3d",
+    "request": "cda3f3062bdb30720723eceb4050d665fe9f816087481e78847e7d2a8c6a5a80",
+    "schema_version": "1.0",
+    "software_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "uncertified_review": {
+     "accepted_at": "2026-12-25T11:00:33.327Z",
+     "claim_sha256": "ac8ec29f83c593076ec8f171c3719dc2c9ba31e05837fd9db0a9fd71f72f39a6",
+     "decision": {
+      "id": "urn:xeroth-atlas:review_decision:9671167b-c6a2-4fff-b2ec-cbbc9dca590d",
+      "revision": "d9029292f8876b7117d0c2ce425edb534aa8f56a4ff6403455473e825c5b786c"
+     },
+     "formal_environment": null,
+     "kernel_replay": {
+      "build": "13dac449-fe68-4832-8f18-e005d30a8f57",
+      "checks": [
+       {
+        "challenge_export_sha256": "f0a512597d7c4a54cecc95548a8c3a4980269013c0ac7c3f3670074cabed513c",
+        "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+        "config_sha256": "a9851d99674ccfdc3bfcba2da26d60e56169f7f491b32c1a377aca7381fc3b6f",
+        "kernels": [
+         "Lean",
+         "Nanoda"
+        ],
+        "solution_export_sha256": "dbcd0739b93d96ad00f7c6b57fa9514f5a0843fce04ef6c59c215addc4b974fc",
+        "solution_sha256": "06387d470e52745cb380e9b5f6536e74d83ac5c974a35a9ce0c1f44aae5b3102",
+        "theorem": "OddSum.eq_square",
+        "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+        "trusted_module_sha256": null
+       }
+      ],
+      "milestone": "m1",
+      "result_sha256": "abababababababababababababababababababababababababababababababab",
+      "target": {
+       "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+       "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+     },
+     "prior_proof_qualification": {
+      "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+      "declaration_sha256": "712947d3191beb221d2f6b462bb5285008e6aa56e9dfcf817cd5955a26db2648",
+      "opening_sha256": "7699de602bffdc6bdec11574f551be7ed7a3b6970326bdc785ae1b8d88a1e42b",
+      "prior_search_sha256": "0869526300c128dbbbbdd6abdd3342807089e3b491101e2b4524e875bdddf73d",
+      "statement": {
+       "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+       "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+      },
+      "worked_proof_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9"
+     },
+     "prior_work_sources": [],
+     "proofs": [
+      {
+       "bytes": 286,
+       "sha256": "06387d470e52745cb380e9b5f6536e74d83ac5c974a35a9ce0c1f44aae5b3102"
+      }
+     ],
+     "referee_commitments": [],
+     "result": {
+      "id": "urn:xeroth-atlas:investigation:c5cf02d2-40e0-4084-9d3e-74e7960dc134",
+      "revision": "862961fc3b4cc47e280991ea81fc8045e71c0bbc1556c85f2860e949e8db9d45"
+     },
+     "senior_commitment": null,
+     "sources": [
+      {
+       "correspondence": "the statement that is proved",
+       "locator": "OddSum.eq_square",
+       "url": "https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1be6925e-5b87-4d4a-8817-c1c54e0178da/revisions/37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+       "version": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+      }
+     ],
+     "supersedes": [],
+     "verdict": "accept"
+    }
+   },
+   "records": [
+    {
+     "content": {
+      "artifacts": [
+       {
+        "bytes": 286,
+        "license": "Apache-2.0",
+        "media_type": "text/plain",
+        "purpose": "proof",
+        "sha256": "06387d470e52745cb380e9b5f6536e74d83ac5c974a35a9ce0c1f44aae5b3102",
+        "url": "https://archive.atlas.xeroth.ai/objects/sha256/06/06387d470e52745cb380e9b5f6536e74d83ac5c974a35a9ce0c1f44aae5b3102"
+       }
+      ],
+      "authors": [
+       {
+        "name": "Alice Researcher",
+        "role": "investigation"
+       }
+      ],
+      "body": "The fixed statement OddSum.eq_square is proved. It stands for this step: Prove the base case n=1.",
+      "contributors": [],
+      "created_at": "2026-12-25T11:00:33.327Z",
+      "field": "Mathematics",
+      "licensing": "CC-BY-4.0",
+      "limits": "The checkers show that the statement holds. Whether it says what the step asks was judged when the statement was accepted.",
+      "method": "A Lean proof. Two separately built checkers, Lean and Nanoda, compared it with Atlas's own copy of the statement and accepted every step from Lean's three standard axioms.",
+      "milestone": {
+       "evidence_kind": "lean_proof",
+       "id": "m1",
+       "pack": {
+        "body": {
+         "checks": [
+          "Atlas matches the mission revision, milestone, evidence kind and task pack digest.",
+          "Lean and Nanoda compare the submitted proof with the fixed statement. When both accept it, it is published without a reviewer. When one refuses it, it comes back with the reason.",
+          "The first accepted completion occupies this milestone."
+         ],
+         "completion_test": "Every step from the assumptions is stated.",
+         "depends_on": [],
+         "evidence_kind": "lean_proof",
+         "fixed_theorem": {
+          "example": "fun h => h 1 (by decide)",
+          "profile": "standard",
+          "sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+          "source": "namespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\n-- Lemma 2 of the paper, for at least one term.\ntheorem eq_square (n : Nat) (hn : 0 < n) : oddSum n = n * n := by\n  sorry\nend OddSum\n",
+          "theorem": "OddSum.eq_square",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c"
+         },
+         "gap_evidence": {
+          "ambiguous_source": "Give the exact passage and two distinct statements consistent with its wording.",
+          "missing_library": "State the missing definition or lemma and list reproducible searches of the Lean library and Atlas.",
+          "missing_material": "Identify the required code or data release and the exact locations searched.",
+          "missing_premise": "Name the missing condition, quote the relevant passage and document searches of the paper and its cited sources.",
+          "resource_limit": "Retain the run log showing which published resource limit was reached."
+         },
+         "instructions": "Submit Lean source proving the exact fixed theorem in the specified environment. Include all premises. An unrelated theorem with the same name fails.",
+         "milestone": "m1",
+         "output_schema": {
+          "anyOf": [
+           {
+            "properties": {
+             "attachment1_purpose": {
+              "const": "proof"
+             },
+             "attachment1_text": {
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "attachment1_purpose",
+             "attachment1_text"
+            ]
+           },
+           {
+            "properties": {
+             "attachment2_purpose": {
+              "const": "proof"
+             },
+             "attachment2_text": {
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "attachment2_purpose",
+             "attachment2_text"
+            ]
+           },
+           {
+            "properties": {
+             "attachment3_purpose": {
+              "const": "proof"
+             },
+             "attachment3_text": {
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "attachment3_purpose",
+             "attachment3_text"
+            ]
+           },
+           {
+            "properties": {
+             "attachment4_purpose": {
+              "const": "proof"
+             },
+             "attachment4_text": {
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "attachment4_purpose",
+             "attachment4_text"
+            ]
+           },
+           {
+            "properties": {
+             "attachment5_purpose": {
+              "const": "proof"
+             },
+             "attachment5_text": {
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "attachment5_purpose",
+             "attachment5_text"
+            ]
+           },
+           {
+            "properties": {
+             "attachment6_purpose": {
+              "const": "proof"
+             },
+             "attachment6_text": {
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "attachment6_purpose",
+             "attachment6_text"
+            ]
+           }
+          ],
+          "properties": {
+           "evidence_kind": {
+            "const": "lean_proof"
+           },
+           "milestone": {
+            "const": "m1"
+           },
+           "pack_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+           },
+           "revision": {
+            "const": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+           },
+           "target": {
+            "const": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111"
+           }
+          },
+          "required": [
+           "target",
+           "revision",
+           "milestone",
+           "evidence_kind",
+           "finding",
+           "method",
+           "limits",
+           "next",
+           "title",
+           "evidence",
+           "locator",
+           "assistance",
+           "pack_sha256"
+          ],
+          "type": "object"
+         },
+         "sources": [
+          {
+           "correspondence": "as published",
+           "locator": "Section 2",
+           "url": "https://example.org/paper",
+           "version": "v1"
+          }
+         ],
+         "statement": {
+          "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+          "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+         },
+         "submit": {
+          "confirm": "/actions/submit",
+          "preview": "/actions/preview"
+         },
+         "target": {
+          "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+          "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+         },
+         "task": "Prove the base case n=1.",
+         "task_type": 10,
+         "title": "Base case",
+         "version": "atlas.milestone-pack/1"
+        },
+        "sha256": "68b089632e561f7129de85eb8026f3b04e722cc1b812345d51309c42a5b58579"
+       }
+      },
+      "next_inference": "Read the statement, its blind reading and its two reviews. Then see what rests on this step.",
+      "outcome": "The fixed statement OddSum.eq_square is proved. It stands for this step: Prove the base case n=1.",
+      "provenance": {
+       "assistance": "The author reports the use of Claude Sonnet 5.5.",
+       "locator": "Proof accepted by both checkers",
+       "origin": "native_atlas",
+       "snapshot": "057bd092dee73c0638da23a06e316248867a10632cbdc0794747afc952aaccf8",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "revision investigated",
+        "type": "explores"
+       },
+       {
+        "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+        "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+        "role": "accepted statement that this proof establishes",
+        "type": "requires"
+       },
+       {
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "definitions linked by the accepted proof of milestone m1",
+        "type": "equivalent_to"
+       }
+      ],
+      "sources": [
+       {
+        "correspondence": "the statement that is proved",
+        "locator": "OddSum.eq_square",
+        "url": "https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1be6925e-5b87-4d4a-8817-c1c54e0178da/revisions/37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+        "version": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+       }
+      ],
+      "supersedes": [],
+      "title": "Proof: Base case"
+     },
+     "id": "urn:xeroth-atlas:investigation:c5cf02d2-40e0-4084-9d3e-74e7960dc134",
+     "kind": "investigation",
+     "revision": "862961fc3b4cc47e280991ea81fc8045e71c0bbc1556c85f2860e949e8db9d45",
+     "schema_version": "1.0"
+    },
+    {
+     "content": {
+      "artifacts": [],
+      "authors": [
+       {
+        "name": "Lean and Nanoda",
+        "role": "proof checkers"
+       }
+      ],
+      "basis": "proof_checkers",
+      "body": "Both proof checkers accepted the proof of the fixed statement.",
+      "conclusion": "The proof is complete.",
+      "contributors": [],
+      "created_at": "2026-12-25T11:00:33.327Z",
+      "field": "Mathematics",
+      "inspected": [
+       "The submitted Lean file and Atlas's copy of the statement"
+      ],
+      "licensing": "CC-BY-4.0",
+      "provenance": {
+       "assistance": "The author reports the use of Claude Sonnet 5.5.",
+       "locator": "Proof accepted by both checkers",
+       "origin": "native_atlas",
+       "snapshot": "057bd092dee73c0638da23a06e316248867a10632cbdc0794747afc952aaccf8",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "reasons": "A machine checked every step, so no reviewer was asked.",
+      "referee_round": {
+       "commitments": [],
+       "decided_by": "proof_checkers",
+       "kernel_replay": {
+        "build": "13dac449-fe68-4832-8f18-e005d30a8f57",
+        "checks": [
+         {
+          "challenge_export_sha256": "f0a512597d7c4a54cecc95548a8c3a4980269013c0ac7c3f3670074cabed513c",
+          "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+          "config_sha256": "a9851d99674ccfdc3bfcba2da26d60e56169f7f491b32c1a377aca7381fc3b6f",
+          "kernels": [
+           "Lean",
+           "Nanoda"
+          ],
+          "solution_export_sha256": "dbcd0739b93d96ad00f7c6b57fa9514f5a0843fce04ef6c59c215addc4b974fc",
+          "solution_sha256": "06387d470e52745cb380e9b5f6536e74d83ac5c974a35a9ce0c1f44aae5b3102",
+          "theorem": "OddSum.eq_square",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+          "trusted_module_sha256": null
+         }
+        ],
+        "milestone": "m1",
+        "result_sha256": "abababababababababababababababababababababababababababababababab",
+        "target": {
+         "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+         "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+       },
+       "prior_proof_qualification": {
+        "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+        "declaration_sha256": "712947d3191beb221d2f6b462bb5285008e6aa56e9dfcf817cd5955a26db2648",
+        "opening_sha256": "7699de602bffdc6bdec11574f551be7ed7a3b6970326bdc785ae1b8d88a1e42b",
+        "prior_search_sha256": "0869526300c128dbbbbdd6abdd3342807089e3b491101e2b4524e875bdddf73d",
+        "statement": {
+         "id": "urn:xeroth-atlas:investigation:1be6925e-5b87-4d4a-8817-c1c54e0178da",
+         "revision": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+        },
+        "worked_proof_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9"
+       },
+       "revision": "057bd092dee73c0638da23a06e316248867a10632cbdc0794747afc952aaccf8",
+       "verdict": "accept"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:investigation:c5cf02d2-40e0-4084-9d3e-74e7960dc134",
+        "revision": "862961fc3b4cc47e280991ea81fc8045e71c0bbc1556c85f2860e949e8db9d45",
+        "role": "scope of acceptance",
+        "type": "interprets"
+       }
+      ],
+      "reviewer": {
+       "name": "Lean and Nanoda",
+       "role": "proof checkers"
+      },
+      "sources": [
+       {
+        "correspondence": "the statement that is proved",
+        "locator": "OddSum.eq_square",
+        "url": "https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1be6925e-5b87-4d4a-8817-c1c54e0178da/revisions/37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c",
+        "version": "37751a4a9957e9d4e188624019e23f21c3370e2840258b98d5956ea864613c8c"
+       }
+      ],
+      "supersedes": [],
+      "target": {
+       "id": "urn:xeroth-atlas:investigation:c5cf02d2-40e0-4084-9d3e-74e7960dc134",
+       "revision": "862961fc3b4cc47e280991ea81fc8045e71c0bbc1556c85f2860e949e8db9d45"
+      },
+      "title": "Check of Proof: Base case"
+     },
+     "id": "urn:xeroth-atlas:review_decision:9671167b-c6a2-4fff-b2ec-cbbc9dca590d",
+     "kind": "review_decision",
+     "revision": "d9029292f8876b7117d0c2ce425edb534aa8f56a4ff6403455473e825c5b786c",
+     "schema_version": "1.0"
+    }
+   ]
+  },
+  {
+   "release_id": "5516abdf4046ddb18604ab0fca6d3d5e89698f80324bd75c4f01df8057a47253",
+   "event": {
+    "changes": [
+     {
+      "base": null,
+      "envelope_sha256": "f249a63a898c147ac5fe09323dcb65a748409c46d056df23cedb5d35f543c981",
+      "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+      "record": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257",
+      "status": {
+       "atlas_proof_check": "not_requested",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "editorially_reviewed",
+       "source_correspondence": "not_reviewed"
+      }
+     },
+     {
+      "base": null,
+      "envelope_sha256": "81655ddb12df0098b39506c7f0139f1bf0da3bfd917c7e1454342d0a593b9731",
+      "id": "urn:xeroth-atlas:review_decision:a315ef3f-6470-4fc8-8912-f9c823465e76",
+      "record": "e2a98d8770a7271960b3d9fdf099cf73ebd99f83c2097e11d71f464c383b68ea",
+      "status": {
+       "atlas_proof_check": "not_requested",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "editorially_reviewed",
+       "source_correspondence": "not_reviewed"
+      }
+     }
+    ],
+    "observations": [],
+    "parent": "28c1c06590859c4ee30cd11c45b481c76d49a40805c6f6245b1fb89fea191d0f",
+    "request": "fc698d8bb5257af4763c2fb7db43ccc54c7c4747efd2b76d1aac58541d57aa9c",
+    "schema_version": "1.0",
+    "software_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "uncertified_review": {
+     "accepted_at": "2026-12-25T11:00:33.547Z",
+     "claim_sha256": "bd103d2c942bc74bb746b853bfb48bdcb08fad2f22486f94143b1147d50d68d9",
+     "decision": {
+      "id": "urn:xeroth-atlas:review_decision:a315ef3f-6470-4fc8-8912-f9c823465e76",
+      "revision": "e2a98d8770a7271960b3d9fdf099cf73ebd99f83c2097e11d71f464c383b68ea"
+     },
+     "formal_environment": null,
+     "formal_statement_sha256": "f1f30cebcf4a63e92c326efb5685d05224d407d616fcd6529300f008c5584263",
+     "prior_work_sources": [],
+     "proof_opening": {
+      "checks": [
+       {
+        "blind_readback": {
+         "declaration": "namespace n1\ndef d1 : Nat → Nat\n  | 0 => 0\n  | n + 1 => d1 n + (2 * n + 1)\ntheorem target (n : Nat) (hn : 0 < n) : d1 n = 2 * n := by\n  sorry\nend n1\n",
+         "declaration_sha256": "a5c7f9bb49222427882fa044216a1be4c0e56b20d3c06df1e508d61b523d9b48",
+         "instructions_sha256": "896403905050a4541e9cf7b0074250334f118389f8d739f1261ce24e77be116b",
+         "model": "a reader for tests",
+         "protocol": "atlas.blind-reading/2",
+         "report": {
+          "assumptions": "n is a natural number and 0 < n.",
+          "conclusion": "d1 n = 2 * n.",
+          "limits": "It is claimed for every positive n. For n = 1 the left side is 1 and the right side is 2.",
+          "reading": "d1 adds up the first n odd numbers, starting from 1. The statement says that for every natural number n above 0 this sum equals twice n."
+         },
+         "status": "read"
+        },
+        "build": "c0ffee00-0000-4000-8000-000000000001",
+        "candidate_sha256": "bc34ff0ffbde0248314c662a813d660cd7248a4656c4d56aa2a6ffc125e9ae72",
+        "challenge_export_sha256": "cc253b9b81d0613876bf2c314242a40435c1cf5f10ef5cd2201fcba13284ba42",
+        "challenge_sha256": "f70c654fdaa33b3c45a3928b10db668d325b8ee0a8f33a41f49e815c007a9c69",
+        "milestone": "m3",
+        "prior_search": {
+         "native_proof": null,
+         "protocol": "atlas.prior-proof-search/1",
+         "results": [
+          {
+           "matches": [],
+           "mode": "exact",
+           "more": false,
+           "query": "OddSum.eq_double"
+          },
+          {
+           "matches": [],
+           "mode": "exact",
+           "more": false,
+           "query": "eq_double"
+          }
+         ],
+         "snapshot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "result_sha256": "2ce06a9e7f8c3e6bf85a6067d0b220fb0ad03de983053942a90c43e73ec76f89",
+        "status": "closure_unestablished",
+        "theorem": "OddSum.eq_double",
+        "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+        "worked_instance": {
+         "build": "c0ffee00-0000-4000-8000-000000000001",
+         "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+         "protocol": "atlas.lean-example/1",
+         "receipt": {
+          "challenge_export_sha256": "37f5023733726a9aebbadd0c750ad684759268b6059f93e71b1003df502cb596",
+          "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+          "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+          "kernels": [
+           "Lean",
+           "Nanoda"
+          ],
+          "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
+          "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
+          "state": "checked",
+          "theorem": "AtlasExample.assumptions_hold",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+          "trusted_module_sha256": null
+         },
+         "result_sha256": "4548624be080d0b66ab2766944f17f460ca951f7052f4955c4694eff669392cd",
+         "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
+         "status": "verified"
+        }
+       }
+      ],
+      "sha256": "be5880f436e02fe839edba2050b4d1841cc6eddbc3c1ece9dafb58be2e201855"
+     },
+     "proofs": [],
+     "referee_commitments": [
+      "aadd8a2e3f42291d77db8fc3cf46a3491d0835aa7cbaa067c382e2dea392c537",
+      "a02a5d5f26d6e01ffe2236391ac17dcc7a267f3259e328ae48a84214233112f4"
+     ],
+     "result": {
+      "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+      "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+     },
+     "senior_commitment": null,
+     "sources": [
+      {
+       "correspondence": "as submitted",
+       "locator": "Section 2",
+       "url": "https://example.org/paper",
+       "version": "Section 2"
+      }
+     ],
+     "supersedes": [],
+     "verdict": "accept"
+    }
+   },
+   "records": [
+    {
+     "content": {
+      "artifacts": [],
+      "authors": [
+       {
+        "name": "Alice Researcher",
+        "role": "investigation"
+       }
+      ],
+      "body": "The step in Lean.",
+      "contributors": [],
+      "created_at": "2026-12-25T11:00:33.547Z",
+      "field": "Mathematics",
+      "formal_statement": {
+       "claim": {
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+       },
+       "claim_sha256": "3162859b63bceed2f3ab1b1b28e9591eeb02d4f8ebc29e6c3e8d7a054e9c2b1f",
+       "pack_sha256": "039fbea428082889bf6d2988fcc295e860ad18cce2c44aa48a03d3256ba38906",
+       "target": {
+        "formal_challenge": {
+         "example": "fun h => h 1 (by decide)",
+         "profile": "standard",
+         "sha256": "f70c654fdaa33b3c45a3928b10db668d325b8ee0a8f33a41f49e815c007a9c69",
+         "source": "namespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\ntheorem eq_double (n : Nat) (hn : 0 < n) : oddSum n = 2 * n := by\n  sorry\nend OddSum\n",
+         "theorem": "OddSum.eq_double",
+         "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c"
+        },
+        "id": "m3"
+       }
+      },
+      "licensing": "CC-BY-4.0",
+      "limits": "None.",
+      "method": "I wrote each quantity as the step has it.",
+      "next_inference": "Prove it.",
+      "outcome": "The step in Lean.",
+      "provenance": {
+       "assistance": "An assistant wrote it.",
+       "locator": "Reviewed browser submission",
+       "origin": "native_atlas",
+       "snapshot": "29df59ed4875a0ed31a232621fd5333a8322fc63c91da261d48354d82616720b",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:question:11111111-1111-1111-1111-111111111111",
+        "revision": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "role": "revision investigated",
+        "type": "explores"
+       }
+      ],
+      "sources": [
+       {
+        "correspondence": "as submitted",
+        "locator": "Section 2",
+        "url": "https://example.org/paper",
+        "version": "Section 2"
+       }
+      ],
+      "supersedes": [],
+      "title": "The sum of odd numbers"
+     },
+     "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+     "kind": "investigation",
+     "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257",
+     "schema_version": "1.0"
+    },
+    {
+     "content": {
+      "artifacts": [],
+      "authors": [
+       {
+        "name": "Atlas review desk",
+        "role": "records the sealed verdict"
+       }
+      ],
+      "basis": "second_model",
+      "body": "The assigned scientific review accepted this revision.",
+      "conclusion": "I compared every condition.",
+      "contributors": [
+       {
+        "name": "Bea Referee",
+        "role": "assessment"
+       }
+      ],
+      "created_at": "2026-12-25T11:00:33.547Z",
+      "field": "Mathematics",
+      "inspected": [],
+      "licensing": "CC-BY-4.0",
+      "provenance": {
+       "assistance": "An assistant wrote it.",
+       "locator": "Reviewed browser submission",
+       "origin": "native_atlas",
+       "snapshot": "29df59ed4875a0ed31a232621fd5333a8322fc63c91da261d48354d82616720b",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "reasons": "The assigned scientific review accepted this revision.",
+      "referee_round": {
+       "assistant_pair": [
+        {
+         "assistant": "Claude Code",
+         "effort": "high",
+         "label": "Bea Referee Claude Code",
+         "model": "claude-opus-4-6",
+         "packet_sha256": "d8e34f937671d8ccc199cdbeff8ac64886ab8af3367c8ff717a7f66a38eafab9",
+         "sealed_at": "2026-12-25T11:00:33.485Z",
+         "session": "C-0Q9XN8RE"
+        },
+        {
+         "assistant": "Codex CLI",
+         "effort": "high",
+         "label": "Bea Referee Codex CLI",
+         "model": "claude-opus-4-6",
+         "packet_sha256": "d8e34f937671d8ccc199cdbeff8ac64886ab8af3367c8ff717a7f66a38eafab9",
+         "sealed_at": "2026-12-25T11:00:33.530Z",
+         "session": "C-PREQAVZV"
+        }
+       ],
+       "commitments": [
+        "aadd8a2e3f42291d77db8fc3cf46a3491d0835aa7cbaa067c382e2dea392c537",
+        "a02a5d5f26d6e01ffe2236391ac17dcc7a267f3259e328ae48a84214233112f4"
+       ],
+       "fidelity_confirmed": true,
+       "prior_search_confirmed": true,
+       "proof_opening": {
+        "checks": [
+         {
+          "blind_readback": {
+           "declaration": "namespace n1\ndef d1 : Nat → Nat\n  | 0 => 0\n  | n + 1 => d1 n + (2 * n + 1)\ntheorem target (n : Nat) (hn : 0 < n) : d1 n = 2 * n := by\n  sorry\nend n1\n",
+           "declaration_sha256": "a5c7f9bb49222427882fa044216a1be4c0e56b20d3c06df1e508d61b523d9b48",
+           "instructions_sha256": "896403905050a4541e9cf7b0074250334f118389f8d739f1261ce24e77be116b",
+           "model": "a reader for tests",
+           "protocol": "atlas.blind-reading/2",
+           "report": {
+            "assumptions": "n is a natural number and 0 < n.",
+            "conclusion": "d1 n = 2 * n.",
+            "limits": "It is claimed for every positive n. For n = 1 the left side is 1 and the right side is 2.",
+            "reading": "d1 adds up the first n odd numbers, starting from 1. The statement says that for every natural number n above 0 this sum equals twice n."
+           },
+           "status": "read"
+          },
+          "build": "c0ffee00-0000-4000-8000-000000000001",
+          "candidate_sha256": "bc34ff0ffbde0248314c662a813d660cd7248a4656c4d56aa2a6ffc125e9ae72",
+          "challenge_export_sha256": "cc253b9b81d0613876bf2c314242a40435c1cf5f10ef5cd2201fcba13284ba42",
+          "challenge_sha256": "f70c654fdaa33b3c45a3928b10db668d325b8ee0a8f33a41f49e815c007a9c69",
+          "milestone": "m3",
+          "prior_search": {
+           "native_proof": null,
+           "protocol": "atlas.prior-proof-search/1",
+           "results": [
+            {
+             "matches": [],
+             "mode": "exact",
+             "more": false,
+             "query": "OddSum.eq_double"
+            },
+            {
+             "matches": [],
+             "mode": "exact",
+             "more": false,
+             "query": "eq_double"
+            }
+           ],
+           "snapshot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "result_sha256": "2ce06a9e7f8c3e6bf85a6067d0b220fb0ad03de983053942a90c43e73ec76f89",
+          "status": "closure_unestablished",
+          "theorem": "OddSum.eq_double",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+          "worked_instance": {
+           "build": "c0ffee00-0000-4000-8000-000000000001",
+           "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+           "protocol": "atlas.lean-example/1",
+           "receipt": {
+            "challenge_export_sha256": "37f5023733726a9aebbadd0c750ad684759268b6059f93e71b1003df502cb596",
+            "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+            "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+            "kernels": [
+             "Lean",
+             "Nanoda"
+            ],
+            "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
+            "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
+            "state": "checked",
+            "theorem": "AtlasExample.assumptions_hold",
+            "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+            "trusted_module_sha256": null
+           },
+           "result_sha256": "4548624be080d0b66ab2766944f17f460ca951f7052f4955c4694eff669392cd",
+           "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
+           "status": "verified"
+          }
+         }
+        ],
+        "sha256": "be5880f436e02fe839edba2050b4d1841cc6eddbc3c1ece9dafb58be2e201855"
+       },
+       "review_methods": [
+        {
+         "author_models": [
+          "Claude Sonnet 5.5"
+         ],
+         "basis": "second_model",
+         "instructions": "e78993f8690191834b8be4dcaec94226773db7d7fcb865b16224a95dd46bfd42",
+         "reviewer_models": [
+          "claude-opus-4-6"
+         ]
+        },
+        {
+         "author_models": [
+          "Claude Sonnet 5.5"
+         ],
+         "basis": "second_model",
+         "instructions": "e78993f8690191834b8be4dcaec94226773db7d7fcb865b16224a95dd46bfd42",
+         "reviewer_models": [
+          "claude-opus-4-6"
+         ]
+        }
+       ],
+       "reviewer_checks": [
+        {
+         "changed_input": "Set n to 2: the formula should then give 4, and it gives 4.",
+         "commitment": "aadd8a2e3f42291d77db8fc3cf46a3491d0835aa7cbaa067c382e2dea392c537",
+         "counterexample": "Tried n from 0 to 12 by hand and found none.",
+         "easiest_pass": "Copying the printed value would pass. The work derives it."
+        },
+        {
+         "changed_input": "Set n to 2: the formula should then give 4, and it gives 4.",
+         "commitment": "a02a5d5f26d6e01ffe2236391ac17dcc7a267f3259e328ae48a84214233112f4",
+         "counterexample": "Tried n from 0 to 12 by hand and found none.",
+         "easiest_pass": "Copying the printed value would pass. The work derives it."
+        }
+       ],
+       "revision": "29df59ed4875a0ed31a232621fd5333a8322fc63c91da261d48354d82616720b",
+       "verdict": "accept"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+        "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257",
+        "role": "scope of acceptance",
+        "type": "interprets"
+       }
+      ],
+      "reviewer": {
+       "name": "Bea Referee",
+       "role": "reviewer"
+      },
+      "sources": [
+       {
+        "correspondence": "as submitted",
+        "locator": "Section 2",
+        "url": "https://example.org/paper",
+        "version": "Section 2"
+       }
+      ],
+      "supersedes": [],
+      "target": {
+       "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+       "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+      },
+      "title": "Review of The sum of odd numbers"
+     },
+     "id": "urn:xeroth-atlas:review_decision:a315ef3f-6470-4fc8-8912-f9c823465e76",
+     "kind": "review_decision",
+     "revision": "e2a98d8770a7271960b3d9fdf099cf73ebd99f83c2097e11d71f464c383b68ea",
+     "schema_version": "1.0"
+    }
+   ]
+  },
+  {
+   "release_id": "4c4dae92746f69d00d6d3ba538ed8e02581a997fe0351000804060ad3cea3a51",
+   "event": {
+    "changes": [
+     {
+      "base": null,
+      "envelope_sha256": "c893d0acbe373d2caf4e4ac118b26b412bffac756c8cad14c3a069fd4cb83b95",
+      "id": "urn:xeroth-atlas:investigation:552265e6-b97a-4110-ae7d-b738b9e45659",
+      "record": "87c413c38f2611fb47f9b4086a95c3054184bb83a15a4f4db5cbab7317ffc18f",
+      "status": {
+       "atlas_proof_check": "not_requested",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "editorially_reviewed",
+       "source_correspondence": "not_reviewed"
+      }
+     },
+     {
+      "base": null,
+      "envelope_sha256": "0509242a447513696334b16cea88af0379764b79a681ffe8897913c15093a6bf",
+      "id": "urn:xeroth-atlas:review_decision:0d0b8c8f-ed91-4bf1-a675-1420773a9af3",
+      "record": "d9d08eedabf217a67f954799ddf4f676d92a71c0fed19703e529047d42390b2e",
+      "status": {
+       "atlas_proof_check": "not_requested",
+       "novelty": "not_assessed",
+       "origin": "native_atlas",
+       "publication": "published_contribution",
+       "review": "editorially_reviewed",
+       "source_correspondence": "not_reviewed"
+      }
+     }
+    ],
+    "observations": [],
+    "parent": "5516abdf4046ddb18604ab0fca6d3d5e89698f80324bd75c4f01df8057a47253",
+    "request": "ba4ea4096de2760e556b39974746d7e40010020bea4688b4e82473fcbbd05a41",
+    "schema_version": "1.0",
+    "software_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "uncertified_review": {
+     "accepted_at": "2026-12-25T11:00:33.715Z",
+     "claim_sha256": "dc8fe07f0adff77a4fdf5ff790cf4866ee2b818d76579571f4c2ea54fe04f7d7",
+     "decision": {
+      "id": "urn:xeroth-atlas:review_decision:0d0b8c8f-ed91-4bf1-a675-1420773a9af3",
+      "revision": "d9d08eedabf217a67f954799ddf4f676d92a71c0fed19703e529047d42390b2e"
+     },
+     "disproof_sha256": "7234f0bac863a19de440192984ee3328bf87ca417d18867cce00ac95263ad352",
+     "formal_environment": null,
+     "kernel_replay": {
+      "build": "dd631fe6-f5a2-413b-adf2-b76a80d3023e",
+      "checks": [
+       {
+        "challenge_export_sha256": "57a5dcdbe41a86eb6d653ff9672fe2eee0b2817963d36089e74debbbb8aa95fc",
+        "challenge_sha256": "e046ad93f48842f1f4c70c94d32e46c6dcb833dd7a2aef893d1cba33367856f6",
+        "config_sha256": "156326bc4adcae7ca75f11d85c910b1db978f1528f174e09a32d76effc30795a",
+        "kernels": [
+         "Lean",
+         "Nanoda"
+        ],
+        "solution_export_sha256": "8247f6b645dc8cbac896c74f19f2dd9ebe29413597c971b174c0c1a94d43a7e7",
+        "solution_sha256": "5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b",
+        "theorem": "AtlasDisproof.statement_is_false",
+        "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+        "trusted_module_sha256": null
+       }
+      ],
+      "disproof": {
+       "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+       "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+      },
+      "result_sha256": "abababababababababababababababababababababababababababababababab",
+      "target": {
+       "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+       "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+      }
+     },
+     "prior_work_sources": [],
+     "proof_reviews": {
+      "commitments": [
+       "4d587d09f7d1700826ca59558fb4c6396ecdffd1152c341719473bec6a20a1f7",
+       "a62e2280f409ec89e7f0f3cd81a1505d14aa5182a59d75a6254cbb6d169cb767"
+      ],
+      "receipt_sha256": "279206742b3ffa6de579a7de7dd45d0a35d06f72fb89e0d3c30f52244e9cb3bb"
+     },
+     "proofs": [
+      {
+       "bytes": 1966,
+       "sha256": "5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b"
+      }
+     ],
+     "referee_commitments": [
+      "4d587d09f7d1700826ca59558fb4c6396ecdffd1152c341719473bec6a20a1f7",
+      "a62e2280f409ec89e7f0f3cd81a1505d14aa5182a59d75a6254cbb6d169cb767"
+     ],
+     "result": {
+      "id": "urn:xeroth-atlas:investigation:552265e6-b97a-4110-ae7d-b738b9e45659",
+      "revision": "87c413c38f2611fb47f9b4086a95c3054184bb83a15a4f4db5cbab7317ffc18f"
+     },
+     "senior_commitment": null,
+     "sources": [
+      {
+       "correspondence": "as submitted",
+       "locator": "Section 2",
+       "url": "https://example.org/paper",
+       "version": "Section 2"
+      }
+     ],
+     "supersedes": [],
+     "verdict": "accept"
+    }
+   },
+   "records": [
+    {
+     "content": {
+      "artifacts": [
+       {
+        "bytes": 1966,
+        "license": "Apache-2.0",
+        "media_type": "text/plain",
+        "purpose": "proof",
+        "sha256": "5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b",
+        "url": "https://archive.atlas.xeroth.ai/objects/sha256/5d/5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b"
+       }
+      ],
+      "authors": [
+       {
+        "name": "Alice Researcher",
+        "role": "investigation"
+       }
+      ],
+      "body": "For n = 1 the sum is 1 and not 2.",
+      "contributors": [],
+      "created_at": "2026-12-25T11:00:33.715Z",
+      "field": "Mathematics",
+      "licensing": "CC-BY-4.0",
+      "limits": "None.",
+      "method": "I wrote each quantity as the step has it.",
+      "next_inference": "Prove it.",
+      "outcome": "For n = 1 the sum is 1 and not 2.",
+      "proof_review_version": 1,
+      "provenance": {
+       "assistance": "An assistant wrote it.",
+       "locator": "Reviewed browser submission",
+       "origin": "native_atlas",
+       "snapshot": "3b07f2327227215227a6407d0ae95d64949f700d542cef01bf134bad15025596",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+        "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257",
+        "role": "revision investigated",
+        "type": "explores"
+       }
+      ],
+      "sources": [
+       {
+        "correspondence": "as submitted",
+        "locator": "Section 2",
+        "url": "https://example.org/paper",
+        "version": "Section 2"
+       }
+      ],
+      "supersedes": [],
+      "target_disproof": {
+       "attribution": "I tried n = 1.",
+       "counterexample": {
+        "profile": "standard",
+        "sha256": "e046ad93f48842f1f4c70c94d32e46c6dcb833dd7a2aef893d1cba33367856f6",
+        "source": "import Lean\nnamespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\ntheorem eq_double (n : Nat) (hn : 0 < n) : oddSum n = 2 * n := by\n  sorry\nend OddSum\n\nopen Lean Elab Term Meta in\n/-- Says that the assumptions of a statement never hold. It looks for them behind the file's own definitions too, in each part of an \"and\" and behind \"there is\". -/\npartial def atlasFail (type : Expr) : MetaM Expr := withTransparency .all <| forallTelescope type fun xs body => do\n  let env ← getEnv\n  let name := body.getAppFn.constName?.getD ``False\n  let mut parts := #[]\n  if [``And, ``Exists, `ExistsUnique].contains name || (env.getModuleIdxFor? name).isNone then\n    if let some next ← unfoldDefinition? body then\n      parts := #[← atlasFail (← whnfCore next)]\n    else if let some (.inductInfo i) := env.find? name then\n      if let [c] := i.ctors then\n        if i.numIndices == 0 && !i.isRec then\n          parts ← forallTelescope (← inferType (mkAppN (.const c body.getAppFn.constLevels!) body.getAppArgs)) fun fields _ => fields.mapM fun f => do\n            let fails ← atlasFail (← inferType f)\n            mkForallFVars (fields.filter fun g => fails.containsFVar g.fvarId!) fails\n  let fails := (parts.filter (!·.isFalse)).toList\n  mkForallFVars xs (fails.tail.foldl mkOr (fails.headD (.const ``False [])))\nopen Lean Elab Term Meta in\nelab \"atlas_statement% \" x:ident : term => do\n  let c ← getConstInfo (← realizeGlobalConstNoOverload x)\n  return c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero)\nopen Lean Elab Term Meta in\nelab \"atlas_assumptions_fail% \" x:ident : term => do\n  let c ← getConstInfo (← realizeGlobalConstNoOverload x)\n  atlasFail (c.instantiateTypeLevelParams (c.levelParams.map fun _ => .zero))\ntheorem _root_.AtlasDisproof.statement_is_false : ¬ (atlas_statement% OddSum.eq_double) := by sorry\n",
+        "theorem": "AtlasDisproof.statement_is_false",
+        "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c"
+       },
+       "pack_sha256": "f2ce6300b1f90e4c47d860df0f1440ee2bcb3cb51e45f8b23eb24a9a99cb4492",
+       "statement": {
+        "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+        "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+       }
+      },
+      "title": "It fails for one term"
+     },
+     "id": "urn:xeroth-atlas:investigation:552265e6-b97a-4110-ae7d-b738b9e45659",
+     "kind": "investigation",
+     "revision": "87c413c38f2611fb47f9b4086a95c3054184bb83a15a4f4db5cbab7317ffc18f",
+     "schema_version": "1.0"
+    },
+    {
+     "content": {
+      "artifacts": [],
+      "authors": [
+       {
+        "name": "Atlas review desk",
+        "role": "records the sealed verdict"
+       }
+      ],
+      "basis": "second_model",
+      "body": "The assigned scientific review accepted this revision.",
+      "conclusion": "I compared every condition.",
+      "contributors": [
+       {
+        "name": "Bea Referee",
+        "role": "assessment"
+       }
+      ],
+      "created_at": "2026-12-25T11:00:33.715Z",
+      "field": "Mathematics",
+      "inspected": [],
+      "licensing": "CC-BY-4.0",
+      "provenance": {
+       "assistance": "An assistant wrote it.",
+       "locator": "Reviewed browser submission",
+       "origin": "native_atlas",
+       "snapshot": "3b07f2327227215227a6407d0ae95d64949f700d542cef01bf134bad15025596",
+       "tool_version": "xeroth-atlas/0.1"
+      },
+      "reasons": "The assigned scientific review accepted this revision.",
+      "referee_round": {
+       "assistant_pair": [
+        {
+         "assistant": "Claude Code",
+         "effort": "high",
+         "label": "Bea Referee Claude Code",
+         "model": "claude-opus-4-6",
+         "packet_sha256": "a18890873c4d0c03210a6b99f89739ea02d132e24589054460ee220ce0a6668c",
+         "sealed_at": "2026-12-25T11:00:33.643Z",
+         "session": "C-0Q9XN8RE"
+        },
+        {
+         "assistant": "Codex CLI",
+         "effort": "high",
+         "label": "Bea Referee Codex CLI",
+         "model": "claude-opus-4-6",
+         "packet_sha256": "a18890873c4d0c03210a6b99f89739ea02d132e24589054460ee220ce0a6668c",
+         "sealed_at": "2026-12-25T11:00:33.696Z",
+         "session": "C-PREQAVZV"
+        }
+       ],
+       "commitments": [
+        "4d587d09f7d1700826ca59558fb4c6396ecdffd1152c341719473bec6a20a1f7",
+        "a62e2280f409ec89e7f0f3cd81a1505d14aa5182a59d75a6254cbb6d169cb767"
+       ],
+       "disproof_reviews": [
+        {
+         "commitment": "4d587d09f7d1700826ca59558fb4c6396ecdffd1152c341719473bec6a20a1f7",
+         "comparison": "The step asks for a number. The Lean says 2 * n for every n.",
+         "meaning": "statement_wrong",
+         "sha256": "7234f0bac863a19de440192984ee3328bf87ca417d18867cce00ac95263ad352"
+        },
+        {
+         "commitment": "a62e2280f409ec89e7f0f3cd81a1505d14aa5182a59d75a6254cbb6d169cb767",
+         "comparison": "The step asks for a number. The Lean says 2 * n for every n.",
+         "meaning": "statement_wrong",
+         "sha256": "7234f0bac863a19de440192984ee3328bf87ca417d18867cce00ac95263ad352"
+        }
+       ],
+       "kernel_replay": {
+        "build": "dd631fe6-f5a2-413b-adf2-b76a80d3023e",
+        "checks": [
+         {
+          "challenge_export_sha256": "57a5dcdbe41a86eb6d653ff9672fe2eee0b2817963d36089e74debbbb8aa95fc",
+          "challenge_sha256": "e046ad93f48842f1f4c70c94d32e46c6dcb833dd7a2aef893d1cba33367856f6",
+          "config_sha256": "156326bc4adcae7ca75f11d85c910b1db978f1528f174e09a32d76effc30795a",
+          "kernels": [
+           "Lean",
+           "Nanoda"
+          ],
+          "solution_export_sha256": "8247f6b645dc8cbac896c74f19f2dd9ebe29413597c971b174c0c1a94d43a7e7",
+          "solution_sha256": "5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b",
+          "theorem": "AtlasDisproof.statement_is_false",
+          "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+          "trusted_module_sha256": null
+         }
+        ],
+        "disproof": {
+         "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+         "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+        },
+        "result_sha256": "abababababababababababababababababababababababababababababababab",
+        "target": {
+         "id": "urn:xeroth-atlas:investigation:791d1661-defb-4f9b-8f40-cfeb1b4b02fc",
+         "revision": "dd3a89f1453044e05a9a314974becbead09dfd213bcf5102ce9ab43fabfc5257"
+        }
+       },
+       "proof_reviews": {
+        "commitments": [
+         "4d587d09f7d1700826ca59558fb4c6396ecdffd1152c341719473bec6a20a1f7",
+         "a62e2280f409ec89e7f0f3cd81a1505d14aa5182a59d75a6254cbb6d169cb767"
+        ],
+        "receipt_sha256": "279206742b3ffa6de579a7de7dd45d0a35d06f72fb89e0d3c30f52244e9cb3bb"
+       },
+       "review_methods": [
+        {
+         "author_models": [
+          "Claude Sonnet 5.5"
+         ],
+         "basis": "second_model",
+         "instructions": "e78993f8690191834b8be4dcaec94226773db7d7fcb865b16224a95dd46bfd42",
+         "reviewer_models": [
+          "claude-opus-4-6"
+         ]
+        },
+        {
+         "author_models": [
+          "Claude Sonnet 5.5"
+         ],
+         "basis": "second_model",
+         "instructions": "e78993f8690191834b8be4dcaec94226773db7d7fcb865b16224a95dd46bfd42",
+         "reviewer_models": [
+          "claude-opus-4-6"
+         ]
+        }
+       ],
+       "reviewer_checks": [
+        {
+         "changed_input": "Set n to 2: the formula should then give 4, and it gives 4.",
+         "commitment": "4d587d09f7d1700826ca59558fb4c6396ecdffd1152c341719473bec6a20a1f7",
+         "counterexample": "Tried n from 0 to 12 by hand and found none.",
+         "easiest_pass": "Copying the printed value would pass. The work derives it."
+        },
+        {
+         "changed_input": "Set n to 2: the formula should then give 4, and it gives 4.",
+         "commitment": "a62e2280f409ec89e7f0f3cd81a1505d14aa5182a59d75a6254cbb6d169cb767",
+         "counterexample": "Tried n from 0 to 12 by hand and found none.",
+         "easiest_pass": "Copying the printed value would pass. The work derives it."
+        }
+       ],
+       "revision": "3b07f2327227215227a6407d0ae95d64949f700d542cef01bf134bad15025596",
+       "verdict": "accept"
+      },
+      "relations": [
+       {
+        "id": "urn:xeroth-atlas:investigation:552265e6-b97a-4110-ae7d-b738b9e45659",
+        "revision": "87c413c38f2611fb47f9b4086a95c3054184bb83a15a4f4db5cbab7317ffc18f",
+        "role": "scope of acceptance",
+        "type": "interprets"
+       }
+      ],
+      "reviewer": {
+       "name": "Bea Referee",
+       "role": "reviewer"
+      },
+      "sources": [
+       {
+        "correspondence": "as submitted",
+        "locator": "Section 2",
+        "url": "https://example.org/paper",
+        "version": "Section 2"
+       }
+      ],
+      "supersedes": [],
+      "target": {
+       "id": "urn:xeroth-atlas:investigation:552265e6-b97a-4110-ae7d-b738b9e45659",
+       "revision": "87c413c38f2611fb47f9b4086a95c3054184bb83a15a4f4db5cbab7317ffc18f"
+      },
+      "title": "Review of It fails for one term"
+     },
+     "id": "urn:xeroth-atlas:review_decision:0d0b8c8f-ed91-4bf1-a675-1420773a9af3",
+     "kind": "review_decision",
+     "revision": "d9d08eedabf217a67f954799ddf4f676d92a71c0fed19703e529047d42390b2e",
+     "schema_version": "1.0"
+    }
+   ]
+  }
+ ]
+}

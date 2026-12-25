@@ -2,37 +2,20 @@ import {asking,reminding,reviewing} from "./open-question.mjs";
 import {conversationHelp,startConversation,whichConversation} from "./conversations.mjs";
 import {checkList} from "./claim-check.mjs";
 import {connectionReference} from "./agent-keys.mjs";
-import {documentPack} from "./document-credit.mjs";
-import {auditPack} from "./random-audit.mjs";
-import {challengePack} from "./scientific-challenge.mjs";
-import {responsePack} from "./author-response.mjs";
-import {metadataPack} from "./metadata-correction.mjs";
-import {calculatorPack} from "./calculator-trial.mjs";
-import {portPack} from "./contributor-proof-port.mjs";
-import {disproofPack} from "./target-disproof.mjs";
-import {blindContributorPack} from "./blind-contributor.mjs";
-import {statementPack} from "./formal-statement.mjs";
-import {priorWorkSearch,priorWorkPack} from "./prior-work-search.mjs";
-import {seniorReviewPack} from "./senior-service.mjs";
-import {calculationReviewPack} from "./calculation-review.mjs";
-import {missionReviewPack} from "./mission-review.mjs";
-import {errorReviewPack} from "./error-review-service.mjs";
-import {readingGapPack,listReadingGaps} from "./source-reading-gap.mjs";
-import {sourceClaimPack,listSourceClaims} from "./source-claim.mjs";
+import {priorWorkSearch} from "./prior-work-search.mjs";
+import {listReadingGaps} from "./source-reading-gap.mjs";
+import {listSourceClaims} from "./source-claim.mjs";
 import { checkSourcePassage, passageSources } from "./source-passage.mjs";
 import { readMilestonePack } from "./milestone-pack.mjs";
-import {readMissionProposalPack} from "./desk.mjs";
-import {scientificCorrectionPack} from "./scientific-correction.mjs";
-import {errorReportPack} from "./error-report.mjs";
-import {readingReviewPack} from "./reading-review.mjs";
-import {replicationPack} from "./independent-replication.mjs";
-import {measurementPack} from "./measurement.mjs";
-import {explanationPack} from "./record-explanation.mjs";
-import {printedNumberPack} from "./printed-number.mjs";
+import {ruleSets} from "./rule-sets.mjs";
 import { reportedTest,reportedPassage } from "./reported-test.mjs";
 import { fisherExact } from "./fisher.mjs";
 import { checkTable } from "./rounded-counts.mjs";
 import { corpus, filePart } from "./aether.mjs";
+import { dependencies } from "./connections.mjs";
+import { raised, raisedQuestion } from "./raised-questions.mjs";
+import { collection } from "./public.mjs";
+import { searchAll } from "./search.mjs";
 import {requireHistoricalSubmission} from "./historical-submission.mjs";
 import { proofReturns } from "./proof-returns.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -139,14 +122,15 @@ export async function mcp(req, env, researcher, via) {
       "library",
     ],
     search_atlas: [{ q, kind: q, field: q, ...cataloguePage }, "records"],
-    find_questions: [{ q, disposition: q, ...cataloguePage }, "questions"],
+    find_questions: [{ q, disposition: q, raised:z.string().max(240).optional().describe("The id of a question that the map raises"), ...cataloguePage }, "questions"],
     get_record: [{id, revision:fingerprint.optional(), corpus_snapshot:fingerprint.optional(), import_snapshot:z.string().regex(/^[a-f0-9]{40}$/).optional()}, "records/:id"],
     list_confirmed_error_impacts: [{record:id,revision:fingerprint,snapshot:position,after:fingerprint.optional()}, "confirmed-error-impacts"],
     list_scientific_corrections: [{record:id,revision:fingerprint,snapshot:position,before:position}, "scientific-corrections"],
     get_historical_submission: [{id:z.string().uuid()}, "proof-submissions/:id"],
     get_question_brief: [{ id }, "questions/:id/brief"],
     get_dependencies: [
-      { id, revision:fingerprint.optional(),direction: z.enum(["in", "out"]).optional(),after:position,limit:size },
+      { paper:z.string().max(80).optional().describe("arXiv number of a paper, such as 2009.02824"), result:z.string().max(60).optional().describe("A result of that paper as it is printed, such as Theorem 2, or its record, such as c004. Leave it out for the papers that use this one"),
+        direction: z.enum(["in", "out"]).optional(), id:id.optional().describe("Instead of a paper: an Atlas record"), revision:fingerprint.optional(),after:position,limit:size },
       "records/:id/relations",
     ],
     get_changes: [{before:position,limit:size}, "changes"],
@@ -157,19 +141,19 @@ export async function mcp(req, env, researcher, via) {
   reads.get_mission_brief = [{ id }, "missions/:id/brief"];
   const about={
     search_collections:"List the paper collections Atlas has read, by topic or family.",
-    read_collection:"Read one paper's collection: its claims, results, programs and proofs. Send record for a single file with its text.",
+    read_collection:"Read one paper's collection: its claims, reported errors, results, programs and proofs. Send record for one of them. A claim comes with its whole record: source, what it says, conditions, what it rests on, what was found, where the proof fails, the corrected statement, what relied on it and its history. kind=error lists the reported errors.",
     find_proof_returns:"List theorem targets with their proof status, by topic, paper or status.",
     get_latest_exported_theorem:"Read one theorem from the newest Formalpedia export by its full name.",
     search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
     search_formalpedia:"Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions.",
-    search_atlas:"Search every Atlas record by words, kind or field. Also suggests matching collections and formal results.",
-    find_questions:"List research questions by topic and disposition. Use next_milestone for work you can start.",
+    search_atlas:"Search everything in Atlas by words: missions and results, and under published the claims, reported errors and checks of every paper. Send the paper or key of a match to read_collection.",
+    find_questions:"List research questions by topic and disposition. Under raised it lists what the map asks and no mission has taken up. Send raised with one of their ids for everything Atlas holds on it. Use next_milestone for work you can start.",
     get_record:"Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version.",
     list_confirmed_error_impacts:"List the results that depend on a record with a confirmed error.",
     list_scientific_corrections:"List accepted corrections to an exact record revision.",
     get_historical_submission:"Read a proof submission from before Atlas, by its id.",
     get_question_brief:"Read a question as a short text overview.",
-    get_dependencies:"List what a record uses (out) or what uses it (in).",
+    get_dependencies:"Answer “what rests on this result?” (in) and “what does it rest on?” (out). Send a paper and a result, such as 2009.02824 and Theorem 2. The answer names each result, how one uses the other, the passage that shows it, and any error reported in what it rests on. With id it lists the links of an Atlas record.",
     get_changes:"List recent publications, newest first.",
     find_investigations:"List accepted findings, by topic and by the day they were published.",
     find_missions:"List research missions with their milestone progress, by topic and disposition.",
@@ -220,9 +204,9 @@ export async function mcp(req, env, researcher, via) {
             structuredContent: value,
           };
         }
-        let value =
+        let value = name === "get_dependencies" && !args.id ? await dependencies(env, args) : name === "find_questions" && args.raised ? await raisedQuestion(env, args.raised) :
           path === "collections" || path === "collections/:slug"
-            ? await corpus(env, new URLSearchParams(args), args.slug)
+            ? await collection(env, new URLSearchParams(args), args.slug)
             : path === "proof-returns"
               ? await proofReturns(env, new URLSearchParams(args))
               : path === "proof-submissions/:id" ? await requireHistoricalSubmission(env,args.id)
@@ -237,13 +221,17 @@ export async function mcp(req, env, researcher, via) {
                       new URLSearchParams(args),
                     );
         if (value.record?.file) value.record.file = filePart(value.record.file, args.offset);
+        if (name === "find_questions" && !args.raised && !args.after && !args.disposition)
+          value.raised = (await raised(env, { subject: args.q })).filter((x) => !x.missions.length).slice(0, 12).map(({ id, question, field }) => ({ id, question, field }));
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
         if (name==="search_atlas" && !args.after) {
           const terms=new URLSearchParams({q:args.q || ""});
           value.collections=await corpus(env,terms);
+          value.published=(await searchAll(env,terms)).records;
           if(!args.field && (!args.kind || ["statement","definition"].includes(args.kind))){
-            value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"}));
+            // The index of Lean theorems comes from outside. The rest of the answer does not wait for it.
+            value.formalpedia=await librarySearch(env,new URLSearchParams({q:args.q||"",limit:"10"})).catch(()=>({results:[],note:"The index of Lean theorems did not answer. Everything else is here."}));
           }
         }
         return {
@@ -262,13 +250,7 @@ export async function mcp(req, env, researcher, via) {
     });
   researcherTools(server,env,researcher,via);
   // One tool for every rule set. Twenty-six separate tools each returned one short fixed document.
-  const rules={reading_gap:readingGapPack,scientific_correction:scientificCorrectionPack,senior_review:seniorReviewPack,blind_reading:blindContributorPack,
-    author_response:responsePack,metadata_correction:metadataPack,calculator:calculatorPack,proof_port:portPack,target_disproof:disproofPack,formal_statement:statementPack,
-    fidelity_review:()=>missionReviewPack(7),proposal_review:()=>missionReviewPack(24),milestone_review:()=>missionReviewPack(26),prior_work:priorWorkPack,
-    calculation_review:calculationReviewPack,error_review:errorReviewPack,merged_document:documentPack,random_audit:()=>auditPack(env),accepted_challenge:challengePack,
-    error_report:errorReportPack,first_reading_review:()=>readingReviewPack(3),second_reading_review:()=>readingReviewPack(4),replication:replicationPack,
-    measurement:measurementPack,explanation:explanationPack,printed_number:printedNumberPack,source_claim:sourceClaimPack,
-    mission_proposal:args=>readMissionProposalPack(env,args)};
+  const rules=ruleSets(env);
   server.registerTool("get_rules",{description:"Read the acceptance rules for one kind of contribution or review. For mission_proposal, name the starting record and revision, or a public source and locator.",
     inputSchema:{kind:z.enum(Object.keys(rules)),record:id.optional(),revision:fingerprint.optional(),source:z.string().url().optional(),locator:z.string().max(500).optional()},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},async({kind,...args})=>{

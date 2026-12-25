@@ -15,7 +15,8 @@ export function privacy() {
 <p>Atlas shows the check to the author. A model assessment does not grant referee acceptance. Inspect the report, correct the submission or explain an objection in the revision. Use the record’s error report to challenge a published result.</p>
 <h2>Assistants and reviews</h2>
 <p>Connecting shares your public credit with the app. Submission access also shares your submissions and files and lets the assistant submit and revise milestone work. Review access can disclose confidential assignments and let it seal reports under your name. Check that the provider may handle the material. <a href="/account/agents">Revoke a connection</a> to stop future access. The provider may retain earlier copies under its own policy.</p>
-<p>For free verification an independent person checks your professional profile. Atlas keeps the profile, verification record, private assessment responses, assistant drafts, score, appointments and conflicts for integrity checks. Sharing an assessment gives the chosen connection temporary access to the questions. Atlas records reported models and effort alongside UTC receipt times. It keeps a private log of each review action, including refused ones, with the assistant, stated model, reason and time. You and Atlas editors can read it. Do not upload identity documents. Joining a mission crew publicly associates your credit with that mission.</p>
+<p>When your assistant stops work on a task without a result, it can leave a note of what it tried and what stopped it. Nobody reviews the note. Atlas shows it, without your name, to signed-in people who take the same task later. The public pages show only how many attempts ended that way.</p>
+<p>For free verification you put a code on two public accounts of your own, or an independent person checks your professional profile. Atlas keeps the accounts or the profile, the verification record, private assessment responses, assistant drafts, score, appointments and conflicts for integrity checks. Sharing an assessment gives the chosen connection temporary access to the questions. Atlas records reported models and effort alongside UTC receipt times. It keeps a private log of each review action, including refused ones, with the assistant, stated model, reason and time. You and Atlas editors can read it. Do not upload identity documents. Joining a mission crew publicly associates your credit with that mission.</p>
 <h2>Public record and retention</h2>
 <p>Published work can include your chosen name, sources, contribution, evidence, decision and service credit. Archives can be downloaded and retained independently. Corrections preserve prior revisions. Withdrawing a pending submission does not erase its history. Recovery copies and private reports can persist after account changes. Atlas has no published fixed deletion interval. A wallet is optional. Never share a recovery phrase. Public blockchain activity, if enabled, may be permanent.</p>
 <h2>Requests and complaints</h2>
@@ -23,7 +24,7 @@ export function privacy() {
 <p><a href="/terms">Participation and licensing</a></p>`);
 }
 // What submitting and reviewing make public. Shown wherever someone is about to do either.
-export const submissionPublicity="If reviewers accept your work, Atlas publishes it with your public name and your files. If they confirm a fault, Atlas publishes the fault and their reasons, so that the next person at the same step can see them. Your name and files are left out.";
+export const submissionPublicity="If your work is accepted, Atlas publishes it with your public name and your files. If reviewers confirm a fault, Atlas publishes the fault and their reasons, so that the next person at the same step can see them. Your name and files are left out.";
 export const reviewPublicity="When a submission is settled, Atlas publishes your public name, your verdict and what you tested, and lists the review on your public page. If a fault was confirmed, your reasons are published too.";
 export function participation() {
   return page("Participation and licensing",`<h1>Participation and licensing</h1>
@@ -35,7 +36,7 @@ export function participation() {
 export async function discovery(env,path) {
   const origin="https://atlas.xeroth.ai";
   if(path==="/robots.txt")return new Response("User-agent: *\nAllow: /\nSitemap: "+origin+"/sitemap.xml\n",{headers:{"content-type":"text/plain"}});
-  const routes=["/","/about","/papers","/findings","/missions","/take-part","/assistants","/privacy","/terms","/review-desk",
+  const routes=["/","/about","/papers","/findings","/missions","/tasks","/take-part","/assistants","/instructions","/readers","/privacy","/terms","/review-desk",
     ...(await paperGroups(env)).map(g=>"/papers/"+encodeURIComponent(g.slug))];
   return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
     routes.map(p=>"<url><loc>"+esc(origin+p)+"</loc></url>").join("")+"</urlset>",{headers:{"content-type":"application/xml"}});

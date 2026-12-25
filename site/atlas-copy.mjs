@@ -9,6 +9,7 @@ export const basisLabel = (b,decision) =>
     operator: "checked by an operator",
     second_model: "checked by a second model",
     independent_person: "checked by an independent person",
+    proof_checkers: "accepted by two proof checkers, Lean and Nanoda",
     unknown: "review basis unknown",
   })[b] || "review basis unknown";
 export const dispositionText = d => d === "answer_proposed" ? "answer proposed, not yet refereed" : (d || "candidate").replaceAll("_", " ");

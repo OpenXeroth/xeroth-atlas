@@ -17,14 +17,14 @@ export function missionInputs(p){
     distinguishing:o.distinguishing_result,prerequisites:o.prerequisites.join("\n"),resources:o.resources,
     attempts:(o.attempts||[]).join("\n"),deliverable:o.deliverable,review_criteria:o.review_criteria,limits:o.limits,
     related:(p.related||[]).map(x=>x.id).join("\n"),assistance:p.assistance,proposer_kind:p.proposed_by.kind,
-    origin:p.origin,lens:p.lens||"",author_models:p.author_models?.join("\n")||"",
+    origin:p.origin,lens:p.lens||"",...(p.raised_by?{raised_by:p.raised_by.question}:{}),author_models:p.author_models?.join("\n")||"",
     effort:p.reported_ai?.map(x=>x.effort).join("\n")||""};
   if(p.proof_plan)Object.assign(d,{plan_target:p.proof_plan.target_milestone,plan_root:p.proof_plan.root});
   for(const [i,m] of p.milestones.entries()){
     const f=m.formal_challenge;
     const fields={title:m.title,task:m.task,evidence:m.evidence.join(", "),done:m.done_when,after:m.depends_on?.join(", ")||""};
     if(f)Object.assign(fields,{theorem:f.theorem,challenge:f.source,profile:f.profile,
-      search_names:f.search_names?.join(", ")||"",values:f.worked_values?.join(", ")||"",
+      search_names:f.search_names?.join(", ")||"",example:f.example||"",
       links:m.links?.map(l=>l.type+" "+l.id).join("\n")||"",
       fidelity:m.source_fidelity?JSON.stringify(m.source_fidelity.receipt):""});
     for(const [k,v] of Object.entries(fields))d["milestone"+(i+1)+"_"+k]=v;
@@ -32,7 +32,7 @@ export function missionInputs(p){
   return d;
 }
 export async function reviseMission(edit,p){
-  const pinned=["target","revision","proposer_kind","origin","source","locator"];
+  const pinned=["target","revision","proposer_kind","origin","source","locator","raised_by"];
   const title="Revise your mission proposal";
   return page(title,heading(title)+"<h2>Review feedback</h2><pre>"+esc(edit.feedback)+"</pre>"+
     "<p>Keep the original source. Correct or rebut each objection. Update the search date only if you repeated the search. Check your model and assistance disclosures.</p>"+

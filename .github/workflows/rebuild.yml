@@ -1,0 +1,97 @@
+# Rebuilds the record on a machine that Xeroth does not own, from files that anybody can download, and repeats its checks.
+# No secret is used. In a copy of this repository under your own name, "Run workflow" does the same.
+name: Rebuild the record without Xeroth
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      every_proof:
+        description: Run every recorded proof again, and not only those that one checker alone has accepted
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: rebuild
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - name: Make room for the containers
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Rebuild the record
+        id: rebuilt
+        run: uv run --locked python scripts/verify_archive.py --directory copy
+      # A check that comes out differently turns the run red. The other checks are made all the same.
+      - name: Run the newest calculation again
+        if: ${{ !cancelled() && steps.rebuilt.outcome == 'success' }}
+        run: uv run --locked python -m atlas rerun calculation --copy copy
+      - name: Give a proof to both checkers
+        if: ${{ !cancelled() && steps.rebuilt.outcome == 'success' }}
+        run: uv run --locked python -m atlas rerun proof --copy copy
+      - name: Look for one paper's quotations in the paper
+        if: ${{ !cancelled() && steps.rebuilt.outcome == 'success' }}
+        run: uv run --locked python -m atlas rerun quotations 2009.02824 --copy copy
+      - name: Divide the other proofs among machines
+        id: plan
+        if: ${{ !cancelled() && steps.rebuilt.outcome == 'success' }}
+        env:
+          EVERY: ${{ inputs.every_proof }}
+        run: |
+          uv run --locked python -m atlas rerun list --copy copy > list.json
+          python3 - <<'PLAN' >> "$GITHUB_OUTPUT"
+          import json, os
+          held = [p for p in json.load(open("list.json"))["proofs"] if "checkers" in p]
+          count = len(held) if os.environ["EVERY"] == "true" else sum(p["checkers"] == 1 for p in held)
+          parts = min(20, count)
+          print("parts=" + json.dumps([f"{i}/{parts}" for i in range(1, parts + 1)]))
+          PLAN
+          tar cf copy.tar copy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() && steps.plan.outputs.parts != '' && steps.plan.outputs.parts != '[]' }}
+        with:
+          name: copy
+          path: copy.tar
+          retention-days: 1
+
+  proofs:
+    needs: record
+    if: ${{ !cancelled() && needs.record.outputs.parts != '' && needs.record.outputs.parts != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.record.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: copy
+      - name: Make room for the container
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && tar xf copy.tar && rm copy.tar
+      - name: Give each proof to both checkers
+        env:
+          PART: ${{ matrix.part }}
+          WAITING: ${{ inputs.every_proof && '' || '--waiting' }}
+        run: uv run --locked python -m atlas rerun proofs --part "$PART" $WAITING --copy copy | tee results.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: proofs-${{ strategy.job-index }}
+          path: results.jsonl

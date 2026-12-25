@@ -1,9 +1,11 @@
+import { acceptedAnswer, acceptedWork } from "./accepted-work.mjs";
 import { artifactName, evidenceKind, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
 import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
+import { ledger } from "./findings.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
-import { esc, link, page, url } from "./views.mjs";
+import { url } from "./views.mjs";
 import { insist, sha, hex, make } from "./record.mjs";
 
 const prefix = "collections/aether/";
@@ -16,7 +18,7 @@ function keyFor(env, hash) {
     spaces.set(env.PUBLISHED_ARCHIVE || env.ARCHIVE, ++space);
   return spaces.get(env.PUBLISHED_ARCHIVE || env.ARCHIVE) + ":" + hash;
 }
-async function object(env, hash, cache = false) {
+export async function object(env, hash, cache = false) {
   insist(hex(hash), "Invalid corpus snapshot", 400);
   const k = keyFor(env, hash);
   if (cache && cached.has(k)) return cached.get(k);
@@ -28,7 +30,7 @@ async function object(env, hash, cache = false) {
     o.body.pipeThrough(new DecompressionStream("gzip")),
   ).json();
   if (cache) {
-    if (cached.size >= 5) cached.delete(cached.keys().next().value);
+    if (cached.size >= 8) cached.delete(cached.keys().next().value);
     cached.set(k, data);
   }
   return data;
@@ -70,13 +72,21 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
     );
     return Response.json({ snapshot });
   }
+  if (path === "errors" && req.method === "GET") {
+    const errors = await ledger(env);
+    insist(errors, "The list of reported errors is unavailable", 503);
+    return Response.json({ errors });
+  }
+  if (path === "accepted" && req.method === "GET") return Response.json(await acceptedWork(env));
+  if (path.startsWith("accepted/") && req.method === "GET") return Response.json(await acceptedAnswer(env, path.slice("accepted/".length)));
   if (path === "titles" && req.method === "GET") {
     const c = await catalogue(env);
     return Response.json(
       Object.fromEntries(
         (c?.m.groups || [])
           .filter((g) => g.bibliographic_title)
-          .map((g) => [g.paper_version, { title: g.bibliographic_title, authors: g.authors, published: g.published, category: g.category }]),
+          .map((g) => [g.paper_version, { title: g.bibliographic_title, authors: g.authors, published: g.published, category: g.category,
+            licence: g.licence, latest: g.latest, latest_date: g.latest_date, source_checked: g.source_checked, compared: g.compared, unchanged: g.unchanged }]),
       ),
     );
   }
@@ -113,8 +123,18 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
         manifest.counts.results_files,
       "Incomplete corpus",
     );
+    const find = manifest.find && (await object(env, manifest.find));
     const required = new Set([
       h.snapshot,
+      ...(manifest.errors ? [manifest.errors] : []),
+      ...(manifest.graph ? [manifest.graph] : []),
+      ...(manifest.jobs ? [manifest.jobs] : []),
+      ...(manifest.findings ? [manifest.findings] : []),
+      ...(manifest.instructions ? [manifest.instructions] : []),
+      ...(manifest.measured ? [manifest.measured] : []),
+      ...(manifest.accepted || []),
+      ...manifest.groups.flatMap((g) => [g.links, g.needs]).filter(Boolean),
+      ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),
       ...manifest.groups.map((g) => g.search).filter(Boolean),
       ...manifest.groups.flatMap((g) => g.parts.map((p) => p[1])),
@@ -148,7 +168,9 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
   });
   return Response.json({ stored: m[1] });
 }
-async function catalogue(env, pin) {
+// The public record holds the records of papers, so no address opens anything else.
+const isPaper = (g) => g.family === "Papers";
+export async function catalogue(env, pin) {
   const head = pin
     ? null
     : await (env.PUBLISHED_ARCHIVE || env.ARCHIVE).head(headKey);
@@ -200,7 +222,7 @@ function sourceId(g, r) {
   );
 }
 function groupInfo(g) {
-  const { identity, parts, search, files, ...info } = g;
+  const { identity, parts, search, files, links, needs, ...info } = g;
   return info;
 }
 // A program or proof has its text in a separate object. Rows in older snapshots hold the text themselves.
@@ -244,7 +266,7 @@ export async function aetherRecord(env, id, revision, pin) {
   if (!id.startsWith(idPrefix)) return null;
   const s = id.slice(idPrefix.length).replaceAll("-", "");
   const cat = await catalogue(env, pin);
-  const g = cat?.m.groups.find((g) => g.identity === s.slice(0, 24));
+  const g = cat?.m.groups.find((g) => isPaper(g) && g.identity === s.slice(0, 24));
   if (!g) return null;
   const r = await rowAt(env, g, s.slice(24));
   if (!r || sourceId(g, r) !== id) return null;
@@ -255,7 +277,7 @@ export async function aetherRecord(env, id, revision, pin) {
 export async function replacementClaim(env,id,snapshot){
   const cat=await catalogue(env,snapshot);
   const identity=id.slice(idPrefix.length).replaceAll("-","");
-  const g=cat?.m.groups.find(x=>x.family==="Papers" && x.identity===identity.slice(0,24));
+  const g=cat?.m.groups.find(x=>isPaper(x) && x.identity===identity.slice(0,24));
   if(!g)return null;
   let row=await rowAt(env,g,identity.slice(24));
   const seen=new Set();
@@ -272,13 +294,14 @@ export async function replacementClaim(env,id,snapshot){
 export async function sourceView(g, r, snapshot, revision) {
   const id = sourceId(g, r);
   const f = r.fields;
-  const atlasResearch = r.source_project === "atlas";
+  // A claim that a researcher read into Atlas names the record of that reading instead of a file.
+  const atlasResearch = r.source_project === "atlas", read = r.record;
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
-  const locator = r.path;
+  const locator = r.path || g.slug + "/" + r.key;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
-  const cite =
+  const cite = read ? "https://atlas.xeroth.ai/records/" + encodeURIComponent(read.id) + "/revisions/" + read.revision :
     "https://api.github.com/repos/OpenXeroth/" +
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
@@ -353,13 +376,13 @@ export async function sourceView(g, r, snapshot, revision) {
 // Every paper Atlas has read, as the published corpus describes it.
 export async function paperGroups(env) {
   const c = await catalogue(env);
-  return c ? c.m.groups.filter((g) => g.family === "Papers").map(groupInfo) : [];
+  return c ? c.m.groups.filter(isPaper).map(groupInfo) : [];
 }
 // One paper's group and all of its records.
 export async function paperRows(env, slug, pin = null) {
   if (pin !== null) insist(hex(pin), "Invalid corpus snapshot", 400);
   const c = await catalogue(env, pin);
-  const g = c?.m.groups.find((x) => x.slug === slug && x.family === "Papers");
+  const g = c?.m.groups.find((x) => x.slug === slug && isPaper(x));
   if (!g) return null;
   const parts = await Promise.all(g.parts.map(([, hash]) => object(env, hash)));
   return { group: g, rows: parts.flat(), snapshot: c.snapshot };
@@ -377,10 +400,10 @@ export async function corpus(env, params, slug) {
     return { snapshot, commit: m.commit, sources: m.theorem_sources || {} };
   if (!slug && params.get("view") === "changes") {
     const before = m.previous && (await object(env, m.previous, true));
-    const prior = new Map((before?.groups || []).map((g) => [g.slug, g]));
+    const prior = new Map((before?.groups || []).filter(isPaper).map((g) => [g.slug, g]));
     const changes = [];
     if (before) {
-      for (const g of m.groups) {
+      for (const g of m.groups.filter(isPaper)) {
         const old = prior.get(g.slug);
         prior.delete(g.slug);
         if (!old || JSON.stringify(old.parts) !== JSON.stringify(g.parts))
@@ -434,14 +457,16 @@ export async function corpus(env, params, slug) {
             ),
         );
     }
+    // The index counts places in the whole list, so the papers are chosen after it.
+    groups = groups.filter(isPaper);
     if (params.get("kind"))
       groups = groups.filter((g) =>
-        Object.hasOwn(g.counts, params.get("kind")) || (params.get("kind") === "gap" && g.family === "Papers" && g.withdrawn_claims == null),
+        Object.hasOwn(g.counts, params.get("kind")) || (params.get("kind") === "gap" && g.withdrawn_claims == null),
       );
     if (params.get("family"))
       groups = groups.filter((g) => g.family === params.get("family"));
     const families = {};
-    for (const g of m.groups)
+    for (const g of m.groups.filter(isPaper))
       families[g.family] = (families[g.family] || 0) + 1;
     return {
       available: true,
@@ -458,25 +483,26 @@ export async function corpus(env, params, slug) {
       coverage: m.coverage,
       families,
       total: groups.length,
-      results: groups.slice(offset, offset + 35).map(groupInfo),
+      // The commands that each paper defines for its formulas come with that paper alone.
+      results: groups.slice(offset, offset + 35).map(({ shorthands, ...g }) => groupInfo(g)),
       next: offset + 35 < groups.length ? offset + 35 : null,
     };
   }
-  const g = m.groups.find((x) => x.slug === slug);
+  const g = m.groups.find((x) => x.slug === slug && isPaper(x));
   insist(g, "Unknown collection", 404);
   const common = {
     available: true,
     snapshot,
-    commit: g.family === "Aether1 archive" ? m.archive : m.commit,
+    commit: m.commit,
     group: groupInfo(g),
   };
   if (params.has("record")) {
     const key = params.get("record");
     const row = await rowAt(env, g, (await sha(key)).slice(0, 8));
     insist(row && row.key === key, "Unknown source record", 404);
-    const paper = g.family === "Papers" ? sourceLink(g) : null;
+    const paper = sourceLink(g);
     const linked = {};
-    if (g.family === "Papers" && (row.kind === "claim" || row.evidence?.length)) {
+    if (row.kind === "claim" || row.evidence?.length) {
       const index = evidenceIndex((await Promise.all(g.parts.map(([, h]) => object(env,h)))).flat());
       linked.linked_checks = (index.tests.get(key) || [row]).map(x => ({
         ...item(g,x,snapshot),
@@ -493,15 +519,13 @@ export async function corpus(env, params, slug) {
           : {}),
         ...linked,
         ...(paper ? {paper_url: paper[0]} : g.paper_version ? {paper_url:"https://arxiv.org/abs/" + g.paper_version} : {}),
-        source_access: "repository membership required",
-        source_url:
-          "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" +
-          common.commit +
-          "/" +
-          row.path.split("/").map(encodeURIComponent).join("/"),
+        ...(row.path ? { source_access: "repository membership required",
+          source_url: "https://github.com/OpenXeroth/xeroth-atlas-research/blob/" + common.commit + "/" + row.path.split("/").map(encodeURIComponent).join("/") } : {}),
+        ...(row.kind === "error" ? { claims: row.claims, ...(row.detail ? { detail: row.detail } : {}) } : {}),
         ...(row.check_output ? { check_output: row.check_output } : {}),
         ...(row.evidence ? { evidence: row.evidence } : {}),
         ...(row.results ? { results: row.results } : {}),
+        ...(row.checked_by ? { checked_by: row.checked_by } : {}),
         ...(row.file ? { file: await recordFile(env, row) } : {}),
         ...(row.withheld ? { withheld: row.withheld } : {}),
         ...(row.upstream ? {upstream:row.upstream,archived_submission:await historicalSubmission(env,/^https:\/\/prove2\.me\/submissions\/([a-f0-9-]{36})$/.exec(row.upstream.url)?.[1])} : {}),
@@ -521,6 +545,7 @@ export async function corpus(env, params, slug) {
               ),
             }
           : {}),
+        ...(row.record ? { accepted_work: { ...row.record, url: "https://atlas.xeroth.ai/records/" + encodeURIComponent(row.record.id) + "/revisions/" + row.record.revision } } : {}),
         blob: row.blob,
         path: row.path,
       },
@@ -569,46 +594,4 @@ export async function corpus(env, params, slug) {
     }
   }
   return { ...common, results, next: position < g.count ? position : null };
-}
-function familyLabel(family) {
-  return (
-    {
-      "Aether1 archive": "Historical collections",
-      "Captain reviews": "Mission reviews",
-    }[family] || family
-  );
-}
-export function coverage(d) {
-  if (!d.available) return "";
-  return (
-    "<p>" +
-    link("/collections?view=changes", "Latest research changes") +
-
-    "</p><p>" +
-    Object.entries(d.families)
-      .map(([s, n]) =>
-        link(
-          "/collections?family=" + url(s),
-          n.toLocaleString() + " " + familyLabel(s).toLowerCase(),
-        ),
-      )
-      .join(" · ") +
-    "</p><p>" +
-    d.counts.claims_files.toLocaleString() +
-    " claim-register entries and " +
-    d.counts.results_files.toLocaleString() +
-    " result-register entries, including withdrawn work.</p>" +
-    (d.coverage
-      ? "<p>" +
-        d.coverage.records.toLocaleString() +
-        " indexed entries. " +
-        d.coverage.locator_only.toLocaleString() +
-        " provide a file location and digest only.</p>"
-      : "") +
-    (d.checked_at
-      ? "<p class=dim>Last checked on " +
-        esc(new Date(d.checked_at).toUTCString()) +
-        "</p>"
-      : "")
-  );
 }

@@ -8,6 +8,7 @@ COPY schemas schemas
 COPY migrations migrations
 COPY examples/benford-replay/Challenge.lean examples/benford-replay/Challenge.lean
 COPY examples/g2-mathlib-replay/Challenge.lean examples/g2-mathlib-replay/Challenge.lean
-COPY scripts/preserve_public.py scripts/verify_archive.py scripts/
+COPY scripts/preserve_public.py scripts/verify_archive.py scripts/outside_copy.py scripts/
+COPY docs/outside-copy.md docs/outside-copy.md
 USER 65532:65532
 ENTRYPOINT ["/app/.venv/bin/python", "/app/scripts/preserve_public.py"]

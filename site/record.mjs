@@ -192,3 +192,5 @@ export function fromResearchRegister(provenance) {
     provenance.tool_version === "atlas-research/1"
   );
 }
+// Owns the copies of real work into which a program has put a known fault.
+export const plantAccount = "atlas-planted";

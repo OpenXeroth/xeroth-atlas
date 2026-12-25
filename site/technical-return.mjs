@@ -1,3 +1,4 @@
+import {statementFault} from "./proof-opening.mjs";
 import {savedOutputs} from "./saved-output.mjs";
 import { all, canonical, first, sha } from "./record.mjs";
 
@@ -15,13 +16,10 @@ export async function technicalReturn(env,draft,decision){
     if (!row || await sha(row.body)!==row.digest) continue;
     const body=JSON.parse(row.body);
     const reason=kind==="calculation" && body.calculation_replay && body.calculation_replay.outcome!=="matches" ? "The assigned input replay failed: "+body.calculation_replay.outcome :
-      kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded" && !savedOutputs(body).includes(c.file)) || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
+      kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded" && !savedOutputs(body).includes(c.file)) || (body.comparison && body.comparison.outcome!==(proposal.printed_number?.expected||"matches"))) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
-      kind==="opening" && body.some(c=>c.status==="unsupported_statement" && c.reason==="challenge_not_elaborated" && c.build) ? "Lean could not compile the submitted fixed declaration" :
-      kind==="opening" && proposal.target_disproof && body.some(c=>c.worked_conclusion?.status==="holds") ? "At the supplied input the original conclusion holds, so it does not disprove the target" :
-      kind==="opening" && proposal.mode==="mission" && body.some(c=>c.worked_conclusion?.status==="refuted_at_input") ? "Lean and Nanoda verified that the proposed conclusion is false at the submitted input" :
-      kind==="opening" && body.some(c=>c.status==="closed") ? "Standard automation independently proved the proposed target" :
-      kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null;
+      kind==="opening" && body.map(statementFault).find(Boolean) ||
+      (kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null);
     if(reason) return {reason,digest:row.digest};
   }
   if (decision==="revision requested") {

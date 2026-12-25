@@ -1,20 +1,13 @@
 import {prerequisiteReplays} from "./proof-prerequisites.mjs";
-import { comparatorFor } from "./mission-theorem.mjs";
-import benford from "../examples/benford-replay/receipt.json" with {type:"json"};
-import heavyLimit from "../examples/g2-mathlib-replay/receipt.json" with {type:"json"};
+import { comparatorFor, passed } from "./mission-theorem.mjs";
+import {queueDecision} from "./science-decision.mjs";
 import {canonical,first,hex,insist,sha,sql} from "./record.mjs";
-const challenges=new Map([benford,heavyLimit].map(r=>[r.challenge_sha256,r]));
 const distinct=xs=>[...new Set(xs)];
-export async function challengeOf(mission,proposal){
-  const milestone=mission.content.mission?.milestones?.find(m=>m.id===proposal.milestone?.id);
-  if(!milestone)return null;
-  if(milestone.formal_challenge)return comparatorFor(milestone.formal_challenge);
-  return legacyChallenge(milestone);
-}
-export function legacyChallenge(milestone){
-  const pins=distinct([...String(milestone.task+"\n"+milestone.done_when).matchAll(/https:\/\/atlas\.xeroth\.ai\/checks\/lean\/challenges\/([a-f0-9]{64})(?![\w/])/g)].map(m=>m[1]));
-  return pins.length===1?challenges.get(pins[0])||null:null;
-}
+// The two checkers decide on a proof of a statement that Atlas has fixed. Nobody else is asked.
+export const byCheckers=f=>Boolean(f.milestone?.evidence_kind==="lean_proof" && !f.gap && f.milestone.pack?.body.fixed_theorem);
+export const byCheckersSQL=d=>`COALESCE(json_extract(${d}.proposal,'$.milestone.evidence_kind')='lean_proof' AND json_type(${d}.proposal,'$.gap') IS NULL AND json_type(${d}.proposal,'$.milestone.pack.body.fixed_theorem')='object',0)`;
+// Everything that the checkers run: such a proof, and Lean that a reviewer has to rely on.
+export const machineChecked=f=>byCheckers(f) || f.proof_review_version===1;
 const table=`CREATE TABLE IF NOT EXISTS milestone_proof_receipts(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
   PRIMARY KEY(draft,revision))`;
@@ -39,59 +32,50 @@ export async function receiveProof(env,data){
   const row=await first(env,"SELECT nonce,status,proposal FROM drafts WHERE id=?",data.draft);
   insist(row && row.nonce===data.revision,"Scientific draft revision changed",409);
   const f=JSON.parse(row.proposal);
-  insist(f.target && (f.milestone || f.proof_port),"Missing published mission milestone",409);
-  const prior=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",f.target.id,f.target.revision);
-  const template=f.proof_port || prior && await challengeOf(JSON.parse(prior.body),f);
-
+  const counterexample=f.error_report?.counterexample || f.target_disproof?.counterexample;
+  insist(f.target && machineChecked(f),"Nothing in this submission needs a Lean proof",409);
+  const fixed=counterexample || byCheckers(f) && f.milestone.pack.body.fixed_theorem,template=f.proof_port || fixed && await comparatorFor(fixed);
   const files=filesOf(f);
   insist(files.length>0 && Array.isArray(data.results) && data.results.length===files.length &&
     distinct(files).length===files.length && data.results.every(r=>r && hex(r.solution_sha256)) &&
     canonical(data.results.map(r=>r.solution_sha256).sort())===canonical(files),"Proof attachment fingerprints differ",409);
   insist(typeof data.build==="string" && /^[a-f0-9-]{36}$/.test(data.build) && hex(data.result_sha256),"Missing proof execution identity");
   const failures=data.results.filter(r=>r.verdict && r.verdict!=="verified");
-  const objections=new Set(["declarations_checked_challenge_unbound","challenge_replay_unsuccessful","no_theorems","uses_sorry","extra_axioms","build_failed","forbidden","timeout","inspection_limit","mission_challenge_unbound"]);
-  insist(failures.every(r=>objections.has(r.verdict)),"Unknown proof objection",409);
+  insist(failures.every(r=>Object.hasOwn(verdicts,r.verdict)),"Unknown proof objection",409);
   const checks=await Promise.all(data.results.filter(r=>!failures.includes(r)).map(async r=>{
-    insist(template,"The fixed milestone has no supported challenge",409);
-    insist(r.state==="checked" && r.challenge_sha256===template.challenge_sha256 && r.theorem===template.theorem &&
-      r.toolchain_image===template.toolchain_image && hex(r.challenge_export_sha256) && (!template.challenge_export_sha256 || r.challenge_export_sha256===template.challenge_export_sha256) &&
-      r.config_sha256===template.config_sha256 && (r.trusted_module_sha256??null)===(template.trusted_module_sha256??null) &&
-      hex(r.solution_export_sha256) && canonical(r.kernels)===canonical(["Lean","Nanoda"]),"Kernel receipt differs from the fixed target",409);
-    let automation;
-    if (r.automation) {
-      const a=r.automation;
-      insist(a.method==="atlas.standard-automation/1" && ["closed","unestablished"].includes(a.status),"Unknown automation result",409);
-      automation={method:a.method,status:a.status};
-      if (a.status==="closed") {
-        insist(typeof a.source==="string" && a.source.length<=20000 && await sha(a.source)===a.solution_sha256 &&
-          hex(a.solution_export_sha256),"Missing independently checked automatic proof",409);
-        Object.assign(automation,{source:a.source,solution_sha256:a.solution_sha256,solution_export_sha256:a.solution_export_sha256});
-      }
-    }
+    insist(passed(r,template),"Kernel receipt differs from the fixed target",409);
     return {...(Object.hasOwn(r,"direct_references") ? {direct_references:directReferences(r.direct_references)} : {}),
-      ...(automation ? {automation} : {}),theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
+      theorem:r.theorem,toolchain_image:r.toolchain_image,challenge_sha256:r.challenge_sha256,solution_sha256:r.solution_sha256,
       solution_export_sha256:r.solution_export_sha256,challenge_export_sha256:r.challenge_export_sha256,config_sha256:r.config_sha256,
       trusted_module_sha256:r.trusted_module_sha256??null,kernels:["Lean","Nanoda"]};
   }));
   checks.sort((a,b)=>a.solution_sha256.localeCompare(b.solution_sha256));
   const comparisons=await prerequisiteReplays(env,f,checks,data.prerequisite_replays);
-  const body=canonical({...(comparisons.length ? {prerequisite_replays:comparisons} : {}),build:data.build,result_sha256:data.result_sha256,target:f.target,...(f.proof_port ? {proof_port:f.proof_port.contribution} : {milestone:f.milestone.id}),checks,
-    ...(failures.length ? {objections:failures.map(r=>({file:r.solution_sha256,verdict:r.verdict}))} : {})});
+  const body=canonical({...(comparisons.length ? {prerequisite_replays:comparisons} : {}),build:data.build,result_sha256:data.result_sha256,target:f.target,...(f.proof_port ? {proof_port:await sha(canonical(f.proof_port))} : f.target_disproof ? {disproof:f.target_disproof.statement} : counterexample ? {error_report:f.error_report.sha256} : {milestone:f.milestone.id}),checks,
+    ...(failures.length ? {objections:failures.map(r=>({file:r.solution_sha256,verdict:r.verdict,...(r.detail?{detail:String(r.detail).slice(-1500)}:{})}))} : {})});
   const digest=await sha(body);
   await sql(env,table).run();
   await sql(env,`INSERT INTO milestone_proof_receipts(draft,revision,body,digest) SELECT id,nonce,?,? FROM drafts
     WHERE id=? AND nonce=? AND status IN ('received','screening','review') ON CONFLICT DO NOTHING`,body,digest,data.draft,data.revision).run();
   const stored=await first(env,"SELECT digest FROM milestone_proof_receipts WHERE draft=? AND revision=?",data.draft,data.revision);
   insist(stored?.digest===digest,"A different proof run is already retained or the revision has closed",409);
+  // A refused file goes straight back to its author. A proof of a fixed statement needs nobody else to be accepted.
+  if(failures.length || byCheckers(f))await queueDecision(env,data.draft,data.revision,failures.length?"unproved":"proved");
   return {digest};
+}
+const verdicts={build_failed:"Lean could not read it",statement_unreadable:"Lean could not read the statement that it is meant to prove",timeout:"it needed more time, memory or space than is allowed",challenge_replay_unsuccessful:"the checkers do not accept it as a proof of the fixed statement"};
+// What the checkers found wrong, in words for the author.
+export async function proofFault(env,draft){
+  const row=await first(env,"SELECT body FROM milestone_proof_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
+  return JSON.parse(row.body).objections.map(o=>"The proof in file "+o.file.slice(0,12)+" was not accepted: "+verdicts[o.verdict]+"."+(o.detail?"\n"+o.detail:"")).join("\n\n");
 }
 export async function requiredProof(env,draft,proposal){
   const files=filesOf(proposal);
-  if(!files.length && proposal.milestone?.evidence_kind!=="lean_proof")return null;
-  insist(files.length,"The milestone requires a proof attachment",409);
+  if(!machineChecked(proposal))return null;
+  insist(files.length,"A Lean proof has to be attached",409);
   await sql(env,table).run();
   const stored=await first(env,"SELECT body,digest FROM milestone_proof_receipts WHERE draft=? AND revision=?",draft.id,draft.nonce);
-  insist(stored && await sha(stored.body)===stored.digest,"Acceptance awaits a successful two-kernel replay of the fixed milestone",409);
+  insist(stored && await sha(stored.body)===stored.digest,"Both checkers have to replay the proof first",409);
   const evidence=JSON.parse(stored.body);
   insist(!evidence.objections?.length,"Proof replay reported "+(evidence.objections||[]).map(x=>x.verdict).join(", "),409);
   insist(canonical(evidence.checks.map(r=>r.solution_sha256).sort())===canonical(files),"Kernel receipt does not cover the submitted proofs",409);

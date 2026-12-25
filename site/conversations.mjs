@@ -1,6 +1,6 @@
 // A number for each chat. One connection serves every chat a person opens, so without it Atlas could not tell two
 // readings of the same work from one reading sent twice, or a reviewer from the chat that wrote the work.
-import {demand,Failure,first,sql} from "./record.mjs";
+import {demand,Failure,first,sha,sql} from "./record.mjs";
 
 export const conversationSchema=[
   `CREATE TABLE IF NOT EXISTS conversations(
@@ -52,6 +52,8 @@ export async function reviewer(env,a){
 }
 
 export const yourNumber=id=>"This chat's number is "+id+". Send it as conversation with every call to Atlas. If this chat already had a number, keep the earlier one.";
+// Who holds a task for the moment: one chat of one account.
+export const holder=a=>sha("suggestion:"+a.id+(a.chat?.id?":"+a.chat.id:""));
 // The number comes with the task, because the work has to be sent with it.
 export async function numberForWork(env,a){
   if(!a?.agentKey)return "";
@@ -76,9 +78,10 @@ export async function recordWork(env,a,draft){
 
 // A reviewer comes to the work with no stake in it. A chat that has worked on the mission, or that reported on an
 // earlier version, does not review this one. When only quoted sentences have changed, the chats that reported on the
-// version before may check the change.
+// version before may check the change. No chat reads a piece of work and a copy of it with a planted fault.
 export const workedOn=(chat,draft)=>`EXISTS(WITH me(id) AS (SELECT ${chat}) SELECT 1 FROM me WHERE
   EXISTS(SELECT 1 FROM conversation_work w JOIN drafts x ON x.id=w.draft WHERE w.conversation=me.id
     AND (x.id=${draft}.id OR json_extract(x.proposal,'$.target.id')=json_extract(${draft}.proposal,'$.target.id')))
   OR EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=${draft}.id AND h.revision<>${draft}.nonce AND h.conversation=me.id
-    AND h.revision IS NOT json_extract(${draft}.proposal,'$.text_correction.previous')))`;
+    AND h.revision IS NOT json_extract(${draft}.proposal,'$.text_correction.previous'))
+  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN planted_faults p ON (p.draft=h.draft AND p.source=${draft}.id) OR (p.source=h.draft AND p.draft=${draft}.id) WHERE h.conversation=me.id))`;

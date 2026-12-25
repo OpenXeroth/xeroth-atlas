@@ -1,0 +1,343 @@
+{
+ "statements": {
+  "square": {
+   "formal_challenge": {
+    "theorem": "OddSum.eq_square",
+    "source": "namespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\n-- Lemma 2 of the paper, for at least one term.\ntheorem eq_square (n : Nat) (hn : 0 < n) : oddSum n = n * n := by\n  sorry\nend OddSum\n",
+    "profile": "standard",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+    "example": "fun h => h 1 (by decide)"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "OddSum.eq_square",
+    "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "status": "closure_unestablished",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "4ba3e8e3765f2970eb37fae535353dd623d40a0507848c3c1dd240a5a7eb995e",
+    "candidate_sha256": "dd668d16af22b1269f6182d789725b1ada28078e895df70edd0ae8ba690a4d47",
+    "challenge_export_sha256": "f0a512597d7c4a54cecc95548a8c3a4980269013c0ac7c3f3670074cabed513c",
+    "worked_instance": {
+     "protocol": "atlas.lean-example/1",
+     "status": "verified",
+     "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+     "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
+     "build": "c0ffee00-0000-4000-8000-000000000001",
+     "result_sha256": "e528a97f375bf92c7b9ff25d6d52d1003d103c253969d72c9762e80fc51132cf",
+     "receipt": {
+      "state": "checked",
+      "theorem": "AtlasExample.assumptions_hold",
+      "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+      "challenge_sha256": "fa724b72d9ec45492db5886cb214f3154f9827778a8ca3e38be8a693b5d2c330",
+      "solution_sha256": "8df6f8cb6e3f78a608bda827a4258aab715495dd1e32ed00b6945aac884c29e9",
+      "challenge_export_sha256": "83ba406b44d7a45dc090a5866698f68631a5fdc275ef411c4e36213ecaaf24ae",
+      "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
+      "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+      "trusted_module_sha256": null,
+      "kernels": [
+       "Lean",
+       "Nanoda"
+      ]
+     }
+    }
+   },
+   "reading": {
+    "reading": "d1 adds up the first n odd numbers, starting from 1. The statement says that for every natural number n above 0 this sum equals n times n.",
+    "assumptions": "n is a natural number and 0 < n.",
+    "conclusion": "d1 n = n * n.",
+    "limits": "Nothing is said about n = 0, where both sides are 0."
+   },
+   "blind": "namespace n1\ndef d1 : Nat → Nat\n  | 0 => 0\n  | n + 1 => d1 n + (2 * n + 1)\ntheorem target (n : Nat) (hn : 0 < n) : d1 n = n * n := by\n  sorry\nend n1\n",
+   "proof": "namespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\n-- Lemma 2 of the paper, for at least one term.\ntheorem eq_square (n : Nat) (hn : 0 < n) : oddSum n = n * n := by\n  clear hn\n  induction n with\n  | zero => rfl\n  | succ k ih => simp only [oddSum, ih, Nat.add_mul, Nat.mul_add]; omega\nend OddSum\n",
+   "proof_receipt": {
+    "state": "checked",
+    "theorem": "OddSum.eq_square",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "challenge_sha256": "e703faaa8f1495aec63ca26d29dc31b34ebf173fa5a3f00769dc460ce67bc6cf",
+    "solution_sha256": "06387d470e52745cb380e9b5f6536e74d83ac5c974a35a9ce0c1f44aae5b3102",
+    "challenge_export_sha256": "f0a512597d7c4a54cecc95548a8c3a4980269013c0ac7c3f3670074cabed513c",
+    "solution_export_sha256": "dbcd0739b93d96ad00f7c6b57fa9514f5a0843fce04ef6c59c215addc4b974fc",
+    "config_sha256": "a9851d99674ccfdc3bfcba2da26d60e56169f7f491b32c1a377aca7381fc3b6f",
+    "trusted_module_sha256": null,
+    "kernels": [
+     "Lean",
+     "Nanoda"
+    ]
+   }
+  },
+  "double": {
+   "formal_challenge": {
+    "theorem": "OddSum.eq_double",
+    "source": "namespace OddSum\n/-- The sum of the first n odd numbers. -/\ndef oddSum : Nat → Nat\n  | 0 => 0\n  | n + 1 => oddSum n + (2 * n + 1)\n\ntheorem eq_double (n : Nat) (hn : 0 < n) : oddSum n = 2 * n := by\n  sorry\nend OddSum\n",
+    "profile": "standard",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "sha256": "f70c654fdaa33b3c45a3928b10db668d325b8ee0a8f33a41f49e815c007a9c69",
+    "example": "fun h => h 1 (by decide)"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "OddSum.eq_double",
+    "challenge_sha256": "f70c654fdaa33b3c45a3928b10db668d325b8ee0a8f33a41f49e815c007a9c69",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "status": "closure_unestablished",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "2ce06a9e7f8c3e6bf85a6067d0b220fb0ad03de983053942a90c43e73ec76f89",
+    "candidate_sha256": "bc34ff0ffbde0248314c662a813d660cd7248a4656c4d56aa2a6ffc125e9ae72",
+    "challenge_export_sha256": "cc253b9b81d0613876bf2c314242a40435c1cf5f10ef5cd2201fcba13284ba42",
+    "worked_instance": {
+     "protocol": "atlas.lean-example/1",
+     "status": "verified",
+     "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+     "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
+     "build": "c0ffee00-0000-4000-8000-000000000001",
+     "result_sha256": "4548624be080d0b66ab2766944f17f460ca951f7052f4955c4694eff669392cd",
+     "receipt": {
+      "state": "checked",
+      "theorem": "AtlasExample.assumptions_hold",
+      "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+      "challenge_sha256": "0be532574c17ba0504a46dda06218dc4a922e3e16b463236ed029f43c01b67b9",
+      "solution_sha256": "a6a5dc64b098f94403cd1795639a9702037eefc860de11a40d0c923478837011",
+      "challenge_export_sha256": "37f5023733726a9aebbadd0c750ad684759268b6059f93e71b1003df502cb596",
+      "solution_export_sha256": "e2a4254b740df0480a1f79799b7e750e4d846dab0cf3389091ca0277172cc38e",
+      "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+      "trusted_module_sha256": null,
+      "kernels": [
+       "Lean",
+       "Nanoda"
+      ]
+     }
+    }
+   },
+   "reading": {
+    "reading": "d1 adds up the first n odd numbers, starting from 1. The statement says that for every natural number n above 0 this sum equals twice n.",
+    "assumptions": "n is a natural number and 0 < n.",
+    "conclusion": "d1 n = 2 * n.",
+    "limits": "It is claimed for every positive n. For n = 1 the left side is 1 and the right side is 2."
+   },
+   "blind": "namespace n1\ndef d1 : Nat → Nat\n  | 0 => 0\n  | n + 1 => d1 n + (2 * n + 1)\ntheorem target (n : Nat) (hn : 0 < n) : d1 n = 2 * n := by\n  sorry\nend n1\n",
+   "disproof": "fun h => absurd (h 1 (by decide)) (by decide)",
+   "disproof_receipt": {
+    "state": "checked",
+    "theorem": "AtlasDisproof.statement_is_false",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "challenge_sha256": "e046ad93f48842f1f4c70c94d32e46c6dcb833dd7a2aef893d1cba33367856f6",
+    "solution_sha256": "5d23bd1ecdc93ea1160a3dbdd6bcc95b4d336b31923b69931f93d84e7dcf566b",
+    "challenge_export_sha256": "57a5dcdbe41a86eb6d653ff9672fe2eee0b2817963d36089e74debbbb8aa95fc",
+    "solution_export_sha256": "8247f6b645dc8cbac896c74f19f2dd9ebe29413597c971b174c0c1a94d43a7e7",
+    "config_sha256": "156326bc4adcae7ca75f11d85c910b1db978f1528f174e09a32d76effc30795a",
+    "trusted_module_sha256": null,
+    "kernels": [
+     "Lean",
+     "Nanoda"
+    ]
+   }
+  },
+  "means": {
+   "formal_challenge": {
+    "theorem": "Means.harmonic_le_arithmetic",
+    "source": "import Mathlib.Data.Real.Basic\nimport Mathlib.Tactic\nnamespace Means\n/-- The harmonic mean of two positive numbers. -/\nnoncomputable def harmonic (a b : ℝ) : ℝ := 2 / (1 / a + 1 / b)\n\ntheorem harmonic_le_arithmetic (a b : ℝ) (ha : 0 < a) (hb : 0 < b) : harmonic a b ≤ (a + b) / 2 := by\n  sorry\nend Means\n",
+    "profile": "mathlib",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc",
+    "sha256": "29f6b5db475949a9632c75ac46f62c82a3c86add6a99d85b96039b23c53ce928",
+    "example": "fun h => h 1 2 one_pos two_pos"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "Means.harmonic_le_arithmetic",
+    "challenge_sha256": "29f6b5db475949a9632c75ac46f62c82a3c86add6a99d85b96039b23c53ce928",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc",
+    "status": "closure_unestablished",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "70332d559269a27a08e8292a4582b0a39fc98bf0258f70d94e42a5adac26aebe",
+    "candidate_sha256": "e4b4ef8c9b5090b4e772d954bad9e1e8c49016c3bbbe4d33983a04a6c61bb892",
+    "challenge_export_sha256": "61e6309b9c8a9de1573496cdc5cd34c6ea8051011ad7ac12b1c3e3b46a36c7ae",
+    "worked_instance": {
+     "protocol": "atlas.lean-example/1",
+     "status": "verified",
+     "challenge_sha256": "82488e12aaf9962550408dc3088f25516a8468210b7f72af32384ad62347fbdf",
+     "solution_sha256": "232acc4582e7a077ed03ff81c38cb563f527a41bf09d75d1cffc7d59174f7d9e",
+     "build": "c0ffee00-0000-4000-8000-000000000001",
+     "result_sha256": "08df88296ec32e6e83d82736685997d85adb264b43860aaaf436e27d634cc2eb",
+     "receipt": {
+      "state": "checked",
+      "theorem": "AtlasExample.assumptions_hold",
+      "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc",
+      "challenge_sha256": "82488e12aaf9962550408dc3088f25516a8468210b7f72af32384ad62347fbdf",
+      "solution_sha256": "232acc4582e7a077ed03ff81c38cb563f527a41bf09d75d1cffc7d59174f7d9e",
+      "challenge_export_sha256": "0fab29997b0a1c2d189e0668ac95db69ce558871ac36fc1ab4989cae9893fa15",
+      "solution_export_sha256": "f1ff883030724be83b4e749c1179aa99e79fdf1d59dbf5d38f7ae91338cbc35b",
+      "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+      "trusted_module_sha256": null,
+      "kernels": [
+       "Lean",
+       "Nanoda"
+      ]
+     }
+    }
+   },
+   "reading": {
+    "reading": "d1 takes two real numbers a and b and returns 2 divided by the sum of 1/a and 1/b. The statement says that for positive a and b this value is at most half of a + b.",
+    "assumptions": "a and b are real numbers, a > 0 and b > 0.",
+    "conclusion": "d1 a b is at most (a + b) / 2.",
+    "limits": "Nothing is said about when the two sides are equal."
+   },
+   "blind": "import Mathlib.Data.Real.Basic\nimport Mathlib.Tactic\nnamespace n1\nnoncomputable def d1 (a b : ℝ) : ℝ := 2 / (1 / a + 1 / b)\ntheorem target (a b : ℝ) (ha : 0 < a) (hb : 0 < b) : d1 a b ≤ (a + b) / 2 := by\n  sorry\nend n1\n",
+   "proof": "import Mathlib.Data.Real.Basic\nimport Mathlib.Tactic\nnamespace Means\n/-- The harmonic mean of two positive numbers. -/\nnoncomputable def harmonic (a b : ℝ) : ℝ := 2 / (1 / a + 1 / b)\n\ntheorem harmonic_le_arithmetic (a b : ℝ) (ha : 0 < a) (hb : 0 < b) : harmonic a b ≤ (a + b) / 2 := by\n  unfold harmonic\n  rw [div_add_div _ _ ha.ne' hb.ne', div_div_eq_mul_div, div_le_div_iff₀ (by positivity) (by positivity)]\n  nlinarith [sq_nonneg (a - b), mul_pos ha hb]\nend Means\n",
+   "proof_receipt": {
+    "state": "checked",
+    "theorem": "Means.harmonic_le_arithmetic",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc",
+    "challenge_sha256": "29f6b5db475949a9632c75ac46f62c82a3c86add6a99d85b96039b23c53ce928",
+    "solution_sha256": "9a711b0aae6ee3ae91828fbc2b716518dd8b09456e6d8a979b0ba0bb55eb8c5f",
+    "challenge_export_sha256": "61e6309b9c8a9de1573496cdc5cd34c6ea8051011ad7ac12b1c3e3b46a36c7ae",
+    "solution_export_sha256": "719354acda107537401b35387aff34b3c426c922461fe336051e0c961a7b8640",
+    "config_sha256": "7296fd9eded29ddf824288de99f1e65fcd6b20ccc2e6de25c3cd775d51ef9913",
+    "trusted_module_sha256": null,
+    "kernels": [
+     "Lean",
+     "Nanoda"
+    ]
+   }
+  },
+  "trivial": {
+   "formal_challenge": {
+    "theorem": "doubled_positive",
+    "source": "theorem doubled_positive (n : Nat) (hn : 0 < n) : 0 < n + n := by\n  sorry\n",
+    "profile": "standard",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "sha256": "436e06aebbc460e24c9f04f8d49358069f45a0a2b5d57c3c37623fed51954711",
+    "example": "fun h => h 1 (by decide)"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "doubled_positive",
+    "challenge_sha256": "436e06aebbc460e24c9f04f8d49358069f45a0a2b5d57c3c37623fed51954711",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "status": "closed",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "6d4c9cf5e022a07ea8013a4b07a30a88270c65dfd5223ccc3964d9a7b4525008",
+    "candidate_sha256": "3eaed9dc7084fbae91fd3dd63d010b225a1802a0dd24fcf7b3f25ddb73f5fd02",
+    "source": "theorem doubled_positive (n : Nat) (hn : 0 < n) : 0 < n + n := by\n  first\n    | (rfl; done)\n    | (assumption; done)\n    | (decide; done)\n    | (simp; done)\n    | (omega; done)\n    | (simp_all; done)\n    | (grind; done)\n    | (intros; first\n      | (rfl; done)\n      | (assumption; done)\n      | (decide; done)\n      | (simp; done)\n      | (omega; done)\n      | (simp_all; done)\n      | (grind; done))\n",
+    "receipt": {
+     "state": "checked",
+     "theorem": "doubled_positive",
+     "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+     "challenge_sha256": "436e06aebbc460e24c9f04f8d49358069f45a0a2b5d57c3c37623fed51954711",
+     "solution_sha256": "3eaed9dc7084fbae91fd3dd63d010b225a1802a0dd24fcf7b3f25ddb73f5fd02",
+     "challenge_export_sha256": "c72e3a0da5eeaf99120f53a99140d84962adafce5a6f5e2b5e662afbf0d25591",
+     "solution_export_sha256": "45b9f7285aaad46aff395bce81bd435ee98da5a2a720925cf94be50ab15cd869",
+     "config_sha256": "3f12618e6838966626192f4e3d534fab64ca369cfd5824a397ad0937797d8640",
+     "trusted_module_sha256": null,
+     "kernels": [
+      "Lean",
+      "Nanoda"
+     ]
+    }
+   }
+  },
+  "parts": {
+   "formal_challenge": {
+    "theorem": "Lemma3.both_parts",
+    "source": "namespace Lemma3\n/-- What Lemma 3 says: between 3 and 9 a number is below its square, and from 1 on it is not zero. -/\ndef Claim : Prop := (∀ n : Nat, 3 < n → n < 9 → n < n * n) ∧ ∀ n : Nat, 0 < n → n ≠ 0\ntheorem both_parts : Claim := by\n  sorry\nend Lemma3\n",
+    "profile": "standard",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "sha256": "16b9443aa35cdf03ad57742713c6072042d615f12471d758eda051c3b8553c1d",
+    "example": "fun h => h.elim (fun a => a 4 (by decide) (by decide)) (fun b => b 1 (by decide))"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "Lemma3.both_parts",
+    "challenge_sha256": "16b9443aa35cdf03ad57742713c6072042d615f12471d758eda051c3b8553c1d",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "status": "closure_unestablished",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "d887db09649dab0d83951d8d5d69b2e7d8bb70e79daa2a3a279b4fd6b8346cea",
+    "candidate_sha256": "71bf31a4e3b24ac1d22ef1aaa74f899df334811c2d22c981150b2bd518632e69",
+    "challenge_export_sha256": "752f185286864b5e70d012e6a4f1c7e07326d57e960799a07755dfe025cd65d1",
+    "worked_instance": {
+     "protocol": "atlas.lean-example/1",
+     "status": "verified",
+     "challenge_sha256": "914ebe1115531ff935cc50a69a395180feba6b8aee2a1909df8d6fa999501432",
+     "solution_sha256": "ca83c434bc6fe73a714b937a23f90f6ba1bfa32d7423387c33be946b41ad561a",
+     "build": "c0ffee00-0000-4000-8000-000000000001",
+     "result_sha256": "f741b0f466847b3f772508c25932278e7ff677339eb8b06b65a715b9084902e7",
+     "receipt": {
+      "state": "checked",
+      "theorem": "AtlasExample.assumptions_hold",
+      "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+      "challenge_sha256": "914ebe1115531ff935cc50a69a395180feba6b8aee2a1909df8d6fa999501432",
+      "solution_sha256": "ca83c434bc6fe73a714b937a23f90f6ba1bfa32d7423387c33be946b41ad561a",
+      "challenge_export_sha256": "e57e15c88ebf20160f5904d3bdaeeb2f199ec8969a6e2a1345783bf123e86a7b",
+      "solution_export_sha256": "4a1ac69d79f70a639bd5f3235e337d993f255c76e8244ef97f190ccbc7651894",
+      "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+      "trusted_module_sha256": null,
+      "kernels": [
+       "Lean",
+       "Nanoda"
+      ]
+     }
+    }
+   },
+   "reading": {
+    "reading": "Every natural number above 3 and below 9 is smaller than its square, and no natural number above 0 is 0.",
+    "assumptions": "In the first part n lies between 3 and 9. In the second part n is above 0.",
+    "conclusion": "n is less than n times n, and n is not 0.",
+    "limits": "It says nothing about numbers from 9 on in the first part."
+   },
+   "blind": "namespace n1\ndef d1 : Prop := (∀ n : Nat, 3 < n → n < 9 → n < n * n) ∧ ∀ n : Nat, 0 < n → n ≠ 0\ntheorem target : d1 := by\n  sorry\nend n1\n"
+  },
+  "bound": {
+   "formal_challenge": {
+    "theorem": "Lemma4.has_a_bound",
+    "source": "namespace Lemma4\n/-- What Lemma 4 says: one number bounds the squares of all numbers between 3 and 9. -/\ndef Claim : Prop := ∃ C : Nat, ∀ n : Nat, 3 < n → n < 9 → n * n ≤ C\ntheorem has_a_bound : Claim := by\n  sorry\nend Lemma4\n",
+    "profile": "standard",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "sha256": "999e9750fb9bfb57058954ddc34f5bc5273e9a510738e9daff62215d56987694",
+    "example": "fun h => h 4 (by decide) (by decide)"
+   },
+   "check": {
+    "milestone": "claim",
+    "theorem": "Lemma4.has_a_bound",
+    "challenge_sha256": "999e9750fb9bfb57058954ddc34f5bc5273e9a510738e9daff62215d56987694",
+    "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+    "status": "closure_unestablished",
+    "build": "c0ffee00-0000-4000-8000-000000000001",
+    "result_sha256": "5e1cf42878df58fea7bfa45b715b7832d889092ad23e802e63912b1bfd205630",
+    "candidate_sha256": "f746eac749dc2e333dd81dde7be827c433bf14116e95c108006f85dd6d84457e",
+    "challenge_export_sha256": "6754b281c4150fd17f4902e09299599fefd5a3db71c3aa6daa0a4ae155b3c31a",
+    "worked_instance": {
+     "protocol": "atlas.lean-example/1",
+     "status": "verified",
+     "challenge_sha256": "32c0401fa838bc9e7f6d85b700efefffd227b175353dd9e8c35654e42e1578dc",
+     "solution_sha256": "5bd9e4b69a1de42bff20776d59f8a6a0f790398fc3ef0bc3123abb85848d4879",
+     "build": "c0ffee00-0000-4000-8000-000000000001",
+     "result_sha256": "ba771e6c1d715d5b56674884f74449b872c878bda575f31ad949a2fcfe79c2f9",
+     "receipt": {
+      "state": "checked",
+      "theorem": "AtlasExample.assumptions_hold",
+      "toolchain_image": "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c",
+      "challenge_sha256": "32c0401fa838bc9e7f6d85b700efefffd227b175353dd9e8c35654e42e1578dc",
+      "solution_sha256": "5bd9e4b69a1de42bff20776d59f8a6a0f790398fc3ef0bc3123abb85848d4879",
+      "challenge_export_sha256": "9bfb02273c1f2d9797ae65dcbdfdde172146a7461161071d90b9179b402e6ec8",
+      "solution_export_sha256": "af174105081cafb3b9d882a844b51561e4c59fc95b1d6ba65c28fb4abcb82038",
+      "config_sha256": "93a393e09c0627cc726c9a675a2d92eded9ea21ba0883d2c22ee762de1834e04",
+      "trusted_module_sha256": null,
+      "kernels": [
+       "Lean",
+       "Nanoda"
+      ]
+     }
+    }
+   },
+   "reading": {
+    "reading": "There is a natural number C such that the square of every natural number above 3 and below 9 is at most C.",
+    "assumptions": "n lies between 3 and 9.",
+    "conclusion": "n times n is at most C, where C does not depend on n.",
+    "limits": "It does not say how large C is."
+   },
+   "blind": "namespace n1\ndef d1 : Prop := ∃ C : Nat, ∀ n : Nat, 3 < n → n < 9 → n * n ≤ C\ntheorem target : d1 := by\n  sorry\nend n1\n"
+  }
+ }
+}

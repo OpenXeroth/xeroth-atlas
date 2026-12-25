@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { homePage, papersPage, paperPage, findingsList, findingsPage } from "./public.mjs";
+import { homePage, papersPage, paperPage, findingsPage } from "./public.mjs";
+import { findingsList } from "./findings.mjs";
 
 const hash = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
 function env({ extraProofs = [], version = "1503.02159v1" } = {}) {
@@ -44,7 +45,7 @@ test("a paper page states the paper, its errors and its claims in order, and no 
   const html = await (await paperPage(env(), "1503.02159")).text();
   assert.match(html, /<h1 class=paper-title>Phaseless inverse scattering<\/h1>/);
   assert.match(html, /Roman Novikov · 2015 · Mathematical physics/);
-  assert.match(html, /Reported concerns/);
+  assert.match(html, /Reported errors/);
   assert.match(html, /Theorem 2 uses half the phase/);
   assert.match(html, /By a calculation: Rerun gives 0.42/);
   assert.ok(html.indexOf("The first claim") < html.indexOf("The second claim"), "claims in the paper's order");
@@ -79,7 +80,7 @@ test("home retains paper evidence and reports unavailable missions when the writ
   const e = env();
   const papers = await (await papersPage(e, new URLSearchParams())).text();
   assert.match(papers, /1 paper</);
-  assert.match(papers, /1 reported concern/);
+  assert.match(papers, /1 reported error/);
   const findings = await (await findingsPage(e, new URLSearchParams())).text();
   assert.match(findings, /With recorded machine checks \(1\)/);
   assert.doesNotMatch(findings, /secret/);
@@ -151,14 +152,14 @@ test("a different paper version or conflicting formal outcomes cannot give a cla
   const html = await (await paperPage(mixed, "1503.02159")).text();
   assert.match(html,/Formal targets have different statuses/);
   assert.doesNotMatch(html,/data-status=proved/);
-  assert.match(html,/View claim and sources/);
+  assert.match(html,/See the whole record or report an error/);
 });
 
-test("reading one concern or claim gives a public question with the right source", async () => {
+test("reading one error or claim gives a public question with the right source", async () => {
   const r = await paperPage(env(), "1503.02159");
   assert.match(r.headers.get("content-security-policy"), /script-src 'self'/);
   const html = await r.text();
-  assert.match(html, /href=#concerns>Explore 1 concern/);
+  assert.match(html, /href=#errors>Read 1 reported error/);
   assert.match(html, /href=#claims>Browse 2 claims/);
   assert.match(html, /<details class=evidence><summary>Read the evidence/);
   assert.ok(html.includes("https://atlas.xeroth.ai/papers/1503.02159?finding=M-1"));
@@ -261,11 +262,11 @@ test("a withdrawn finding leaves every list and count, and its own page and its 
   const e = env(), wrong = { withdrawal: "The paper’s own definition excludes the example", corrections: [{ date: "2026-12-25", why: "Atlas used another definition" }] };
   e.STAGING = { get: async () => ({ json: async () => ({ ledger: [row("M-1", { later: "One later paper states it as proved" }), row("M-2", wrong), row("M-3", { ...wrong, paper: "1234.56789v1" })] }) }) };
   const list = await (await findingsPage(e, new URLSearchParams())).text();
-  assert.match(list, /Reported concerns \(1\).*With recorded machine checks \(1\).*Results that fail \(1\)/s);
+  assert.match(list, /Reported errors \(1\).*With recorded machine checks \(1\).*Results that fail \(1\)/s);
   assert.doesNotMatch(list, /M-2|M-3/);
-  assert.match(await (await papersPage(e, new URLSearchParams())).text(), /1 reported concern</);
+  assert.match(await (await papersPage(e, new URLSearchParams())).text(), /1 reported error</);
   const paper = await (await paperPage(e, "1503.02159")).text();
-  assert.match(paper, /Explore 1 concern<.*Later papers that use it<\/dt><dd>One later paper states it as proved\..*Concerns and results that Atlas has withdrawn \(1\)/s);
+  assert.match(paper, /Read 1 reported error<.*Later papers that use it<\/dt><dd>One later paper states it as proved\..*Errors and results that Atlas reported and has withdrawn \(1\)/s);
   for (const html of [await (await paperPage(e, "1503.02159", new URLSearchParams({ finding: "M-2" }))).text(), await (await findingsPage(e, new URLSearchParams({ finding: "M-3" }))).text()]) {
     assert.match(html, /withdrawn by Atlas<\/p>.*<strong>Atlas was wrong here\.<\/strong> The paper’s own definition excludes the example\./s);
     assert.match(html, /Corrected on Atlas<\/dt><dd>2026-12-25\. Atlas used another definition\./);
@@ -289,6 +290,7 @@ test("the findings are served as data, by the day they were admitted or correcte
   assert.deepEqual((await ask({ serious: "fails" })).results.map((f) => f.id), ["M-new"]);
   const first = await ask({ limit: "3" });
   assert.deepEqual([first.total, first.next, (await ask({ limit: "3", page: "2" })).next], [4, 2, null]);
+  assert.deepEqual([(await ask({ paper: "arXiv:1503.02159" })).total, (await ask({ paper: "1503.0215" })).total], [4, 0], "a paper is named by its whole number");
   assert.doesNotMatch(JSON.stringify(await ask({})), /example\.edu|secret/);
   for (const q of [{ since: "yesterday" }, { limit: "0" }, { page: "1.5" }, { kind: "all" }, { serious: "wrong" }]) await assert.rejects(ask(q), { status: 400 });
 });

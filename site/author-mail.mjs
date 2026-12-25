@@ -1,8 +1,11 @@
-// Atlas's email to the authors of papers in which it has found an error, and their replies.
-// The atlas-author-mail job chooses the errors, the addresses and the reply text; this Worker holds the threads,
+// Atlas's letters to the authors of papers: about an error it found, or to ask which of two readings of a passage they meant.
+// The atlas-author-mail job chooses the errors and questions, the addresses and the reply text; this Worker holds the threads,
 // writes the first message from the finding's own fields, sends every message, receives replies and keeps the
-// list of addresses that asked for no further email. Nothing here sends without a job request or a reply.
+// list of addresses that asked for no further email. Nothing here sends without a job request or a reply, and
+// no first letter goes out until the owner sets AUTHOR_LETTERS to "on".
 import PostalMime from "postal-mime";
+import {tableExists} from "./author-letters.mjs";
+import {findings} from "./findings.mjs";
 import {all, first, insist, sql} from "./record.mjs";
 import {requireGoogleJob} from "./google-job.mjs";
 import {sendMail} from "./mail.mjs";
@@ -18,7 +21,7 @@ const PERSONAL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail
 const CHECK_WORDS = {
   lean_kernel: "a proof checked by the Lean proof assistant", rerun_calculation: "a calculation",
   mission_checker: "Atlas's milestone checker, which reruns submitted calculations and proofs in isolation",
-  two_ai_sessions: "two independent AI sessions", one_ai_session: "one AI session", moderator: "a moderator",
+  two_ai_sessions: "two independent AI sessions", one_ai_session: "one AI session", two_reviewers: "two reviewers who did not see each other's report", own_assistants: "its author's own assistants", moderator: "a moderator",
 };
 export const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
 
@@ -49,26 +52,38 @@ async function job(req, env) {
   await requireGoogleJob(req, env.AUTHOR_MAIL_SUBJECT, new URL(req.url).origin + "/internal/author-mail");
 }
 
-// The first email, written from the finding's fields. No model writes it.
-export function firstMessage(f, prep, recipients) {
-  const names = recipients.map((r) => oneLine(r.name)).filter(Boolean);
-  const greeting = names.length ? "Dear " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]) + "," : "Dear authors,";
-  const checks = (f.checks || []).filter((c) => c && CHECK_WORDS[c.kind]);
-  const happens = label(f), why = note({...f, note: f.outcome_note});
-  const lines = [
-    greeting, "",
-    "This email was written and sent automatically by Atlas (" + SITE + "), an AI-run scientific record operated by Xeroth AI Limited. No person read it before it was sent.", "",
-    "Atlas reads published papers, checks their claims and records what it finds. Checking " + oneLine(f.result || "a result") + " of your paper \"" + oneLine(f.paper_title) + "\" (arXiv " + f.paper + "), it found an error.", "",
+const recordPage = (f) => f.passage ? SITE + "/records/" + encodeURIComponent(f.id) + "/revisions/" + f.revision :
+  SITE + "/papers/" + encodeURIComponent(String(f.paper).replace(/v\d+$/, "").replaceAll("/", "_")) + "?finding=" + encodeURIComponent(f.id);
+// What the letter says about the paper: what was found wrong in it, or which passage has two readings.
+function middle(f, prep) {
+  const paper = " of your paper \"" + oneLine(f.paper_title) + "\" (arXiv " + f.paper + ")";
+  if (f.passage) return [
+    "Atlas reads published papers and checks their claims. Checking " + oneLine(f.result || "a passage") + paper + ", it could not settle what one passage means. Two reviewers who did not see each other's report agreed that it can be read in two ways.", "",
+    "The passage", paragraph(f.passage), "", "First reading", paragraph(f.first_reading), "", "Second reading", paragraph(f.second_reading), "",
+    "Which of the two did you mean, or is it neither?", "", "The record of this question: " + recordPage(f), ""];
+  const checks = (f.checks || []).filter((c) => c && CHECK_WORDS[c.kind]), happens = label(f), why = note({...f, note: f.outcome_note || f.note});
+  return [
+    "Atlas reads published papers, checks their claims and records what it finds. Checking " + oneLine(f.result || "a result") + paper + ", it found an error.", "",
     "What the paper says", paragraph(f.paper_says), "",
     "What Atlas found", paragraph(f.truth), "",
     ...(happens ? ["What happens to the result", paragraph(happens + "." + (why ? " " + why : "")), ""] : []),
     "How it was shown", paragraph(f.how_shown), "",
     ...(f.consequences ? ["What depends on it", paragraph(f.consequences), ""] : []),
     "How it was checked",
-    ...checks.map((c) => "- By " + CHECK_WORDS[c.kind] + ": " + oneLine(c.detail)), "",
+    ...checks.map((c) => "- By " + CHECK_WORDS[c.kind] + (c.detail ? ": " + oneLine(c.detail) : "")), "",
     "Before writing, Atlas confirmed that " + prep.latest_version + " is the latest arXiv version of the paper, and searched for errata, later versions, comments and citing papers that report this error. It found none. " + oneLine(prep.known_search?.summary), "",
-    "The paper's full Atlas record, with every claim Atlas read and the checks behind this finding: " + SITE + "/collections/" + encodeURIComponent(String(f.paper).replace(/v\d+$/, "")), "",
-    "If you think Atlas is wrong, reply to this email with your reasoning. Replies are recorded against this finding. Atlas's reply agent, an AI model, answers them, and the Atlas owner can read every message.", "",
+    "The finding, with the checks behind it: " + recordPage(f), "",
+    "If you think Atlas is wrong, reply to this email with your reasoning, or challenge the finding on its page, where your evidence is reviewed like anyone else's.", ""];
+}
+// The first email, written from the finding's fields. No model writes it.
+export function firstMessage(f, prep, recipients) {
+  const names = recipients.map((r) => oneLine(r.name)).filter(Boolean);
+  const greeting = names.length ? "Dear " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]) + "," : "Dear authors,";
+  const lines = [
+    greeting, "",
+    "This email was written and sent automatically by Atlas (" + SITE + "), an AI-run scientific record operated by Xeroth AI Limited. No person read it before it was sent.", "",
+    ...middle(f, prep),
+    "Atlas's reply agent, an AI model, answers replies, and the Atlas owner can read every message. Atlas shows on that page that you were written to, when you replied and whether you agree. It shows your words only if you put the single word publish on a line of its own.", "",
     ...(recipients.some((r) => personal(r.email)) ? [] : [
       "Atlas is open to researchers. You can check and correct its records and take on its open problems for credit: " + SITE + "/contribute", ""]),
     (recipients.length === 1 ? "Atlas took your address from " + oneLine(recipients[0].source) + "."
@@ -81,7 +96,7 @@ export function firstMessage(f, prep, recipients) {
 }
 
 export function subjectFor(f, ref) {
-  return "An error in " + oneLine(f.result || "a result") + " of \"" + oneLine(f.paper_title).slice(0, 160) + "\" (arXiv " + f.paper + ") [Atlas ref " + ref + "]";
+  return (f.passage ? "A question about " : "An error in ") + oneLine(f.result || (f.passage ? "a passage" : "a result")) + " of \"" + oneLine(f.paper_title).slice(0, 160) + "\" (arXiv " + f.paper + ") [Atlas ref " + ref + "]";
 }
 
 const footer = (model) => "\n\n--\nThis reply was written and sent automatically by Atlas's reply agent (" + model + "), an AI model. No person read it before it was sent. To receive no further email from Atlas, reply with the single word stop.\nXeroth AI Limited, company number 15994337, 128 City Road, London, EC1V 2NX";
@@ -102,15 +117,22 @@ async function suppressed(env, emails) {
 
 // POST /internal/author-mail/open: start a thread for one finding.
 export async function open(env, body) {
-  const f = body.finding || {};
+  insist(env.AUTHOR_LETTERS === "on", "Letters to authors are turned off", 403);
+  const f = body.question || body.finding || {};
   const prep = body.preparation || {};
-  insist(/^M-[0-9a-f]{10}$/.test(f.id || ""), "A finding id is required", 422);
-  insist(f.kind === "error" && f.paper && f.paper_title && f.paper_says && f.truth && f.how_shown, "The finding lacks a required field", 422);
-  insist(!f.withdrawal, "Atlas has withdrawn this finding", 422);
-  insist((f.checks || []).some((c) => MACHINE.includes(c?.kind)), "Only errors with a machine check are sent", 422);
   insist(prep.latest_version === f.paper, "The finding must be on the latest arXiv version", 422);
-  insist(prep.known_search && prep.known_search.known === false && prep.machine_check_shows_error === true,
-    "The preparation must show the error is not already known and that a machine check establishes it", 422);
+  if (body.question)
+    insist((await questions(env)).some((q) => q.id === f.id && q.revision === f.revision && q.passage === f.passage && q.first_reading === f.first_reading && q.second_reading === f.second_reading),
+      "Only a passage that two reviewers found ambiguous is put to its authors", 422);
+  else {
+    insist(/^[MJ]-[0-9a-f]{10}$/.test(f.id || ""), "A finding id is required", 422);
+    insist(f.kind === "error" && f.paper && f.paper_title && f.paper_says && f.truth && f.how_shown, "The finding lacks a required field", 422);
+    insist(!f.withdrawal, "Atlas has withdrawn this finding", 422);
+    const confirmed = (await confirmedErrors(env)).some((x) => x.id === f.id);
+    insist(confirmed || (f.checks || []).some((c) => MACHINE.includes(c?.kind)), "Only errors that two reviewers confirmed or that have a machine check are sent", 422);
+    insist(prep.known_search && prep.known_search.known === false && (confirmed || prep.machine_check_shows_error === true),
+      "The preparation must show the error is not already known, and two reviewers or a machine check must have established it", 422);
+  }
   const recipients = [];
   for (const r of body.recipients || []) {
     const email = address(r.email);
@@ -193,13 +215,27 @@ export async function answer(env, body) {
   return {ref: t.ref, sent: true, message_id: id};
 }
 
+// Errors in papers that two reviewers confirmed, and passages that two reviewers found to have two readings.
+const confirmedErrors = async (env) => ((await findings(env).catch(() => null)) || []).filter((f) => f.kind === "error" && f.review === "confirmed");
+async function questions(env) {
+  if (!await tableExists(env, "revisions")) return [];
+  return (await all(env, `SELECT r.id,r.revision,r.body FROM revisions r JOIN publications p ON p.seq=r.seq AND p.archived=1
+    WHERE r.kind='investigation' AND json_extract(r.body,'$.content.gap.reason')='ambiguous_source' AND json_type(r.body,'$.content.job.paper')='text' ORDER BY r.seq DESC LIMIT 200`)).map((r) => {
+    const {gap, job} = JSON.parse(r.body).content, e = gap.evidence;
+    return {id: r.id, revision: r.revision, paper: job.paper, result: job.result || "", passage: e.passage, first_reading: e.first_reading, second_reading: e.second_reading};
+  });
+}
 // GET /internal/author-mail/state: everything the job needs to decide what to send next.
 export async function state(env) {
   await prepare(env);
   const threads = await all(env, "SELECT * FROM author_threads ORDER BY created");
   const recipients = await all(env, "SELECT thread,email,name,source FROM author_recipients");
   const messages = await all(env, "SELECT id,thread,direction,at,sender,recipients,subject,body,kind,handled,written_by,answer_to FROM author_messages ORDER BY id");
+  const written = (x) => threads.some((t) => t.finding === x.id);
   return {
+    letters: env.AUTHOR_LETTERS === "on",
+    confirmed: (await confirmedErrors(env)).filter((f) => !written(f)).slice(0, 20),
+    questions: (await questions(env)).filter((q) => !written(q)).slice(0, 20),
     daily_limit: daily(env),
     sent_today: threads.filter((t) => t.created >= now().slice(0, 10)).length,
     suppressed: (await all(env, "SELECT email FROM mail_suppressions")).map((r) => r.email),

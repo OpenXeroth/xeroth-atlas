@@ -1,8 +1,9 @@
+import {knownFailures} from "./known-failures.mjs";
 import {problemInbox} from "./software-problems.mjs";
 // The owner's view of everything Atlas holds and does: people, missions, submissions, reviews,
 // certificates, every message, the agents that run outside this Worker, spending, and every stored row and file.
 // Accounts listed in ADMIN_ACCOUNTS open it with their own passkey. The owner's working assistant reads it through the connector.
-import {all, first, insist, sha} from "./record.mjs";
+import {all, first, insist, sha, plantAccount} from "./record.mjs";
 import {esc, page} from "./views.mjs";
 import {passkeySession} from "./passkeys.mjs";
 import {milestonesOf} from "./missions.mjs";
@@ -187,32 +188,44 @@ export async function admin(req, env) {
   return show(req, env, u, p);
 }
 // For the owner's own assistant, after the connector has checked whose it is. Reading only.
-export const adminRead = (env, url) => {
+export const adminRead = async (env, url) => {
   const p = url.pathname.replace(/\/+$/, "");
   insist(/^\/admin(?:\/|$)/.test(p) && p !== "/admin/sign-in", "Choose an admin page", 404);
   // A backup is a copy of the whole store, one-sided reviews and sign-in digests included.
   insist(!/^\/admin\/data\/file$/.test(p) || !(url.searchParams.get("key") || "").startsWith("backups/"), "Backups stay with the owner", 403);
-  return show(new Request(url), {...env, DB: sealedStore(env.DB)}, url, p);
+  return show(new Request(url), {...env, sealed: true, DB: await sealedStore(env)}, url, p);
 };
 // The owner's store as his assistant may read it. Until both sides of a review have sealed, one side's report could
 // reach the other, so every query on these tables reads a copy without it. This holds for every page, the raw tables included.
 const seals = `(SELECT COUNT(s.commitment) FROM (SELECT draft,revision,commitment FROM main.referee_assignments
   UNION ALL SELECT draft,revision,commitment FROM main.referee_companions) s WHERE s.draft=t.draft AND s.revision=`;
+// Work with a planted fault looks like any other until both reports are in. Nothing here tells an assistant which it is.
+const planted = (draft) => `EXISTS(SELECT 1 FROM main.drafts z WHERE z.id=${draft} AND z.owner='${plantAccount}' AND z.status IN ('received','screening','review'))`;
 const report = `CASE WHEN t.body IS NULL OR ${seals}t.revision)=2 THEN t.body ELSE '"Sealed. Shown once both sides have sealed."' END AS body,NULL AS salt,t.commitment`;
 const blind = {
-  referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t`,
-  referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t`,
+  drafts: `SELECT * FROM main.drafts t WHERE NOT ${planted("t.id")}`,
+  review_controls: `SELECT * FROM main.review_controls t WHERE NOT EXISTS(SELECT 1 FROM main.drafts z WHERE z.owner=t.owner AND z.nonce=t.revision AND z.status IN ('received','screening','review'))`,
+  planted_faults: `SELECT * FROM main.planted_faults t WHERE NOT ${planted("t.draft")}`,
+  fault_scores: `SELECT * FROM main.fault_scores t WHERE NOT ${planted("t.draft")}`,
+  plant_draws: `SELECT draft,revision,NULL AS due FROM main.plant_draws t WHERE NOT ${planted("t.draft")}`,
+  referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t WHERE NOT ${planted("t.draft")}`,
+  referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t WHERE NOT ${planted("t.draft")}`,
   assessments: `SELECT * FROM main.assessments t WHERE ${seals}t.proposal_sha)<>1`,
   control_scores: `SELECT * FROM main.control_scores t WHERE ${seals}t.revision)<>1`,
 };
-function sealedStore(DB) {
+async function sealedStore(env) {
+  const DB = env.DB;
+  // Any other table that names a submission leaves the open planted ones out too. A name missing from one list only would give it away.
+  const results = await all(env, "SELECT name,sql FROM sqlite_master WHERE type='table'");
+  const views = {...Object.fromEntries(results.filter((t) => /[(,\s]draft TEXT\b/.test(t.sql || "")).map((t) => [t.name, `SELECT * FROM main.${t.name} t WHERE NOT ${planted("t.draft")}`])), ...blind};
   return {prepare(query) {
-    const used = Object.keys(blind).filter((name) => new RegExp("\\b" + name + "\\b").test(query));
+    const used = Object.keys(views).filter((name) => new RegExp("\\b" + name + "\\b").test(query));
     if (!used.length) return DB.prepare(query);
     insist(/^\s*SELECT\b/i.test(query), "Reading only", 403);
-    return DB.prepare("WITH " + used.map((name) => name + " AS (" + blind[name] + ")").join(",") + " " + query);
+    return DB.prepare("WITH " + used.map((name) => name + " AS (" + views[name] + ")").join(",") + " " + query);
   }};
 }
+const shut = (env, key) => env.sealed && key.includes("/" + plantAccount + "/");
 async function show(req, env, u, p) {
   const q = u.searchParams;
   if (p === "/admin") return view("Everything happening in Atlas", await overview(env), p);
@@ -223,6 +236,7 @@ async function show(req, env, u, p) {
   if (p === "/admin/submissions") return view("Submissions", await submissions(env, q), p);
   if (p.startsWith("/admin/submissions/")) return view("Submission", await submission(env, decodeURIComponent(p.slice(19))), "/admin/submissions");
   if (p === "/admin/reviews") return view("Reviews and referees", await reviews(env), p);
+  if (p === "/admin/known-failures") return view("Faults that a reader missed", await missed(env), "/admin/reviews");
   if (p === "/admin/certificates") return view("Certificates, claims and identity checks", await certificates(env), p);
   if (p === "/admin/correspondence") return view("Correspondence", await correspondence(env, q), p);
   const closing = /^\/admin\/correspondence\/threads\/([^/]+)\/close$/.exec(p);
@@ -394,6 +408,8 @@ async function researcher(env, id) {
   await part("Referee qualification", "referee_qualifications", "SELECT account,skill,completed_at,score,receipt FROM referee_qualifications WHERE account=?", [["Record", (r) => text(r)]]);
   await part("Referee fields", "reviewer_fields", "SELECT field,mode,standing,appointed_at FROM reviewer_fields WHERE reviewer=?", [["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]]);
   await part("Missions joined", "mission_crew", "SELECT mission,joined_at FROM mission_crew WHERE account=?", [["Mission", (r) => a("/admin/missions/" + enc(r.mission), r.mission)], ["Joined", (r) => when(r.joined_at)]]);
+  await part("Attempts without a result (shown to whoever takes the task next; remove one with the assistant tool remove_attempt)", "attempts", "SELECT id,about,tried,stopped,model,at FROM attempts WHERE account=? ORDER BY at DESC",
+    [["Id", (r) => h(r.id)], ["Task", (r) => h(r.about)], ["Tried", (r) => text(r.tried)], ["Stopped by", (r) => text(r.stopped)], ["Model", (r) => h(r.model)], ["When", (r) => when(r.at)]]);
   out.push(await block("Submissions", async () => draftTable(env, have, map, await rows(env, have, "drafts", "SELECT * FROM drafts WHERE owner=?", id))));
   await part("Referee seats", "referee_assignments", "SELECT draft,seat,assigned_at,body FROM referee_assignments WHERE reviewer=?", [["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft)], ["Seat", (r) => h(r.seat)], ["Assigned", (r) => when(r.assigned_at)], ["Sealed verdict", (r) => text(json(r.body, r.body))]]);
   await part("Recusals", "review_recusals", "SELECT draft,reason,recused_at FROM review_recusals WHERE reviewer=?", [["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft)], ["Reason", (r) => h(r.reason)], ["When", (r) => when(r.recused_at)]]);
@@ -541,7 +557,7 @@ async function submission(env, id) {
 async function reviews(env) {
   const have = await tables(env);
   const map = await people(env);
-  const out = [];
+  const out = ["<p>" + a("/admin/known-failures", "Faults that a reader missed") + "</p>"];
   out.push(await block("Referee seats", async () => table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Seat", (r) => h(r.seat)], ["Referee", (r) => who(map, r.reviewer)], ["Assigned", (r) => when(r.assigned_at)], ["Verdict", (r) => r.body ? tree(json(r.body, r.body)) : "not yet sealed"]],
     await rows(env, have, "referee_assignments", "SELECT * FROM referee_assignments ORDER BY assigned_at DESC"))));
   out.push(await block("Referees appointed to fields", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]],
@@ -549,6 +565,14 @@ async function reviews(env) {
   out.push(await block("Qualification attempts", async () => table([["Attempt", (r) => tree(r)]], await rows(env, have, "referee_qualifications", "SELECT id,account,skill,score,completed_at,receipt FROM referee_qualifications"))));
   out.push(await block("Planted-fault checks on referees", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Expected", (r) => h(r.expected)], ["Correct", (r) => r.correct ? "yes" : "no"]],
     await rows(env, have, "control_scores", "SELECT * FROM control_scores"))));
+  out.push(await block("Faults planted by the program", async () => {
+    const scored = await rows(env, have, "fault_scores", "SELECT * FROM fault_scores ORDER BY side");
+    return table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Copied from", (r) => r.source ? a("/admin/submissions/" + enc(r.source), r.source.slice(0, 8)) : "Atlas’s own record"], ["Kind of work", (r) => h(r.work)], ["Field", (r) => h(r.field)], ["Fault", (r) => h(r.kind) + "<br>" + text(r.sentence)],
+      ["Reports", (r) => scored.filter((s) => s.draft === r.draft && s.revision === r.revision).map((s) => h((s.assistant || "the referee") + (s.model ? ", " + s.model : "") + ": " + (s.caught ? "found it" : "accepted it"))).join("<br>") || "none yet"], ["Planted", (r) => when(r.planted)]],
+      await rows(env, have, "planted_faults", "SELECT * FROM planted_faults ORDER BY planted DESC"));
+  }));
+  out.push(await block("Assistants that have to pass the assessment again", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Assistant", (r) => h(r.assistant)], ["Field", (r) => h(r.field)], ["Held", (r) => when(r.held)], ["Passed again", (r) => r.cleared ? when(r.cleared) : "not yet"]],
+    await rows(env, have, "assistant_holds", "SELECT * FROM assistant_holds ORDER BY held DESC"))));
   out.push(await block("Referees held from reviewing", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Held", (r) => when(r.held_at)], ["Cleared at score", (r) => h(r.cleared_score)]],
     await rows(env, have, "review_holds", "SELECT * FROM review_holds"))));
   out.push(await block("Referee pairs held together", async () => table([["Pair", (r) => who(map, r.first) + " and " + who(map, r.second)], ["Month", (r) => h(r.month)], ["Evidence", (r) => text(r.evidence)], ["Held", (r) => when(r.held_at)]],
@@ -556,6 +580,13 @@ async function reviews(env) {
   out.push(await block("Senior reviews", async () => table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Reviewer", (r) => who(map, r.reviewer)], ["Assigned", (r) => when(r.assigned_at)], ["Verdict", (r) => r.body ? tree(json(r.body, r.body)) : "not yet sealed"]],
     await rows(env, have, "senior_reviews", "SELECT * FROM senior_reviews"))));
   return out.join("");
+}
+
+async function missed(env) {
+  const list = await knownFailures(env);
+  return "<p>Each of these joins the known cases for its kind of work, and the next version of the instructions has to find it. The text under a case is the case as the private set keeps it.</p>" +
+    (list.length ? list.map((c) => "<h2>" + h(c.why) + "</h2><p>" + h(c.field) + " · " + h(c.set) + " · " + when(c.found) + (c.missed_by ? " · accepted by " + h(c.missed_by.join(", ")) : "") + "</p><p>" + h(c.fault.sentence || "") + "</p><p>" + h(c.fault.because) + "</p>" +
+      "<details><summary>The case as data</summary><pre class=admin-pre>" + h(JSON.stringify(c)) + "</pre></details>").join("") : "<p>None yet.</p>");
 }
 
 // ---------- certificates ----------
@@ -645,7 +676,7 @@ async function correspondence(env, q) {
 export {logMail} from "./mail.mjs";
 
 // Keep only request categories. Even a caller-supplied tool name can contain private text.
-const connectorTools=new Set(["atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
+const connectorTools=new Set(["report_attempt","atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
 export async function logConnector(env, researcher, req) {
   try {
     const body = await req.json().catch(() => null);
@@ -684,7 +715,7 @@ const AGENTS = {
   "atlas-hosted-scout": "Searches Atlas's records for open problems and designs missions with milestones, including a fixed Lean statement for proof milestones.",
   "atlas-mission-taker": "Works open milestones with Gemini and submits the work to the submission desk.",
   "atlas-author-mail": "Chooses machine-checked errors to email to their papers' authors, checks the paper is on its latest arXiv version and that the error is not already reported, takes author addresses from the paper's LaTeX, and answers authors' replies with Gemini.",
-  "atlas-milestones": "The milestone checker: reruns submitted calculations and Lean proofs in isolation and records the result for the referees.",
+  "atlas-milestones": "The milestone checker: tests each new Lean statement, reruns submitted calculations and runs both proof checkers, in isolation.",
   "atlas-milestones-preview": "The milestone checker pointed at the preview site.",
   "atlas-merlin": "Decides which paper errors and discoveries found in Atlas's records are real, and admits them.",
   "atlas-mission-advice": "Writes advice on submitted mission proposals for the editor.",
@@ -889,8 +920,8 @@ async function files(env, q) {
   const base = "/admin/data/files?bucket=" + enc(name);
   const strip = (k) => name === "FEED" ? k.slice(FEED.length) : k;
   return "<p>Store " + h(name) + ", folder " + h(strip(prefix) || "(top)") + ".</p>" +
-    table([["Folder", (p) => a(base + "&prefix=" + enc(strip(p)), strip(p))]], listed.delimitedPrefixes || [], "No folders here.") +
-    table([["File", (o) => a("/admin/data/file?bucket=" + enc(name) + "&key=" + enc(strip(o.key)), strip(o.key))], ["Size", (o) => h(o.size)], ["Stored", (o) => when(o.uploaded)]], listed.objects || [], "No files here.") +
+    table([["Folder", (p) => a(base + "&prefix=" + enc(strip(p)), strip(p))]], (listed.delimitedPrefixes || []).filter((p) => !shut(env, p)), "No folders here.") +
+    table([["File", (o) => a("/admin/data/file?bucket=" + enc(name) + "&key=" + enc(strip(o.key)), strip(o.key))], ["Size", (o) => h(o.size)], ["Stored", (o) => when(o.uploaded)]], (listed.objects || []).filter((o) => !shut(env, o.key)), "No files here.") +
     (listed.truncated ? "<p>" + a(base + "&prefix=" + enc(strip(prefix)) + "&cursor=" + enc(listed.cursor), "More files") + "</p>" : "");
 }
 
@@ -900,7 +931,7 @@ async function file(env, q) {
   insist(b, "Unknown store", 404);
   const key = (name === "FEED" ? FEED : "") + (q.get("key") || "");
   insist(!key.startsWith("referee-qualification/"),"Private assessment",403);
-  const o = await b.get(key);
+  const o = !shut(env, key) && await b.get(key);
   insist(o, "No such file", 404);
   const bytes = await o.arrayBuffer();
   const s = new TextDecoder("utf-8", {fatal: false}).decode(bytes);

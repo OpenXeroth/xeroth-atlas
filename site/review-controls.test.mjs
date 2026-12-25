@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { controlTables, registerControl, scoreControls } from "./review-controls.mjs";
+import { controlTables, scoreControls } from "./review-controls.mjs";
 import { drawRounds, sealReview } from "./referee-round.mjs";
 import { appointField, prepareCertificates } from "./contribution-certificates.mjs";
 import {adjudicate} from "./senior-review.mjs";
@@ -9,14 +9,14 @@ import {readingReviewed,publishReadingCredits} from "./reading-review.mjs";
 import {passageSources} from "./source-passage.mjs";
 import { sha } from "./record.mjs";
 
-test("a missed private control freezes assignments until a fresh ten-item field check passes",async()=>{
+test("a referee who misses a known fault gets no further work until the assessment is passed, and an author never gets the copy of their own",async()=>{
   const db=new DatabaseSync(":memory:");
   const env={STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"owner-fixture",DB:{
     prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),all:()=>({results:db.prepare(query).all(...args)}),run:()=>db.prepare(query).run(...args)};}};},
     batch(statements){db.exec("BEGIN");try{const result=statements.map(s=>s.all());db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}}
   }};
   db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,key_hash,role,disabled DEFAULT 0);
-    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal);
+    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,publication);
     CREATE TABLE revisions(id,revision,body);
     CREATE TABLE publications(id PRIMARY KEY);
     CREATE TABLE assessments(id PRIMARY KEY,draft,reviewer,proposal_sha,body);
@@ -29,20 +29,17 @@ test("a missed private control freezes assignments until a fresh ten-item field 
     await appointField(env,{reviewer,field,standing:"Prior field evidence"});
   }
   const active=()=>db.prepare("SELECT COUNT(*) n FROM review_holds WHERE cleared_score IS NULL").get().n;
-  async function draft(id,kind,expected) {
-    const nonce=await sha(id), input={owner_key:ownerKey,revision:nonce,field,kind,expected,evidence:"Reference calculation for "+id};
-    if(kind) await registerControl(env,input);
-    db.prepare("INSERT INTO drafts VALUES(?,'author',?,'received',?)").run(id,nonce,JSON.stringify({field}));
-    if(kind) await assert.rejects(registerControl(env,{...input,expected:expected==="accept"?"reject":"accept"}),{status:409});
+  await drawRounds(env);
+  // A copy with a known fault in it, and whose work it was copied from.
+  async function draft(id,copied) {
+    const nonce=await sha(id);
+    db.prepare("INSERT INTO drafts VALUES(?,'author',?,'received',?,NULL)").run(id,nonce,JSON.stringify({field}));
+    if(copied){
+      db.prepare("INSERT INTO review_controls VALUES('author',?,?,'monitor','reject',?)").run(nonce,field,"Reference calculation for "+id);
+      db.prepare("INSERT INTO planted_faults VALUES(?,?,'original',?,'finding',?,'changed number','','','',NULL,'2026')").run(id,nonce,copied,field);
+    }
     await drawRounds(env,id);
     return {id,nonce,status:"received"};
-  }
-  async function pair(item,first,other) {
-    const a=await sealReview(env,item,{id:"reader"},{basis:"independent_person"},first);
-    const count=active();
-    assert.equal((await sealReview(env,item,{id:"reader"},{basis:"independent_person"},first)).data.assessment,a.data.assessment);
-    assert.equal(active(),count);
-    return sealReview(env,item,{id:"peer"},{basis:"independent_person"},other);
   }
   // These assignments already existed when the reviewer missed a different control.
   const pending=await draft("already-assigned"), delivered=await draft("already-sealed");
@@ -50,7 +47,7 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   const readerReport=await sealReview(env,delivered,{id:"reader"},{basis:"independent_person"},"reject");
   const senior=await draft("pending-senior");
   db.prepare("INSERT INTO senior_reviews(draft,revision,reviewer,field,standing,assigned_at) VALUES(?,?,'reader',?,'fixture','2000-01-01')").run(senior.id,senior.nonce,field);
-  const sentinel=await draft("contradicted","monitor","reject");
+  const sentinel=await draft("contradicted","someone else");
   const [file,entry]=Object.entries(passageSources)[0];
   const gap={file_sha256:file,paper:entry.paper,offset:1,quote:"α",sha256:await sha("fixture gap")};
   const assessment={basis:"independent_person",reading_gap_test:{sha256:gap.sha256}};
@@ -80,21 +77,14 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   const assignments=()=>db.prepare("SELECT count(*) n FROM referee_assignments WHERE draft='normal'").get().n;
   assert.equal(assignments(),1);
   assert.equal(db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=\x27normal\x27").get().reviewer,"peer","only the eligible peer may start");
-  for(let i=0;i<10;i++){
-    const verdict=i%2?"reject":"accept";
-    const item=await draft("failed-recheck-"+i,"requalification",verdict);
-    await pair(item,"accept",verdict);
-  }
-  assert.equal(active(),1);
-  for(let i=0;i<10;i++){
-    const verdict=i%2?"accept":"reject";
-    const item=await draft("recheck-"+i,"requalification",verdict);
-    await pair(item,i===0?"accept":verdict,verdict);
-    assert.equal(active(),i<9?1:0);
-  }
+  // Passing the assessment lifts the hold (see referee-qualification.mjs).
+  db.exec("UPDATE review_holds SET cleared_score=1");
   await drawRounds(env,ordinary.id);
   assert.equal(assignments(),2);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM control_scores WHERE reviewer='reader'").get().n,21);
+  for(let n=0;n<6;n++){
+    await draft("copy-of-readers-work-"+n,"reader");
+    assert.deepEqual(db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=?").all("copy-of-readers-work-"+n).map(r=>r.reviewer),["peer"]);
+  }
   db.close();
 });
 

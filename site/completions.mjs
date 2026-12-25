@@ -1,6 +1,16 @@
 // The one rule for "this milestone is complete": a completion of this exact mission revision, in the public
-// archive, that the referees accepted (a review decision with referee_round.verdict = accept).
+// archive, that the referees accepted (a review decision with referee_round.verdict = accept), and in which nobody has since
+// confirmed an error.
+import {broken} from "./accepted-work.mjs";
+
 // The mission page, next_milestone, get_task and the desk's submission check all use it.
+// A proof that was divided into lemmas also completes the step it was divided from. A direct proof of that step completes the
+// last step of every division of it.
+const plan="$.content.completed_proof_plan",divided=(target,milestone,also="")=>`SELECT json_extract(c.body,'${plan}.${target}.id'),json_extract(c.body,'${plan}.${target}.revision'),r.id,r.revision,c.seq,${milestone}
+      FROM revisions c JOIN publications p ON p.seq=c.seq AND p.archived=1
+      JOIN revisions q ON q.id=json_extract(c.body,'${plan}.plan.id') AND q.revision=json_extract(c.body,'${plan}.plan.revision')
+      JOIN revisions r ON r.id=json_extract(c.body,'${plan}.root.id') AND r.revision=json_extract(c.body,'${plan}.root.revision')
+      WHERE c.kind='investigation' AND json_type(c.body,'${plan}')='object' ${also} AND NOT ${broken("r.id","r.revision")}`;
 export const completionsSQL = `SELECT e.target,e.consumed,r.id,r.revision,r.seq,
         json_extract(r.body,'$.content.milestone.id') AS milestone
       FROM relations e
@@ -10,4 +20,6 @@ export const completionsSQL = `SELECT e.target,e.consumed,r.id,r.revision,r.seq,
       WHERE e.type IN ('explores','answers') AND e.role='revision investigated'
         AND json_type(r.body,'$.content.gap') IS NULL
         AND json_extract(v.body,'$.content.target.id')=r.id AND json_extract(v.body,'$.content.target.revision')=r.revision
-        AND json_extract(v.body,'$.content.referee_round.verdict')='accept'`;
+        AND json_extract(v.body,'$.content.referee_round.verdict')='accept' AND NOT ${broken("r.id","r.revision")}
+      UNION ALL ${divided("target","json_extract(q.body,'$.content.mission.proof_plan.target_milestone')")}
+      UNION ALL ${divided("plan",`json_extract(c.body,'${plan}.root_milestone')`,`AND json_extract(c.body,'${plan}.basis')='original_target'`)}`;

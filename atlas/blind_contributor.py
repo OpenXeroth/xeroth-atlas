@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from .records import canonical, digest
 
-PACK = json.loads((Path(__file__).resolve().parents[1] / "schemas/blind-contributor-pack-v1.json").read_bytes())
+PACK = json.loads((Path(__file__).resolve().parents[1] / "schemas/blind-contributor-pack-v2.json").read_bytes())
 
 
 def verify_blind_reading(db, record, manifest, release):

@@ -18,3 +18,15 @@ test("each supported gap has distinct necessary evidence and its own immutable d
   await assert.rejects(gapReturn({gap_reason:"constructor"},milestone,false));
   await assert.rejects(gapReturn({gap_reason:"ambiguous_source",gap_passage:"Quoted passage",gap_first_reading:"Equal",gap_second_reading:"equal"},milestone,false));
 });
+
+test("the next person at a step reads what stopped the earlier ones and what is already published",async()=>{
+  const {earlierLines}=await import("./missions.mjs"),revision="a".repeat(64);
+  const step={faults:[{id:"urn:f",objections:["The base case is wrong."]}],
+    gaps:[{id:"urn:g",revision,gap_reason:"missing_material",gap_evidence:{missing:"The table of rates",locations:["https://example.org/a","https://example.org/b"],observations:"Only a figure"}}],
+    accepted_evidence:[{id:"urn:e",revision,title:"Upper bound",completed:1}],other_evidence:[{id:"urn:o",revision,title:"Lower bound",completed:0}],
+    earlier:[{id:"urn:p",revision,title:"An old bound",completed:1,author_pair:1}]};
+  const text=earlierLines(step).join("\n");
+  for(const part of ["- The base case is wrong. Full reports:","- Required code or data is unavailable. The table of rates / https://example.org/a / https://example.org/b / Only a figure What would help: locate and verify the required code or data.",
+    "“Upper bound”, accepted by two reviewers","“Lower bound”, not yet accepted by reviewers","“An old bound”, accepted only by its author’s own assistants"])assert.ok(text.includes(part),part+"\n"+text);
+  assert.deepEqual(earlierLines({}),[]);
+});

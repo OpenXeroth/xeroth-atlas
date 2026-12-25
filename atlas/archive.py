@@ -10,7 +10,6 @@ import sqlite3
 import tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
-from .anonymous_declaration import anonymous_declaration
 from .proof_prerequisites import verify_prerequisite_replays, verify_proof_reviews
 from .maintainer_review import verify_maintainer_review
 from .merged_document import verify_document
@@ -21,7 +20,7 @@ from .formal_statement import verify_statement
 from .calculator_trial import verify_calculator
 from .milestone_dependencies import verify_prerequisites
 from .proof_plan import verify_plan, verify_lemma, verify_plan_completion, outstanding_plans
-from .proof_port import remember_original, verify_port
+from .proof_port import verify_port
 from .target_disproof import verify_disproof
 from .scientific_challenge import verify_challenge
 from .author_response import verify_response
@@ -37,7 +36,7 @@ from .printed_number import verify_reproduction
 from .experiment import verify_experiment
 from .source_claims import verify_reading
 from .gaps import verify_gap, verify_resolution
-from .worked import verify_worked, verify_prior
+from .statement_checks import verify_proof, verify_proof_opening
 from .records import (
     ROOT,
     HEX,
@@ -316,48 +315,6 @@ def flush(db, store):
             db.execute("UPDATE publications SET archived=1 WHERE seq=?", (row["seq"],))
 
 
-def verify_proof_opening(opening, milestones):
-    checks = opening["checks"]
-    fixed = {m["id"]: m for m in milestones}
-    if digest(canonical(checks)) != opening["sha256"] or not checks:
-        raise ValueError("Mission theorem preflight fingerprint differs")
-    observed = set()
-    for check in checks:
-        reading = check.get("blind_readback")
-        if reading and (reading["protocol"] != "atlas.blind-arithmetic-readback/1"
-                        or reading["instructions_sha256"] != "7ef062044a8b9a949ee2ddf42226f0f8a4299103a0a6ecf8d194b6cdf30c24aa"
-                        or digest(reading["declaration"].encode()) != reading["declaration_sha256"]
-                        or (reading["status"] == "read" and set(reading["report"]) !=
-                            {"reading", "assumptions", "conclusion", "limits"})):
-            raise ValueError("Blinded declaration or reading differs from its receipt")
-        milestone = fixed[check["milestone"]]
-        theorem = milestone.get("formal_challenge")
-        if reading:
-            if theorem:
-                source = theorem["source"]
-            else:
-                sources = (ROOT / "examples").glob("*-replay/Challenge.lean")
-                source = next((p.read_text() for p in sources if digest(p.read_bytes()) == check["challenge_sha256"]), None)
-            if anonymous_declaration(source, check["theorem"]) != reading["declaration"]:
-                raise ValueError("The blind reading differs from the original checked Lean declaration")
-        if (check["status"] != "closure_unestablished" or milestone["id"] in observed
-                or (theorem and (theorem["sha256"] != check["challenge_sha256"]
-                    or theorem["theorem"] != check["theorem"]
-                    or theorem["toolchain_image"] != check["toolchain_image"]
-                    or digest(theorem["source"].encode()) != theorem["sha256"]))
-                or (not theorem and
-                    "https://atlas.xeroth.ai/checks/lean/challenges/"+check["challenge_sha256"]
-                    not in milestone["task"]+"\n"+milestone["done_when"])):
-            raise ValueError("Mission opening differs from its proposed target")
-        if "worked_conclusion" in check and ("worked_instance" not in check or not theorem or "worked_values" not in theorem):
-            raise ValueError("A conclusion check requires the original submitted values and verified assumptions")
-        if "worked_instance" in check:
-            verify_worked(check,milestone)
-        observed.add(milestone["id"])
-    if any(milestone.get("formal_challenge") and milestone["id"] not in observed for milestone in fixed.values()):
-        raise ValueError("Missing fixed target preflight")
-
-
 def sound_pair(pair):
     """Two reports on one text from two chats. Before chats had numbers, Claude and Codex with different models."""
     if len(pair) != 2 or pair[0]["packet_sha256"] != pair[1]["packet_sha256"]:
@@ -427,13 +384,13 @@ def restore(store, path, release=None):
                               and {"id":r["id"], "revision":r["revision"]}==evidence["decision"]]
                     panel = panels[0].get("referee_round", {}) if len(panels)==1 else {}
                     pair = panel.get("assistant_pair", [])
+                    settled = panel.get("decided_by") == "proof_checkers"
                     if (acceptances or {"contribution","publication","schema"} & evidence.keys()
                             or not panel or panels[0]["target"]!=reviewed
-                            or len(set(panel.get("commitments", [])))!=2
-                            or not sound_pair(pair)
+                            or (bool(pair or panel["commitments"]) if settled else len(set(panel.get("commitments", [])))!=2 or not sound_pair(pair))
                             or not any(r["kind"] in ("question","investigation") and {"id":r["id"],"revision":r["revision"]}==reviewed
                                        for r in records)):
-                        raise ValueError("Uncertified review does not match the paired decision")
+                        raise ValueError("The evidence of this release does not match its decision")
                 for r in records:
                     panel = r["content"].get("referee_round", {})
                     founding = panel.get("founding_review")
@@ -451,6 +408,9 @@ def restore(store, path, release=None):
                         if acceptances or len(records)!=1 or set(services).intersection(reproduction["content"])!={"random_audit"}:
                             raise ValueError("Archived audits must be standalone and uncertified")
                         verify_archived_audit(db, reproduction, store)
+                        continue
+                    if "completed_proof_plan" in reproduction["content"] and evidence is not None:
+                        verify_plan_completion(db, reproduction, None, m, records, store)
                         continue
                     pin = {"id":reproduction["id"],"revision":reproduction["revision"]}
                     if sum(parse(store.get(entry["path"])).get("result")==pin for entry in acceptances) + int(pin==reviewed) != 1:
@@ -513,46 +473,20 @@ def restore(store, path, release=None):
                         prerequisite_result = next(r for r in records if r["id"] == content["target"]["id"]
                                         and r["revision"] == content["target"]["revision"])
                         verify_prerequisite_replays(db, prerequisite_result, replay)
-                    status = review.get("proof_award_status")
-                    if status is None:
+                    if review.get("decided_by") is None:
+                        if "prior_proof_qualification" in review:
+                            raise ValueError("Only the two proof checkers settle a proof of a fixed statement")
                         continue
                     result = next((r for r in records if r["id"] == content["target"]["id"]
                                    and r["revision"] == content["target"]["revision"]), None)
-                    awards = [item for item in acceptances if parse(store.get(item["path"])).get("result") == content["target"]]
-                    qualified = status == "qualified_before_opening"
-                    certified = content["target"] != reviewed
-                    if result is None or len(awards) != int(qualified and certified):
-                        raise ValueError("Proof decision has the wrong number of certificate records")
-                    task = (result or {}).get("content", {}).get("milestone", {}).get("pack", {}).get("body", {})
-                    if certified and qualified and review.get("plan_settlement_version") == 1:
-                        credited = [r["content"]["completed_proof_plan"]["plan"] for r in records
-                                    if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
-                        pins = {(c["id"], c["revision"]) for c in credited}
-                        if len(pins) != len(credited) or pins != outstanding_plans(db, task):
-                            raise ValueError("The proof release must settle all eligible earlier plans exactly once")
-                    elif certified and qualified and task.get("approved_plan") and task.get("plan_root") == task.get("milestone"):
-                        planners = [r for r in records if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
-                        if len(planners) != 1:
-                            raise ValueError("A completed approved plan requires the original planner's award")
-                    if qualified:
-                        verify_prior(db,review["prior_proof_qualification"],result["content"],review["kernel_replay"])
-                    checks = review["kernel_replay"]["checks"]
-                    files = sorted(a["sha256"] for a in result["content"]["artifacts"] if a["purpose"] == "proof")
-                    if not files or files != sorted(check["solution_sha256"] for check in checks):
-                        raise ValueError("Unrewarded proof attachments differ from replay")
-                    closed = False
-                    for check in checks:
-                        sweep = check.get("automation", {})
-                        if sweep.get("status") == "closed":
-                            if (sweep.get("method") != "atlas.standard-automation/1" or
-                                    digest(sweep["source"].encode()) != sweep["solution_sha256"]):
-                                raise ValueError("Automatic proof source differs from its replay")
-                            closed = True
-                    expected = "closed_by_standard_automation" if closed else "awaiting_statement_qualification"
-                    if qualified and not closed:
-                        expected = "qualified_before_opening"
-                    if status != expected:
-                        raise ValueError("Proof award status differs from the automation evidence")
+                    if result is None or content["target"] != reviewed or acceptances:
+                        raise ValueError("A proof settled by the checkers is published with its evidence and no certificate")
+                    credited = [r["content"]["completed_proof_plan"]["plan"] for r in records
+                                if r["content"].get("completed_proof_plan", {}).get("root") == content["target"]]
+                    pins = {(c["id"], c["revision"]) for c in credited}
+                    if len(pins) != len(credited) or pins != outstanding_plans(db, result["content"]["milestone"]["pack"]["body"]):
+                        raise ValueError("The proof release must settle all eligible earlier plans exactly once")
+                    verify_proof(db, result["content"], content)
                 reports = [] if evidence is None else [evidence]
                 for item in acceptances:
                     fingerprint = item["sha256"]
@@ -600,8 +534,6 @@ def restore(store, path, release=None):
                     round_ = decision["referee_round"]
                     proofs = [{"sha256": a["sha256"], "bytes": a["bytes"]} for a in result["artifacts"] if a["purpose"] == "proof"]
                     opening = round_.get("proof_opening")
-                    if acceptance is not evidence and round_.get("proof_award_status") == "qualified_before_opening":
-                        remember_original(db,acceptance["result"],acceptance)
                     verify_lemma(db, result.get("milestone", {}), round_, acceptance)
                     if ("calculator" in result) != ("calculator_sha256" in acceptance) or ("calculator" in result) != ("calculator_trial" in round_) or ("calculator" in result) != ("calculator_trial" in acceptance):
                         raise ValueError("Calculator submission, acceptance and hidden tests must agree")
@@ -632,11 +564,7 @@ def restore(store, path, release=None):
                     if "formal_statement" in result:
                         verify_statement(db, result, round_, acceptance)
                     if opening is not None:
-                        formal = result.get("formal_statement") or result.get("target_disproof")
-                        milestones = [formal["target"]] if formal else result["mission"]["milestones"]
-                        verify_proof_opening(opening, milestones)
-                        if "mission" in result and any(c.get("worked_conclusion", {}).get("status") == "refuted_at_input" for c in opening["checks"]):
-                            raise ValueError("A refuted target cannot open for proof")
+                        verify_proof_opening(opening, [result["formal_statement"]["target"]] if "formal_statement" in result else result["mission"]["milestones"])
                     calculation = round_.get("calculation_replay")
                     proposal_pack = result.get("mission", {}).get("proposal_pack_sha256")
                     if proposal_pack is not None or "proposal_pack_sha256" in acceptance:
@@ -680,6 +608,9 @@ def restore(store, path, release=None):
                         if [r["commitment"] for r in round_.get("calculation_reviews",[])] != expected:
                             raise ValueError("Missing independent code comparisons")
                         verify_reproduction(db, result, calculation)
+                    printed = {(row["stdout_sha256"], row["stdout_bytes"]) for row in calculation["checks"]} if calculation else set()
+                    if any(a["purpose"] != "output" or (a["sha256"], a["bytes"]) not in printed for a in decision["artifacts"]):
+                        raise ValueError("A file beside the decision is not what its programs printed")
                     if calculation is not None:
                         files = sorted(a["sha256"] for a in result["artifacts"] if a["purpose"] == "calculation")
                         target = calculation["target"]

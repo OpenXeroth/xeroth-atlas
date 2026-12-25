@@ -615,6 +615,10 @@ nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:
 .desk-table th, .desk-table td { padding: .4rem .7rem .4rem 0; vertical-align: top; text-align: left; overflow-wrap: normal; }
 .desk-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .desk-table td:first-child:not(.nowrap) { min-width: 15rem; }
+/* A public table with few columns fits a phone. */
+.desk-table.open { min-width: 0; }
+.desk-table.open th { white-space: normal; }
+.desk-table.open td:first-child:not(.nowrap) { min-width: 8rem; }
 .desk-table details { margin: 0; }
 .desk-table .dim, .desk-facts .dim { font-size: .8rem; }
 .verdict { font-weight: 600; }
@@ -630,3 +634,17 @@ nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:
 .desk .nowrap { white-space: nowrap; }
 .desk-table td { padding-block: .35rem; }
 .desk-more { margin-top: 1.6rem; }
+.own-words { margin: .6rem 0 .2rem; padding: .1rem 0 .1rem 1rem; border-left: 3px solid var(--rule); font-size: .97em; overflow-x: auto; }
+.table-scroll { overflow-x: auto; }
+.table-scroll td, .table-scroll th { vertical-align: top; text-align: left; padding: .35rem .8rem .35rem 0; }
+.notice { padding: .7rem 1rem; border-left: 3px solid currentColor; }
+.links { margin: 0 0 .8rem; max-width: 24rem; }
+.links svg { width: 100%; height: auto; overflow: visible; }
+.links rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.links rect.own { fill: var(--pale); stroke: var(--green); }
+.links rect.faulty { stroke: var(--error); stroke-width: 2; }
+.links text { font: 600 12px "DM Sans", sans-serif; fill: var(--ink); text-anchor: middle; }
+.links text.small { font-weight: 400; font-size: 10.5px; fill: var(--muted); }
+.links line { stroke: var(--muted); stroke-width: 1.3; }
+.links line.unread { stroke-dasharray: 4 3; }
+.links marker path { fill: var(--muted); }

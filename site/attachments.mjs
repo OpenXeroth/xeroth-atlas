@@ -47,6 +47,21 @@ export async function attachments(d) {
   }
   return result;
 }
+// A Lean file that Atlas built from what the author sent.
+export async function proofFile(text) {
+  const data=bytes(text), sha256=await sha(data);
+  await allowedText("proof",text);
+  return {data,meta:{purpose:"proof",media_type:"text/plain",bytes:data.length,sha256,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+sha256.slice(0,2)+"/"+sha256}};
+}
+// What a program printed when Atlas ran it, whole. Null when it was too long, was not text, or holds a dataset.
+export const outputMeta=(sha256,size)=>({purpose:"output",media_type:"text/plain",bytes:size,sha256,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+sha256.slice(0,2)+"/"+sha256});
+export async function outputFile(text,sha256,size) {
+  if(typeof text!=="string" || !size || size>1_000_000)return null;
+  const data=bytes(text);
+  if(data.length!==size || await sha(data)!==sha256)return null;
+  try{allowedText("output",text);}catch{return null;}
+  return {data,meta:outputMeta(sha256,size)};
+}
 const staged = (owner, hash) => "drafts/" + owner + "/" + hash;
 export async function stage(env, owner, files) {
   for (const f of files)

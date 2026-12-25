@@ -1,4 +1,6 @@
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
+import {appName,plantTables} from "./paired-review.mjs";
+import {controlTables} from "./review-controls.mjs";
 import {effortField,modelReport} from "./ai-disclosure.mjs";
 import {supportSchema} from "./assessment-assistant.mjs";
 import {guideHeaders} from "./assistants.mjs";
@@ -10,7 +12,7 @@ import {founderActive} from "./founding-review.mjs";
 import { broadFields } from "./referee-fields.mjs";
 
 const route = "/review-desk/qualification";
-// The ten review items for each broad field are private. Atlas reads them from the staging bucket at run time.
+// The review items for each broad field are private. Atlas reads them from the staging bucket at run time.
 const itemsKey = "referee-qualification/items.json";
 const skillOf = field => field.toLowerCase().replace(/[^a-z]+/g,"-") + "/review-items/v1";
 const schema = `CREATE TABLE IF NOT EXISTS referee_qualifications(
@@ -30,22 +32,32 @@ function shuffle(items) {
   return items;
 }
 
-// The private file holds ten items for each field it covers, at least three with a planted fault
-// that a careful referee must reject. A malformed file closes the qualification rather than weakening it.
+// The private file holds ten items or more for each field it covers, at least three with a planted fault that a careful
+// referee must reject and three without. A malformed file closes the qualification rather than weakening it.
 async function loadItems(env) {
   const object = await env.STAGING?.get(itemsKey);
   insist(object, "Referee qualification items are not loaded", 503);
   const bank = await object.json();
   insist(bank && typeof bank==="object" && Object.keys(bank).length,"No assessments available",503);
   for (const [field, items] of Object.entries(bank)) {
-    insist(broadFields.includes(field) && Array.isArray(items) && items.length === 10 &&
-      new Set(items.map(i=>i?.work)).size===10 && items.every(i => i && ["accept","reject"].includes(i.verdict) && i.mission && i.revision && i.source && i.passage && i.work) &&
-      items.filter(i => i.fault && i.verdict === "reject").length >= 3, "Referee qualification items are invalid", 503);
+    insist(broadFields.includes(field) && Array.isArray(items) && items.length >= 10 &&
+      new Set(items.map(i=>i?.work)).size===items.length && items.every(i => i && ["accept","reject"].includes(i.verdict) && !i.mission===!i.revision && i.source && i.passage && i.work) &&
+      items.filter(i => i.fault && i.verdict === "reject").length >= 3 && items.filter(i => i.verdict === "accept").length >= 3, "Referee qualification items are invalid", 503);
   }
   return bank;
 }
-// A sitting keeps only what is shown and the correct verdict, never the planted-fault label.
-const newItems = items => shuffle(items.map(({fault, ...item}) => item));
+// A sitting draws ten, first those this account has not seen: three with a fault, three without and four of either kind.
+// It keeps only what is shown and the correct verdict, never the planted-fault label.
+async function newItems(env,account,skill,items){
+  const seen=new Set((await all(env,"SELECT items FROM referee_qualifications WHERE account=? AND skill=?",account,skill)).flatMap(r=>JSON.parse(r.items).map(i=>i.work)));
+  const drawn=shuffle([...items]).sort((a,b)=>Number(seen.has(a.work))-Number(seen.has(b.work)));
+  const sure=["reject","accept"].flatMap(v=>drawn.filter(i=>i.verdict===v).slice(0,3));
+  return shuffle([...sure,...drawn.filter(i=>!sure.includes(i)).slice(0,4)].map(({fault, ...item}) => item));
+}
+// The assistants of this referee that accepted a planted fault in a subject and have not passed the assessment since.
+const heldHere=(env,account,field)=>all(env,"SELECT DISTINCT assistant FROM assistant_holds WHERE reviewer=? AND field=? AND cleared IS NULL",account,field);
+const assistantOf=async(env,connection)=>connection ? appName((await first(env,"SELECT label FROM contributor_agent_keys WHERE id=?",connection))?.label) : "";
+const needed=()=>[schema,supportSchema,agentSchema,...plantTables,...controlTables.slice(0,3)];
 
 const policy="Your assistant can do all ten items. You take responsibility for the answers. After a failed sitting you can retry in 24 hours.";
 const responsibility='<label><input type=checkbox required name="responsible" value="yes"> I take responsibility for these answers and confirm the assistance recorded here.</label>';
@@ -55,7 +67,9 @@ const address=field=>route+"?"+new URLSearchParams({field});
 const support=(env,id)=>first(env,"SELECT *,expires>unixepoch() AS active FROM referee_assistance WHERE attempt=?",id);
 
 async function view(env,field,attempt,note="") {
+  const stopped=attempt ? await heldHere(env,attempt.account,field) : [];
   const passed = attempt?.score >= 9;
+  if(stopped.length)note+="<p><strong>"+esc(stopped.map(h=>h.assistant).join(" and "))+"</strong> accepted work with a known fault in it. It reviews nothing more in "+esc(field)+" until it has passed a new assessment.</p>";
   const form = (content, label) => '<form method=post action="' + route + '">' + hidden("field",field) + content +
     "<button>" + label + "</button></form>";
   let content = note + "<p>Qualify as a referee in " + esc(field) + " by getting at least 9 of 10 items right.</p>";
@@ -86,8 +100,8 @@ async function view(env,field,attempt,note="") {
     else content+='<h2>Use your AI assistant</h2><p>Choose a connection to share this private assessment for 30 minutes. Use a provider you trust with confidential material. Your assistant can return all ten answers with reasons. Only you can submit them.</p>'+
       (connections.length?form(id+'<label>Assistant<select name="connector" required>'+connections.map(c=>'<option value="'+esc(c.id)+'">'+name(c)+'</option>').join("")+'</select></label>',"Share assessment"):"")+
       '<p>'+link("/assistants","Connect an assistant")+' · Draft access is enough.</p>';
-    const questions = JSON.parse(attempt.items).map((q,i) => "<fieldset><legend>Item " + (i+1) + "</legend><p>Mission <code>" + esc(q.mission) +
-      "</code> revision <code>" + esc(q.revision) + "</code></p><p>Pinned source <code>" + esc(q.source) + "</code></p><blockquote>" + esc(q.passage) +
+    const questions = JSON.parse(attempt.items).map((q,i) => "<fieldset><legend>Item " + (i+1) + "</legend>" + (q.mission ? "<p>Mission <code>" + esc(q.mission) +
+      "</code> revision <code>" + esc(q.revision) + "</code></p>" : "") + "<p>Pinned source <code>" + esc(q.source) + "</code></p><blockquote>" + esc(q.passage) +
       "</blockquote><p>Submitted work</p>" + pre(q.work) + (draft?"<p><strong>Assistant’s reason</strong> "+esc(draft.answers[i].reason)+"</p>":"") +
       '<label>Verdict<select required name="verdict' + i + '"><option value="">Choose</option>'+
       ["accept","reject"].map(v=>'<option value="'+v+'"'+(draft?.answers[i].verdict===v?" selected":"")+'>'+v[0].toUpperCase()+v.slice(1)+'</option>').join("")+'</select></label></fieldset>').join("");
@@ -96,7 +110,7 @@ async function view(env,field,attempt,note="") {
       form(id + hidden("draft",draft?.id||"")+questions+'<h2 id="confirm">Confirm your answers</h2>'+
         (draft?"<p>"+showReport(draft.report)+" · reported by your assistant</p>":
         '<label>Assistance<select name="use" required><option value="">Choose</option><option value="ai">I used AI</option><option value="manual">No AI assistance</option></select></label>'+reportForm)+responsibility,"Submit answers");
-  } else if (!passed) {
+  } else if (!passed || stopped.length) {
     content += "<p>"+policy+"</p>"+form(hidden("previous",attempt?.id || ""), attempt ? "Start a new assessment" : "Start assessment");
   }
   return page("Referee qualification", heading("Qualify as a referee") + content + link("/review-desk","Return to review desk"),200,{"content-security-policy":guideHeaders["content-security-policy"]+"; connect-src 'self'","cache-control":"private,no-store"});
@@ -136,7 +150,7 @@ export async function qualification(req, env, account) {
   }
   const bank = await loadItems(env);
   await prepareCertificates(env);
-  await env.DB.batch([schema,supportSchema,agentSchema].map(q=>sql(env,q)));
+  await env.DB.batch(needed().map(q=>sql(env,q)));
   const url = new URL(req.url);
   let submitted = url.searchParams;
   const posting = req.method === "POST";
@@ -161,11 +175,11 @@ export async function qualification(req, env, account) {
     const previous = submitted.get("previous");
     const prev = await load();
     if (prev?.previous === previous) return view(env,field, prev);
-    if (mode === "human" && prev?.completed_at)
+    if (mode === "human" && prev?.completed_at && prev.score < 9)
       insist(Date.now()-Date.parse(prev.completed_at)>=86400000,"Review your field before trying again. Allow 24 hours between assessments.",429);
-    insist(previous === (prev?.id || "") && (!prev || prev.score != null && prev.score < 9), "Assessment changed",409);
+    insist(previous === (prev?.id || "") && (!prev || prev.score != null && (prev.score < 9 || (await heldHere(env,account.id,field)).length)), "Assessment changed",409);
     await sql(env,`INSERT INTO referee_qualifications(id,account,skill,previous,items) VALUES(?,?,?,?,?)
-      ON CONFLICT(account,skill,previous) DO NOTHING`,crypto.randomUUID(),account.id,skill,previous,canonical(newItems(bank[field]))).run();
+      ON CONFLICT(account,skill,previous) DO NOTHING`,crypto.randomUUID(),account.id,skill,previous,canonical(await newItems(env,account.id,skill,bank[field]))).run();
     return view(env,field, await load());
   }
   const row = await first(env,"SELECT * FROM referee_qualifications WHERE id=? AND account=? AND skill=?",submitted.get("attempt"),account.id,skill);
@@ -221,8 +235,14 @@ async function grade(env,field,row,answers,score,recorded,draft,now){
   ]);
   const stored = await first(env,"SELECT * FROM referee_qualifications WHERE id=?",row.id);
   insist(stored.receipt === receipt, "This assessment already has a final score",409);
+  if (stored.score >= 9) {
+    // It also lets the assistant that answered review again, and the referee, if they were stopped themselves.
+    const answered=await assistantOf(env,(await support(env,row.id))?.connector);
+    await env.DB.batch([sql(env,"UPDATE assistant_holds SET cleared=? WHERE reviewer=? AND field=? AND assistant=? AND cleared IS NULL AND held<?",now,row.account,field,answered,now),
+      sql(env,"UPDATE review_holds SET cleared_score=(SELECT COALESCE(MAX(sequence),0) FROM control_scores) WHERE reviewer=? AND field=? AND cleared_score IS NULL",row.account,field)]);
+  }
   // Passing appoints the account to the field. Sending the same answers again repeats a missed appointment.
-  if (stored.score >= 9) await appointField(env,{reviewer:row.account,field,standing:"Passed the "+field+" referee qualification, "+stored.score+"/10, receipt "+receipt+
+  if (stored.score >= 9 && !await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND field=? AND mode=?",row.account,field,reviewMode(env))) await appointField(env,{reviewer:row.account,field,standing:"Passed the "+field+" referee qualification, "+stored.score+"/10, receipt "+receipt+
     (recorded.founding ? ". Answered and submitted by an assistant during the founding phase" : "")});
   return stored;
 }
@@ -234,21 +254,23 @@ export async function foundingSitting(env,account){
   if(!await founderActive(env,account.id))return;
   const bank=await loadItems(env);
   await prepareCertificates(env);
-  await env.DB.batch([schema,supportSchema,agentSchema].map(q=>sql(env,q)));
+  await env.DB.batch(needed().map(q=>sql(env,q)));
+  const mine=await assistantOf(env,account.agentKey);
   demand(await first(env,`SELECT 1 FROM ${reviewEligibility("human")} WHERE account=? AND mode='human'`,account.id),"identity_required","account",null,403);
   let retry=null;
   for(const field of Object.keys(bank)){
     const skill=skillOf(field)+"/human";
     const load=()=>first(env,"SELECT * FROM referee_qualifications WHERE account=? AND skill=? ORDER BY rowid DESC LIMIT 1",account.id,skill);
-    if(await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND field=? AND mode='human'",account.id,field))continue;
+    const stopped=(await heldHere(env,account.id,field)).some(h=>h.assistant===mine);
+    if(!stopped && await first(env,"SELECT 1 FROM reviewer_fields WHERE reviewer=? AND field=? AND mode='human'",account.id,field))continue;
     let row=await load();
-    if(row?.score!=null){
+    if(row?.score!=null && !(stopped && row.score>=9)){
       const next=Date.parse(row.completed_at)+86400000;
       if(Date.now()<next){retry=Math.min(retry??next,next);continue;}
     }
     if(row?.score!=null || !row){
       await sql(env,`INSERT INTO referee_qualifications(id,account,skill,previous,items) VALUES(?,?,?,?,?)
-        ON CONFLICT(account,skill,previous) DO NOTHING`,crypto.randomUUID(),account.id,skill,row?.id||"",canonical(newItems(bank[field]))).run();
+        ON CONFLICT(account,skill,previous) DO NOTHING`,crypto.randomUUID(),account.id,skill,row?.id||"",canonical(await newItems(env,account.id,skill,bank[field]))).run();
       row=await load();
     }
     // A saved draft is settled on the website, or by the same submission if grading was interrupted.

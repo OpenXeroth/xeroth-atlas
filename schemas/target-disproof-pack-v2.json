@@ -1,0 +1,11 @@
+{
+  "version": "atlas.target-disproof/2",
+  "task_type": 11,
+  "title": "Disprove a fixed statement",
+  "requirements": [
+    "Choose the exact accepted statement. Send in disproof a Lean proof of its negation, as it would follow := in theorem D : ¬ (the statement). For theorem T (n : Nat) (h : 0 < n) : n = 2 * n the text fun h => absurd (h 1 (by decide)) (by decide) will do. Atlas puts it after its own copy of the statement, and both checkers have to accept it.",
+    "A disproof often means that the statement was written down wrongly. Compare it with the paper or the mission step again, condition by condition, and say in your finding which of the two is false: the claim, or only its Lean statement.",
+    "Say who found the counterexample and what is yours.",
+    "Two reviewers make the same comparison again. When they accept the disproof the statement falls, and the claim or the step can be stated again."
+  ]
+}

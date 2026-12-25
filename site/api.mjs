@@ -1,7 +1,10 @@
 import {metadataFor} from "./metadata-correction.mjs";
 import { broadSQL } from "./referee-fields.mjs";
 import { fromResearchRegister } from "./record.mjs";
+import { foundation, standing } from "./accepted-work.mjs";
+import { correspondence } from "./author-letters.mjs";
 import { resultFaults } from "./confirmed-faults.mjs";
+import { weakFor } from "./instructions.mjs";
 import { aetherRecord } from "./aether.mjs";
 import { formalNames, searchableExport } from "./current-formal-index.mjs";
 import { exportedTheorem } from "./exported-submissions.mjs";
@@ -257,6 +260,19 @@ export async function query(env, path, params) {
       if(r.record.kind==="investigation"){
         const faults=await resultFaults(env,r.record.id,r.record.revision,cp.archived);
         if(faults.length)r.confirmed_faults=faults;
+        const weak=await weakFor(env,r.record.id,r.record.revision);
+        if(weak)r.weak_instructions={found:weak.found,because:weak.because,reviewed_again:Boolean(weak.again)};
+        // What was found when the result was checked again after an error in something it relied on.
+        const again=(await all(env,`SELECT DISTINCT v.id,v.revision,json_extract(v.body,'$.content.job.answer.verdict') AS verdict,json_extract(v.body,'$.content.job.answer.left') AS what_stands,json_extract(v.body,'$.content.job.inputs.error.id') AS error
+          FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE e.target=? AND e.consumed=? AND v.seq<=? AND v.kind='investigation' AND json_extract(v.body,'$.content.job.kind')='still'
+          AND json_type(v.body,'$.content.gap') IS NULL ORDER BY v.seq DESC LIMIT 10`,r.record.id,r.record.revision,cp.archived)).map(x=>({...x}));
+        if(again.length)r.checked_after_errors=again;
+        if(r.record.content.gap?.reason==="ambiguous_source" && r.record.content.job)r.authors_asked=(await correspondence(env)).get(r.record.id);
+        // What a search for earlier work found. Until someone has made one, the page says so.
+        if(await first(env,`SELECT 1 FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.id=? AND v.revision=? AND ${foundation}`,r.record.id,r.record.revision))
+          r.earlier_work=(await all(env,`SELECT v.id,v.revision,json_extract(v.body,'$.content.job.answer.verdict') AS verdict,substr(json_extract(v.body,'$.content.created_at'),1,10) AS day
+            FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq WHERE e.target=? AND v.seq<=? AND v.kind='investigation' AND json_extract(v.body,'$.content.job.kind')='earlier'
+            AND json_type(v.body,'$.content.gap') IS NULL AND ${standing} ORDER BY v.seq DESC LIMIT 5`,r.record.id,cp.archived)).map(x=>({...x}));
       }
       if(r.record.content.formal_statement)r.accepted_disproof=await first(env,`SELECT v.id,v.revision,v.title
         FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
@@ -577,6 +593,13 @@ export async function query(env, path, params) {
       where.push(expr + "=?");
       args.push(val);
     }
+  }
+  // Records whose text or sources name a paper by its number.
+  const paper = params.get("paper");
+  if (paper) {
+    insist(/^[a-z0-9./-]{4,64}$/i.test(paper), "Invalid paper", 400);
+    where.push("instr(r.body,?)>0");
+    args.push(paper);
   }
   const since = params.get("since");
   if (since) {

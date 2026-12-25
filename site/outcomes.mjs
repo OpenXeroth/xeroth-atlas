@@ -39,6 +39,15 @@ export const notice = (kind) => {
 };
 // Whether the printed result is false and nothing on record restores it.
 export const fails = (f) => outcomeOf(f) === "fails";
+// Whether an error concerns a stated result itself, and is more than a missing condition, a slip or a failed proof.
+export const broken = (f) => Object.hasOwn(SUBJECT, f.severity ?? "") && ["", "fails", "empty"].includes(outcomeOf(f));
+// Whether the record says which condition the printed result leaves out, or what its slip should be.
+export const incomplete = (f) => ["condition", "slip"].includes(outcomeOf(f)) && Boolean(f.note);
+// The same as the end of a sentence about the result, such as "Theorem 4 fails".
+const SAID = { fails: "fails", proof: "has lost its proof", condition: "leaves out a condition that it needs", slip: "contains a slip", empty: "says nothing as printed" };
+export const fault = (f) => SAID[outcomeOf(f) || (f.severity === "proof gap only" ? "proof" : f.severity === "ambiguity / missing condition" ? "condition" : "")] || (["confirmed", "own"].includes(f.review) ? "has a confirmed error" : "has a reported error");
+// What a list says of a claim: how far the reviews are, and what happens to the result.
+export const standing = (f, reviewed) => reviewed + (Object.hasOwn(SUBJECT, f.severity ?? "") && !outcomeOf(f) ? " in " + lower(SUBJECT[f.severity]) : label(f) ? " · " + label(f) : "");
 
 // Most serious first: results that fail, results not yet graded, results that say nothing, proofs that fail, missing
 // conditions, slips, misprints.

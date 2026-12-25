@@ -11,7 +11,7 @@ export const directions="Accept work that faithfully uses the passage and is cor
 
 export function packet(row) {
   // Allowlist the same fields the candidate sees. Never serialize the answer key or bank metadata.
-  const items=JSON.parse(row.items).map(({mission,revision,source,passage,work},i)=>({item:i+1,mission,revision,source,passage,work}));
+  const items=JSON.parse(row.items).map(({mission,revision,source,passage,work},i)=>({item:i+1,...(mission?{mission,revision}:{}),source,passage,work}));
   return {attempt:row.id,items};
 }
 

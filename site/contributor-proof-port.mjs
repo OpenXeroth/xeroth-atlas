@@ -10,19 +10,17 @@ export async function preparePort(env,form,fields,original){
   insist(form.port_pack_sha256===(await portPack()).sha256 && hex(form.original_proof_sha256),"Select the exact earlier proof and current port instructions",409);
   const proofs=fields.artifacts.filter(a=>a.purpose==="proof");
   insist(proofs.length===1 && fields.artifacts.length===1,"Attach just the ported Lean proof");
-  const row=await first(env,`SELECT c.contribution,d.body FROM contribution_certificates c
-    JOIN publications p ON p.id=c.publication AND p.archived=1
-    JOIN revisions d ON d.seq=p.seq AND d.kind='review_decision'
-    WHERE c.record=? AND c.revision=? AND json_extract(d.body,'$.content.target.id')=c.record
-    AND json_extract(d.body,'$.content.target.revision')=c.revision`,original.id,original.revision);
+  const row=await first(env,`SELECT d.body FROM revisions r JOIN publications p ON p.seq=r.seq AND p.archived=1
+    JOIN revisions d ON d.seq=r.seq AND d.kind='review_decision' AND json_extract(d.body,'$.content.target.id')=r.id
+    AND json_extract(d.body,'$.content.target.revision')=r.revision WHERE r.id=? AND r.revision=?`,original.id,original.revision);
   const round=row && JSON.parse(row.body).content.referee_round;
   const prior=round?.kernel_replay?.checks?.find(c=>c.solution_sha256===form.original_proof_sha256);
-  insist(round?.proof_award_status==="qualified_before_opening" && round.verdict==="accept" &&
+  insist(round?.decided_by==="proof_checkers" && round.verdict==="accept" &&
     prior?.challenge_sha256===fixed.sha256 && prior.toolchain_image===pack.previous_image &&
     prior.theorem===fixed.theorem && !prior.trusted_module_sha256 &&
     original.content.artifacts.some(a=>a.purpose==="proof" && a.sha256===prior.solution_sha256),
-    "The earlier proof must have an archived qualified acceptance on the original image",409);
-  return {task_type:13,original:pin(original),contribution:row.contribution,previous_solution_sha256:prior.solution_sha256,
+    "The earlier proof must have been accepted by both checkers on the original image",409);
+  return {task_type:13,original:pin(original),previous_solution_sha256:prior.solution_sha256,
     challenge_sha256:fixed.sha256,theorem:fixed.theorem,config_sha256:prior.config_sha256,previous_image:pack.previous_image,
     toolchain_image:pack.toolchain_image,pack_sha256:form.port_pack_sha256};
 }

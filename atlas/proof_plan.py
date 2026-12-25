@@ -66,7 +66,7 @@ def verify_plan(db, question, round_):
     declarations = set()
     for c in opening["checks"]:
         if (c["challenge_sha256"] != by_id[c["milestone"]]["statement"] or c["status"] != "closure_unestablished"
-                or c["worked_instance"]["status"] != "verified" or c["worked_conclusion"]["status"] != "holds"
+                or c["worked_instance"]["status"] != "verified"
                 or c["blind_readback"]["status"] != "read" or c["prior_search"]["native_proof"] is not None):
             raise ValueError("Unqualified member of a proof plan")
         declarations.add(c["blind_readback"]["declaration_sha256"])
@@ -102,12 +102,14 @@ def verify_lemma(db, milestone, round_, acceptance):
     if (claimed != expected or acceptance.get("approved_lemma") != expected or pack.get("task_type") != 12
             or decision["referee_round"]["plan_approval"]["sha256"] != plan["sha256"] or step["milestone"] == plan["root"]
             or pack["approved_plan"] != plan["sha256"] or pack["fixed_theorem"]["sha256"] != step["statement"]
-            or round_.get("proof_award_status") != "qualified_before_opening"):
+            or round_.get("decided_by") != "proof_checkers"):
         raise ValueError("Lemma award differs from its approved plan or checked statement")
 
 
 def verify_plan_completion(db, record, manifest, publication, records, store):
-    """Reconstruct the planner's award from the earlier approval, lemma awards and current solver award."""
+    """Reconstruct a completed plan from its approval, the accepted lemmas and the accepted final proof.
+
+    manifest is None when the publication carries its review evidence and no certificates."""
     content = record["content"]
     work = content["completed_proof_plan"]
     question, decision = accepted_question(db, work["plan"])
@@ -124,7 +126,11 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
     roots = [r for r in records if pin(r) == work["root"] and r["kind"] == "investigation"]
     rounds = [r["content"]["referee_round"] for r in records if r["kind"] == "review_decision"
               and r["content"]["target"] == work["root"]]
-    root_awards = [receipt(e) for e in publication["acceptances"] if receipt(e)["result"] == work["root"]]
+    def accepted_as(release):
+        evidence = release["event"].get("uncertified_review")
+        return [receipt(e) for e in release.get("acceptances", [])] + ([evidence] if evidence else [])
+
+    root_awards = [a for a in accepted_as(publication) if a["result"] == work["root"]]
     if len(roots) != 1 or len(rounds) != 1 or len(root_awards) != 1:
         raise ValueError("Planner and solver need separate acceptances in the same release")
     final = rounds[0]
@@ -135,12 +141,12 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
     if direct:
         source, _ = accepted_question(db, pack["target"])
         sibling = source["mission"].get("proof_plan")
-        if pack["target"] == work["plan"] or final.get("plan_settlement_version") != 1:
-            raise ValueError("Direct settlement needs a different solver mission and a recorded policy")
+        if pack["target"] == work["plan"]:
+            raise ValueError("Direct settlement needs a different solver mission")
         coordinate = (pack["target"], step["id"])
         if sibling and step["id"] == sibling["root"]:
             coordinate = (sibling["target"], sibling["target_milestone"])
-        if coordinate != (plan["target"], plan["target_milestone"]) or work["lemmas"] or work["comparisons"]:
+        if coordinate != (plan["target"], plan["target_milestone"]) or work["lemmas"]:
             raise ValueError("Direct settlement must prove the original target without claiming separate lemma work")
     elif (step["id"] != plan["root"] or pack["task_type"] != 10 or pack["target"] != work["plan"]
             or pack.get("approved_plan") != plan["sha256"]):
@@ -149,18 +155,11 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
             or work["approval"] != plan["sha256"] or work["target"] != plan["target"]
             or work["root_milestone"] != plan["root"]
             or pack["fixed_theorem"]["sha256"] != root_statement or final.get("verdict") != "accept"
-            or final.get("proof_award_status") != "qualified_before_opening" or not final["kernel_replay"]["checks"]
-            or root_awards[0]["schema"] != "atlas.acceptance/1" or root_awards[0]["kernel_replay"] != final["kernel_replay"]):
+            or final.get("decided_by") != "proof_checkers" or not final["kernel_replay"]["checks"]
+            or root_awards[0].get("schema") != (manifest and "atlas.acceptance/1") or root_awards[0]["kernel_replay"] != final["kernel_replay"]):
         raise ValueError("Planner award differs from the registered target or solver proof")
-    for name, earlier in (("approval", approval), ("completion", final)):
-        if work[name+"_commitments"] != earlier["commitments"] or work.get("senior_"+name) != earlier.get("senior_commitment"):
-            raise ValueError("Planner award refers to different sealed assessments")
-    seals = final["commitments"] + ([final["senior_commitment"]] if final.get("senior_commitment") else [])
-    compared = [v["commitment"] for v in work["comparisons"]]
-    if not direct and (len(compared) != 2 or len(set(compared)) != 2 or not set(compared).issubset(seals)
-            or seals[-1] not in compared or any(not v["comparison"].strip() for v in work["comparisons"])
-            or final.get("plan_use") != {"approval":plan["sha256"], "comparisons":work["comparisons"]}):
-        raise ValueError("Missing sealed explanations of how the approved plan was completed")
+    if work["approval_commitments"] != approval["commitments"] or work.get("senior_approval") != approval.get("senior_commitment"):
+        raise ValueError("Planner award refers to different sealed assessments")
 
     members = [s for s in plan["steps"] if s["milestone"] != plan["root"]]
     for member, lemma in zip([] if direct else members, work["lemmas"], strict=True):
@@ -175,21 +174,24 @@ def verify_plan_completion(db, record, manifest, publication, records, store):
             raise ValueError("Planner award lacks an earlier accepted lemma")
         accepted = parse(row[1])["content"]["referee_round"]
         previous = parse(store.get("releases/"+row[2]+"/manifest.json"))
-        matches = [receipt(e) for e in previous["acceptances"] if e["contribution"] == lemma["contribution"]]
-        if len(matches) != 1 or matches[0]["result"] != pin(lemma) or accepted["approved_lemma"]["plan"] != work["plan"]:
+        matches = [a for a in accepted_as(previous) if a["result"] == pin(lemma)]
+        if len(matches) != 1 or matches[0].get("contribution") != lemma.get("contribution") or accepted["approved_lemma"]["plan"] != work["plan"]:
             raise ValueError("The earlier lemma entitlement refers to a different proof")
         verify_lemma(db, parse(row[0])["content"]["milestone"], accepted, matches[0])
 
     expected_edges = [{**work["plan"], "type":"requires", "role":"approved plan"},
                       {**work["root"], "type":"requires", "role":"proved target"}]
     expected_edges += [{**pin(l), "type":"requires", "role":"approved lemma "+l["milestone"]} for l in work["lemmas"]]
+    if (content["relations"] != expected_edges or content["sources"] != question["sources"]
+            or content["authors"] != [{"name":question["mission"]["proposed_by"]["name"],"role":"proof planner"}]):
+        raise ValueError("Planner attribution or source differs from the approved plan")
+    if manifest is None:
+        return
     contribution = digest(canonical([schema,work["plan"],work["approval"]]))
     expected = {"schema":schema,"publication":publication["release_id"],"contribution":contribution,
                 "result":pin(record),"service":work,"proofs":[],"claim_sha256":digest(content["body"].encode())}
-    if (content["relations"] != expected_edges or content["sources"] != question["sources"]
-            or content["authors"] != [{"name":question["mission"]["proposed_by"]["name"],"role":"proof planner"}]
-            or manifest != expected or root_awards[0]["contribution"] == contribution):
-        raise ValueError("Planner attribution, source or acceptance differs from the approved plan")
+    if manifest != expected or root_awards[0]["contribution"] == contribution:
+        raise ValueError("The planner's acceptance differs from the approved plan")
 
 
 def outstanding_plans(db, task):

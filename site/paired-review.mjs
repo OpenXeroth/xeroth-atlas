@@ -1,4 +1,4 @@
-import {phaseControl,preparePhase,activeFounder,founderActive,founder} from "./founding-review.mjs";
+import {phaseControl,phaseField,preparePhase,activeFounder,founderActive,founder} from "./founding-review.mjs";
 import {all,first,sql,insist,demand,sha} from "./record.mjs";
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
@@ -94,6 +94,9 @@ export const pauseIndex=`CREATE UNIQUE INDEX IF NOT EXISTS open_pair_pause ON re
 const unsealed=(row,side)=>`CASE ${side} WHEN 0 THEN EXISTS(SELECT 1 FROM referee_assignments q WHERE q.draft=${row}.draft AND q.revision=${row}.revision AND q.seat=0 AND q.commitment IS NULL)
   ELSE EXISTS(SELECT 1 FROM referee_companions q WHERE q.draft=${row}.draft AND q.revision=${row}.revision AND q.commitment IS NULL) END`;
 const openDraft=row=>`EXISTS(SELECT 1 FROM drafts d WHERE d.id=${row}.draft AND d.nonce=${row}.revision AND d.status IN ('received','screening','review'))`;
+// Whether this chat still owes a report. A chat that does not say which it is counts as one that does, while its connection holds an open side.
+export const midReview=async(env,a)=>!!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'") &&
+  !!await first(env,`SELECT 1 FROM seat_conversations s WHERE ${a.chat?"s.conversation=?":"s.connection=?"} AND ${openDraft("s")} AND ${unsealed("s","s.side")}`,a.chat?.id||a.agentKey);
 const leave=(env,draft,side)=>sql(env,`DELETE FROM seat_conversations AS s WHERE s.draft=? AND s.revision=? AND s.conversation=? AND ${unsealed("s","s.side")}`,
   draft.id,draft.nonce,side.conversation);
 export async function pauseSide(env,draft,a,side,reason,models){
@@ -126,7 +129,20 @@ export async function cannotJudge(env,draft,a,d){
   if(!a.paired)await recuse(env,draft,a,"Could not settle one step. "+unsettled.step+": "+unsettled.detail.slice(0,1100));
   return leaveUnsettled(env,draft,a,a.paired,unsettled,models);
 }
-export const teamSchema=[companions,agentSchema,pauses,...conversationSchema,holders,aside];
+// Work with a known fault in it, the score of every report on it, and the assistants that have to pass the assessment again.
+export const plantTables=[
+ `CREATE TABLE IF NOT EXISTS plant_draws(draft TEXT NOT NULL,revision TEXT NOT NULL,due INTEGER NOT NULL,PRIMARY KEY(draft,revision))`,
+ `CREATE TABLE IF NOT EXISTS planted_faults(
+  draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,source TEXT NOT NULL,author TEXT NOT NULL,work TEXT NOT NULL,field TEXT NOT NULL,
+  kind TEXT NOT NULL,mark TEXT NOT NULL,sentence TEXT NOT NULL,because TEXT NOT NULL,shown TEXT,planted TEXT NOT NULL,PRIMARY KEY(draft,revision))`,
+ `CREATE TABLE IF NOT EXISTS fault_scores(
+  draft TEXT NOT NULL,revision TEXT NOT NULL,side INTEGER NOT NULL,reviewer TEXT NOT NULL,assistant TEXT NOT NULL,model TEXT NOT NULL,
+  field TEXT NOT NULL,work TEXT NOT NULL,kind TEXT NOT NULL,caught INTEGER NOT NULL,scored TEXT NOT NULL,PRIMARY KEY(draft,revision,side))`,
+ `CREATE TABLE IF NOT EXISTS assistant_holds(
+  reviewer TEXT NOT NULL,assistant TEXT NOT NULL,field TEXT NOT NULL,draft TEXT NOT NULL,held TEXT NOT NULL,cleared TEXT,PRIMARY KEY(reviewer,assistant,field,draft))`];
+// A miss stops one assistant of one referee in one subject. Their other assistants go on.
+export const onHold=(reviewer,assistant,field)=>`EXISTS(SELECT 1 FROM assistant_holds k WHERE k.reviewer=${reviewer} AND k.assistant=${assistant} AND k.field=${field} AND k.cleared IS NULL)`;
+export const teamSchema=[companions,agentSchema,pauses,...conversationSchema,holders,aside,...plantTables];
 export const teamRules=[conversationIndex,
  `CREATE TRIGGER IF NOT EXISTS release_idle_companion AFTER DELETE ON referee_assignments BEGIN
    DELETE FROM referee_companions WHERE draft=OLD.draft AND revision=OLD.revision AND commitment IS NULL; END`,
@@ -245,11 +261,11 @@ export async function teamPage(req,env,a){
 }
 
 // Use the same eligibility at discovery, reservation and the final unpaired write.
-// A second human seat or a control must never be taken over by an assistant pair.
+// A second human seat must never be taken over by an assistant pair. Work with a planted fault is paired like any other,
+// because a reviewer could tell it by any difference.
 export const pairCandidate=`a.commitment IS NULL AND a.seat=0 AND t.paused IS NULL
   AND d.status IN ('received','screening','review')
   AND NOT EXISTS(SELECT 1 FROM referee_assignments b WHERE b.draft=a.draft AND b.revision=a.revision AND b.seat=1)
-  AND NOT EXISTS(SELECT 1 FROM review_controls v WHERE v.owner=d.owner AND v.revision=d.nonce)
   AND ${reviewConnection("t.reviewer")}`;
 const candidateFrom=`FROM referee_assignments a JOIN review_delegations t ON t.reviewer=a.reviewer
   JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision`;
@@ -287,6 +303,7 @@ export async function takeSide(env,actor,id,revision){
   demand(chat.known || !await first(env,"SELECT 1 FROM seat_conversations WHERE draft=? AND revision=? AND connection=?",...key,actor.agentKey),
     "conversation_required","conversation",null,409);
   const app=await first(env,"SELECT label FROM contributor_agent_keys WHERE id=?",actor.agentKey),before=new Date(now-quiet).toISOString();
+  demand(!await first(env,`SELECT 1 FROM drafts d WHERE d.id=? AND ${onHold("?","?",phaseField)}`,id,actor.id,appName(app?.label)),"assistant_on_hold","review",null,409);
   await sql(env,`INSERT INTO seat_conversations(draft,revision,side,conversation,connection,assistant,taken)
     SELECT c.draft,c.revision,s.side,?,?,?,? FROM referee_companions c JOIN (SELECT 0 AS side UNION ALL SELECT 1) s
       LEFT JOIN seat_conversations h ON h.draft=c.draft AND h.revision=c.revision AND h.side=s.side

@@ -1,41 +1,41 @@
-import pack from "../schemas/target-disproof-pack-v1.json" with {type:"json"};
+// A Lean proof that a fixed statement is false. The statement then goes back to be compared with the claim again.
+import pack from "../schemas/target-disproof-pack-v2.json" with {type:"json"};
+import {DISPROOF,disproofFiles} from "./lean-statement.mjs";
+import {dropStatement} from "./formal-statement.mjs";
 import {canonical,first,insist,sha,sql,words} from "./record.mjs";
-import {workedValues} from "./mission-theorem.mjs";
 
 export async function disproofPack(){return {body:pack,sha256:await sha(canonical(pack))};}
+const fallen=`EXISTS(SELECT 1 FROM revisions d JOIN publications p ON p.seq=d.seq WHERE d.kind='investigation' AND json_extract(d.body,'$.content.target_disproof.statement.id')=?
+  AND json_extract(d.body,'$.content.target_disproof.statement.revision')=?)`;
 
-export async function prepareDisproof(env,form,fields,record) {
+export async function prepareDisproof(env,form,fields,record){
   const statement=record.content.formal_statement;
-  insist(fields.mode==="investigation" && !fields.new_source && !form.milestone && statement,
-    "Choose an accepted formal statement",409);
-  const table=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='accepted_formal_statements'");
-  insist(table && await first(env,`SELECT 1 FROM revisions r JOIN publications p ON p.seq=r.seq
-    JOIN accepted_formal_statements a ON a.publication=p.id WHERE r.id=? AND r.revision=? AND p.archived=1`,
-    record.id,record.revision),"The original statement needs a published acceptance",409);
-  const current=await disproofPack();
+  insist(fields.mode==="investigation" && !fields.new_source && !form.milestone && statement,"Choose an accepted formal statement",409);
+  insist(await first(env,"SELECT 1 FROM revisions r JOIN publications p ON p.seq=r.seq AND p.archived=1 WHERE r.id=? AND r.revision=?",record.id,record.revision),"The original statement needs a published acceptance",409);
+  insist(!(await first(env,"SELECT "+fallen+" AS fell",record.id,record.revision)).fell,"This statement has been disproved already",409);
+  const current=await disproofPack(),fixed=statement.target.formal_challenge;
   insist(form.disproof_pack_sha256===current.sha256,"Inspect the current disproof requirements",409);
-  const values=workedValues(form.counterexample_values);
-  const orig=statement.target;
-  insist(!form.lean_source && !form.lean_theorem,"The declaration comes from the accepted statement",409);
-  return {statement:fields.target,pack_sha256:current.sha256,attribution:words(form.counterexample_origin,"origin of the counterexample",1000),
-    target:{...orig,formal_challenge:{...orig.formal_challenge,worked_values:values}}};
+  insist(typeof form.disproof==="string" && form.disproof.trim() && form.disproof.length<=200000,"Supply the Lean proof that the statement is false");
+  const files=disproofFiles(fixed.source,form.disproof.trim());
+  return {file:files.solution,record:{statement:fields.target,pack_sha256:current.sha256,attribution:words(form.counterexample_origin,"origin of the counterexample",1000),
+    counterexample:{theorem:DISPROOF,source:files.challenge,profile:fixed.profile,toolchain_image:fixed.toolchain_image,sha256:await sha(files.challenge)}}};
+}
+// What a reviewer finds when they compare the statement with the claim again.
+export const meanings={claim_false:"The claim itself is false",statement_wrong:"Only the Lean statement is false. It does not say what the claim says"};
+export async function disproofReview(d,form,accepting){
+  const sha256=await sha(canonical(d));
+  insist(form.disproof_sha256===sha256,"Inspect the exact disproof before you submit",409);
+  insist(!accepting || Object.hasOwn(meanings,form.disproof_meaning),"Say what the disproof means",409);
+  return {sha256,...(accepting?{meaning:form.disproof_meaning}:{}),comparison:words(form.disproof_comparison,"comparison of the statement with the claim",2400)};
 }
 
-export async function acceptDisproof(env,proposal,round,reports) {
-  const d=proposal.target_disproof,opening=round.proof_opening;
-  const c=opening?.checks?.length===1 && opening.checks[0];
-  insist(c?.worked_conclusion?.status==="refuted_at_input" && c.challenge_sha256===d.target.formal_challenge.sha256 &&
-    c.fidelity_sha256===d.target.source_fidelity.sha256 && round.fidelity_confirmed && round.prior_search_confirmed,
-    "This input must refute the recorded conclusion under its original assumptions",409);
-  const proof=c.worked_conclusion.receipt.solution_sha256;
-  const accepting=reports.filter(report=>report.verdict==="accept");
-  insist(accepting.length===2 && accepting.every(report=>
-    report.readback_comparison?.opening_sha256===opening.sha256 &&
-    report.readback_comparison?.counterexample_sha256===proof && report.mission_review_test?.task_type===7),
-    "A disproof needs two fresh source assessments of this checked counterexample",409);
-  round.counterexample_sha256=proof;
-  const subject=await sha(canonical([d.target.source_fidelity.sha256,c.blind_readback.declaration_sha256]));
-  await sql(env,"CREATE TABLE IF NOT EXISTS accepted_target_disproofs(subject TEXT PRIMARY KEY,publication TEXT UNIQUE NOT NULL REFERENCES publications(id))").run();
-  insist(!await first(env,"SELECT 1 FROM accepted_target_disproofs WHERE subject=?",subject),"A disproof is already recorded for this statement",409);
-  return publication=>sql(env,"INSERT INTO accepted_target_disproofs VALUES(?,?)",subject,publication);
+export async function acceptDisproof(env,d,receipt,round,reports,commitments){
+  insist(receipt?.checks.length===1 && receipt.checks[0].challenge_sha256===d.counterexample.sha256,"Both checkers have to accept the disproof",409);
+  insist(!(await first(env,"SELECT "+fallen+" AS fell",d.statement.id,d.statement.revision)).fell,"This statement has been disproved already",409);
+  const sha256=await sha(canonical(d));
+  round.disproof_reviews=reports.map((report,i)=>{
+    insist(report.disproof_test?.sha256===sha256,"Every reviewer must compare this statement with the claim",409);
+    return {commitment:commitments[i],...report.disproof_test};
+  });
+  return dropStatement(env,d.statement);
 }

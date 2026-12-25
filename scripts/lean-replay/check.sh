@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Run from a shared filesystem visible to the Docker daemon (Cloud Build uses /workspace).
+# Exit 0: both checkers accept the solution, and the receipt is on standard output.
+# Exit 20: Lean can't read the fixed statement. 21: Lean can't read the solution. 22: the checkers refuse the solution.
+# 23: the solution needs more time, memory or space than is allowed. For 21 to 23 the statement's hashes are on standard output.
+# Any other exit: the run itself failed and says nothing about either file. A file that is read can choose its own exit status,
+# so only what Docker reports about itself counts as a failed run.
 set -euo pipefail
 if [[ $# != 4 && $# != 6 ]]; then
-  echo "Usage: check.sh IMAGE@sha256:DIGEST FULL_THEOREM FIXED_CHALLENGE.lean SOLUTION.lean [TRUSTED_MODULE_NAME TRUSTED_MODULE.lean]" >&2
+  echo "Usage: check.sh [IMAGE@]sha256:DIGEST FULL_THEOREM FIXED_CHALLENGE.lean SOLUTION.lean [TRUSTED_MODULE_NAME TRUSTED_MODULE.lean]" >&2
   exit 2
 fi
 image=$1
 target=$2
-[[ $image =~ ^[a-zA-Z0-9._:/-]+@sha256:[a-f0-9]{64}$ && $target =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ ]] || exit 2
+[[ $image =~ ^([a-zA-Z0-9._:/-]+@)?sha256:[a-f0-9]{64}$ && $target =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ ]] || exit 2
 stage=$(mktemp -d "$PWD/.atlas-proof.XXXXXXXX")
 chmod 755 "$stage"
 name="atlas-proof-${stage##*.}"
@@ -51,7 +56,12 @@ builtins=(propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind
   Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight
   String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam)
 docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image" >&2
+refused() {
+  printf '{"challenge_sha256":"%s","challenge_export_sha256":"%s"}\n' "$(hash "$stage/challenge.lean")" "$(hash "$stage/challenge.ndjson")"
+  exit "$1"
+}
 for side in challenge solution; do
+  code=0
   (
     ulimit -f "$export_kib"
     timeout "$producer_time" docker run "${locked[@]}" \
@@ -66,14 +76,24 @@ for side in challenge solution; do
           src=$(printf %s "$module" | tr . /)
           mkdir -p "$(dirname "$src")"
           cp /support.lean "$src.lean"
-          lean -o "$src.olean" "$src.lean" >&2
+          lean -o "$src.olean" "$src.lean" >&2 || exit 42
         fi
         cp /input.lean Proof.lean
-        lean -o Proof.olean Proof.lean >&2
-        exec leanexport Proof -- "$@"
+        code=0
+        lean -o Proof.olean Proof.lean >&2 || code=$?
+        if test "$code" = 0; then leanexport Proof -- "$@" || code=$?; fi
+        case "$code" in 0) ;; 134|137) exit 43 ;; *) exit 41 ;; esac
       ' sh "$module" "$target" "${builtins[@]}" \
       > "$stage/$side.ndjson"
-  )
+  ) || code=$?
+  case "$code" in
+    0) ;;
+    41) if [[ $side == challenge ]]; then exit 20; else refused 21; fi ;;
+    43|124|137|153)
+      echo "Lean needed more than $producer_time seconds, $memory of memory or $export_kib KiB of space." >&2
+      if [[ $side == challenge ]]; then exit 20; else refused 23; fi ;;
+    *) echo "The $side was not read (status $code)." >&2; exit 1 ;;
+  esac
   test -s "$stage/$side.ndjson"
   printf '%s export: %s bytes\n' "$side" "$(wc -c < "$stage/$side.ndjson")" >&2
   chmod 444 "$stage/$side.ndjson"
@@ -83,9 +103,12 @@ printf '{"challenge_module":"Challenge","solution_module":"Solution","theorem_na
 # this process and both producers. No submitted Lean module runs in the judge.
 exports=(--mount "type=bind,src=$stage/challenge.ndjson,dst=/challenge.ndjson,readonly"
          --mount "type=bind,src=$stage/solution.ndjson,dst=/solution.ndjson,readonly")
-if timeout "$judge_time" docker run "${locked[@]}" "${exports[@]}" \
-    --mount "type=bind,src=$stage/config.json,dst=/config.json,readonly" \
-    "$image" sh -ec 'cd /tmp; printf "name = \"atlas_replay\"\n" > lakefile.toml; lake update >&2; exec lake comparator --inadvisably-no-sandbox --config=/config.json --challenge-from-export=/challenge.ndjson --solution-from-export=/solution.ndjson' >&2; then
+code=0
+timeout "$judge_time" docker run "${locked[@]}" "${exports[@]}" \
+  --mount "type=bind,src=$stage/config.json,dst=/config.json,readonly" \
+  "$image" sh -ec 'cd /tmp; printf "name = \"atlas_replay\"\n" > lakefile.toml; lake update >&2 || exit 42; exec lake comparator --inadvisably-no-sandbox --config=/config.json --challenge-from-export=/challenge.ndjson --solution-from-export=/solution.ndjson' >&2 || code=$?
+case "$code" in
+0)
   inspector=$(cd "$(dirname "$0")" && pwd)/Dependencies.lean
   if ! timeout "$judge_time" docker run "${locked[@]}" "${exports[@]}" \
       --mount "type=bind,src=$inspector,dst=/Dependencies.lean,readonly" \
@@ -95,6 +118,8 @@ if timeout "$judge_time" docker run "${locked[@]}" "${exports[@]}" \
   fi
   printf '{"state":"checked","theorem":"%s","toolchain_image":"%s","challenge_sha256":"%s","solution_sha256":"%s","challenge_export_sha256":"%s","solution_export_sha256":"%s","config_sha256":"%s","trusted_module_sha256":%s,"kernels":["Lean","Nanoda"],"direct_references":%s}\n' \
     "$target" "$image" "$(hash "$stage/challenge.lean")" "$(hash "$stage/solution.lean")" "$(hash "$stage/challenge.ndjson")" "$(hash "$stage/solution.ndjson")" "$(hash "$stage/config.json")" "$support_hash" "$(cat "$stage/references.json")"
-else
-  exit "$?"
-fi
+  ;;
+1|134|139) refused 22 ;;
+124|137) echo "The checkers needed more than $judge_time seconds or $memory of memory." >&2; refused 23 ;;
+*) echo "The checkers did not finish (status $code)." >&2; exit 1 ;;
+esac

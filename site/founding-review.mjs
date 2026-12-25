@@ -6,6 +6,7 @@ import {applicationSchema,waiverMethod} from "./referee-eligibility.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {delegated,workingAssistant} from "./paired-review.mjs";
 import {draftField} from "./referee-fields.mjs";
+import {byCheckersSQL} from "./proof-admission.mjs";
 
 const waiver=`SELECT applicant FROM referee_applications WHERE method='${waiverMethod}'
  AND verifier IS NULL AND decision IS NULL AND decided IS NOT NULL`;
@@ -59,14 +60,18 @@ export async function foundership(env,draft,account){
 }
 
 export const extraKinds=["claim_check","reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
-  "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port"];
+  "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port","job"];
+// A published result that is none of the kinds of contribution with acceptance rules of their own.
+export const plainSQL=r=>["milestone","gap",...extraKinds].map(k=>`json_type(${r}.body,'$.content.${k}') IS NULL`).join(" AND ");
+// Published work that Atlas can put through the ordinary review again as it stands.
+export const reviewedAgainSQL=r=>`(json_type(${r}.body,'$.content.gap') IS NULL AND (json_type(${r}.body,'$.content.milestone') IS 'object' OR json_type(${r}.body,'$.content.job') IS 'object' OR ${plainSQL(r)}))`;
 
 // Called after the ordinary draw. Never displace a real assignee or mix seats.
 export async function foundDraw(env,draft){
   if(reviewMode(env)!=="human")return;
   await sql(env,`INSERT INTO referee_draw_input(draft,revision,owner,field,mode,members,picks,previous_seat)
     SELECT d.id,d.nonce,d.owner,${phaseField},'human',json_array(d.owner),json_array(d.owner),NULL
-    FROM drafts d WHERE ${delegated("d.owner")} AND (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review')
+    FROM drafts d WHERE ${delegated("d.owner")} AND (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review') AND NOT ${byCheckersSQL("d")}
     AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.republishes')='object'
       OR ${extraKinds.map(k=>"json_type(d.proposal,'$."+k+"')='object'").join(" OR ")})
     AND ${activeFounder("d.owner")}

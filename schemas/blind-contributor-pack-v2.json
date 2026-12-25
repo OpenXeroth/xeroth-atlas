@@ -1,0 +1,14 @@
+{
+  "version": "atlas.blind-contributor-reading/2",
+  "task_type": 6,
+  "title": "Read a Lean statement without its source",
+  "inputs": "Only a Lean statement, without its comments and with neutral names, and these instructions. Use a fresh session if you use a model. Declare the model and any previous exposure.",
+  "requirements": [
+    "Say in plain English what each definition builds, over what the statement ranges, every assumption, and the conclusion. Keep strict and non-strict inequalities, directions, constants and the order of operations exactly as they are.",
+    "Under limits, say what the statement leaves open, and name every assumption that can never hold and every definition that is empty or always true.",
+    "You have no paper, author, proof or review. Do not guess what the author meant, and do not judge whether the statement is true or new.",
+    "Return the assignment if you recognise the source or can't read the statement."
+  ],
+  "report": {"reading": "The whole statement in plain English", "assumptions": "Domains and assumptions", "conclusion": "The conclusion", "limits": "What it leaves open"},
+  "award": "One certificate credits the contributor whose signed-in reading an independent fidelity referee used. The receipt links to that comparison."
+}

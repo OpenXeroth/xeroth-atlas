@@ -53,7 +53,7 @@ export async function acceptanceManifest(row) {
   const manifest = {schema:"atlas.acceptance/1",contribution:row.contribution,publication:row.publication,
     ...await reviewEvidence(result,decision)};
   const bytes = canonical(manifest);
-  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof" && round.proof_award_status!=="qualified_before_opening"};
+  return {manifest, bytes, digest:await sha(bytes), proofAwardOnHold:content.milestone?.evidence_kind==="lean_proof" && round.decided_by!=="proof_checkers"};
 }
 
 // The scientific checks are identical whether or not the release awards a certificate.
@@ -141,6 +141,6 @@ export async function publicAcceptance(env,contribution) {
     manifest.verdict==="accept" && decision.content.referee_round?.revision===row.draft_revision,
     "Archived acceptance differs from its approved revision",503);
   const proofAwardOnHold=result.content.milestone?.evidence_kind==="lean_proof" &&
-    decision.content.referee_round?.proof_award_status!=="qualified_before_opening";
+    decision.content.referee_round?.decided_by!=="proof_checkers";
   return {manifest,bytes,digest:entry.sha256,proofAwardOnHold};
 }

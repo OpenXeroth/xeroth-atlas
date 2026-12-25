@@ -1,6 +1,6 @@
 import {legacyReports,savedOutputs} from "./saved-output.mjs";
 import {compareReplay} from "./calculation-replay.mjs";
-import {stagedAttachment} from "./attachments.mjs";
+import {outputFile,outputMeta,stage,stagedAttachment} from "./attachments.mjs";
 import {experimentObservation} from "./preregistered-experiment.mjs";
 import {comparePrintedOutput} from "./printed-number.mjs";
 import {Failure,canonical,first,hex,insist,sha,sql} from "./record.mjs";
@@ -34,7 +34,7 @@ export async function nextCodeReviewProgram(env) {
 
 export async function receiveCalculation(env, data) {
   insist(typeof data.draft==="string" && hex(data.revision),"Invalid calculation draft");
-  const draft=await first(env,"SELECT nonce,proposal FROM drafts WHERE id=?",data.draft);
+  const draft=await first(env,"SELECT owner,nonce,proposal FROM drafts WHERE id=?",data.draft);
   insist(draft && draft.nonce===data.revision,"Calculation revision changed",409);
   const f=JSON.parse(draft.proposal), files=filesOf(f);
   insist(needsCalculation(f) && files.length>0,"No pending calculation files",409);
@@ -68,6 +68,15 @@ export async function receiveCalculation(env, data) {
     if(saved.length)excerpts[file].saved_output=saved.some(a=>a.sha256===row.stdout_sha256)?"exact match":"no exact match";
     return {file,status:row.exit===0?"succeeded":"failed",exit:row.exit,stdout_sha256:row.stdout_sha256,stdout_bytes:row.stdout_bytes};
   }).sort((a,b)=>a.file.localeCompare(b.file));
+  // What a successful rerun printed is kept whole beside the submission and published with its acceptance, so that anybody who
+  // runs the program again can compare the two.
+  const printed=[];
+  for(const row of data.results){
+    if(!row.ran || row.exit!==0)continue;
+    const file=await outputFile(row.output,row.stdout_sha256,row.stdout_bytes);
+    if(file){printed.push(file);excerpts[row.input_sha256].output_kept=true;}
+  }
+  await stage(env,draft.owner,printed);
   const scope=f.printed_number ? {comparison:await comparePrintedOutput(f.printed_number,data.results[0])} : {milestone:f.milestone.id};
   if(f.calculation_replay)scope.calculation_replay=await compareReplay(f.calculation_replay,data.replay_result);
   if(f.experiment)scope.experiment=await experimentObservation(env,data.draft,data.revision,f.experiment,data);
@@ -124,12 +133,15 @@ export async function requiredCalculation(env,draft,proposal,confirmations=[]) {
   const mismatch=(what,code="calculation_output_mismatch")=>new Failure(409,"Atlas reran this calculation and its output did not match: "+what+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:code,field:"verdict",limit:null});
   if(proposal.calculation_replay && !(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256))
     throw mismatch("it did not reproduce the assigned inputs ("+(receipt.calculation_replay?.outcome||"no replay outcome")+")");
-  if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value","printed_number_mismatch");
+  const expected=proposal.printed_number?.expected||"matches";
+  if(proposal.printed_number && receipt.comparison?.outcome!==expected)throw mismatch(expected==="matches"?"it did not reproduce the cited quantity, units and printed value":"it does not bear out that the printed value differs","printed_number_mismatch");
+  // The files that hold what these programs printed.
+  const printed=[...new Map(programs.filter(c=>excerpts[c.file]?.output_kept).map(c=>[c.stdout_sha256,outputMeta(c.stdout_sha256,c.stdout_bytes)])).values()];
   if(saved.length || reports){
     // Keep the original replay receipt intact. The public description cites
     // that receipt and separates the matching outputs from executed programs.
-    return {digest:row.digest,receipt:{...receipt,checks:programs,...(saved.length?{saved_outputs:saved}:{}),
+    return {digest:row.digest,printed,receipt:{...receipt,checks:programs,...(saved.length?{saved_outputs:saved}:{}),
       ...(reports?{unverified_output_reports:reports.files}:{}),original_receipt_sha256:row.digest}};
   }
-  return {digest:row.digest,receipt};
+  return {digest:row.digest,printed,receipt};
 }

@@ -32,5 +32,5 @@ def call(config, operation, payload=None):
         data=payload if isinstance(payload, bytes) else json.dumps(payload or {}).encode(),
         headers=headers,
     )
-    with urlopen(req, timeout=60) as result:
+    with urlopen(req, timeout=300) as result:
         return json.load(result)

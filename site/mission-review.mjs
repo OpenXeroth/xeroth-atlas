@@ -1,5 +1,6 @@
 import {formalTargets} from "./formal-statement.mjs";
-import fidelityPack from "../schemas/fidelity-review-pack-v1.json" with {type:"json"};
+import {tested} from "./statement-checks.mjs";
+import fidelityPack from "../schemas/fidelity-review-pack-v2.json" with {type:"json"};
 import proposalPack from "../schemas/proposal-review-pack-v1.json" with {type:"json"};
 import milestonePack from "../schemas/milestone-review-pack-v1.json" with {type:"json"};
 import {canonical, hex, insist, sha, words} from "./record.mjs";
@@ -39,15 +40,15 @@ async function fidelityReviewInput(p, d, opening) {
   const milestone=formalTargets(p).find(m=>m.id===d.fidelity_milestone);
   const check=opening?.checks.find(c=>c.milestone===d.fidelity_milestone);
   const passage=milestone?.source_fidelity;
-  insist((p.mode==="mission" || p.formal_statement || p.target_disproof) && passage && check?.blind_readback?.status==="read" &&
-    check.worked_instance?.status==="verified" && check.challenge_sha256===milestone.formal_challenge?.sha256 &&
-    check.fidelity_sha256===passage.sha256 && d.readback_sha256===opening.sha256,
-    "A fidelity assessment requires the exact checked declaration, source passage and blind reading",409);
+  insist((p.formal_statement || p.mode==="mission" && passage) && milestone && tested(check) && check.challenge_sha256===milestone.formal_challenge?.sha256 && d.readback_sha256===opening.sha256,
+    "A fidelity assessment requires the exact tested statement, what it stands for and its blind reading",409);
   const pack=(await missionReviewPack(7)).sha256;
   insist(d.fidelity_pack===pack,"Read the current fidelity review instructions",409);
-  const reference={paper:passage.paper,passage_sha256:passage.sha256,challenge_sha256:check.challenge_sha256,
+  // A verified passage of the paper, or the words of a mission step.
+  const stands=passage ? {paper:passage.paper,passage_sha256:passage.sha256} : {mission:p.formal_statement.claim,milestone:milestone.id,words_sha256:p.formal_statement.claim_sha256};
+  const reference={...stands,challenge_sha256:check.challenge_sha256,
     declaration_sha256:check.blind_readback.declaration_sha256,readback_sha256:await sha(canonical(check.blind_readback))};
-  const subject=await sha(canonical([fidelityPack.version,reference.paper,reference.passage_sha256,reference.declaration_sha256]));
+  const subject=await sha(canonical([fidelityPack.version,stands,reference.declaration_sha256]));
   const test={task_type:7,subject,pack,milestone:milestone.id,opening_sha256:opening.sha256,reference,
     assumptions:words(d.fidelity_assumptions,"comparison of assumptions and quantifiers",2400),
     conclusion:words(d.fidelity_conclusion,"comparison of conclusions and scope",2400),
@@ -58,7 +59,7 @@ async function fidelityReviewInput(p, d, opening) {
 export async function missionReviewInput(p, d, opening=null) {
   const mission=await ordinaryMissionReview(p,d);
   if(!d.fidelity_milestone){
-    insist(!(p.formal_statement || p.target_disproof) || !opening || d.verdict==="reject","Compare the fixed statement with the paper claim before accepting it",409);
+    insist(!p.formal_statement || !opening || d.verdict==="reject","Compare the fixed statement with what it stands for before accepting it",409);
     return mission;
   }
   const fidelity=await fidelityReviewInput(p,d,opening);

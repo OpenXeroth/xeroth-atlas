@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test *.test.mjs",
+    "test": "node --import ./test-limits.mjs --test *.test.mjs",
     "postinstall": "node compile-schemas.cjs"
   },
   "dependencies": {
@@ -20,6 +20,7 @@
     "jose": "6.2.18",
     "katex": "0.19.1",
     "postal-mime": "4.2.1",
+    "unpdf": "3.1.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

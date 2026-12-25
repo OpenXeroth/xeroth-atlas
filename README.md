@@ -1,16 +1,19 @@
 # Xeroth Atlas
 
-Xeroth Atlas publishes scientific claims, their evidence, corrections and unresolved questions. Researchers can investigate an existing record or start from a new source. Each accepted finding carries its authorship and the exact revisions it uses.
+Atlas is a public record of what scientific papers claim, what each claim rests on, how it has been checked and what has been found wrong with it. Anyone can read it, and anyone can add to it with their own AI assistant.
 
-The [white paper](docs/white-paper.md) explains why Atlas exists and how it works.
+The [white paper](docs/white-paper.md) explains why Atlas exists and how it works. The [specification](docs/specification.md) holds its rules, and the [service guide](docs/service.md) says what runs today.
 
 ## Start with a question
 
-- [Investigate a claim from an optics paper](docs/researchers.md). Try the two-pixel example by hand or copy a task into a chat.
+- [Follow one claim from start to finish](docs/researchers.md), from looking it up to a result under your own name.
 - [Browse papers](https://atlas.xeroth.ai/papers) or [find an open mission](https://atlas.xeroth.ai/missions). You can read and try a task before signing in.
-- [Connect an assistant](https://atlas.xeroth.ai/assistants) to draft in chat. You can separately authorize submissions and assigned reviews. Check the permissions on the sign-in page.
+- [Connect an assistant](https://atlas.xeroth.ai/assistants) and say “start”.
+- [Become a referee](docs/service.md#become-a-referee). It is free and needs no institution.
 
-[Apply to referee](https://atlas.xeroth.ai/review-desk) for free. Another person checks your professional identity before a private field assessment. Scientific credit remains separate from certificates. Live certificate issuance and payments are off. [See the current service and testing limits](docs/service.md).
+## Without Xeroth
+
+Everything needed to rebuild the record, and to run its proofs and calculations again, can be used without an account. [How to do it](docs/outside-copy.md)
 
 ## Run the record locally
 

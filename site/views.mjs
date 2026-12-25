@@ -1,8 +1,10 @@
+import {answerRows, packs, versionName} from "./job-form.mjs";
 import {statements,checkURL,isClaim} from "./claim-check.mjs";
 import { decisionLabel, dispositionText, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
-import katex from "katex";
+import { drawn, pieces } from "./formulas.mjs";
 import {reportLabels} from "./report-parts.mjs";
+import {openAfter} from "./evidence.mjs";
 export const esc = (x) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -11,28 +13,7 @@ export const esc = (x) =>
         c
       ],
   );
-export function mathText(value) {
-  return String(value)
-    .split(/(\$\$[^$]{1,8000}\$\$|\$[^$\n]{1,4000}\$)/g)
-    .map((part) => {
-      if (!(part.startsWith("$") && part.endsWith("$") && part.length > 2))
-        return esc(part);
-      const del = part.startsWith("$$") ? 2 : 1;
-      try {
-        return katex.renderToString(part.slice(del, -del), {
-          output: "mathml",
-          displayMode: del === 2,
-          trust: false,
-          throwOnError: true,
-          maxExpand: 200,
-          maxSize: 20,
-        });
-      } catch {
-        return esc(part);
-      }
-    })
-    .join("");
-}
+export const mathText = (value) => pieces(String(value)).map(([text, mark]) => mark ? drawn(text, mark === "$$") ?? esc(mark + text + mark) : esc(text)).join("");
 // Prose with $maths$ and markdown links [words](https://...); links to Atlas become site-relative.
 export function richText(value) {
   const s = String(value ?? ""), re = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,2000})\)/g;
@@ -95,7 +76,7 @@ export function page(title, body, code = 200, headers = {}, canonical = "") {
   return new Response(
     '<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>' +
       esc(title) +
-      " · Xeroth Atlas</title>" + meta + "<meta name=theme-color content=\"#738878\"><link rel=icon href=/xeroth-green.png><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><div class=masthead><div class=identity><a class=brand href=https://open.xeroth.ai/ aria-label=\"OpenXeroth home\"><img src=/xeroth-green.png alt=\"\" width=40 height=40>Open<span>Xeroth</span></a><a class=atlas href=/ aria-label=\"Atlas home\">Atlas</a></div><nav aria-label=Main><a href=/papers>Papers</a><a href=/findings>Findings</a><a href=/missions>Missions</a><a href=/take-part>Take part</a><a href=/assistants>Connect assistant</a></nav><a href=/account class=account>Your account</a></div></header><main id=main>" +
+      " · Xeroth Atlas</title>" + meta + "<meta name=theme-color content=\"#738878\"><link rel=icon href=/xeroth-green.png><link rel=stylesheet href=/site.css><body><a class=skip href=#main>Skip to content</a><header><div class=masthead><div class=identity><a class=brand href=https://open.xeroth.ai/ aria-label=\"OpenXeroth home\"><img src=/xeroth-green.png alt=\"\" width=40 height=40>Open<span>Xeroth</span></a><a class=atlas href=/ aria-label=\"Atlas home\">Atlas</a></div><nav aria-label=Main><a href=/papers>Papers</a><a href=/findings>Findings</a><a href=/missions>Missions</a><a href=/take-part>Take part</a><a href=/assistants>Connect assistant</a><a href=/search>Search</a></nav><a href=/account class=account>Your account</a></div></header><main id=main>" +
       body +
       "</main><footer><div class=footer-row><p>Atlas is part of <a href=https://open.xeroth.ai/>OpenXeroth</a>.</p><nav aria-label=More><a href=/about>About</a><a href=/privacy>Privacy</a><a href=/terms>Terms</a><a href=/take-part>Take part</a><a href=/assistants>For AI assistants</a><a href=/certificates>Certificates</a><a href=/review-desk>Referees</a><a href=https://github.com/OpenXeroth/xeroth-atlas>GitHub</a></nav></div><p>Xeroth AI Limited, company number 15994337</p></footer></body></html>",
     {
@@ -171,15 +152,15 @@ export const form = (path, content, label) =>
   "<p><button>" +
   esc(label) +
   "</button></p></form>";
-export function workedConclusions(checks) {
-  return (checks||[]).filter(c=>c.worked_conclusion).map(c=>{
-    const w=c.worked_conclusion;
-    const input=w.values?.join(", ");
-    const outcome=w.status==="refuted_at_input" ? "Lean and Nanoda verified the assumptions and a false conclusion at this input. This is a counterexample." :
-      w.status==="holds" ? "Lean and Nanoda verified the assumptions and the conclusion at this input. A universal proof is still required." :
-      "The checker could not determine the conclusion at this input.";
-    return "<p><strong>"+esc(c.theorem)+"</strong>"+(input ? " at ("+esc(input)+")" : "")+". "+outcome+"</p>";
-  }).join("");
+// How Atlas tested a Lean statement before anybody could prove it.
+function statementTests(checks = []) {
+  const shown = checks.filter(c => c.blind_readback?.report).map(c => {
+    const r = c.blind_readback.report;
+    return "<h3>" + esc(c.theorem) + "</h3><p>Lean and Nanoda accepted a worked example in which every assumption holds. Lean's standard tactics did not prove the statement. " +
+      esc(c.blind_readback.model) + " saw only the Lean text, without comments and names, and said what it states:</p>" +
+      dl({reading:r.reading,assumptions:r.assumptions,conclusion:r.conclusion,limits:r.limits}) + "<details><summary>The text it saw</summary>" + pre(c.blind_readback.declaration) + "</details>";
+  });
+  return shown.length ? "<h2>How the Lean statement was tested</h2>" + shown.join("") : "";
 }
 function proofReferences(checks = []) {
   const rendered = checks.filter(check => check.direct_references).map(check => {
@@ -247,6 +228,13 @@ function correctionLink(record, content, item) {
     metadata_field:field + "." + index});
   return "<li>" + link("/contribute?" + params, label) + "</li>";
 }
+// A task from the map of papers with its answer, in the words of its published form.
+export function jobHtml(job) {
+  const rows=answerRows(job).map(r=>r.value===undefined ? "<h4>"+esc(r.label)+"</h4>" : "<p>"+(r.quote ? esc(r.label)+":</p><blockquote>"+mathText(r.value)+"</blockquote>" : "<strong>"+esc(r.label)+":</strong> "+mathText(String(r.value))+"</p>"));
+  const papers=[job.paper,job.other].filter(Boolean).map(v=>link("/papers/"+url(v.replace(/v\d+$/,"").replaceAll("/","_")),"arXiv "+v)).join(" and ");
+  return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". "+(papers?"On "+papers+". ":"")+"Done under "+link("/instructions/"+url(job.kind),versionName(job.kind,job.instructions)+" of the instructions")+".</p>"+
+    (rows.length ? "<h2>The answer</h2>"+rows.join("")+(job.not_compared?.includes("answer.printed") ? "<p class=dim>The printed number stands inside a picture of the paper, where no program can read it. Reviewers were asked to read it there.</p>" : job.not_compared ? "<p class=dim>A program compared the quotations from arXiv with their sources. Reviewers were asked to compare the others with theirs.</p>" : job.found_in ? "<p class=dim>A program found every quotation in the paper’s own source.</p>" : "") : "");
+}
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -289,14 +277,19 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
+    (v.weak_instructions ? "<p><strong>The instructions behind this result were later found weak.</strong> "+esc(v.weak_instructions.because)+(v.weak_instructions.reviewed_again?" It goes through two new reviews.":"")+"</p>" : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
+    (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +
+    (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +
+    (v.earlier_work ? "<p><strong>Earlier work.</strong> "+(v.earlier_work.length ? v.earlier_work.map(e=>esc({known:"Known before Atlas accepted it.","known in part":"Known in part before Atlas accepted it.","not found":"A search found no earlier statement of it."}[e.verdict])+" "+link("/records/"+url(e.id)+"/revisions/"+e.revision,"Read the search of "+e.day)).join(" ") : "Nobody has searched for it yet.")+"</p>" : "") +
     (c.fault ? "" : recordBody(c.body)) +
+    (!c.gap && openAfter([c.milestone?.evidence_kind]) ? "<p class=dim>"+openAfter([c.milestone.evidence_kind])+"</p>" : "") +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":
         founding?.owner_ruling?"The referee settled the split between their own assistants. Not independently adjudicated. ":
         "One person takes responsibility for both verdicts. ")+"Model and effort are self-reported. Atlas records UTC times.</p><ul>"+
       pair.map(r=>"<li>"+esc(r.label)+" · "+esc(r.model)+" · "+esc(r.effort)+(r.session?" · chat "+esc(r.session):"")+" · "+esc(r.sealed_at)+"</li>").join("")+"</ul>" : "")+
-    workedConclusions(c.referee_round?.proof_opening?.checks) +
+    statementTests(c.referee_round?.proof_opening?.checks) +
     proofReferences(c.referee_round?.kernel_replay?.checks) +
     prerequisiteChecks(c.referee_round?.kernel_replay?.prerequisite_replays) +
     (authors.length
@@ -334,10 +327,12 @@ export function showRecord(v) {
     (c.scientific_correction ? "<h2>Correction to the original statement</h2><blockquote>"+esc(c.scientific_correction.quote)+"</blockquote>"+link("/records/"+url(c.scientific_correction.original.id)+"/revisions/"+c.scientific_correction.original.revision,"Read the original and its corrections")+" · "+link("/records/"+url(c.scientific_correction.report.id)+"/revisions/"+c.scientific_correction.report.revision,"Read the confirmed error") : "")+
     (c.prior_work ? "<h2>Prior-work search</h2><p>"+esc(c.prior_work.scope)+"</p>"+c.prior_work.queries.map(q=>"<p>"+esc(q.query)+" · "+q.results.length+" results shown"+(q.truncated?" (truncated)":"")+"</p>").join("")+"<h3>Works considered</h3>"+(c.prior_work.considered.length?c.prior_work.considered.map(p=>"<p>"+link("/records/"+url(p.id)+"/revisions/"+p.revision, p.revision)+"</p>").join(""):"<p>None listed.</p>") : "")+
     (c.error_report?.prior_omission ? "<h2>Omitted prior work</h2>"+link("/records/"+url(c.error_report.prior_omission.prior.id)+"/revisions/"+c.error_report.prior_omission.prior.revision,"Read the omitted work")+"<p>"+esc(c.error_report.prior_omission.relevance)+"</p>" : "")+
-    (c.error_report ? "<h2>Confirmed error report</h2>"+link("/records/"+url(c.error_report.target.id)+"/revisions/"+c.error_report.target.revision,"Read the original revision")+"<blockquote>"+esc(c.error_report.quote)+"</blockquote><p>"+esc(c.error_report.statement)+"</p><p>"+esc(c.error_report.argument)+"</p>" : "")+
+    (c.error_report ? "<h2>Confirmed error report</h2>"+link("/records/"+url(c.error_report.target.id)+"/revisions/"+c.error_report.target.revision,"Read the original revision")+"<blockquote>"+esc(c.error_report.quote)+"</blockquote><p>"+esc(c.error_report.statement)+"</p><p>"+esc(c.error_report.argument)+"</p>"+
+      (c.error_report.counterexample ? "<h3>The counterexample in Lean</h3><p>This theorem says that the printed claim is false. Lean and a second proof checker have both checked its proof, which is among the files below. Two reviewers compared each condition of the statement with the source.</p>"+pre(c.error_report.counterexample.source) : "") : "")+
     (c.claim_check ? "<h2>Claim checked</h2><blockquote>"+esc(c.claim_check.statement)+"</blockquote><p>Evidence "+esc(c.claim_check.outcome)+" "+
       link("/records/"+url(c.claim_check.target.id)+"/revisions/"+c.claim_check.target.revision,"claim "+c.claim_check.number+" in the original revision")+"</p>" : "")+
     (statements(r).length===1 && isClaim(statements(r)[0])?"<p>"+link(checkURL(r,1),"Check this claim against its source")+" · "+link("/api/v1/claim-checks?record="+url(r.id)+"&revision="+r.revision,"Reviewed checks (JSON)")+"</p>":"")+
+    (c.job ? jobHtml(c.job) : "")+
     (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
       link("/records/"+url(c.explanation.target.id)+"/revisions/"+c.explanation.target.revision,"Read the source revision")+
       "<ol>"+c.explanation.anchors.map(a=>"<li><p>"+esc(a.paragraph)+"</p><blockquote>"+esc(a.quote)+"</blockquote><p>"+esc(a.field)+", byte "+a.offset+"</p></li>").join("")+"</ol>" : "")+
@@ -352,12 +347,9 @@ export function showRecord(v) {
       "<details><summary>Report "+(i+1)+"</summary>"+Object.entries(reportLabels).filter(([k])=>r[k]).map(([k,label])=>"<h3>"+esc(label)+"</h3><div class=line>"+richText(r[k])+"</div>").join("")+"</details>").join("") : "")+
     (c.referee_round?.text_corrections ? "<h2>Corrected before publication</h2>"+c.referee_round.text_corrections.map(x=>
       "<blockquote>"+esc(x.before)+"</blockquote><p>"+esc(x.because)+"</p><p><strong>Now:</strong> "+esc(x.after.trim()||"removed")+"</p>").join("") : "")+
-    (c.referee_round?.proof_award_status ? "<h2>Proof certificate</h2><p>" +
-      (c.referee_round.proof_award_status==="closed_by_standard_automation"
-        ? "Lean’s standard automation proved this target. The checked proof is recorded without a certificate."
-        : c.referee_round.proof_award_status==="qualified_before_opening" ? "The fixed target passed its prepublication checks. The accepted proof earned its contribution certificate."
-        : "The proof was checked. A certificate requires a qualifying target fixed before the proof was submitted.") +
-      "</p>" : "") +
+    (c.referee_round?.decided_by ? "<h2>Accepted by the two proof checkers</h2><p>The statement was fixed, tested and reviewed before anybody proved it. Lean and Nanoda then compared the proof with that statement and accepted every step, so no reviewer was asked. "+
+      link("/records/"+url(c.referee_round.prior_proof_qualification.statement.id)+"/revisions/"+c.referee_round.prior_proof_qualification.statement.revision,"Read where the statement was fixed")+"</p>" :
+      "") +
     (c.opportunity
       ? "<h2>Question brief</h2>" +
         dl(c.opportunity) +
@@ -511,7 +503,7 @@ export function showRecord(v) {
       link("/records/"+url(c.calculation_review.target.id)+"/revisions/"+c.calculation_review.target.revision,"Read the examined source claim")+" · "+
       link("/api/v1/task-packs/calculation-review","Read the code referee instructions") : "")+
     (c.mission_review ? (c.mission_review.task_type===7 ? "<h2>Statement fidelity receipt</h2>" : "<h2>Mission referee receipt</h2>")+dl({task:c.mission_review.task_type,"sealed assessment":c.mission_review.assessment})+
-      (c.mission_review.reference ? link("https://arxiv.org/abs/"+c.mission_review.reference.paper,"Read the examined paper ("+c.mission_review.reference.paper+")")+dl({"source passage":c.mission_review.reference.passage_sha256,"fixed declaration":c.mission_review.reference.declaration_sha256,"blind reading":c.mission_review.reference.readback_sha256}) : "")+
+      (c.mission_review.reference ? (c.mission_review.reference.paper ? link("https://arxiv.org/abs/"+c.mission_review.reference.paper,"Read the examined paper ("+c.mission_review.reference.paper+")") : link("/missions/"+url(c.mission_review.reference.mission.id),"Read the mission step "+c.mission_review.reference.milestone))+dl({...(c.mission_review.reference.paper ? {"source passage":c.mission_review.reference.passage_sha256} : {}),"fixed declaration":c.mission_review.reference.declaration_sha256,"blind reading":c.mission_review.reference.readback_sha256}) : "")+
       (c.mission_review.target ? link("/records/"+url(c.mission_review.target.id)+"/revisions/"+c.mission_review.target.revision,"Read the reviewed mission revision")+" · " : "")+
       link("/api/v1/task-packs/"+({7:"fidelity",24:"proposal",26:"milestone"}[c.mission_review.task_type])+"-review","Read the mission referee instructions") : "")+
     (c.error_review ? "<h2>Error referee receipt</h2>"+dl({task:19,"sealed assessment":c.error_review.assessment})+
@@ -535,10 +527,12 @@ export function showRecord(v) {
     (c.blind_contributor_reading ? "<h2>Blind contributor reading</h2>"+pre(c.blind_contributor_reading.declaration)+
       dl({assumptions:c.blind_contributor_reading.report.assumptions,conclusion:c.blind_contributor_reading.report.conclusion,limits:c.blind_contributor_reading.report.limits})+
       link("/records/"+url(c.blind_contributor_reading.review.id)+"/revisions/"+c.blind_contributor_reading.review.revision,"Open the fidelity assessment that used this reading") : "")+
-    (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
+    (r.content.formal_statement ? "<h2>The Lean statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+
+      (r.content.formal_statement.target.formal_challenge.example ? "<h3>Its worked example</h3><p>This Lean proof shows that every assumption can hold at once.</p>"+pre(r.content.formal_statement.target.formal_challenge.example) : "")+
+      (r.content.formal_statement.target.id==="claim" ? link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : link("/missions/"+url(r.content.formal_statement.claim.id),"Read the mission. The statement stands for its step "+r.content.formal_statement.target.id)) : "")+
     (v.author_responses?.length ? "<h2>Replies to this report</h2><ul>"+v.author_responses.map(x=>"<li>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+"</li>").join("")+"</ul>" : "")+
     (v.accepted_contribution ? link("/contribute?task_type=33&record="+url(r.id)+"&revision="+r.revision,"Challenge this acceptance") : "")+
-    (c.scientific_challenge ? "<h2>Upheld challenge</h2>"+dl({consequence:c.scientific_challenge.consequence})+link("/api/v1/certificates/"+c.scientific_challenge.contribution+"/manifest.json","Read the challenged acceptance") : "")+
+    (c.scientific_challenge ? "<h2>Upheld challenge</h2>"+dl({consequence:c.scientific_challenge.consequence})+link(c.scientific_challenge.contribution ? "/api/v1/certificates/"+c.scientific_challenge.contribution+"/manifest.json" : "/records/"+url(c.scientific_challenge.original.id)+"/revisions/"+c.scientific_challenge.original.revision,"Read the challenged result") : "")+
     (c.author_response ? "<h2>Published exchange with the author</h2>"+dl({question:c.author_response.question,respondent:c.author_response.respondent,reply:c.author_response.reply,permission:"The author released this wording and public credit."})+
       link("/records/"+url(c.author_response.report.id)+"/revisions/"+c.author_response.report.revision,"Open the confirmed report") : "")+
     (c.metadata_correction ? "<h2>Accepted metadata correction</h2>"+dl({field:c.metadata_correction.field,previous:c.metadata_correction.before,corrected:c.metadata_correction.value,evidence:c.metadata_correction.reason})+
@@ -560,8 +554,8 @@ export function showRecord(v) {
     link("/contribute?task_type=16&record="+url(r.id)+"&revision="+url(r.revision),"Compare with independent measured data")+" · "+
     link("/contribute?task_type=18&record="+url(r.id)+"&revision="+url(r.revision),"Report an error in this revision")+" · "+
     link("/contribute?task_type=30&record="+url(r.id)+"&revision="+url(r.revision),"Explain this revision in plain English")+" · "+
-    (c.target_disproof ? "<h2>Checked counterexample</h2>"+dl({input:c.target_disproof.target.formal_challenge.worked_values.join(", "),attribution:c.target_disproof.attribution})+link("/records/"+url(c.target_disproof.statement.id)+"/revisions/"+c.target_disproof.statement.revision,"Read the exact statement") : "")+
-    (v.accepted_disproof ? "<p><strong>This statement has a checked counterexample.</strong> "+link("/records/"+url(v.accepted_disproof.id)+"/revisions/"+v.accepted_disproof.revision,"Read the accepted disproof")+"</p>" : "")+
+    (c.target_disproof ? "<h2>Disproof of a Lean statement</h2><p>Lean and Nanoda accepted the attached proof of this negation.</p>"+pre(c.target_disproof.counterexample.source)+dl({attribution:c.target_disproof.attribution})+link("/records/"+url(c.target_disproof.statement.id)+"/revisions/"+c.target_disproof.statement.revision,"Read the exact statement") : "")+
+    (v.accepted_disproof ? "<p><strong>This statement is false.</strong> "+link("/records/"+url(v.accepted_disproof.id)+"/revisions/"+v.accepted_disproof.revision,"Read the accepted disproof")+"</p>" : "")+
     (c.calculator ? "<h2>Qualified calculator</h2>"+dl({"Class":c.calculator.class_id,"Test set SHA-256":c.calculator.casebook_sha256,"Program SHA-256":c.calculator.source_sha256})+link("/api/v1/task-packs/calculator","Read the calculator and test contract") : "")+
     (c.proof_port ? "<h2>Lean 4.36.0 proof port</h2>"+link("/records/"+url(c.proof_port.original.id)+"/revisions/"+c.proof_port.original.revision,"Original proof and its author")+" · " : "")+
     (c.milestone?.pack?.body?.fixed_theorem?.profile==="standard" && c.artifacts.some(a=>a.purpose==="proof") ? link("/contribute?task_type=13&record="+url(r.id)+"&revision="+url(r.revision),"Port this proof to Lean 4.36.0")+" · " : "")+

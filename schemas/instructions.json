@@ -1,0 +1,366 @@
+{
+ "connection": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "adee70152f8da0b2332083bc956303e132aa9ab60c11c4455e09dc1f1afc9b9a",
+   "changed": "First version."
+  }
+ ],
+ "argument": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "c566d9336adbeb35f4851186df099092746e125a309a37e70beb1d39794f341f",
+   "changed": "First version."
+  }
+ ],
+ "still": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "c538ba638ad93297da180997e638ee78635ebd9ffb7ff479822aa31b5c2917f4",
+   "changed": "First version."
+  }
+ ],
+ "repair": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "49f55e23ee317f86777e41104c7cf4507404b6b02a3af146481dbf7e46c40c21",
+   "changed": "First version."
+  }
+ ],
+ "reach": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "3733a7448c7cc9af90f51df5f5872976e9a0e89661086b32f9e6aa7d6bee43db",
+   "changed": "First version."
+  }
+ ],
+ "missing": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "4f55ce683a01c612b0c4b4054db766d74b7adf2a62fe2a33b96af8232ae42437",
+   "changed": "First version."
+  }
+ ],
+ "number": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "247e3d532aeb5605e0bd269f08c8dcf813fa4581d0e822a34a6d8d3b2e2c91a4",
+   "changed": "First version."
+  }
+ ],
+ "earlier": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "d6755b1719116840b72141510b601096fc45837cb211b8aa6fac6febbfe518fa",
+   "changed": "First version."
+  }
+ ],
+ "reading": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "b1a5d38664314f569e21302ba3b444ff1ce6a447145f24fa207b0f958e3796e1",
+   "changed": "First version."
+  }
+ ],
+ "error": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "635ceec8c67ad2ba9201a55df99cab2e11a58fcca80c946db6a643b21958bbca",
+   "changed": "First version."
+  }
+ ],
+ "claim": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "51e655863b7ff5ccb6bce9a7ffd8f54530a8f57c113e93fb17a25d75c3ca806a",
+   "changed": "First version."
+  }
+ ],
+ "link": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "235674131bf69c72d8173a73a0f7f982dd97703c5bc0cce93b4391c31cb1a240",
+   "changed": "First version."
+  }
+ ],
+ "mission-proposal": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "79292712f1c0d96de33a16d47a64d9b946ca593d9bc4885744e50ee8cac3c483",
+   "changed": "First version."
+  }
+ ],
+ "proposal-review": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "6f8d09a7bb7f2663dac6677238cc7fac6498c68663384d4d3afb47e631c1903d",
+   "changed": "First version."
+  }
+ ],
+ "milestone-review": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "dc747de4ab7632e85f02536c9f25ee53ad87d4f47d3aa35b443e79fd44b81a20",
+   "changed": "First version."
+  }
+ ],
+ "error-report": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "ff64b5f2310ff80057acdc640db53dd4e6b77690da97ccfe26c292328dbb486f",
+   "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "5946de869e43bf15b66429a81b9eb0a3f725d7e86c8b7b2ed1fbe6e205d2071c",
+   "changed": "A counterexample checked in Lean counts as evidence."
+  }
+ ],
+ "error-review": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "9ad688382bf16769aaa8b9abc3af08c12b2f00dff8f69e527d6451540b4efe46",
+   "changed": "First version."
+  }
+ ],
+ "reading-review": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "16924da4331bd416b5237b75a31e88e6c214d48ad3951ac45d2a409053182eb9",
+   "changed": "First version."
+  }
+ ],
+ "calculation-review": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "6d6c4e7e8a8cd242ebcf42a2dae558115242181ed865dc1a3d2b9efcfd7f7a13",
+   "changed": "First version."
+  }
+ ],
+ "fidelity-review": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "3d8bf37c237a875654e836e2aa995ed82f3bdef38ff2691dc30b967dacf00cae",
+   "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "38c6c660cf1502888f7a151dd0e36f239962d5b67a74ebd9222f69980ffeb9cb",
+   "changed": "A statement can also stand for a mission step. The reviewer checks every definition and the worked example, not only the theorem."
+  }
+ ],
+ "senior-review": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "e5ddae5be686677a44d8f362b7f8dfd2064ce313acfa9972ebb1b96298649d2a",
+   "changed": "First version."
+  }
+ ],
+ "random-audit": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "7076076afde04ed173bface39a5fc42fa9bee2d297314f8a0feed5f9336a7459",
+   "changed": "First version."
+  }
+ ],
+ "archive-audit": [
+  {
+   "version": 1,
+   "date": "2026-12-23",
+   "sha256": "ee8d80c6291f0084e6c3c25e77a4749cc2b1c754f407faba1f5fc4c3ca8cd925",
+   "changed": "First version."
+  }
+ ],
+ "printed-number": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "71c911a6092b3558993e435e763a004ff6c7595e9bc59687336e20bd2eca457a",
+   "changed": "First version."
+  }
+ ],
+ "source-claim": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "2914324f41ae80d43b23962b92ad1c0b52be4e734480f9eb71465175021ec3c0",
+   "changed": "First version."
+  }
+ ],
+ "reading-gap": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "567bdf0308ab00c219b147007d276b6cc7e06c599251ecb6bb195b4cf0f9c32d",
+   "changed": "First version."
+  }
+ ],
+ "prior-work": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "6c02dfeb74b389580c1445b7c5b4ef0e1ce8d5484ec8db35ce4934c29aaabc2e",
+   "changed": "First version."
+  }
+ ],
+ "independent-replication": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "e143648071617928ee8a81f3172804c64e55558d7bd8e27280c179d176cf75b6",
+   "changed": "First version."
+  }
+ ],
+ "measurement": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "088fac24050d2afc0753e7c4d1337239591704177a0acb13644c306fbc1bf553",
+   "changed": "First version."
+  }
+ ],
+ "scientific-correction": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "8690bb007d0c828a1312a71e5b4e8916454ef7d733c958484612b57c1f88a150",
+   "changed": "First version."
+  }
+ ],
+ "metadata-correction": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "1aa9191f67f42f0e3a709c941163c29924b17d30f7edfab15aeb5182faf9d485",
+   "changed": "First version."
+  }
+ ],
+ "author-response": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "aae9a85c526db2efc7adddf9b4ff705b5e66ee7ed688bc12e40e665f3068d67e",
+   "changed": "First version."
+  }
+ ],
+ "explanation": [
+  {
+   "version": 1,
+   "date": "2026-12-04",
+   "sha256": "5a0db52c9121a2b9cc514d3c995f9388a525c4912c5392679d32a217743dc596",
+   "changed": "First version."
+  }
+ ],
+ "formal-statement": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "8118389d59caec469011329ee128b21f9d7196c28054e22961a93b14d045bd9e",
+   "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "039fbea428082889bf6d2988fcc295e860ad18cce2c44aa48a03d3256ba38906",
+   "changed": "The statement of a mission step is a task of its own. The worked example is a Lean proof that every assumption can hold, and no longer a list of whole numbers. Definitions are allowed."
+  }
+ ],
+ "target-disproof": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "1c5ff0810d3e14ee4bc03830c23b57a9ea20e8262603d01fff6b174353ee5592",
+   "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "f2ce6300b1f90e4c47d860df0f1440ee2bcb3cb51e45f8b23eb24a9a99cb4492",
+   "changed": "The disproof is a Lean proof of the negation, and no longer a list of whole numbers. The reviewers say whether the claim or only its Lean statement is false."
+  }
+ ],
+ "proof-port": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "09f6504b5a66bba384ee2be842e2b86f8fc69b1ffce7e5c69fc63bb1fe6f9d81",
+   "changed": "First version."
+  }
+ ],
+ "accepted-challenge": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "c6809b4a575da99c44b90631bf53186c49c34734c76bc187a883cb5426ed6beb",
+   "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "5408c777719b5a4c9459dfd8e28cf870aed4c037ea8eeccdb0cfe2889e9090b3",
+   "changed": "A challenge can start from any accepted result. It no longer needs a certificate."
+  }
+ ],
+ "blind-reading": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "a00eb3f76298927ddfaa0340d538d214d603103e624a68121d2cc47e5c480a44",
+   "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-25",
+   "sha256": "896403905050a4541e9cf7b0074250334f118389f8d739f1261ce24e77be116b",
+   "changed": "The reader also describes the definitions, and names assumptions that can never hold. The automatic reader gets the same text."
+  }
+ ],
+ "merged-document": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "5263dd6e18005ffb1d7e091509c7ff0a704cd647f23cf0780e898bad818f4e81",
+   "changed": "First version."
+  }
+ ],
+ "calculator": [
+  {
+   "version": 1,
+   "date": "2026-12-05",
+   "sha256": "7ed4cc3bb2db68252e416f0d0750d36526d0b054cb552847ebbab634426663ee",
+   "changed": "First version."
+  }
+ ],
+ "review": [
+  {
+   "version": 1,
+   "date": "2026-12-25",
+   "sha256": "156facc77ce37c8c8e34d57483cd01883492e52e7126b1336a2c9b6d9cac2bf0",
+   "changed": "First version with a number."
+  }
+ ]
+}

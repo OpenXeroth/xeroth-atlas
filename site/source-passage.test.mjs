@@ -140,8 +140,11 @@ test("a referee's assistant can search and read the original text of a cited pap
   assert.equal(many.matches.length,8);assert.ok(many.more);
   const single=await readPaper({paper},serve(gzipSync("\\documentclass{article} One file.")));
   assert.match(single.text,/One file/);
-  await assert.rejects(readPaper({paper},serve("%PDF-1.5 ...")),/PDF only/);
-  await assert.rejects(readPaper({paper,file:"figure.png"},serve(packed)),/TeX filename/);
+  await assert.rejects(readPaper({paper},serve("%PDF-1.5 ...")),/cannot read this PDF/);
+  await assert.rejects(readPaper({paper,file:"figure.png"},serve(packed)),/a filename from files/);
+  // A large figure passes by, and so does a folder with a strange name. The fingerprint is that of the whole download.
+  const heavy=gzipSync(tar([["\\OT1/ptm/b.fd","x"],["figures/scan.pdf",Buffer.alloc(41_000_000,7)],["main.tex","\\documentclass{article} The scan shows it."]])),big=await readPaper({paper},serve(heavy));
+  assert.deepEqual([big.text,big.files.map(f=>f.name),big.archive_sha256],["\\documentclass{article} The scan shows it.",["main.tex"],createHash("sha256").update(heavy).digest("hex")]);
   await assert.rejects(readPaper({paper,file:"absent.tex"},serve(packed)),/No such file/);
   for(const bad of ["1234.00001","../1234.00001v1","https://example.org/1v1"])
     await assert.rejects(readPaper({paper:bad},()=>assert.fail("no request for a malformed identifier")),/including its version/);

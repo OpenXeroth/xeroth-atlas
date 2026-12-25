@@ -1,24 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {acceptDisproof} from "./target-disproof.mjs";
+import {acceptDisproof,disproofPack,disproofReview,prepareDisproof} from "./target-disproof.mjs";
+import {canonical,sha} from "./record.mjs";
+import {statements} from "./lean-statement.fixture.mjs";
 
-test("a disproof requires a fresh comparison of the refuting branch and can earn only once",async()=>{
-  const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE publications(id TEXT PRIMARY KEY); INSERT INTO publications VALUES('first')");
-  const env={DB:{prepare(q){return {bind(...v){return {run:()=>db.prepare(q).run(...v),first:()=>db.prepare(q).get(...v)}}}}}};
-  const hash=c=>c.repeat(64);
-  const d={target_disproof:{target:{formal_challenge:{sha256:hash("a")},source_fidelity:{sha256:hash("b")}}}};
-  const c={challenge_sha256:hash("a"),fidelity_sha256:hash("b"),blind_readback:{declaration_sha256:hash("c")},
-    worked_conclusion:{status:"refuted_at_input",receipt:{solution_sha256:hash("d")}}};
-  const round={proof_opening:{sha256:hash("e"),checks:[c]},fidelity_confirmed:true,prior_search_confirmed:true};
-  const yes={verdict:"accept",readback_comparison:{opening_sha256:hash("e"),counterexample_sha256:hash("d")},mission_review_test:{task_type:7}};
-  await assert.rejects(acceptDisproof(env,d,round,[yes,{...yes,readback_comparison:{opening_sha256:hash("a")}}]),{status:409});
-  c.worked_conclusion.status="holds";
-  await assert.rejects(acceptDisproof(env,d,round,[yes,yes]),{status:409});
-  c.worked_conclusion.status="refuted_at_input";
-  const write=await acceptDisproof(env,d,round,[yes,{verdict:"reject"},yes]);
-  assert.equal(round.counterexample_sha256,hash("d"));await write("first").run();
-  await assert.rejects(acceptDisproof(env,d,round,[yes,yes]),{status:409});
+test("a disproof is the negation of the accepted statement, and two people say again what the statement means",async()=>{
+  const {double}=statements,db=new DatabaseSync(":memory:"),target={id:"urn:s",revision:"r1"};
+  db.exec("CREATE TABLE publications(id TEXT PRIMARY KEY,seq INTEGER,archived);CREATE TABLE revisions(id,revision,kind,seq,body)");
+  const bound=q=>({bind:(...a)=>({first:async()=>db.prepare(q).get(...a)??null,all:async()=>({results:db.prepare(q).all(...a)}),run:()=>db.prepare(q).run(...a)})});
+  const env={DB:{prepare:bound,batch:async rows=>rows.map(r=>r.run())}};
+  const record={...target,kind:"investigation",content:{formal_statement:{target:{id:"m1",formal_challenge:double.formal_challenge}}}};
+  const form={disproof_pack_sha256:(await disproofPack()).sha256,disproof:double.disproof,counterexample_origin:"I tried n = 1."},fields={mode:"investigation",target};
+  await assert.rejects(prepareDisproof(env,form,fields,record),/published acceptance/);
+  db.exec("INSERT INTO publications VALUES('p1',1,1)");db.prepare("INSERT INTO revisions VALUES('urn:s','r1','investigation',1,?)").run(JSON.stringify(record));
+  await assert.rejects(prepareDisproof(env,{...form,disproof:" "},fields,record),/Supply the Lean proof/);
+  await assert.rejects(prepareDisproof(env,{...form,disproof_pack_sha256:"old"},fields,record),{status:409});
+  const {file,record:d}=await prepareDisproof(env,form,fields,record);
+  assert.deepEqual([await sha(file),d.counterexample.sha256,d.counterexample.theorem,d.statement],[double.disproof_receipt.solution_sha256,double.disproof_receipt.challenge_sha256,"AtlasDisproof.statement_is_false",target]);
+  assert.match(d.counterexample.source,/¬ \(atlas_statement% OddSum\.eq_double\) := by sorry/);
+  const pin=await sha(canonical(d)),say={disproof_sha256:pin,disproof_comparison:"The step says n * n. The Lean says 2 * n.",disproof_meaning:"statement_wrong"};
+  await assert.rejects(disproofReview(d,{...say,disproof_sha256:"0".repeat(64)},true),{status:409});
+  await assert.rejects(disproofReview(d,{...say,disproof_meaning:undefined},true),/Say what the disproof means/);
+  assert.equal((await disproofReview(d,{...say,disproof_meaning:undefined},false)).meaning,undefined);
+  const test=await disproofReview(d,say,true),receipt={checks:[double.disproof_receipt]},round={},reports=[{disproof_test:test},{disproof_test:test}];
+  await assert.rejects(acceptDisproof(env,d,null,round,reports,["a","b"]),/Both checkers/);
+  await assert.rejects(acceptDisproof(env,d,receipt,round,[reports[0],{disproof_test:{...test,sha256:"0".repeat(64)}}],["a","b"]),/Every reviewer/);
+  const write=await acceptDisproof(env,d,receipt,round,reports,["a","b"]);
+  assert.deepEqual(round.disproof_reviews,[{commitment:"a",...test},{commitment:"b",...test}]);
+  db.exec("INSERT INTO publications VALUES('p2',2,1)");db.prepare("INSERT INTO revisions VALUES('urn:d','r2','investigation',2,?)").run(JSON.stringify({content:{target_disproof:d}}));
+  write("p2").run();
+  await assert.rejects(prepareDisproof(env,form,fields,record),/disproved already/);
+  await assert.rejects(acceptDisproof(env,d,receipt,{},reports,["a","b"]),/disproved already/);
   db.close();
 });

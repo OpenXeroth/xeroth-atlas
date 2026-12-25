@@ -17,13 +17,11 @@ async function confirmedAuthor(env,id,rev){
   insist(hex(rev),"Select the exact confirmed error revision",422);
   const installed=await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='confirmed_error_reports'");
   const row=installed && await first(env,`SELECT e.identity,json_extract(r.body,'$.content.error_report') AS report,
-    c.account AS recipient,json_extract(v.body,'$.content.authors[0].name') AS credit FROM confirmed_error_reports e JOIN publications p ON p.id=e.publication AND p.archived=1
+    d.owner AS recipient,json_extract(v.body,'$.content.authors[0].name') AS credit FROM confirmed_error_reports e JOIN publications p ON p.id=e.publication AND p.archived=1
     JOIN revisions r ON r.seq=p.seq AND r.id=? AND r.revision=?
-    JOIN contribution_certificates c ON c.record=json_extract(r.body,'$.content.error_report.target.id')
-      AND c.revision=json_extract(r.body,'$.content.error_report.target.revision')
-    JOIN publications original ON original.id=c.publication AND original.archived=1
-    JOIN revisions v ON v.seq=original.seq AND v.id=c.record AND v.revision=c.revision
-    JOIN drafts d ON d.id=c.draft AND d.owner=c.account AND d.status='accepted'
+    JOIN revisions v ON v.id=json_extract(r.body,'$.content.error_report.target.id') AND v.revision=json_extract(r.body,'$.content.error_report.target.revision')
+    JOIN publications original ON original.seq=v.seq AND original.archived=1
+    JOIN drafts d ON d.publication=original.id AND d.status='accepted'
     WHERE e.identity=json_extract(r.body,'$.content.error_report.identity')`,id,rev);
   insist(row,"This route requires a confirmed error on work published by an Atlas contributor",409);
   return {recipient:row.recipient,credit:row.credit,error:JSON.parse(row.report)};
