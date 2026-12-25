@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { collection, paperPage } from "./public.mjs";
+import { collection, paperPage, papersPage } from "./public.mjs";
 import { dependencies } from "./connections.mjs";
 import { searchAll, searchPage } from "./search.mjs";
 import { syncCorpus } from "./aether.mjs";
@@ -149,8 +149,10 @@ test("one search finds claims, errors and checks by every word and by a result's
   assert.match(await read(searchPage(env, new URLSearchParams({ q: "accuracy" }))), /3 found/);
   // A paper is found by its number however it is written, and by an author, whatever the length of its title.
   const again = published({ title: "A theory of planning with learned models of the world, of their errors and of what those errors cost a planner", authors: ["Ann Author", "Jörg Köhler", "Åse Sæbø"] });
-  for (const q of ["2606.27014", "arXiv:2606.27014", "2606.27014v2", "https://arxiv.org/abs/2606.27014v2", "https://arxiv.org/pdf/2606.27014v2.pdf", "arxiv.org/abs/2606.27014", "https://www.arxiv.org/abs/2606.27014v2", "Kohler", "köhler planning", "Sæbø", "saebo"])
+  for (const q of ["2606.27014", "arXiv:2606.27014", "2606.27014v2", "https://arxiv.org/abs/2606.27014v2", "https://arxiv.org/pdf/2606.27014v2.pdf", "arxiv.org/abs/2606.27014", "https://www.arxiv.org/abs/2606.27014v2", "https://arxiv.org/html/2606.27014v2#S2", "https://arxiv.org/abs/2606.27014?context=cs.LG", "https://doi.org/10.48550/arXiv.2606.27014", "doi:10.48550/arXiv.2606.27014v2", "Kohler", "köhler planning", "Sæbø", "saebo"])
     assert.deepEqual((await searchAll(again, new URLSearchParams({ q }))).papers.map((p) => p.paper), ["2606.27014v2"], q);
+  for (const q of ["https://arxiv.org/html/2606.27014v2#S2", "doi.org/10.48550/arXiv.2606.27014", "2606.27014v2"])
+    assert.match(await read(papersPage(again, new URLSearchParams({ q }))), /<p class=dim>1 paper<\/p>/, q);
   assert.match(await read(searchPage(env, new URLSearchParams())), /Every word has to appear/);
 });
 

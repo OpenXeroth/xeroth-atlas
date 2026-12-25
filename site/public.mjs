@@ -13,6 +13,7 @@ import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
 import { all as sqlAll, insist } from "./record.mjs";
 import { submissionPublicity } from "./information.mjs";
+import { plainNumber } from "./search.mjs";
 
 // arXiv's primary categories in plain words. An unlisted code is shown as arXiv gives it.
 const FIELDS = {
@@ -292,12 +293,12 @@ function paginate(path,sp,rows,size) {
 
 export async function papersPage(env, sp) {
   const [groups, all] = await Promise.all([paperGroups(env), findings(env)]);
-  const q = (sp.get("q") || "").trim().toLowerCase(), field = sp.get("field") || "";
+  const q = plainNumber(sp.get("q") || "").toLowerCase(), field = sp.get("field") || "";
   const errorsBy = new Map();
   for (const f of all || []) if (f.kind === "error") errorsBy.set(slugOf(f.paper), (errorsBy.get(slugOf(f.paper)) || 0) + 1);
   const fields = [...new Set(groups.map((g) => fieldName(g.category)))].sort();
   const shown = groups.filter((g) => (!field || fieldName(g.category) === field) &&
-    (!q || (g.title + " " + (g.authors || []).join(" ") + " " + g.slug).toLowerCase().includes(q)))
+    (!q || (g.title + " " + (g.authors || []).join(" ") + " " + g.slug.replace("_", "/")).toLowerCase().includes(q)))
     .sort((a, b) => String(b.published || "").localeCompare(String(a.published || "")) || a.title.localeCompare(b.title));
   const section=paginate("/papers",sp,shown,30);
   return page("Papers", "<h1>Papers Atlas has read</h1><p class=lead>See the claims recorded for each paper, their source locations and the checks reported so far.</p>" + (!all ? unavailable : "") +
