@@ -1,5 +1,6 @@
 // What a reported error does to the result it concerns. The severity says which result, and the outcome says what
-// happens to it. A result that only needs a condition or a corrected symbol is never called wrong.
+// happens to it. A result that only needs a condition or a corrected symbol is never called wrong, and is not said to
+// hold either: another finding can concern the same result.
 const SUBJECT = {
   "headline result": "The paper’s main result",
   "main result": "A main result",
@@ -9,8 +10,8 @@ const SUBJECT = {
 const OUTCOME = {
   fails: (result) => result + " fails",
   proof: (result) => "The proof of " + lower(result) + " fails, and the result may still be true",
-  condition: (result) => result + " holds once a condition is added",
-  slip: (result) => result + " holds once a slip is corrected",
+  condition: (result) => result + " leaves out a condition that it needs",
+  slip: (result) => result + " contains a slip",
   empty: (result) => result + " says nothing as printed",
 };
 // Errors that concern a proof, a number or the print, and no result by name.
@@ -33,12 +34,12 @@ export function label(f) {
 export const note = (f) => outcomeOf(f) && f.note ? (LEAD[f.outcome] || "") + f.note : "";
 // Whether the printed result is false and nothing on record restores it.
 export const fails = (f) => outcomeOf(f) === "fails";
-// Whether an error concerns a stated result, and nothing on record says that a condition or a correction restores it.
-export const unrestored = (f) => Object.hasOwn(SUBJECT, f.severity ?? "") && ["", "fails", "empty"].includes(outcomeOf(f));
-// Whether the record says what the printed result needs in order to hold.
-export const restored = (f) => ["condition", "slip"].includes(outcomeOf(f)) && Boolean(f.note);
+// Whether an error concerns a stated result itself, and is more than a missing condition, a slip or a failed proof.
+export const broken = (f) => Object.hasOwn(SUBJECT, f.severity ?? "") && ["", "fails", "empty"].includes(outcomeOf(f));
+// Whether the record says which condition the printed result leaves out, or what its slip should be.
+export const incomplete = (f) => ["condition", "slip"].includes(outcomeOf(f)) && Boolean(f.note);
 // The same as the end of a sentence about the result, such as "Theorem 4 fails".
-const SAID = { fails: "fails", proof: "has lost its proof", condition: "needs a condition that it does not state", slip: "holds only once a slip is corrected", empty: "says nothing as printed" };
+const SAID = { fails: "fails", proof: "has lost its proof", condition: "leaves out a condition that it needs", slip: "contains a slip", empty: "says nothing as printed" };
 export const fault = (f) => SAID[outcomeOf(f) || (f.severity === "proof gap only" ? "proof" : f.severity === "ambiguity / missing condition" ? "condition" : "")] || (["confirmed", "own"].includes(f.review) ? "has a confirmed error" : "has a reported error");
 // What a list says of a claim: how far the reviews are, and what happens to the result.
 export const standing = (f, reviewed) => reviewed + (Object.hasOwn(SUBJECT, f.severity ?? "") && !outcomeOf(f) ? " in " + lower(SUBJECT[f.severity]) : label(f) ? " · " + label(f) : "");

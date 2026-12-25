@@ -4,7 +4,7 @@ import { checkStatus, evidenceIndex, evidenceKind, leavesOpen, openAfter, source
 import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
 import { CHECKS, REVIEWED, TIE, unsupported } from "./findings.mjs";
-import { fault, label, note, restored } from "./outcomes.mjs";
+import { broken, fault, incomplete, label, note } from "./outcomes.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
 const NAMES = { argument: "Printed argument", survival: "After an error", recomputed: "Recomputed number", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
@@ -78,8 +78,8 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
     corrected: detail("corrected_statement") || named.length ? { statement: detail("corrected_statement"), checked: detail("correction_check"), accepted_in: worked.map((d) => d.corrected_in).filter(Boolean).map(recordAddress)[0],
       records: named.map((k) => ({ key: k, url: own(k), title: paperText(index.records.get(k)?.title) })) } : undefined,
     correction_quality: detail("correction_quality"),
-    // The condition or the correction with which the record of an error says that the printed result holds.
-    holds_with: errors.filter(([e]) => restored(e.fields)).map(([e]) => note(e.fields)),
+    // The conditions and corrections that the printed statement lacks, unless another error leaves nothing of it to complete.
+    what_is_missing: errors.some(([e]) => broken(e.fields)) ? [] : errors.filter(([e]) => incomplete(e.fields)).map(([e]) => note(e.fields)),
     relied_on_by: { account: detail("relied_on"), claims: inward.filter((l) => l.rests), further: further.length || undefined, papers: new Set(further.map((f) => nodeOf(map, f.node).paper)).size || undefined,
       reported: errors.filter(([e]) => !e.detail?.relied_on && e.fields.consequences).map(([e]) => e.fields.consequences),
       outside: errors.filter(([e]) => e.detail?.reach).map(([e]) => ({ works: e.detail.reach, url: recordAddress(e.detail.reach_in), day: e.detail.reach_on })) },
@@ -204,9 +204,9 @@ export function claimHtml(p, { root }) {
     part("What was found", found.length ? list(found) + (left ? "<p class=dim>" + left + "</p>" : "") : "Nobody has checked this claim yet.") +
     part("Where the proof fails", p.fails_at ? paragraphs(p.fails_at) : p.found.errors.length ? "Atlas has not yet written this part. The evidence of each error is linked above." : "No failure is recorded.") +
     part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? paragraphs(p.corrected.checked) : "") + (p.corrected.accepted_in ? "<p>" + link(p.corrected.accepted_in, "The accepted correction") + "</p>" : "") +
-      list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : p.holds_with.length ? "<p>" + p.holds_with.map(mathText).join("</p><p>") + "</p><p class=dim>Nobody has written out the corrected statement yet.</p>" : "None is recorded." +
+      list(p.corrected.records.map((x) => link(x.url, x.key.split("/")[1]) + (x.title ? ": " + mathText(x.title) : ""))) : p.what_is_missing.length ? "<p>" + p.what_is_missing.map(mathText).join("</p><p>") + "</p><p class=dim>Nobody has written out the corrected statement yet.</p>" : "None is recorded." +
       (p.not_supported ? " Reviewers confirmed the error, so this claim is not supported as printed. " + link("/tasks?kind=repair&paper=" + url(p.paper), "Its repair is open work") + "." : "")) +
-    part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected || p.holds_with.length ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
+    part("How good the correction is", p.correction_quality ? paragraphs(p.correction_quality) : p.corrected || p.what_is_missing.length ? "Atlas has not yet looked at this." : "There is no correction to judge.") +
     part("What relied on it", (p.relied_on_by.account ? paragraphs(p.relied_on_by.account) : "") + (p.relied_on_by.reported || []).map((t) => "<p>" + mathText(t) + "</p>").join("") +
       (p.relied_on_by.claims.length ? linkList(p.relied_on_by.claims, "in") : p.relied_on_by.account || p.relied_on_by.reported?.length ? "" : "<p>Atlas has recorded nothing that rests on this claim.</p>") +
       (p.relied_on_by.further ? "<p>" + p.relied_on_by.further + " more " + (p.relied_on_by.further === 1 ? "claim rests" : "claims rest") + " on those" + (p.relied_on_by.papers > 1 ? ", in " + p.relied_on_by.papers + " papers" : "") + ".</p>" : "") + p.relied_on_by.outside.map(outsideWorks).join("") +

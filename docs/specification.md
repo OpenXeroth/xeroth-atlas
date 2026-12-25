@@ -96,10 +96,10 @@ Two reviewers who disagree are followed by a senior referee, or, where both repo
 
 ## 5 When something is wrong
 
-1. The error is reported with a counterexample checked in Lean, a calculation that Atlas runs again, or a written argument. The record says what the error does to the result: the result fails, its proof fails and it may still be true, it holds once a condition is added or a slip is corrected, or it says nothing as printed.
+1. The error is reported with a counterexample checked in Lean, a calculation that Atlas runs again, or a written argument. The record says what the error does to the result: the result fails, its proof fails and it may still be true, it leaves out a condition, it contains a slip, or it says nothing as printed.
 2. Two reviewers confirm or refute it. A report that is refuted, or that Atlas takes back, leaves the list and keeps its page with the reason.
 3. A confirmed error is published beside the claim. The paper’s own words are never altered.
-4. A corrected statement is placed next to it and reviewed like any other claim. Until there is one, the repair is open work, and a claim that no condition or correction is known to restore is marked as unsupported as printed.
+4. A corrected statement is placed next to it and reviewed like any other claim. Until there is one, the repair is open work, and a claim with an error that is more than a missing condition, a slip or a failed proof is marked as unsupported as printed.
 5. Every result that relied on the faulty version becomes a task: does it still hold? So do the works outside Atlas that rely on it. If the error is in an accepted result of a mission, that result no longer completes its step.
 6. The authors are told, and their reply stands beside the claim. Atlas does not wait for it, and tests their evidence like anyone else’s. Nothing is sent while the owner has letters switched off.
 

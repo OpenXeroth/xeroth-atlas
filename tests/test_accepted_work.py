@@ -186,7 +186,7 @@ class AcceptedWork(unittest.TestCase):
         jobs = self.project(errors=[one("slip"), fails])[2]
         self.assertEqual(jobs["still"], [[B + "v1", "Corollary 8", "M-2", 1], [A + "v1", "Theorem 2", "M-1", 2, 0, 1]])
         self.assertEqual(jobs["repair"], [[B + "v1", "Theorem 7", 1], [A + "v1", "Theorem 1", 2, 0, 1]])
-        self.assertEqual([(q["paper"], q["result"]) for q in jobs["questions"]["strongest"]], [(B + "v1", "Theorem 7")], "a result that a condition restores has its strongest version")
+        self.assertEqual([(q["paper"], q["result"]) for q in jobs["questions"]["strongest"]], [(B + "v1", "Theorem 7")], "a slip leaves no strongest version to look for")
         confirm = answer("error", A + "v1", revision="c", result="Theorem 1", inputs=dict(claims=named("c001"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
         self.assertEqual(self.project([confirm], errors=[one("condition")])[2]["still"], [[A + "v1", "Theorem 2", "M-1", 2, 1, 1]])
         jobs = self.project(errors=[one("proof")])[2]

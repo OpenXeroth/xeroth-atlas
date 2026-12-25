@@ -72,10 +72,16 @@ test("a claim shows the condition with which its result holds, what became of th
     Object.assign(a.of("claims/c075"),{errors:undefined,history:[{event:"error reported",key:"errors/M-1",date:"2026-12-16"},{event:"report withdrawn",key:"errors/M-1",date:"2026-12-25"}]});
   });
   const html=await page(env,"2606.27014",{record:"claims/c076"});
-  assert.match(html,/A supporting result holds once a condition is added\.<\/strong> Condition: The horizon is fixed\. A wrong index\./);
+  assert.match(html,/A supporting result leaves out a condition that it needs\.<\/strong> Condition: The horizon is fixed\. A wrong index\./);
   assert.match(html,/The paper has changed since Atlas judged it\. <a href="https:\/\/arxiv\.org\/abs\/2606\.27014v3">Version 3<\/a> is dated 2026-12-20, with the authors’ note “Typos corrected”\./);
   assert.match(html,/In the published version: The journal prints the same theorem<\/li><li>Later papers that use it: One later paper uses it for a random horizon/);
   assert.match(html,/<dt>Corrected statement<\/dt><dd><p>Condition: The horizon is fixed\.<\/p><p class=dim>Nobody has written out the corrected statement yet\./);
+  const both=reviewed(({rows:[a]})=>{
+    const two=a.of("errors/M-2");
+    two.fields={...two.fields,severity:"secondary result",outcome:"condition",note:"The horizon is fixed."};a.of("errors/M-1").detail={};
+    a.of("claims/c076").errors=[{key:"errors/M-2",basis:"read"},{key:"errors/M-1",basis:"read"}];
+  });
+  assert.match(await page(both,"2606.27014",{record:"claims/c076"}),/<dt>Corrected statement<\/dt><dd>None is recorded\./,"a condition completes nothing while another error breaks the result");
   assert.match(await page(env,"2606.27014",{record:"claims/c075"}),/Error reported<\/a> · 16 December 2026<\/li><li><a[^>]*>Atlas withdrew the report<\/a> · 25 December 2026/);
   const [standing,withdrawn]=(await page(env,"2606.27014")).split("Errors and results that Atlas reported and has withdrawn (1)");
   assert.ok(!standing.includes("The bound fails.") && withdrawn.includes("The bound fails."),"a withdrawn report stands among the withdrawn ones only");
@@ -86,9 +92,9 @@ test("a task says what the error does to the result",async t=>{
   t.mock.method(console,"error",()=>{});
   const asked=error=>jobInputs(published({},error),"still:2701.00001v1:Theorem-7:M-2"),condition=await asked({severity:"secondary result",outcome:"condition",note:"The horizon is fixed.",review:"confirmed"});
   assert.equal(condition.question,"Does Theorem 7 of 2701.00001v1 still hold after the confirmed error in Theorem 4.2 of 2606.27014v2?");
-  assert.deepEqual([condition.inputs.error.severity,condition.inputs.error.needs],["A supporting result holds once a condition is added","Condition: The horizon is fixed."]);
+  assert.deepEqual([condition.inputs.error.severity,condition.inputs.error.needs],["A supporting result leaves out a condition that it needs","Condition: The horizon is fixed."]);
   assert.ok(condition.show.includes("  Condition: The horizon is fixed."),"the task shows the condition");
-  for(const [error,said] of [[{outcome:"fails"},"A result fails"],[{outcome:"slip"},"A result holds once a slip is corrected"],[{outcome:"proof"},"The proof of a result fails, and the result may still be true"],[{},"An error is reported in a result"]]){
+  for(const [error,said] of [[{outcome:"fails"},"A result fails"],[{outcome:"slip"},"A result contains a slip"],[{outcome:"proof"},"The proof of a result fails, and the result may still be true"],[{},"An error is reported in a result"]]){
     const task=await asked({severity:"result",...error});
     assert.ok(task.show.includes("- M-2, Theorem 4.2 of 2606.27014v2 ("+said+")"),said);
     assert.match(task.question,/after the reported error in Theorem 4\.2 of 2606\.27014v2\?$/);

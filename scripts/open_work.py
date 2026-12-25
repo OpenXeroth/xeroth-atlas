@@ -23,8 +23,8 @@ CERTAIN = ("reviewed", "read", "named")
 
 
 def standing(e):
-    """What an error does to its result: 2 the result fails, says nothing, or has not been graded; 1 it holds once a condition is added
-    or a slip is corrected; 0 the error leaves the result alone."""
+    """What an error does to its result: 2 the result fails, says nothing, or has not been graded; 1 it leaves out a condition or contains
+    a slip; 0 the error leaves the result alone."""
     if e.get("severity") not in WRONG or e.get("outcome") == "proof":
         return 0
     return 1 if e.get("outcome") in ("condition", "slip") or e["severity"] == WRONG[-1] else 2
@@ -179,7 +179,7 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
     faulty = {slug for slug in versions if any(faults(slug, k) for k, r in rows[slug].items() if r["kind"] == "claim")}
 
     def marks(errors):
-        """Whether reviewers confirmed one of these errors, and whether the result holds all the same once a condition or a symbol is put right."""
+        """Whether reviewers confirmed one of these errors, and whether none of them is more than a missing condition or a slip."""
         confirmed, minor = any(ties[e].get("review") == "confirmed" for e in errors), max(standing(ties[e]) for e in errors) < 2
         return [int(confirmed), 1] if minor else [1] if confirmed else []
 

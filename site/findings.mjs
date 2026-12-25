@@ -4,7 +4,7 @@ import { atlasText } from "./atlas-copy.mjs";
 import { catalogue, object } from "./aether.mjs";
 import { insist } from "./record.mjs";
 import { url } from "./views.mjs";
-import { SERIOUSNESS, label, note, standing, unrestored, weight } from "./outcomes.mjs";
+import { SERIOUSNESS, broken, label, note, standing, weight } from "./outcomes.mjs";
 
 const LEDGER = "admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json";
 export const MACHINE = ["lean_kernel", "rerun_calculation", "mission_checker"];
@@ -34,7 +34,7 @@ export const REVIEWED = {
 };
 const settled = (f) => ["confirmed", "own"].includes(f.review);
 // Whether reviewers confirmed an error that a result does not survive, and nobody has recorded a corrected statement.
-export const unsupported = (f, detail) => settled(f) && unrestored(f) && !detail?.corrected_statement;
+export const unsupported = (f, detail) => settled(f) && broken(f) && !detail?.corrected_statement;
 // What a list says of a claim with a reported error.
 export const errorStatus = (f, detail) => unsupported(f, detail) ? "Not supported as printed · the error is confirmed and no corrected statement is recorded" :
   settled(f) && detail?.corrected_statement ? "Error confirmed · a corrected statement is recorded" : f.review === "disputed" ? "Error reported · reviewers disagree" :
