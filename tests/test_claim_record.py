@@ -66,6 +66,24 @@ class Text(unittest.TestCase):
         ):
             self.assertEqual(record.split_comment(text), (said, remark))
 
+    def test_what_the_paper_says_of_itself_stays_in_the_claim(self):
+        for text, said, remark in (
+            ("The model beats every baseline. Caveats reported: a fourth seed reaches only .121.", "The model beats every baseline. Caveats reported: a fourth seed reaches only .121.", ""),
+            ("The bar labels give 0.32 and 0.24. The caption's reading: the skewness gives similar results.", "The bar labels give 0.32 and 0.24. The caption's reading: the skewness gives similar results.", ""),
+            ("The mean is 9.01 on F4. This is said to agree with the values of ref. [3]; those values are not printed.", "The mean is 9.01 on F4. This is said to agree with the values of ref. [3].", "Those values are not printed."),
+            ("The policy never fixates the centre. The paper says the l2 and l3 maps are rotations of it, while the other maps are not shown.", "The policy never fixates the centre. The paper says the l2 and l3 maps are rotations of it.", "The other maps are not shown."),
+            ("The power is 30.9%. Averages over 100 repetitions; no standard errors.", "The power is 30.9%. Averages over 100 repetitions.", "No standard errors."),
+            ("The peaks appear in C. It is thus a measure of the statistics of S. Curve values only in the figure.", "The peaks appear in C. It is thus a measure of the statistics of S.", "Curve values only in the figure."),
+            # After a remark the paper speaks for one sentence, and the reader goes on.
+            ("The SNR is 0.9. The mapping to Fig. 8 is ambiguous: seven lines are drawn. The paper also states that the total time does not depend on the number of frames. The arithmetic is odd.",
+             "The SNR is 0.9. The paper also states that the total time does not depend on the number of frames.", "The mapping to Fig. 8 is ambiguous: seven lines are drawn. The arithmetic is odd."),
+            # A discrepancy stays whole, and what the reader says about the wording is the reader's.
+            ("It beats the oracle. The text says the panels have p = 0.99 while the caption prints 0.75 for them (typo in one of the two).", "It beats the oracle.",
+             "The text says the panels have p = 0.99 while the caption prints 0.75 for them (typo in one of the two)."),
+            ("It beats the oracle. The paper states this without proof; the constant is not given.", "It beats the oracle.", "The paper states this without proof. The constant is not given."),
+        ):
+            self.assertEqual(record.split_comment(text), (said, remark))
+
     def test_a_judgement_of_the_reader_is_no_claim_of_the_paper(self):
         printed = "The paper prints S = 2x. The stated scrambling does not preserve the second moment."
         self.assertEqual(record.split_comment(printed), ("The paper prints S = 2x.", "The stated scrambling does not preserve the second moment."))
