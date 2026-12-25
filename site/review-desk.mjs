@@ -9,6 +9,7 @@ import {needsComparison} from "./blind-readback.mjs";
 import {replicationReviewForm} from "./independent-replication.mjs";
 import {measurementReviewForm} from "./measurement.mjs";
 import {fixedTerms} from "./evidence-context.mjs";
+import {jobReview} from "./jobs.mjs";
 import {reportNotice,savedOutputs} from "./saved-output.mjs";
 import {selectionStates,outcomeStates} from "./question-review.mjs";
 import {enrolment} from "./referee-enrolment.mjs";
@@ -146,7 +147,7 @@ export function formFields(html){
 const KINDS=[["error_report","Error report"],["source_claim","Claim from a paper"],["reading_gap","Reading gap"],["gap_resolution","Gap resolution"],["gap","Obstacle report"],
   ["proof_plan","Proof plan"],["prior_work","Prior-work search"],["replication","Replication"],["measurement","Measurement"],["author_response","Author response"],
   ["metadata_correction","Metadata correction"],["scientific_correction","Correction"],["scientific_challenge","Challenge"],["explanation","Explanation"],
-  ["target_disproof","Disproof"],["formal_statement","Lean statement"],["calculator","Calculator"],["proof_port","Proof port"],["printed_number","Printed number"]];
+  ["target_disproof","Disproof"],["formal_statement","Lean statement"],["calculator","Calculator"],["proof_port","Proof port"],["printed_number","Printed number"],["job","Task from the map"]];
 export function kindOf(p){
   if(missionTask(p)===24)return "Mission proposal";
   const special=KINDS.find(([k])=>p[k]);
@@ -290,7 +291,8 @@ export async function submissionPage(env,a,id){
     (p.text_correction?prose("What was corrected",correctionNote(p.text_correction)):"")+
     (p.reading_gap?"<p>"+link("/api/v1/reading-gaps?paper="+url(p.reading_gap.paper),"Inspect earlier reading gaps for this paper")+"</p>":"")+
     (p.source_claim?"<p>"+link("/api/v1/source-claims?paper="+url(p.source_claim.paper),"Inspect previously accepted claims from this paper version")+"</p>":"")+
-    KINDS.filter(([k])=>p[k]&&typeof p[k]==="object").map(([k,label])=>"<h3>"+esc(label)+"</h3>"+dl(p[k])).join("")+
+    (p.job?"<h2>The task and the answer</h2><pre class=task>"+esc((await jobReview(env,p.job)).join("\n"))+"</pre>":"")+
+    KINDS.filter(([k])=>k!=="job"&&p[k]&&typeof p[k]==="object").map(([k,label])=>"<h3>"+esc(label)+"</h3>"+dl(p[k])).join("")+
     (fixedTerms(d.proposal)?"<h3>Scope of this review</h3><pre>"+esc(fixedTerms(d.proposal))+"</pre>":"")+
 (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +
     [...new Set(notices)].map(note=>"<p>"+richText(note)+"</p>").join("")+

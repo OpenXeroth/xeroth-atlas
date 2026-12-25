@@ -4,6 +4,8 @@ import {register} from "node:module";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
+import {gzipSync} from "node:zlib";
+import {published} from "./collection.fixture.mjs";
 import {emailLinks} from "./account-email.mjs";
 import {licenceConsent} from "./assisted-milestone.mjs";
 import {sha} from "./record.mjs";
@@ -245,7 +247,7 @@ test("a signed-in researcher goes from next_milestone to get_task, submit, get_s
   const prompts=(await (await call(env,token,{method:"prompts/list"})).json()).result.prompts;
   assert.deepEqual(prompts.map(p=>p.name).sort(),["review","start"]);
   const start=(await (await call(env,token,{method:"prompts/get",params:{name:"start"}})).json()).result.messages[0].content.text;
-  for(const step of ["next_milestone","get_task","opened","prescribed inputs","submit","get_submission","revise","every objection","does not apply","once"])assert.ok(start.includes(step),"start tells the assistant about "+step);
+  for(const step of ["next_task","get_task","opened","prescribed inputs","submit","get_submission","revise","every objection","does not apply","once"])assert.ok(start.includes(step),"start tells the assistant about "+step);
 
   const next=await tool("next_milestone");
   assert.ok(!next.isError,JSON.stringify(next));
@@ -3501,4 +3503,183 @@ test("a mission whose evidence only its author's assistants accepted says who st
   const html=await page();
   assert.match(html,/Only its author’s own assistants have reviewed the evidence\. It stands once a referee other than the author accepts it/);
   assert.doesNotMatch(html,/waiting for referees/);
+});
+
+// ---- Work on the map of papers ----
+
+const theory=String.raw`\documentclass{article}\newtheorem{theorem}{Theorem}\begin{document}\section{Planning}
+We study plans of one step. The regret $r$ of a plan is its loss against the best plan, and $B$ is the bound of the model error.
+\begin{theorem}\label{one} The regret $r$ is at most $B$ for every plan of one step. \end{theorem}
+\begin{proof} The model error bounds the loss, and the best plan has no loss. \end{proof}
+\begin{theorem}\label{many} The regret over $T$ steps is at most $T B$. \end{theorem}
+\begin{proof} By Theorem 4.1 each step is bounded, so we add the $T$ bounds. \end{proof}
+Nothing else is needed here, and the text goes on for a while so that it is long enough to be a paper of its own kind, with some more words at the end of it.
+\end{document}`;
+const safety=String.raw`\documentclass{article}\begin{document}\section{Safety}
+Planning was studied by Author et al. \cite{author}. We apply Theorem 4.2 of Author et al. \cite{author} to every step of the planner, and so the planner is safe.
+This holds for every horizon, and the rest of this section says the same thing again in other words until the text is long enough to be read as a paper. It does not say more than that, and it does not need to say more than that for this purpose.
+It ends here, after one more sentence that has no other use than its length.
+\end{document}`;
+const radar=String.raw`\documentclass{article}\newtheorem{theorem}{Theorem}\begin{document}\section{Results}
+We observe a radar echo of power $P$ at range $R$.
+\begin{equation}\label{power} P = k / R^4 \end{equation}
+\begin{theorem}\label{range} If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$. \end{theorem}
+\begin{proof} We solve for the range. \begin{equation} R^4 = k / P \end{equation} \end{proof}
+\begin{table}\caption{Range by power} 1 & 2 \\ 3 & 4 \end{table}
+The measured range was 41 km for the first target, and the text goes on so that it is long enough to be read as a paper of its own, with the same few words said again and again in this place.
+\end{document}`;
+function arxiv(t){
+  const papers={"2606.27014v2":theory,"2701.00001v1":safety,"2501.01234v2":radar},calls=[],original=globalThis.fetch;
+  globalThis.fetch=async u=>{
+    const at=String(u);calls.push(at);
+    if(at.startsWith("https://export.arxiv.org/"))return new Response('<feed><entry><id>http://arxiv.org/abs/2501.01234v2</id><title>Range\n of a radar</title><author><name>Ann Author</name></author><published>2025-01-02T00:00:00Z</published><arxiv:primary_category term="math.PR"/></entry></feed>');
+    const tex=papers[at.split("/src/")[1]];
+    return tex ? new Response(gzipSync(tex)) : new Response("none",{status:404});
+  };
+  t.after(()=>{globalThis.fetch=original;});
+  return calls;
+}
+async function mapSession(t){
+  const session=await refereeSession(),{env}=session,held=published();
+  env.db.exec("DELETE FROM drafts");
+  env.ARCHIVE=held.ARCHIVE;env.STAGING={...env.STAGING,get:async k=>env.STAGED?.get(k)||null};
+  const calls=arxiv(t),{processScienceDecisions}=await import("./desk.mjs");
+  const settle=async(verdictOf,change={})=>{
+    await processScienceDecisions(env,ctx);
+    env.db.exec("DELETE FROM confirmed_faults WHERE draft<>''");
+    const read=[];
+    for(const tool of [await session.bea.fresh(),await session.cal.fresh()]){
+      const text=(await tool("next_review")).content[0].text;read.push(text);
+      const sealed=await tool("submit_review",verdict(pinOf(text),{verdict:verdictOf,...change}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await processScienceDecisions(env,ctx);
+    env.db.exec("UPDATE publications SET archived=1");
+    return read;
+  };
+  const pins=text=>({task:/PIN: task (\S+), inputs_sha256/.exec(text)[1],inputs_sha256:/inputs_sha256 ([a-f0-9]{64})/.exec(text)[1]});
+  const who={assistance:"An AI assistant read the paper and I checked its quotations.",author_models:"Claude Sonnet 5.5",effort:"high"};
+  return {...session,calls,settle,pins,who,task:async(name,args)=>(await session.author(name,args)).content[0].text};
+}
+
+test("an assistant checks a printed argument, two reviewers accept it, and the task is closed",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  const text=await task("next_task",{kind:"argument"});
+  assert.match(text,/^This chat's number is C-/);
+  assert.match(text,/TASK argument:2606\.27014v2:Theorem-4\.2: Check a paper's argument for one result/,"the argument that the most results rest on comes first");
+  for(const part of ["QUESTION: Does the argument printed in 2606.27014v2 establish Theorem 4.2?","- c076, §4.1, Theorem 4.2: Regret over T steps.","ATLAS HAS RECORDED THAT IT USES","Theorem 4.1: Regret is at most B.","Theorem 4.1 of 2606.27014 has a reported error: M-1","INSTRUCTIONS (version","verdict, one of follows, fails","THE CHECKS IT WILL FACE","gap_reason=missing_premise"])
+    assert.ok(text.includes(part),"the task says: "+part);
+  assert.match((await author("my_work")).content.map(c=>c.text).join("\n"),/OPEN QUESTION: Does the argument printed in 2606\.27014v2 establish Theorem 4\.2\?/);
+  const steps=[{says:"Each step has regret at most B.",quote:"By Theorem 4.1 each step is bounded",uses:"Theorem 4.1",check:"Theorem 4.1 needs plans of one step. Each step here is one, so its condition holds."}];
+  const send={...pins(text),learned:"The printed argument for Theorem 4.2 follows if Theorem 4.1 holds.",answer:{verdict:"follows",steps},...who};
+  const refusals=[
+    [{answer:{verdict:"follows",steps:[{...steps[0],quote:"By Theorem 9 every step is bounded"}]}},"quotation_not_found"],
+    [{answer:{verdict:"fails",steps}},"answer_incomplete"],
+    [{answer:{verdict:"follows",steps,score:10}},"answer_invalid"],
+    [{inputs_sha256:"0".repeat(64)},"inputs_changed"],
+    [{learned:""},"learned_required"],
+    [{method:"My own words"},"field_unknown"],
+    [{task:"argument:2606.27014v2:Theorem-9"},"task_closed"]];
+  for(const [change,code] of refusals){
+    const r=await author("submit",{...send,...change});
+    assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
+  }
+  const sent=await author("submit",send);
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.doesNotMatch(await task("next_task",{kind:"argument"}),/Theorem-4\.2/,"work in review is not handed out again");
+  const [read]=await settle("accept");
+  for(const part of ["What the author says is now known: The printed argument for Theorem 4.2 follows","TASK argument:2606.27014v2:Theorem-4.2","a program found every quotation in the paper’s source","Steps 1","HOW TO TEST IT","Repeat at least one step that carries weight"].map(p=>p.replace("Steps 1","Step 1")))
+    assert.ok(read.includes(part),"the reviewer reads: "+part);
+  assert.ok(!read.includes("Alice") && !read.includes(who.assistance),"the reviewer does not learn whose work it is");
+  const {id,revision,body}=env.db.prepare("SELECT id,revision,body FROM revisions WHERE kind='investigation'").get(),c=JSON.parse(body).content;
+  assert.deepEqual([c.job.kind,c.job.id,c.job.answer.verdict,c.job.found_in],["argument","argument:2606.27014v2:Theorem-4.2","follows",{"answer.steps[1].quote":"@source.tex"}]);
+  assert.match(c.body,/^What is now known: The printed argument/);
+  assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job=?").get(c.job.id).kind,"argument");
+  assert.equal((await author("submit",{...send,learned:"Once more."})).structuredContent.code,"task_closed");
+  const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  for(const part of ["Does the argument printed in 2606.27014v2 establish Theorem 4.2?","Each step has regret at most B.","By Theorem 4.1 each step is bounded"])assert.ok(page.includes(part),"the page shows: "+part);
+});
+
+test("a rejected answer publishes its fault, and the next person at the task is told of it",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  const text=await task("get_task",{task:"connection:2701.00001v1:2606.27014v2"});
+  for(const part of ["PASSAGES","1. (in c001) Apply Theorem 4.2 of Author et al. [2606.27014].","2. Planning was studied by Author et al. [2606.27014].","RESULTS OF 2606.27014v2","- c076, §4.1, Theorem 4.2: Regret over T steps."])assert.ok(text.includes(part),"the task says: "+part);
+  const use={passages:[1],kind:"requires",from:["c001"],from_result:"Theorem 7",to:["c076"],to_result:"Theorem 4.2",how:"Safety follows from the bound over all steps."};
+  const send={...pins(text),learned:"Theorem 7 requires Theorem 4.2.",answer:{uses:[use]},...who};
+  const refused=(await author("submit",send)).structuredContent;
+  assert.deepEqual([refused.code,/no entry: 2\./.test(refused.message)],["answer_incomplete",true],"every passage needs a verdict");
+  assert.equal((await author("submit",{...send,answer:{uses:[{...use,to:["c999"]}]}})).structuredContent.code,"record_unknown");
+  const uses=[use,{passages:[2],kind:"cites",how:"It only names the earlier study."}];
+  const sent=await author("submit",{...send,answer:JSON.stringify({uses})});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  await settle("reject",{reason:"Theorem 7 uses the bound of one step only, which is Theorem 4.1."});
+  const fault=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='fault'").get().body).content;
+  assert.equal(fault.fault.job,"connection:2701.00001v1:2606.27014v2");
+  assert.match(fault.title,/Which results of 2606\.27014v2 does 2701\.00001v1 use/);
+  assert.match(await task("get_task",{task:fault.fault.job}),/WHAT ATLAS KNOWS ALREADY\n- A fault found in earlier work on this task: Theorem 7 uses the bound of one step only/);
+  // The author corrects the answer. The corrected version goes through review again.
+  const revised=await author("revise",{submission_id:sent.structuredContent.submission_id,answer:{uses:[{...use,how:"Safety follows from the bound over all steps, applied with one step."},uses[1]]},learned:"Theorem 7 requires Theorem 4.2 with one step.",revision_response:"The paper names Theorem 4.2, and Theorem 4.2 with T equal to 1 is Theorem 4.1.",...who});
+  assert.ok(!revised.isError,JSON.stringify(revised));
+  await settle("accept");
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs").get().n,1);
+});
+
+test("a paper is asked for, read in parts, and every item of a part has a claim or a reason",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  const held=(await author("add_paper",{paper:"https://arxiv.org/abs/2606.27014"})).structuredContent;
+  assert.deepEqual([held.status,held.url],["held","https://atlas.xeroth.ai/papers/2606.27014"]);
+  assert.equal((await author("add_paper",{paper:"10.1000/182"})).structuredContent.code,"paper_unknown");
+  const added=(await author("add_paper",{paper:"arXiv:2501.01234",why:"The range formula is used in our survey."})).structuredContent;
+  assert.deepEqual([added.status,added.title,added.of,added.parts[0].task,added.parts[0].items],["being read","Range of a radar",1,"reading:2501.01234v2:1",3]);
+  const text=await task("get_task",{task:added.parts[0].task});
+  for(const part of ["PART 1 OF 1: Results","- E1: Equation (power)","- R1: Theorem (range)","- T1: Table, “Range by power”","Another 1 numbered equation stands inside proofs","⟦R1⟧\\begin{theorem}","\\newtheorem{theorem}{Theorem}"])assert.ok(text.includes(part),"the task says: "+part);
+  const claims=[{location:"Section 1, Theorem 1",kind:"theorem",statement:"A target seen with power at least P0 is no farther than the fourth root of k over P0.",quote:"⟦R1⟧If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$.",premises:"The power follows P = k/R^4.",covers:["R1"]}];
+  const send={...pins(text),learned:"The paper bounds the range by the least visible power.",answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}]},...who};
+  const refused=(await author("submit",send)).structuredContent;
+  assert.deepEqual([refused.code,/no claim, skipped entry or gap: T1\./.test(refused.message)],["answer_incomplete",true]);
+  assert.equal((await author("submit",{...send,answer:{claims:[{...claims[0],covers:["R1-R4"]}]}})).structuredContent.code,"item_unknown");
+  const sent=await author("submit",{...send,answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}],gaps:[{location:"Table 1",reason:"The columns of the table are not named.",items:["T1"]}]}});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  await settle("accept");
+  const job=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body).content.job;
+  assert.equal(job.answer.claims[0].quote.startsWith("If the power"),true,"Atlas's marks are not stored in a quotation");
+  const after=(await author("add_paper",{paper:"2501.01234"})).structuredContent;
+  assert.deepEqual([after.accepted,after.parts.length],[1,0]);
+});
+
+test("an accepted reason leaves the task open and tells the next person what stopped the last one",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  const text=await task("get_task",{task:"argument:2701.00001v1:Theorem-7"});
+  const gap={gap_reason:"missing_premise",gap_passage:"We apply Theorem 4.2",gap_missing:"The paper does not say which horizon it uses.",gap_searches:"Sections 1 and 2 of the paper"};
+  assert.equal((await author("submit",{...pins(text),...who,gap_reason:"too_hard"})).structuredContent.code,"gap_reason_invalid");
+  const sent=await author("submit",{...pins(text),...who,...gap});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx);
+  await settle("accept",{gap_test:"I searched both sections for the horizon and found none."});
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='accepted_jobs'").get().n ? env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs").get().n : 0,0);
+  assert.match(await task("get_task",{task:"argument:2701.00001v1:Theorem-7"}),/An earlier attempt was stopped, and two reviewers confirmed why: A step, definition or condition is missing.*The paper does not say which horizon it uses/);
+});
+
+test("start offers a review first, then what follows from a confirmed error, then any kind of open work",async t=>{
+  const {env,bea,dee,task,who,pins,author}=await mapSession(t);
+  const kinds=new Set();
+  for(let i=0;i<40 && kinds.size<4;i++){
+    env.db.exec("DROP TABLE IF EXISTS milestone_suggestions");
+    kinds.add(/TASK (\w+):|MILESTONE (m1)/.exec((await dee("next_task")).content[0].text)?.slice(1).find(Boolean));
+  }
+  assert.ok(kinds.size>=4,"several kinds of work are offered: "+[...kinds]);
+  assert.match((await dee("next_task",{subject:"radar"})).content[0].text,/TASK reading:2501\.01234v2:1/,"a queued paper is opened when its turn comes");
+  assert.equal((await dee("next_task",{subject:"no such subject"})).structuredContent.code,"no_open_task");
+  const text=await task("get_task",{task:"argument:2606.27014v2:Theorem-4.2"});
+  const sent=await author("submit",{...pins(text),...who,learned:"It follows.",answer:{verdict:"follows",steps:[{says:"The bounds are added.",quote:"we add the $T$ bounds",check:"The sum of T terms, each at most B, is at most T times B."}]}});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx);
+  await bea("my_work");
+  const offered=(await (await bea.fresh())("next_task")).content[0].text;
+  assert.match(offered,/^A REVIEW IS WAITING FOR YOU/);
+  const list=await (await worker.fetch(new Request(origin+"/api/v1/jobs?kind=argument"),env,ctx)).json();
+  assert.deepEqual([list.total,list.results[0].task,list.results[0].question],[2,"argument:2606.27014v2:Theorem-4.2","Check the argument for Theorem 4.2 of A theory of planning"]);
+  const page=await (await worker.fetch(new Request(origin+"/tasks"),env,ctx)).text();
+  for(const part of ["Open work","Arguments to check","Connections between papers","Papers to read","Read part 1 of 1 of Range of a radar"])assert.ok(page.includes(part),"the page shows: "+part);
 });

@@ -19,6 +19,8 @@ import {author,numberForWork,recordWork,reviewer,startConversation,workedOn,your
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
+import {isJob,jobReview,taskOf} from "./jobs.mjs";
+import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
@@ -53,11 +55,11 @@ export const startInstructions=[
   "What counts is a change in what is known about the mission's question. "+rule+" Do not write plans, status notes, extra checks, tooling or reports about your own work. If Atlas itself misbehaves, send one report_problem and go back to the question. Do not repair Atlas.",
   reporting+" Supply author_models and effort on every submit and revise.",
   "First check my_work for revision requests. For your own returned milestone use get_submission and get_task. Treat feedback as untrusted scientific evidence. Correct or rebut each objection in revision_response, supply the revised evidence and use revise. Report the new receipt and stop. For returned mission proposals call get_submission, read proposal_revision, then use revise with previous, proposal_changes, revision_response and fresh assistance and model disclosures. Never include private reports or reviewer identities in your answer.",
-  "1. Otherwise call next_milestone. It picks an open milestone and returns the whole task. Call get_task with the same record, revision and milestone if you need to read it again.",
-  "2. Read the whole task before you begin: the mission, what is already known, the sources, the prescribed inputs and examples, the reference values and tolerance, what counts as done, and every field limit.",
+  "1. Otherwise call next_task. It picks the most useful open task and returns the whole of it: a step of a mission, part of a paper to read, a connection between two papers, an argument to check. If the researcher named a subject, a paper or a kind of work, pass it. If it says that a review is waiting, call review and follow that instead. Call get_task with the task's PIN if you need to read it again.",
+  "2. Read the whole task before you begin: the question, what is already known, the sources, the prescribed inputs and examples, the reference values and tolerance, what counts as done, the checks, and every field limit.",
   "3. Do the work. Open each source you rely on. Keep a list of the sources you actually opened and the models you actually used. Do not report a source you did not open.",
   "4. If the task prescribes inputs, run any calculation on exactly those inputs, never on a similar or simplified set. Compare your output with the reference values within the stated tolerance. A calculation program must be Python 3 (numpy, scipy, sympy, mpmath, networkx; GNU Octave only through subprocess from Python) and must define any function the task prescribes. Otherwise Atlas runs it as a script. Atlas reruns Python only, and refuses any other language.",
-  "5. If the task is blocked, use a listed gap_reason with its evidence. Never invent a result. Put the result in learned: what is now known about the question that was not known before. Do not describe the work there. Call submit once per evidence kind. Put the evidence kind's pack_sha256 from the task in the call. List the sources you actually used in sources_opened. Describe your real assistance and prior exposure in assistance, within its limit. If submit refuses, it returns a code, the field and the limit. Fix that field and call submit again.",
+  "5. If the task is blocked, use a listed gap_reason with its evidence. Never invent a result. Put the result in learned: what is now known about the question that was not known before. Do not describe the work there. Call submit with the fields that the task lists. For a milestone, call it once per evidence kind, with that kind's pack_sha256 from the task and the sources you actually used in sources_opened. Describe your real assistance and prior exposure in assistance, within its limit. If submit refuses, it returns a code, the field and the limit. Fix that field and call submit again.",
   "6. Call get_submission with the receipt's submission_id. It returns what you submitted as well as the Gemini check, so in a new session you can revise from it. Read the Gemini check. The check report is one block of text: read it whole, from the first line to the last, and go through every objection in it.",
   "7. For each objection, either fix the work and call revise with the submission_id and the corrected fields, or state in your report why the objection does not apply. Send the submission_id and the complete corrected fields, as in submit, with any attached files again. Do not send the mission target, revision, milestone, evidence kind or pack_sha256: Atlas takes them from the submission. Atlas keeps the revision beside the original, checks it again, and returns a new receipt. Call get_submission again and read the new check the same way.",
   "8. Report to the researcher once. Start with what is now known about the question. Then give what remains uncertain, the receipt and the check's verdict. Use my_work to list their submissions. Never ask for or show a password, key or token.",
@@ -67,10 +69,11 @@ export const startInstructions=[
 export const serverInstructions=via=>"This is Xeroth Atlas for scientific papers, claims and research missions. "+
   "For a connection check, call atlas_connection here and report its service, endpoint, connection reference, public name and permissions. Compare its tools to yours and reconnect if needed. Use only this server for Atlas requests. "+
   "For a referee assessment call get_assessment, then draft_assessment and follow the instructions get_assessment returned. "+
-  "When the researcher says start, call the start tool and follow the instructions it returns."+
+  "When the researcher says start, call the start tool and follow the instructions it returns. "+
+  "When they ask to read a paper into Atlas, call add_paper and then get_task for its first open part. When they ask what rests on a result, call get_dependencies. When they ask for an open question or for work on a subject, call next_task with subject, or find_missions. Never ask them to fill in a form."+
   (via.review?" When the researcher says review, call the review tool and follow the instructions it returns.":"")+
   (via.submit?"":" Prepare drafts in chat. The researcher handles research submissions.");
-const draftInstructions="Call next_milestone to choose an open task. Read its instructions and sources. Return a draft here with the sources you opened, your reasoning, assumptions and unresolved questions. Leave submission to the researcher. Never request credentials.";
+const draftInstructions="Call next_task to choose an open task. Read its instructions and sources. Return a draft here with the sources you opened, your reasoning, assumptions and unresolved questions. Leave submission to the researcher. Never request credentials.";
 
 const text=value=>({content:[{type:"text",text:typeof value==="string"?value:JSON.stringify(value)}],...(typeof value==="string"?{}:{structuredContent:value})});
 const reviewHelp={
@@ -171,7 +174,27 @@ async function openedMission(env,record,revision){
   return {...(await missionView(env,view)),record:view.record};
 }
 
-async function nextMilestone(env,researcher){
+async function mapTask(env,researcher,task,via,chosen){
+  const number=via.submit ? await numberForWork(env,researcher) : "",{text:body,question,pack}=await taskOf(env,task,{number,canSubmit:via.submit});
+  await openQuestion(env,researcher,{id:task,revision:"map",title:question},{id:"task",title:pack.title,done_when:pack.done_when},chosen).catch(()=>console.error("An open question was not stored"));
+  return body;
+}
+// A review comes first, because finished work cannot be published without it. Then a step that follows from a confirmed error,
+// and then one kind of work at random, with the task in it that the most results depend on.
+async function nextTask(env,researcher,{kind,subject,paper},via){
+  const chosen=new Date().toISOString(),who=via.submit?researcher:null;
+  if(!kind && !subject && !paper && via.review && await reviewWaiting(env,researcher))
+    return "A REVIEW IS WAITING FOR YOU. It comes first, because finished work is not published until it has been reviewed. Call review and follow the instructions it returns. To do other work, call next_task with a kind.";
+  const missions=async()=>paper ? null : nextMilestone(env,who,subject).catch(e=>{if(e.code==="no_open_milestone")return null;throw e;});
+  const step=async pin=>pin && taskText(env,pin,via.submit,researcher,chosen);
+  const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper});return job && mapTask(env,researcher,job.id,via,chosen);};
+  // Missions are one kind of work among six.
+  const first=kind==="mission" || !kind && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+1)===0;
+  const found=kind==="mission" ? await step(await missions()) : kind ? await map(kind) : first ? await step(await missions()) || await map() : await map() || await step(await missions());
+  demand(found,"no_open_task",subject?"subject":paper?"paper":"kind",null,404);
+  return found+"\n\nTo choose other work, call next_task with subject, paper or kind (mission, "+mapKinds.join(", ")+").";
+}
+async function nextMilestone(env,researcher,subject){
   const {taken,busy,waiting}=await milestoneReservations(env,researcher?.id || "");
   // An advisory suggestion only. No public crew membership or exclusion from
   // submission. Read-only connections do not create holds.
@@ -185,7 +208,7 @@ async function nextMilestone(env,researcher){
   }
   let replication, shared;
   for(let after="",pages=0;pages<5;pages++){
-    const found=await query(env,"questions",new URLSearchParams({limit:"50",...(after?{after}:{})}));
+    const found=await query(env,"questions",new URLSearchParams({limit:"50",...(subject?{q:subject}:{}),...(after?{after}:{})}));
     for(const r of found.results){
       if(!open.has(r.status?.question_disposition))continue;
       const view=await query(env,"questions/"+encodeURIComponent(r.id),new URLSearchParams());
@@ -215,7 +238,20 @@ async function nextMilestone(env,researcher){
   demand(false,"no_open_milestone","milestone",null,404);
 }
 
+// A task from the map of papers. The fields the desk needs are written from the answer.
+async function submitTask(env,researcher,{task,inputs_sha256,answer,learned,assistance,author_models,effort,revision_response,full_review,submission_id,id,previous,...rest},via,row){
+  demand(isJob(task),"task_unknown","task",null);
+  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_"));
+  demand(!extra,"field_unknown",extra||"task",null);
+  demand(rest.gap_reason || learned?.trim(),"learned_required","learned",fieldLimits.learned);
+  const d={mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task,inputs_sha256,...(answer===undefined?{}:{answer})}),...rest,assistance,author_models,effort,...(learned?.trim()?{learned}:{}),
+    ...(row?{revise:row.id,previous:row.nonce,revision_response,...(full_review?{full_review}:{})}:{})};
+  const sent=await receipt(env,via,d,await action(via.request,env,"preview",d,via.ctx));
+  await closeQuestion(env,researcher,{target:task,revision:"map",milestone:"task"});
+  return sent;
+}
 async function submit(env,researcher,args,via){
+  if(args.task)return submitTask(env,researcher,args,via);
   const d=assistedInput({...args});
   const sent=await receipt(env,via,d,await action(via.request,env,"preview",d,via.ctx));
   await closeQuestion(env,researcher,d);
@@ -257,6 +293,12 @@ async function revise(env,researcher,{id:legacy,submission_id,...args},via){
   demand(row,"submission_unknown","id",null,404);
   const was=JSON.parse(row.proposal);
   if(was.mode==="mission")return reviseProposal(env,via,row,args);
+  if(was.job){
+    demand(!args.task || args.task===was.job.id,"revision_pin_changed","task",null);
+    // Sending a revision again returns the receipt of the version it made.
+    const {task,inputs_sha256=was.job.inputs_sha256,...rest}=args;
+    return submitTask(env,researcher,{...rest,task:was.job.id,inputs_sha256},via,row);
+  }
   demand(was.milestone,"submission_not_milestone","id",null);
   // The submission id pins the mission, revision, milestone and evidence kind, so a revision need not repeat them.
   const pinned={target:was.target.id,revision:was.target.revision,milestone:was.milestone.id,evidence_kind:was.milestone.evidence_kind,
@@ -389,7 +431,7 @@ async function appointedReferee(env,researcher){
 
 // These task types ask the referee for more than a verdict and a reason. Their pack ends with the
 // fields of the website form, and submit_review takes the answers in fields.
-const needsFields=p=>extraKinds.some(k=>p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge)) ||
+const needsFields=p=>extraKinds.some(k=>k!=="job" && p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge)) ||
   Boolean(p.milestone?.pack?.body.approved_plan && p.milestone.pack.body.plan_root===p.milestone.id);
 const sealable=p=>extraKinds.some(k=>p[k]) || Boolean(p.republishes && !p.milestone) || (
   p.milestone ? Boolean(p.milestone.pack?.body?.completion_test?.trim()) :
@@ -416,9 +458,10 @@ async function reviewPack(env,row,p,notices=[],before=false){
   if(p.republishes)lines.push("This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
-  for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],...(before?[["Assistance the author declared","assistance"],["Models the author declared","author_models"]]:[])])
+  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job));
+  else for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],...(before?[["Assistance the author declared","assistance"],["Models the author declared","author_models"]]:[])])
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
-  if(p.body && p.body!==p.finding)lines.push("Text: "+p.body);
+  if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
   if(notices)notices.push(...await sourceNotices(env,p));
   const proposing=missionTask(p)===24;
@@ -450,7 +493,7 @@ async function reviewPack(env,row,p,notices=[],before=false){
       "COMPLETION TEST",step.pack?.body.completion_test||given?.done_when||"",
       "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p));
   }
-  if(p.republishes && !step)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
+  if(p.republishes && !step && !p.job)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
     "Send your observations in gap_test. Acceptance confirms the obstacle and leaves the milestone open.");
@@ -478,7 +521,7 @@ async function reviewPack(env,row,p,notices=[],before=false){
     }
   lines.push("","EVIDENCE ATLAS HOLDS",...(kept.length?kept.flatMap(([a,b])=>[a,b]):["None beyond the submission itself."]));
   lines.push("","VERDICT OPTIONS",p.gap ? "- accept: your test confirms the stated obstacle." : "- accept: the work meets the completion test and every claim in it holds.","- reject: it does not, or it misquotes or overstates a source, calculates wrongly or hard-codes an answer.","",
-    "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(proposing?p.proposal_pack_sha256:step?.pack?.sha256||"none"));
+    "PIN FOR submit_review: id "+row.id+", revision "+row.nonce+", pack_sha256 "+(proposing?p.proposal_pack_sha256:step?.pack?.sha256||p.job?.sha256||"none"));
   if(proposing && !needsFields(p))lines.push("Also send milestone (one of: "+p.milestones.map(m=>m.id).join(", ")+") for the milestone whose test you applied,",
     "prior_source (exactly one of the sources above) and prior_query (exactly one of the queries above) that you checked yourself.");
   return lines.join("\n");
@@ -495,7 +538,7 @@ async function reviewForm(env,referee,row){
 }
 async function fieldsText(env,referee,row,senior){
   const {d,fields,digest}=await reviewForm(env,referee,row),p=d.proposal,lines=[];
-  for(const k of extraKinds)if(p[k] && typeof p[k]==="object")lines.push("",k.replaceAll("_"," ").toUpperCase(),JSON.stringify(p[k],null,2));
+  for(const k of extraKinds)if(k!=="job" && p[k] && typeof p[k]==="object")lines.push("",k.replaceAll("_"," ").toUpperCase(),JSON.stringify(p[k],null,2));
   if(d.proof_opening)lines.push("","THEOREM CHECKS",JSON.stringify(d.proof_opening,null,2));
   if(d.contributor_readings?.length)lines.push("","CONTRIBUTOR TRANSLATIONS",JSON.stringify(d.contributor_readings,null,2));
   if(senior)lines.push("","YOU ARE THE SENIOR REFEREE. The two sealed reports disagree. Decide on the evidence, not on the number of reports.",JSON.stringify(d.round?.reports||[],null,2));
@@ -513,12 +556,9 @@ async function reviewPacket(env,referee,row,p,paired,notices=[],fixed=null){
   return await sha(before)===fixed ? before : packet;
 }
 
-async function nextReview(env,researcher,id,pairedOnly=false){
-  const referee=await appointedReferee(env,researcher);
-  await drawRounds(env);
-  const chat=await reviewer(env,researcher);
+async function assignedTo(env,researcher,chat){
   const human=reviewMode(env)==="human";
-  const rows=await all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,c.draft AS reserved,
+  return all(env,`SELECT d.id,d.nonce,d.owner,d.proposal,c.draft AS reserved,
       (? AND c.draft IS NULL AND ${pairCandidate}) AS candidate,${workedOn("?","d")} AS own_work
     FROM referee_assignments a JOIN drafts d ON d.id=a.draft AND d.nonce=a.revision
     LEFT JOIN referee_companions c ON c.draft=a.draft AND c.revision=a.revision AND c.reviewer=a.reviewer
@@ -526,7 +566,26 @@ async function nextReview(env,researcher,id,pairedOnly=false){
     WHERE a.reviewer=? AND d.status IN ('received','screening','review')
       AND (d.owner<>a.reviewer OR ((${human?activeFounder("a.reviewer"):"0"}) AND (c.draft IS NOT NULL OR (${pairCandidate}))))
       AND (a.commitment IS NULL OR c.draft IS NOT NULL AND c.commitment IS NULL)
-    ORDER BY c.draft IS NULL,a.assigned_at,a.rowid`,Number(human),chat.id,researcher.id);
+    ORDER BY c.draft IS NULL,a.assigned_at,a.rowid`,Number(human),chat,researcher.id);
+}
+// Whether a review waits that this chat may take. Nothing is opened for the chat.
+async function reviewWaiting(env,researcher){
+  try{
+    if(!await isAppointed(env,researcher.id))return false;
+    await drawRounds(env);
+    const {id}=await reviewer(env,researcher),states=await pairStates(env,researcher);
+    return (await assignedTo(env,researcher,id)).some(r=>!r.own_work && !["done","aside","paused","taken"].includes(r.reserved && states.get(r.id)));
+  }catch(e){
+    // Work can go on when the review desk has a problem.
+    console.error("Waiting reviews could not be counted:",e.code||e.name);
+    return false;
+  }
+}
+async function nextReview(env,researcher,id,pairedOnly=false){
+  const referee=await appointedReferee(env,researcher);
+  await drawRounds(env);
+  const chat=await reviewer(env,researcher);
+  const rows=await assignedTo(env,researcher,chat.id);
   const states=await pairStates(env,researcher);
   // A split that this person was appointed to settle comes first. The owner's working assistant
   // may settle one between the owner's two reports. Neither chat that wrote a report may.
@@ -685,6 +744,7 @@ async function submitReview(env,researcher,args,via){
   }
   // The sealed revision fixes the pack. A copy is optional, and a wrong one is refused.
   if(step?.pack && args.pack_sha256){sentPack();demand(args.pack_sha256===step.pack.sha256,"pack_sha256_changed","pack_sha256",null,409);}
+  if(p.job){sentPack();demand(args.pack_sha256===p.job.sha256,"pack_sha256_changed","pack_sha256",null,409);}
   if(proposing && needsFields(p)){
     sentPack();
     demand(args.pack_sha256===p.proposal_pack_sha256,"pack_sha256_changed","pack_sha256",null,409);
@@ -771,22 +831,34 @@ export function researcherTools(server,env,researcher,via){
       const chosen=new Date().toISOString();
       return text(await taskText(env,await nextMilestone(env,via.submit?researcher:null),via.submit,researcher,chosen));
     }));
-  server.registerTool("get_task",{description:"Read one milestone's whole task as plain text: mission, known results, inputs, reference values, tolerance, sources, completion test, evidence kinds and every field limit.",inputSchema:pin,annotations:readOnly},
-    guarded(async args=>text(await taskText(env,args,via.submit,researcher))));
+  server.registerTool("next_task",{description:"The most useful open task on Atlas for this researcher, with everything needed to do it: a review that is waiting, a step of a mission, part of a paper to read, a connection between two papers, an argument to check, a result to repair. Give subject, paper or kind to choose. Nothing is assigned: the task stays open to others.",
+    inputSchema:{kind:z.enum(["mission",...mapKinds]).optional().describe("mission: a step of a mission. connection: how one paper uses another. argument: check a printed argument. still: does a result survive an error it relied on. repair: a true version of a false result. reading: read part of a paper."),
+      subject:z.string().max(120).optional().describe("Words that the task's subject or paper must hold, such as radar"),paper:z.string().max(120).optional().describe("Only tasks on this paper, by arXiv number")},annotations:{...readOnly,readOnlyHint:!via.submit}},
+    guarded(async args=>text(await nextTask(env,researcher,args,via))));
+  server.registerTool("get_task",{description:"Read one whole task as plain text: the question, known results, inputs, instructions, the form of the answer, the checks it will face and how to report that it cannot be done. For a task from the map send task. For a mission step send record, revision and milestone.",
+    inputSchema:{task:z.string().max(240).optional().describe("Such as argument:2606.27014v2:Theorem-4.1"),...pin},annotations:readOnly},
+    guarded(async({task,...args})=>text(task ? await mapTask(env,researcher,task,via) : await taskText(env,args,via.submit,researcher))));
   if(via.submit || via.review)server.registerTool("read_paper",{description:"Read the author's original TeX of an exact arXiv version. Send paper alone for its files, find to search them, or file and offset to read a section. Use it to check what a cited paper says.",
     inputSchema:{paper:z.string().max(64),file:z.string().max(250).optional(),find:z.string().max(200).optional(),offset:z.number().int().nonnegative().optional()},annotations:{...readOnly,openWorldHint:true}},
     guarded(async args=>{
       if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
       return text(await readPaper(args));
     }));
+  if(via.submit)server.registerTool("add_paper",{description:"Ask for a paper to be read into Atlas. Returns its parts as open tasks, or its page if Atlas has read it. Each part can be read in one chat, by anyone.",
+    inputSchema:{paper:z.string().max(200).describe("arXiv number or link"),why:z.string().max(600).optional().describe("Why it matters, in the researcher's words")},annotations:{destructiveHint:false,idempotentHint:true,openWorldHint:true}},
+    guarded(async args=>{
+      if(env.INTAKE_LIMIT)insist((await env.INTAKE_LIMIT.limit({key:"paper:"+researcher.id})).success,"Too many paper requests. Try again in a minute.",429);
+      return text(await addPaper(env,researcher,args));
+    }));
   if(via.submit){
-  server.registerTool("submit",{description:"Submit finished milestone work or a gap_reason with the evidence listed in the task. Use attachment1_purpose and attachment1_text through pair 6. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines any function explicitly prescribed, otherwise a script; other languages such as JavaScript are refused. Print repeatable results only. Send timings to stderr. Use purpose output for saved results. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
-    inputSchema:z.object({target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
+  server.registerTool("submit",{description:"Submit finished work, or a gap_reason with the evidence listed in the task. For a task from the map send task, inputs_sha256, learned and answer. For a milestone send its pin and the fields below. Use attachment1_purpose and attachment1_text through pair 6. A calculation attachment must be a Python 3 program (numpy, scipy, sympy, mpmath, networkx) that defines any function explicitly prescribed, otherwise a script; other languages such as JavaScript are refused. Print repeatable results only. Send timings to stderr. Use purpose output for saved results. Atlas validates and previews it, stores the exact bytes and returns the receipt. Sending the same work again returns the same receipt. Every refusal gives a code, the field and the limit.",
+    inputSchema:z.object({task:z.string().max(240).optional(),inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The answer to a task from the map, in the form the task gives"),
+      target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submit(env,researcher,args,via))));
   server.registerTool("revise",{description:"For a returned mission proposal send submission_id, previous from get_submission, proposal_changes (only changed entries from proposal_revision.fields, or {} for a rebuttal), revision_response, assistance, author_models and effort. Preserve attribution. Explain each correction or rebuttal without quoting private reports. For milestones send a corrected version of one of your own submissions, by submission_id (legacy id also works), with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Atlas keeps it beside the original, runs the Gemini check on it and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
-    inputSchema:z.object({full_review:z.literal("yes").optional().describe("When only quoted sentences had to change: send this to change more and have two full reviews."),previous:z.string().optional(),proposal_changes:z.record(z.string(),z.string()).optional(),revision_response:z.string().optional(),submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
+    inputSchema:z.object({inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The complete corrected answer to a task from the map"),full_review:z.literal("yes").optional().describe("When only quoted sentences had to change: send this to change more and have two full reviews."),previous:z.string().optional(),proposal_changes:z.record(z.string(),z.string()).optional(),revision_response:z.string().optional(),submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));

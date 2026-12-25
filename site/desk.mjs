@@ -4,6 +4,7 @@ import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
 import {publishFaults} from "./confirmed-faults.mjs";
+import {acceptJob,prepareJob} from "./jobs.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -259,6 +260,8 @@ async function submissionTarget(env, f) {
   };
 }
 async function prepared(env, d, a) {
+  const job=d.task_type==="50" ? await prepareJob(env,d) : null;
+  if(job)d={...d,...job.fields,target:"new"};
   const assistance=words(d.assistance,"assistance",fieldLimits.assistance);
   const evidence = external(d.evidence || (d.milestone && /^urn:xeroth-atlas:question:[a-f0-9-]{36}$/.test(d.target) && Object.keys(d).some(k=>/^attachment[1-6]_text$/.test(k)&&d[k]) ? "https://atlas.xeroth.ai/missions/"+encodeURIComponent(d.target) : ""),"evidence");
   const locator = words(d.locator, "source locator", fieldLimits.locator, "locator");
@@ -278,7 +281,7 @@ async function prepared(env, d, a) {
     ...(passage ? {source_passage:JSON.parse(d.source_passage),source_passage_sha256:passage.meta.sha256} : {}),
     ...(numerical ? {numerical_input:numerical.input,numerical_receipt:numerical.file.meta.sha256} : {}),
     title: words(d.title, "title", fieldLimits.title),
-    body: d.milestone && d.learned?.trim()
+    body: (d.milestone || d.task_type==="50") && d.learned?.trim()
       ? withResult(words(d.learned,"what is now known",fieldLimits.learned,"learned"),words(d.finding,"conclusion",fieldLimits.finding,"finding"))
       : words(d.finding, "conclusion", fieldLimits.finding, "finding"),
     method: words(d.method, "method and assumptions", fieldLimits.method, "method"),
@@ -296,7 +299,11 @@ async function prepared(env, d, a) {
     mode: d.mode === "correction" ? "correction" : "investigation",
     artifacts: files.map((f) => f.meta),
   };
-  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","32","33","35","40","claim_check"].includes(d.task_type),"Unknown paper task",422);
+  insist(!d.task_type || ["1","2","5","11","13","14","16","18","20","21","23","30","32","33","35","40","50","claim_check"].includes(d.task_type),"Unknown paper task",422);
+  if(job){
+    fields.job=job.record;
+    if(d.gap_reason)fields.gap={...await gapReturn(d,{id:fields.job.id,evidence_kind:"job"},false),pack_sha256:fields.job.inputs_sha256};
+  }
   if(d.task_type==="claim_check"){
     fields.claim_check=checkClaim(target,d);
     fields.field ||= words(subject(d.claim_field),"research field",120);
@@ -383,7 +390,7 @@ async function prepared(env, d, a) {
     fields.milestone = {...milestone,pack,...(prerequisites.length ? {prerequisites} : {})};
     if (!gap) fields.mission_referee_pack=1;
   } else {
-    insist(!d.gap_reason,"Gap evidence requires a mission milestone");
+    insist(!d.gap_reason || fields.job,"Gap evidence requires a mission milestone");
     insist(!d.pack_sha256,"A fixed task pack requires its mission milestone",409);
   }
   if (fields.proof_port || (!fields.gap && fields.milestone?.evidence_kind === "lean_proof"))
@@ -1087,7 +1094,7 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     }
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
-  await publishFaults(env,resolveTarget);
+  await publishFaults(env,(env,p)=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
   if(!only)await offerPublishedEvidence(env,prepared);
 }
 
@@ -1269,6 +1276,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   const writeReproduction=await reproductionAward(env,f);
   const writeReading=f.reading_gap ? await acceptReadingGap(env,draft,f.reading_gap,adjudicated?senior:null) : null;
   if(writeReading) round.reading_gap_sha256=f.reading_gap.sha256;
+  const writeJob=f.job ? await acceptJob(env,f.job,f.gap) : null;
   const writeClaim=f.source_claim ? await acceptSourceClaim(env,draft,f.source_claim,adjudicated?senior:null) : null;
   if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
@@ -1458,6 +1466,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.explanation ? {explanation:f.explanation} : {}),
       ...(f.printed_number ? {printed_number:f.printed_number} : {}),
       ...(f.reading_gap ? {reading_gap:f.reading_gap} : {}),
+      ...(f.job ? {job:f.job} : {}),
       ...(f.author_response ? {author_response:f.author_response} : {}),
       ...(f.metadata_correction ? {metadata_correction:f.metadata_correction} : {}),
       ...(f.calculator ? {calculator:{...f.calculator,program_sha256:round.calculator_trial.program_sha256}} : {}),
@@ -1593,6 +1602,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(writePort ? [writePort(p)] : []),
       ...(writeStatement ? [writeStatement(p)] : []),
       ...(writeClaim ? [writeClaim(p)] : []),
+      ...(writeJob ? [writeJob(p)] : []),
     ],
     finishedPlans.length ? [award.contribution,...finishedPlans.map(plan=>plan.contribution)] : award.contribution,
   );

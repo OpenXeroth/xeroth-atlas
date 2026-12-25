@@ -32,6 +32,16 @@ const lookup = new Map(Object.entries(table).map(([label, broad]) => [label.toLo
 export const broadFields = [...new Set(Object.values(table))];
 export const broadField = label => typeof label === "string" ? lookup.get(label.trim().toLowerCase()) ?? label.trim() : label;
 
+// The subject in which work on a paper is reviewed, from its arXiv category.
+const SUBJECTS = [
+  [/^(?:cs\.(?:LG|AI|CL|CV|NE|RO|MA)|stat\.ML)$/, "Machine learning theory"],
+  [/^(?:stat\.|math\.ST|econ\.EM|q-bio\.QM|q-fin\.)/, "Statistics"],
+  [/^(?:eess\.|astro-ph|physics\.(?:optics|ins-det|med-ph|geo-ph|ao-ph|data-an)|cs\.(?:IT|SD)|math\.IT)/, "Signals, optics and imaging"],
+  [/^(?:math\b|math-ph)/, "Mathematics"],
+  [/^(?:physics|quant-ph|cond-mat|hep-|gr-qc|nucl-|nlin)/, "Physics"],
+];
+export const paperField = category => SUBJECTS.find(([codes]) => codes.test(category || ""))?.[1] || "Mathematics";
+
 // The same lookup for a SQL expression that holds a field label.
 const quote = text => "'" + text.replaceAll("'", "''") + "'";
 const cases = [...lookup].map(([label, broad]) => "WHEN " + quote(label) + " THEN " + quote(broad)).join(" ");

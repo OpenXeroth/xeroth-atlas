@@ -1,3 +1,4 @@
+import {answerRows, packs} from "./job-form.mjs";
 import {statements,checkURL,isClaim} from "./claim-check.mjs";
 import { decisionLabel, dispositionText, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
@@ -247,6 +248,13 @@ function correctionLink(record, content, item) {
     metadata_field:field + "." + index});
   return "<li>" + link("/contribute?" + params, label) + "</li>";
 }
+// A task from the map of papers with its answer, in the words of its published form.
+export function jobHtml(job) {
+  const rows=answerRows(job).map(r=>r.value===undefined ? "<h4>"+esc(r.label)+"</h4>" : "<p>"+(r.quote ? esc(r.label)+":</p><blockquote>"+mathText(r.value)+"</blockquote>" : "<strong>"+esc(r.label)+":</strong> "+mathText(String(r.value))+"</p>"));
+  const papers=[job.paper,job.other].filter(Boolean).map(v=>link("/papers/"+url(v.replace(/v\d+$/,"").replaceAll("/","_")),"arXiv "+v)).join(" and ");
+  return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". On "+papers+". Instructions "+esc(job.instructions.slice(0,12))+".</p>"+
+    (rows.length ? "<h2>The answer</h2>"+rows.join("")+(job.found_in ? "<p class=dim>A program found every quotation in the paper’s own source.</p>" : "") : "");
+}
 export function showRecord(v) {
   if (!v.record) {
     const d = v.target;
@@ -338,6 +346,7 @@ export function showRecord(v) {
     (c.claim_check ? "<h2>Claim checked</h2><blockquote>"+esc(c.claim_check.statement)+"</blockquote><p>Evidence "+esc(c.claim_check.outcome)+" "+
       link("/records/"+url(c.claim_check.target.id)+"/revisions/"+c.claim_check.target.revision,"claim "+c.claim_check.number+" in the original revision")+"</p>" : "")+
     (statements(r).length===1 && isClaim(statements(r)[0])?"<p>"+link(checkURL(r,1),"Check this claim against its source")+" · "+link("/api/v1/claim-checks?record="+url(r.id)+"&revision="+r.revision,"Reviewed checks (JSON)")+"</p>":"")+
+    (c.job ? jobHtml(c.job) : "")+
     (c.explanation ? "<h2>How the explanation follows from the record</h2>"+
       link("/records/"+url(c.explanation.target.id)+"/revisions/"+c.explanation.target.revision,"Read the source revision")+
       "<ol>"+c.explanation.anchors.map(a=>"<li><p>"+esc(a.paragraph)+"</p><blockquote>"+esc(a.quote)+"</blockquote><p>"+esc(a.field)+", byte "+a.offset+"</p></li>").join("")+"</ol>" : "")+

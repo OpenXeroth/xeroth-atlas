@@ -125,6 +125,7 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       h.snapshot,
       ...(manifest.errors ? [manifest.errors] : []),
       ...(manifest.graph ? [manifest.graph] : []),
+      ...(manifest.jobs ? [manifest.jobs] : []),
       ...manifest.groups.map((g) => g.links).filter(Boolean),
       ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),

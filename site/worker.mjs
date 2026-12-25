@@ -94,6 +94,7 @@ import { catalogueReturn } from "./current-formal-index.mjs";
 import { dependencies } from "./connections.mjs";
 import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage, collection } from "./public.mjs";
 import { searchAll, searchPage } from "./search.mjs";
+import { jobsApi, tasksPage } from "./job-queue.mjs";
 import { findings } from "./findings.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
@@ -717,6 +718,8 @@ async function site(req, env, ctx, viaConnector = false) {
   if (p === "/findings") return findingsPage(env, sp);
   if (p === "/search") return searchPage(env, sp);
   if (p === "/api/v1/search") return json(await searchAll(env, sp));
+  if (p === "/tasks") return tasksPage(env, sp);
+  if (p === "/api/v1/jobs") return json(await jobsApi(env, sp));
   if (p === "/api/v1/connections") return json(await dependencies(env, { paper: sp.get("paper") || "", result: sp.get("result") || "", direction: sp.get("direction") }));
   if (p === "/api/v1/errors") {
     const list = await findings(env);

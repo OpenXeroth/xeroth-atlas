@@ -23,7 +23,7 @@ const rejecting=`(SELECT draft,revision,seat,reviewer,commitment,body FROM ${rev
 const foundIn="published result in which the fault was found";
 const text=r=>[r.reason,...Object.values(r.probes||{})].join("\n");
 
-export async function publishFaults(env,resolveTarget){
+export async function publishFaults(env,locate){
   const tables=new Set((await all(env,"SELECT name FROM sqlite_master WHERE type='table'")).map(t=>t.name));
   if(!["drafts","draft_versions"].every(t=>tables.has(t)))return;
   await prepare(env);
@@ -37,7 +37,7 @@ export async function publishFaults(env,resolveTarget){
     ORDER BY x.id LIMIT 8`);
   for(const row of settled){
     try{
-      const {changes,note}=await faultRecord(env,row,resolveTarget);
+      const {changes,note}=await faultRecord(env,row,locate);
       if(note)await sql(env,"INSERT OR IGNORE INTO confirmed_faults VALUES(?,?,NULL,?)",row.id,row.nonce,note).run();
       else await publish(env,changes,[],await sha("fault:"+row.id+":"+row.nonce),
         p=>[sql(env,"INSERT OR IGNORE INTO confirmed_faults VALUES(?,?,?,NULL)",row.id,row.nonce,p)]);
@@ -47,7 +47,7 @@ export async function publishFaults(env,resolveTarget){
     }
   }
 }
-async function faultRecord(env,row,resolveTarget){
+async function faultRecord(env,row,locate){
   const p=JSON.parse(row.proposal);
   const sealed=await all(env,`SELECT commitment,reviewer,body FROM ${rejecting} WHERE draft=? AND revision=? ORDER BY seat`,row.id,row.nonce);
   const found=sealed.map(r=>({commitment:r.commitment,...JSON.parse(r.body)}));
@@ -58,12 +58,12 @@ async function faultRecord(env,row,resolveTarget){
   if(p.error_report && !found.every(r=>r.error_test?.outcome==="refuted"))return {note:"the report was not refuted"};
   if(found.some(r=>!r.probes))return {note:"a report has no record of its tests"};
   try{ for(const r of found)allowedText("explanation",text(r)); }catch{ return {note:"a report holds text Atlas does not publish"}; }
-  const {record:target,imports}=await resolveTarget(env,p.target.id,p.target.revision,true).catch(e=>{if(e.status===409)return {};throw e;});
+  const {record:target,imports}=await locate(env,p).catch(e=>{if([404,409].includes(e.status))return {};throw e;});
   if(!target)return {note:"the source changed before the fault was published"};
   const step=p.milestone && (target.content.mission?.milestones?.find(m=>m.id===p.milestone.id) || {title:p.milestone.id});
   const names=[...new Set(found.map(r=>r.credit))];
   const fault=await make("fault","urn:xeroth-atlas:fault:"+crypto.randomUUID(),{
-    created_at:now(),title:"Fault found in work on “"+(step?.title || target.content.title)+"”",
+    created_at:now(),title:"Fault found in work on “"+(step?.title || p.job?.question || target.content.title)+"”",
     body:(authorPair?ownAssistants+"\n\n":"")+found.map((r,i)=>"Objection "+(i+1)+"\n"+r.reason.trim()).join("\n\n"),
     authors:names.map(name=>({name,role:"reviewer"})),contributors:[],sources:[],artifacts:[],supersedes:[],
     relations:[edge(target,"cites","record the faulty work was about"),
@@ -71,7 +71,7 @@ async function faultRecord(env,row,resolveTarget){
     provenance:{origin:"native_atlas",snapshot:row.nonce,locator:"Sealed reviews of one submission that was not accepted",tool_version:"xeroth-atlas/0.1",
       assistance:"The reviewers’ own words. The submission and its author are not published."},
     field:p.field || target.content.field,licensing:"CC-BY-4.0",target:pin(target),
-    fault:{submission:row.nonce,...(authorPair?{author_pair:true}:{}),...(step?{milestone:{id:p.milestone.id,title:step.title,evidence_kind:p.milestone.evidence_kind}}:{}),
+    fault:{submission:row.nonce,...(authorPair?{author_pair:true}:{}),...(p.job?{job:p.job.id}:{}),...(step?{milestone:{id:p.milestone.id,title:step.title,evidence_kind:p.milestone.evidence_kind}}:{}),
       reports:found.map(r=>({commitment:r.commitment,reason:r.reason.trim(),...r.probes,...who(r)}))},
   });
   return {changes:[...imports,{r:fault,base:null,status:faultStatus(authorPair)},...(p.republishes ? await reopened(env,target,fault,found) : [])]};
@@ -104,6 +104,13 @@ async function reopened(env,question,fault,found){
 export const resultFaults=(env,id,revision,archived)=>all(env,`SELECT DISTINCT v.id,v.revision,v.title,json_extract(v.body,'$.content.created_at') AS found
   FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1
   WHERE e.target=? AND e.consumed=? AND e.role='${foundIn}' AND v.kind='fault' AND v.seq<=? ORDER BY v.seq DESC LIMIT 10`,id,revision,archived);
+
+// The objections that stopped earlier work on one task from the map of papers.
+export async function jobFaults(env,job){
+  const rows=await all(env,`SELECT json_extract(v.body,'$.content.fault.reports') AS reports FROM revisions v JOIN publications p ON p.seq=v.seq AND p.archived=1
+    WHERE v.kind='fault' AND json_extract(v.body,'$.content.fault.job')=? ORDER BY v.seq DESC LIMIT 5`,job);
+  return rows.flatMap(r=>JSON.parse(r.reports).map(x=>x.reason));
+}
 
 // The faults found at each step of a mission, newest first.
 export async function missionFaults(env,mission){
