@@ -50,6 +50,7 @@ test("an assistant, the data address and the page read the same record of a clai
 test("anyone who opens a claim is told of an error in what it rests on, through any number of steps", async (t) => {
   t.mock.method(console, "error", () => {});
   const env = published(), page = (paper, record) => read(paperPage(env, paper, new URLSearchParams({ record })));
+  assert.match(await page("2606.27014", "claims/c076"), />Theorem 4\.2<\/text><text[^>]*>this claim</, "the drawing names the claim by its result");
   assert.match(await page("2606.27014", "claims/c076"), /An error is reported in something this claim rests on.*It rests on <a[^>]*>Theorem 4\.1<\/a>\. A main result is wrong as printed\. The bound fails\./s);
   assert.match(await page("2701.00001", "claims/c002"), /It rests on <a[^>]*>Theorem 4\.1<\/a> of 2606\.27014 through <a[^>]*>Theorem 4\.2<\/a>/);
   assert.doesNotMatch(await page("2606.27014", "claims/c072"), /An error is reported in something/, "a mention is not support");

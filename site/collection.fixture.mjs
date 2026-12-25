@@ -14,7 +14,7 @@ export function published(change = {}, error = {}, more = () => ({})) {
       words: { text: "Then $r \\le B$.", source: "tex/a.tex", whole: false, licence: null }, errors: [{ key: "errors/M-1", basis: "read" }],
       history: [{ event: "recorded", date: "2026-12-24" }, { event: "recorded first as", key: "claims/c004", date: "2026-11-02" }, { event: "error reported", key: "errors/M-1", date: "2026-12-16" }] }),
     row("claims/c072", "claim", { statement: "Regret is at most B + D." }),
-    row("claims/c076", "claim", { statement: "Regret over T steps.", location: "§4.1, Theorem 4.2" }, { errors: [{ key: "errors/M-2", basis: "number" }] }),
+    row("claims/c076", "claim", { statement: "Regret over T steps.", location: "§4.1, Theorem 4.2" }, { result: "Theorem 4.2", errors: [{ key: "errors/M-2", basis: "number" }] }),
     row("claims/c050", "claim", { statement: "Goal probability.", rests_on_unrecorded: "The covering lemma" }),
     row("claims/table-1", "claim", { statement: "Table 1 reports 2 values of accuracy.", location: "Table 1" }, { cells: ["claims/c010", "claims/c011"], words: { text: "Accuracy.", source: "table caption" } }),
     row("claims/c010", "claim", { statement: "Accuracy is 0.91.", regime: "Set A", location: "Table 1", quantity: "Accuracy" }, { part_of: "claims/table-1", misses: [{ name: "b", computed: "0.92", printed: "0.91", program: "results/o001" }] }),

@@ -47,7 +47,7 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
   const named = [...new Set((detail("corrected_by") || "").match(/\b(?:claims|results)\/[a-z]\d+\b/g) || [])];
   const parts = {
     paper: g.slug, key,
-    source: { title: g.title, authors: g.authors, version: g.paper_version, location: f.location, url: sourceLink(g)?.[0],
+    source: { title: g.title, authors: g.authors, version: g.paper_version, location: f.location, result: r.result, url: sourceLink(g)?.[0],
       licence: r.words?.licence || undefined, newer_version: newerVersion(g) ? { ...newerVersion(g), same_passage: kept(g, key) } : undefined },
     says: f.statement, own_words: r.words, comment: f.comment,
     conditions: { premises: f.premises, applies_in: f.regime, quantity: f.quantity, definition: f.definition, units: f.units },
@@ -188,7 +188,7 @@ export function claimHtml(p, { root }) {
       "<strong>" + p.record_reviewed.by + " found that this record does not say what the paper says.</strong> " + mathText(p.record_reviewed.reasons[0])) + " " + link(p.record_reviewed.url, "Read the review") + "</p>" : "") + ownWords(p.own_words) + (p.part_of ? "<p>One value of " + link(p.part_of.url, "the paper’s " + p.part_of.key.split("/")[1].replace("-", " ")) + ".</p>" : "") + (p.values ? valuesTable(p.values) : "")) +
     (p.comment ? part("Atlas’s comment", mathText(p.comment)) : "") +
     part("Conditions", conditions.length ? conditions.map((t) => "<p>" + t + "</p>").join("") : "Atlas has recorded none.") +
-    part("What it rests on", picture(p, (p.source.location || "").replace(/^.*?((?:Theorem|Lemma|Proposition|Corollary|Definition|Table|Equation|Algorithm)\s*\(?[\w.]+\)?).*$/, "$1").slice(0, 24) || "This claim") +
+    part("What it rests on", picture(p, p.source.result || (p.source.location || "This claim").split(/[,;]/)[0]) +
       (p.rests_on.length ? linkList(p.rests_on, "out") : p.rests_on_unrecorded ? "" : "<p>Atlas has recorded nothing that this claim rests on.</p>") +
       (p.rests_on_unrecorded ? "<p>The reading of the paper names " + mathText(p.rests_on_unrecorded) + ". Atlas has no claim of the paper by that name.</p>" : "") + aside(p.also_names, "out", "Other results it names") + unreviewed([...p.rests_on, ...p.also_names])) +
     part("What was found", found.length ? list(found) + (left ? "<p class=dim>" + left + "</p>" : "") : "Nobody has checked this claim yet.") +
