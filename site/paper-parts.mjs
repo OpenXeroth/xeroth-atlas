@@ -80,6 +80,19 @@ function itemsIn(text, results, short) {
   return { items, steps };
 }
 
+const DEFINED = /\\(?:(?:re)?newcommand|providecommand|def|let|Declare(?:MathOperator|PairedDelimiter)[A-Za-z]*)\*?\s*\{?\s*(\\(?:[a-zA-Z]+|[^a-zA-Z\s]))|\\(?:(?:sp)?newtheorem\*?|declaretheorem\s*(?:\[[^\]]*\])?)\s*(\{[^{}]+\})/g;
+const commands = (t) => t.match(/\\(?:[a-zA-Z]+|[^a-zA-Z\s])/g) || [];
+// The shorthands that a part uses, and those that they are made of. Many papers carry hundreds that they never use.
+export function shorthandsFor(head, text) {
+  const lines = head.split("\n").map((line) => ({ line: line.trim(), names: [...line.matchAll(DEFINED)].map((m) => m[1] || m[2]) }));
+  const used = new Set([...commands(text), ...[...text.matchAll(/\\begin\s*(\{[^{}]+\})/g)].map((m) => m[1])]), kept = new Set();
+  for (let before = -1; kept.size > before;) {
+    before = kept.size;
+    for (const l of lines) if (!kept.has(l) && l.names.some((n) => used.has(n))) { kept.add(l); for (const c of commands(l.line)) used.add(c); }
+  }
+  return lines.filter((l) => kept.has(l)).map((l) => l.line).join("\n").slice(0, MACROS);
+}
+
 // The places where a text may be cut: never inside an environment.
 function cuts(text, at) {
   const found = [];
@@ -117,7 +130,7 @@ function pieced(body, heads, inner, any) {
 function pdfParts(text) {
   const body = withoutReferences(text), heads = headingsIn(body), items = printedItems(body);
   const lines = (from, to) => [...body.slice(from, to).matchAll(/[.:]\s*\n/g)].map((m) => from + m.index + m[0].length);
-  return { macros: "", pdf: true, parts: pieced(body, heads, () => [], lines).map(([from, to], i) => ({
+  return { head: "", pdf: true, parts: pieced(body, heads, () => [], lines).map(([from, to], i) => ({
     n: i + 1, title: titleOf(body.slice(from, to)) || (i ? "" : "Opening"), page: body.slice(0, from).split("\f").length, steps: 0, text: body.slice(from, to),
     items: items.filter((x) => x.at >= from && x.at < to).map((x) => ({ ...x, at: x.at - from })) })) };
 }
@@ -129,8 +142,7 @@ export function partsOf(members) {
   const parts = pieced(body, places(/\\(?:part|chapter|section)\*?\s*(?:\[[^\]]*\])?\s*\{/g),
     (from, to) => places(/\\(?:sub)+section\*?\s*(?:\[[^\]]*\])?\s*\{/g, from, to), (from, to) => cuts(body.slice(from, to), from));
   const results = resultNames(head, body), short = shorthands(head, body);
-  const macros = head.split("\n").filter((l) => /\\(?:re)?newcommand|\\providecommand|\\def\b|\\let\b|\\Declare(?:MathOperator|PairedDelimiter)|\\(?:sp)?newtheorem|\\declaretheorem/.test(l)).join("\n");
-  return { macros: macros.slice(0, MACROS), parts: parts.map(([from, to], i) => {
+  return { head, parts: parts.map(([from, to], i) => {
     const text = body.slice(from, to), title = /\\(?:part|chapter|section)\*?\s*(?:\[[^\]]*\])?\s*\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(text)?.[1];
     return { n: i + 1, title: title ? plain(title.replace(/\\label\s*\{[^{}]*\}/g, "")).slice(0, 140) : i ? "" : "Opening", ...itemsIn(text, results, short), text };
   }) };

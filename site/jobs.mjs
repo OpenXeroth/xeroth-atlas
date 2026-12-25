@@ -10,7 +10,7 @@ import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
 import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
 import {rule,splitResult} from "./open-question.mjs";
-import {marked, partsOf, unmarked} from "./paper-parts.mjs";
+import {marked, partsOf, shorthandsFor, unmarked} from "./paper-parts.mjs";
 import {pdfName} from "./pdf-text.mjs";
 import {matchesPrinted} from "./printed-number.mjs";
 import {asPrinted,numbersIn} from "./printed-numbers.mjs";
@@ -180,9 +180,9 @@ async function reading(env,[paper,number],fetcher){
   refuse(versionedPaper.test(paper),"task_unknown","task","Name the paper by its arXiv number with its version.");
   const c=await catalogue(env).catch(()=>null);
   refuse(!c?.m.groups.some(g=>g.slug===slugOf(paper)),"task_closed","task","Atlas has read this paper.",404);
-  const opened=await source(paper,fetcher),{macros,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
+  const opened=await source(paper,fetcher),{head,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
-  const request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
+  const macros=shorthandsFor(head,part.text),request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
   return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items},words:{part:number+" of "+parts.length},
     show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?": "+part.title:""),

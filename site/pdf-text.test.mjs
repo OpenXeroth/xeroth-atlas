@@ -3,7 +3,7 @@ import {register} from "node:module";
 import test from "node:test";
 register("data:text/javascript,"+encodeURIComponent(`import {readFileSync} from "node:fs";
 export async function load(u,c,n){return u.endsWith(".json")?{format:"module",source:"export default "+readFileSync(new URL(u),"utf8"),shortCircuit:true}:n(u,c);}`));
-const {openPaper,readPaper}=await import("./admit-paper.mjs"),{marked,partsOf}=await import("./paper-parts.mjs"),{placeOf}=await import("./jobs.mjs"),{pdfName}=await import("./pdf-text.mjs");
+const {openPaper,readPaper}=await import("./admit-paper.mjs"),{marked,partsOf,shorthandsFor}=await import("./paper-parts.mjs"),{placeOf}=await import("./jobs.mjs"),{pdfName}=await import("./pdf-text.mjs");
 
 // A small PDF, one line of text after another on each page.
 function pdf(pages){
@@ -37,6 +37,14 @@ test("a paper that arXiv holds only as a PDF is read from its text, with its num
   const read=await readPaper({paper:"2601.00002v1",find:"faint light"},arxiv);
   assert.match(read.notice,/only a PDF of this paper.*https:\/\/arxiv\.org\/pdf\/2601\.00002v1/);
   assert.equal(read.matches[0].file,pdfName);
+});
+
+test("a part comes with the shorthands that it uses, and no others",()=>{
+  const head=["\\documentclass{article}","\\newcommand{\\R}{\\mathbb{R}}","\\newcommand{\\norm}[1]{\\left\\|#1\\right\\|_{\\Hs}}","\\def\\Hs{\\mathcal{H}}","\\DeclareMathOperator*{\\argmin}{arg\\,min}",
+    "\\newtheorem{thm}{Theorem}","\\newtheorem{ex}{Example}",...Array.from({length:300},(_,i)=>"\\def\\v"+"abcdefghij"[i%10]+"x".repeat(i)+"{\\bm{v}}")].join("\n");
+  assert.equal(shorthandsFor(head,"\\begin{thm}For $x\\in\\R$ we have $\\norm{x}\\le 1$.\\end{thm}"),
+    "\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\norm}[1]{\\left\\|#1\\right\\|_{\\Hs}}\n\\def\\Hs{\\mathcal{H}}\n\\newtheorem{thm}{Theorem}");
+  assert.equal(shorthandsFor(head,"Plain words."),"");
 });
 
 test("a PDF without text is refused with the reason",async()=>{
