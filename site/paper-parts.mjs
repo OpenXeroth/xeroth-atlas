@@ -1,6 +1,7 @@
 // Split a paper's own source into parts that one session can read whole, and list what each part has to account for.
 // The same source always gives the same parts, so a part has one address.
 import { openPaper } from "./admit-paper.mjs";
+import { headingsIn, pdfName, printedItems, titleOf, withoutReferences } from "./pdf-text.mjs";
 import { insist } from "./record.mjs";
 
 const SIZE = 24000, LEAST = 6000, MACROS = 6000;
@@ -88,19 +89,18 @@ function cuts(text, at) {
   }
   return found;
 }
-export function partsOf(members) {
-  const { head, body } = readingOrder(members);
-  insist(body.trim().length > 400, "Atlas could not find the text of this paper in its source", 422);
-  const heads = [...body.matchAll(/\\(?:part|chapter|section)\*?\s*(?:\[[^\]]*\])?\s*\{/g)].map((m) => m.index), starts = [0, ...heads.filter((i) => i > 0)];
+// A text cut into parts of one session, at the places given: sections first, then the places inside a long one.
+function pieced(body, heads, inner, any) {
+  const starts = [0, ...heads.filter((i) => i > 0)];
   const pieces = starts.flatMap((from, i) => {
     const to = starts[i + 1] ?? body.length;
     if (to - from <= SIZE) return [[from, to]];
     // A long section is cut at a subsection or a paragraph, whichever comes last before the limit.
-    const sub = [...body.slice(from, to).matchAll(/\\(?:sub)+section\*?\s*(?:\[[^\]]*\])?\s*\{/g)].map((m) => from + m.index), any = cuts(body.slice(from, to), from), out = [];
+    const sub = inner(from, to), places = any(from, to), out = [];
     for (let start = from; start < to;) {
       if (to - start <= SIZE) { out.push([start, to]); break; }
       const fits = (l, least) => l.filter((c) => c > start + least && c <= start + SIZE).at(-1);
-      const end = fits(sub, SIZE / 3) || fits(any, SIZE / 3) || any.find((c) => c > start) || to;
+      const end = fits(sub, SIZE / 3) || fits(places, SIZE / 3) || places.find((c) => c > start) || to;
       out.push([start, end]);
       start = end;
     }
@@ -111,6 +111,23 @@ export function partsOf(members) {
     const last = parts.at(-1);
     if (last && (to - last[0] <= SIZE) || last && to - from < LEAST / 4) last[1] = to; else parts.push([from, to]);
   }
+  return parts;
+}
+// A paper that exists only as a PDF: its printed headings, results, equation numbers and tables take the place of the TeX.
+function pdfParts(text) {
+  const body = withoutReferences(text), heads = headingsIn(body), items = printedItems(body);
+  const lines = (from, to) => [...body.slice(from, to).matchAll(/[.:]\s*\n/g)].map((m) => from + m.index + m[0].length);
+  return { macros: "", pdf: true, parts: pieced(body, heads, () => [], lines).map(([from, to], i) => ({
+    n: i + 1, title: titleOf(body.slice(from, to)) || (i ? "" : "Opening"), page: body.slice(0, from).split("\f").length, steps: 0, text: body.slice(from, to),
+    items: items.filter((x) => x.at >= from && x.at < to).map((x) => ({ ...x, at: x.at - from })) })) };
+}
+export function partsOf(members) {
+  if (members.has(pdfName)) return pdfParts(new TextDecoder().decode(members.get(pdfName)));
+  const { head, body } = readingOrder(members);
+  insist(body.trim().length > 400, "Atlas could not find the text of this paper in its source", 422);
+  const places = (pattern, from = 0, to = body.length) => [...body.slice(from, to).matchAll(pattern)].map((m) => from + m.index);
+  const parts = pieced(body, places(/\\(?:part|chapter|section)\*?\s*(?:\[[^\]]*\])?\s*\{/g),
+    (from, to) => places(/\\(?:sub)+section\*?\s*(?:\[[^\]]*\])?\s*\{/g, from, to), (from, to) => cuts(body.slice(from, to), from));
   const results = resultNames(head, body), short = shorthands(head, body);
   const macros = head.split("\n").filter((l) => /\\(?:re)?newcommand|\\providecommand|\\def\b|\\let\b|\\Declare(?:MathOperator|PairedDelimiter)|\\(?:sp)?newtheorem|\\declaretheorem/.test(l)).join("\n");
   return { macros: macros.slice(0, MACROS), parts: parts.map(([from, to], i) => {
@@ -123,6 +140,8 @@ export function marked(part) {
   let out = "", from = 0;
   for (const i of part.items) { out += part.text.slice(from, i.at) + "⟦" + i.id + "⟧"; from = i.at; }
   out += part.text.slice(from);
+  let page = part.page;
+  out = out.replace(/\f/g, () => "⟦P" + ++page + "⟧\n");
   return out.length > 1.5 * SIZE ? out.slice(0, 1.5 * SIZE) + "\n[This part goes on. Read the rest with read_paper.]" : out;
 }
 export const unmarked = (t) => t.replace(/⟦[A-Z]\d+⟧/g, "");

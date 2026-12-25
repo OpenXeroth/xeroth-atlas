@@ -11,6 +11,7 @@ import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./
 import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
 import {rule} from "./open-question.mjs";
 import {marked, partsOf, unmarked} from "./paper-parts.mjs";
+import {pdfName} from "./pdf-text.mjs";
 import {matchesPrinted} from "./printed-number.mjs";
 import {printed} from "./quotations.mjs";
 import {paperField} from "./referee-fields.mjs";
@@ -134,7 +135,7 @@ async function numbers(env,[paper,id,n]){
 }
 async function reading(env,[paper,number],fetcher){
   refuse(versionedPaper.test(paper),"task_unknown","task","Name the paper by its arXiv number with its version.");
-  const opened=await source(paper,fetcher),{macros,parts}=partsOf(opened.members),part=parts[Number(number)-1];
+  const opened=await source(paper,fetcher),{macros,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
   return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members}},items:new Set(items.map(i=>i.id)),
@@ -142,7 +143,8 @@ async function reading(env,[paper,number],fetcher){
     show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?": "+part.title:""),
       "",items.length?"ITEMS TO ACCOUNT FOR":"This part has no numbered result, equation or table.",...items.map(i=>"- "+i.id+": "+i.what+(i.label?" ("+i.label+")":"")+", “"+i.starts+"”"),
       ...(part.steps?["Another "+part.steps+" numbered equation"+(part.steps===1?" stands":"s stand")+" inside proofs. They count as steps of those proofs. If one is a result of its own, record it as a claim."]:[]),
-      ...(macros?["","THE PAPER’S OWN SHORTHANDS",macros]:[]),"","TEXT (the marks ⟦R1⟧ are Atlas’s and are not part of the paper)",marked(part),"END OF THE TEXT"]};
+      ...(macros?["","THE PAPER’S OWN SHORTHANDS",macros]:[]),"",...(pdf?["arXiv holds only a PDF of this paper. This is its text, in which formulas are often broken. Read them at https://arxiv.org/pdf/"+paper+". ⟦P2⟧ stands where page 2 begins."]:[]),
+      "TEXT (the marks ⟦R1⟧ are Atlas’s and are not part of the paper)",marked(part),"END OF THE TEXT"]};
 }
 async function error(env,[id]){
   const e=await correctionOf(env,await reported(env,id)),d=await paperRows(env,slugOf(e.paper)),claims=d?current(d.rows).filter(r=>(r.errors||[]).some(x=>x.key==="errors/"+id)).map(claim):[];
@@ -220,12 +222,11 @@ function take(spec,value,path,ctx){
   return text;
 }
 const bare=t=>t.replace(/(?<!\\)%[^\n]*/g,"").replace(/\s+/g,"");
+const page=t=>t.normalize("NFKC").replace(/[\s\u00ad]+/g,"");
 // The file that holds the exact words. Spacing, comments and how letters are typeset may differ, the words may not.
 export function placeOf(quote,members){
-  const q=bare(quote);
-  for(const [file,data] of members){const t=typeof data==="string"?data:new TextDecoder("utf-8").decode(data);if(q.length>=8 && bare(t).includes(q))return file;}
-  for(const [file,data] of members){const t=typeof data==="string"?data:new TextDecoder("utf-8").decode(data);if(printed(quote,t)==="found")return file;}
-  return null;
+  const files=[...members].map(([file,data])=>[file,typeof data==="string"?data:new TextDecoder("utf-8").decode(data),file===pdfName?page:bare]);
+  return (files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote))) || files.find(([file,t])=>printed(quote,t,file!==pdfName)==="found"))?.[0]??null;
 }
 async function placed(ctx,fetcher){
   const opened=new Map(),files={};

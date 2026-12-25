@@ -1,6 +1,7 @@
 // A mission's quotations are compared with their sources before a referee sees them. A match shows only what the source
 // printed. Whether it supports the mission is for the referees.
 import {openPaper} from "./admit-paper.mjs";
+import {pdfName} from "./pdf-text.mjs";
 import {versionedPaper} from "./source-authority.mjs";
 import {aetherRecord} from "./aether.mjs";
 import {Failure,external,first,sha,sql,words} from "./record.mjs";
@@ -48,7 +49,7 @@ async function sourceText(env,source,fetcher){
   const paper=paperOf(source),record=recordOf(source);
   if(paper && versionedPaper.test(paper)){
     const {members}=await openPaper(paper,fetcher);
-    return {tex:true,text:[...members.values()].map(d=>new TextDecoder("utf-8").decode(d)).join("\n")};
+    return {tex:!members.has(pdfName),text:[...members.values()].map(d=>new TextDecoder("utf-8").decode(d)).join("\n")};
   }
   if(record){
     const id=decodeURIComponent(record[1]),stored=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",id,record[2]);
