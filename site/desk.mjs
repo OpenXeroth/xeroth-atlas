@@ -1015,6 +1015,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     ...(calculation ? {calculation_sha256:calculation.digest} : {}),
     ...(calculation?.receipt.unverified_output_reports ? {output_confirmation:d.output_confirmation} : {}),
     ...(independence ? {independence} : {}),
+    ...(a.instructions ? {instructions:a.instructions} : {}),
     ...(reported_ai ? {reported_ai} : {}),
     ...(ruling ? {founding_ruling:true} : {}),
     ...(a.paired ? {assistant_review:pairReport(a.paired,reported_ai)} : {}),
@@ -1088,8 +1089,8 @@ export async function assessDraft(env, ctx, a, draft, d) {
 
 export async function processScienceDecisions(env,ctx,only=null,revision=null){
   await settleScienceDecisions(env,async(draft,verdict)=>{
-    const {job,gap}=JSON.parse(draft.proposal);
-    if(verdict==="accept" && job && !gap && await accepted(env,job.id)){
+    const {job,gap,republishes}=JSON.parse(draft.proposal);
+    if(verdict==="accept" && job && !gap && !republishes && await accepted(env,job.id)){
       await sql(env,"UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND status=?",
         "Another answer to this task was accepted first, so this one is not published. The reviewers found nothing wrong with it.",draft.id,draft.nonce,draft.status).run();
       return;
@@ -1202,7 +1203,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   const reviewers=[...new Set(evidenceReports.map(r=>r.credit).filter(Boolean))];
   const checks=evidenceReports.map((r,i)=>r.probes && {commitment:[...reports,senior][i].commitment||senior.id,...r.probes}).filter(Boolean);
   if(checks.length)round.reviewer_checks=checks;
-  round.review_methods=evidenceReports.map(r=>r.independence || {basis:r.basis,reviewer_models:null,author_models:null});
+  round.review_methods=evidenceReports.map(r=>({...(r.independence || {basis:r.basis,reviewer_models:null,author_models:null}),...(r.instructions?{instructions:r.instructions}:{})}));
   if(reports[0].reviewer===reports[1].reviewer){
     const pair=evidenceReports.slice(0,2).map(r=>r.assistant_review);
     insist(soundPair(pair) && reviewMode(env)==="human","Incomplete paired review",409);
@@ -1293,7 +1294,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   const writeReproduction=await reproductionAward(env,f);
   const writeReading=f.reading_gap ? await acceptReadingGap(env,draft,f.reading_gap,adjudicated?senior:null) : null;
   if(writeReading) round.reading_gap_sha256=f.reading_gap.sha256;
-  const writeJob=f.job ? await acceptJob(env,f.job,f.gap) : null;
+  const writeJob=f.job ? await acceptJob(env,f.job,f.gap,Boolean(f.republishes)) : null;
   const writeClaim=f.source_claim ? await acceptSourceClaim(env,draft,f.source_claim,adjudicated?senior:null) : null;
   if(writeClaim) round.source_claim_sha256=f.source_claim.sha256;
   if(f.gap_resolution) round.gap_resolution=await confirmResolution(env,draft,f.gap_resolution,adjudicated?senior:null);
@@ -1465,7 +1466,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."}]} : {}),
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak." : "Two reports accept this evidence. The earlier revision was published before referees had read it."}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,

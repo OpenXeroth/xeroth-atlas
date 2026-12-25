@@ -3454,6 +3454,17 @@ test("the owner's working assistant reads the admin section and reopens a side, 
   assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"stepped_aside");
   assert.equal((await bea("reopen_review",{id})).structuredContent.reopened,1);
   assert.equal((await bea("reopen_review",{id})).structuredContent.code,"nothing_paused");
+  // A chat of the same connection that has a review open reads no admin page. Another chat does.
+  const reading=await bea.fresh();await reading("review");
+  assert.ok(!(await reading("next_review",{id,...model})).isError);
+  assert.equal((await reading("admin")).structuredContent.code,"report_first");
+  const another=await bea.fresh();
+  assert.equal((await another("admin")).structuredContent.code,"report_first","a chat that does not say which it is");
+  await another("start");
+  assert.match((await another("admin")).content[0].text,/^Everything happening in Atlas/);
+  assert.ok(!(await reading("decline_review",{id,revision,reason:"Another chat reads it",...model})).isError);
+  assert.match((await reading("admin")).content[0].text,/^Everything happening in Atlas/);
+  await bea("reopen_review",{id});
   // Audits follow from being named and from nothing else.
   const spareKey=await own(spare),audits=async()=>[await has(bea,"next_audit"),await has(spare,"next_audit")];
   const permissions=()=>db.prepare("SELECT count(*) AS n FROM audit_permissions").get().n;
@@ -4227,6 +4238,20 @@ test("a planted fault looks like the work it was copied from, each report on it 
   const scores=()=>db.prepare("SELECT side,reviewer,assistant,model,field,caught FROM fault_scores ORDER BY side").all().map(r=>({...r}));
   assert.deepEqual(scores(),[{side:0,reviewer:"b",assistant:"Claude Code",model:"claude-opus-5-6",field:"Mathematics",caught:0}]);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM assistant_holds").get().n,0,"nobody can tell yet that this one was planted");
+  // Neither can the owner's assistant, on any admin page. The signs are the planted sentence, its account and which draw was due.
+  const {adminRead}=await import("./admin.mjs"),signs=[plant.sentence,plant.because,plant.draft.slice(0,8)],told=async()=>{
+    const found=[];
+    for(const p of ["","/submissions","/submissions/"+plant.draft,"/reviews","/researchers","/researchers/b","/researchers/atlas-planted","/correspondence","/missions","/problems","/data",...db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>"/data/table/"+r.name)]){
+      const r=await adminRead(env,new URL(origin+"/admin"+p)).catch(e=>e),text=r.ok?await r.text():"";
+      for(const s of signs)if(text.replaceAll("&#39;","'").includes(s) && !(p==="/submissions/"+plant.draft && s===plant.draft.slice(0,8)))found.push([p,s.slice(0,40)]);
+    }
+    return found;
+  };
+  assert.deepEqual(await told(),[]);
+  const listing=await adminRead({...env,STAGING:{...env.STAGING,list:async()=>({objects:[{key:"drafts/atlas-planted/x",size:1,uploaded:"2026-12-25"},{key:"drafts/b/y",size:1,uploaded:"2026-12-25"}],delimitedPrefixes:["drafts/atlas-planted/","drafts/b/"]})}},new URL(origin+"/admin/data/files?bucket=STAGING&prefix=drafts%2F"));
+  const files=await listing.text();
+  assert.ok(files.includes("drafts/b/y") && !files.includes("atlas-planted"));
+  await assert.rejects(adminRead(env,new URL(origin+"/admin/data/file?bucket=STAGING&key=drafts%2Fatlas-planted%2Fx")),{status:404});
   const second=await codex.fresh();
   await seal(second,await read(second,plant.draft),"reject","gpt-6.2");
   await pass();
@@ -4338,4 +4363,52 @@ test("a finished task given out again shows whether an assistant says it cannot 
     assert.equal(r.structuredContent.status,"already_finished",JSON.stringify(r));
     assert.equal(db.prepare("SELECT outcome FROM repeated_tasks").get().outcome,outcome);
   }
+});
+
+test("a result reviewed under instructions that turned out to be weak goes through two new reviews",async t=>{
+  const x=await foundingSession(),{env,db,bea}=x,held=published(),{processScienceDecisions}=await import("./desk.mjs"),{markWeak}=await import("./instructions.mjs"),history=(await import("../schemas/instructions.json",{with:{type:"json"}})).default;
+  await x.phase("on");
+  db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002')");
+  env.ARCHIVE=held.ARCHIVE;arxiv(t);
+  const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  const judge=async(id,verdict)=>{
+    const texts=[];
+    for(let n=0;n<2;n++){
+      const tool=await x.claude.fresh();await tool("review");const opened=await tool("next_review",{id,models:"unavailable",effort:"unavailable"});
+      assert.ok(!opened.isError,JSON.stringify(opened));
+      texts.push(opened.content[0].text);
+      const sealed=await tool("submit_review",x.input(texts[n],"claude-opus-4-6",{verdict,reason:"Read the passage in its place and followed the step, "+verdict+"."}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await pass();
+    return texts;
+  };
+  const text=(await bea("next_task",{kind:"argument"})).content[0].text,pin={task:/PIN: task (\S+), inputs_sha256/.exec(text)[1],inputs_sha256:/inputs_sha256 ([a-f0-9]{64})/.exec(text)[1]};
+  const steps=[{says:"Each step has regret at most B.",quote:"By Theorem 4.1 each step is bounded",uses:"Theorem 4.1",check:"Theorem 4.1 needs plans of one step. Each step here is one, so its condition holds."}];
+  const sent=await bea("submit",{...pin,learned:"The printed argument for Theorem 4.2 follows if Theorem 4.1 holds.",answer:{verdict:"follows",steps},assistance:"An AI assistant read the paper.",author_models:"Claude Sonnet 5.5",effort:"high"});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  await judge(sent.structuredContent.submission_id,"accept");
+  const of=sql=>db.prepare(sql).get(),{id,revision}=of("SELECT v.id,v.revision FROM revisions v WHERE v.kind='investigation' AND json_type(v.body,'$.content.job')='object'");
+  const methods=JSON.parse(of("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY seq DESC LIMIT 1").body).content.referee_round.review_methods;
+  assert.deepEqual(methods.map(r=>r.instructions),Array(2).fill(history.review.at(-1).sha256),"each report names the version of its instructions");
+
+  // A later version of the reviewing instructions is in use, and the one behind this result let a fault through.
+  const was=history.review.at(-1);
+  history.review.push({version:was.version+1,date:"2026-12-26",sha256:"e".repeat(64),changed:"Asks for one more test."});
+  t.after(()=>history.review.pop());
+  const because="Reviewers passed a step whose condition was never checked.";
+  assert.equal((await markWeak(env,{set:"review",version:was.version,because})).results,1);
+  const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
+  assert.match(page,/later found weak\.<\/strong> Reviewers passed a step whose condition was never checked\. It goes through two new reviews/);
+  await pass();
+  const again=of("SELECT d.id,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id");
+  assert.ok(again,JSON.stringify(db.prepare("SELECT * FROM offered_evidence").all()));
+  assert.deepEqual(JSON.parse(again.proposal).republishes,{id,revision,type:"explores",weak:because});
+  const [read]=await judge(again.id,"accept");
+  assert.match(read,/later found weak: Reviewers passed a step whose condition was never checked\. Hold it to the same test as new work/);
+  assert.match(read,/THE ANSWER/);
+  const head=db.prepare("SELECT revision FROM heads WHERE id=?").get(id).revision;
+  assert.notEqual(head,revision,"the same record has a new revision");
+  assert.match(JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,head).body).content.supersedes[0].reason,/later found weak/);
+  assert.equal(of("SELECT COUNT(*) n FROM accepted_jobs").n,1);
 });

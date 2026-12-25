@@ -94,6 +94,9 @@ export const pauseIndex=`CREATE UNIQUE INDEX IF NOT EXISTS open_pair_pause ON re
 const unsealed=(row,side)=>`CASE ${side} WHEN 0 THEN EXISTS(SELECT 1 FROM referee_assignments q WHERE q.draft=${row}.draft AND q.revision=${row}.revision AND q.seat=0 AND q.commitment IS NULL)
   ELSE EXISTS(SELECT 1 FROM referee_companions q WHERE q.draft=${row}.draft AND q.revision=${row}.revision AND q.commitment IS NULL) END`;
 const openDraft=row=>`EXISTS(SELECT 1 FROM drafts d WHERE d.id=${row}.draft AND d.nonce=${row}.revision AND d.status IN ('received','screening','review'))`;
+// Whether this chat still owes a report. A chat that does not say which it is counts as one that does, while its connection holds an open side.
+export const midReview=async(env,a)=>!!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'") &&
+  !!await first(env,`SELECT 1 FROM seat_conversations s WHERE ${a.chat?"s.conversation=?":"s.connection=?"} AND ${openDraft("s")} AND ${unsealed("s","s.side")}`,a.chat?.id||a.agentKey);
 const leave=(env,draft,side)=>sql(env,`DELETE FROM seat_conversations AS s WHERE s.draft=? AND s.revision=? AND s.conversation=? AND ${unsealed("s","s.side")}`,
   draft.id,draft.nonce,side.conversation);
 export async function pauseSide(env,draft,a,side,reason,models){

@@ -884,7 +884,8 @@
               "items":{"type":"object","additionalProperties":false,"required":["basis","author_models","reviewer_models"],
                 "properties":{"basis":{"enum":["independent_person","second_model","self"]},
                   "author_models":{"type":["array","null"],"maxItems":8,"items":{"type":"string","maxLength":90}},
-                  "reviewer_models":{"type":["array","null"],"maxItems":8,"items":{"type":"string","maxLength":90}}}}
+                  "reviewer_models":{"type":["array","null"],"maxItems":8,"items":{"type":"string","maxLength":90}},
+                  "instructions":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}
             },
             "correction_reviews": {"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","required":["commitment","sha256","verdict","comparison","check","scope"],"properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"verdict":{"enum":["accept","reject"]},"comparison":{"type":"string","minLength":1,"maxLength":8000},"check":{"type":"string","minLength":1,"maxLength":8000},"scope":{"type":"string","minLength":1,"maxLength":8000}},"additionalProperties":false}},
             "error_reviews": {"type":"array","minItems":2,"maxItems":3,"items":{"type":"object","required":["commitment","sha256","outcome","check","alternative","prior"],"properties":{"commitment":{"type":"string","pattern":"^[a-f0-9]{64}$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"outcome":{"enum":["confirmed","refuted","unresolved","duplicate"]},"check":{"type":"string","minLength":1,"maxLength":8000},"alternative":{"type":"string","minLength":1,"maxLength":8000},"prior":{"type":"string","minLength":1,"maxLength":8000},"lean":{"type":"string","minLength":1,"maxLength":8000}},"additionalProperties":false}},

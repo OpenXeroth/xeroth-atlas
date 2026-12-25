@@ -1,4 +1,4 @@
-import {answerRows, packs} from "./job-form.mjs";
+import {answerRows, packs, versionName} from "./job-form.mjs";
 import {statements,checkURL,isClaim} from "./claim-check.mjs";
 import { decisionLabel, dispositionText, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
@@ -252,7 +252,7 @@ function correctionLink(record, content, item) {
 export function jobHtml(job) {
   const rows=answerRows(job).map(r=>r.value===undefined ? "<h4>"+esc(r.label)+"</h4>" : "<p>"+(r.quote ? esc(r.label)+":</p><blockquote>"+mathText(r.value)+"</blockquote>" : "<strong>"+esc(r.label)+":</strong> "+mathText(String(r.value))+"</p>"));
   const papers=[job.paper,job.other].filter(Boolean).map(v=>link("/papers/"+url(v.replace(/v\d+$/,"").replaceAll("/","_")),"arXiv "+v)).join(" and ");
-  return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". "+(papers?"On "+papers+". ":"")+"Instructions "+esc(job.instructions.slice(0,12))+".</p>"+
+  return "<h2>The task</h2><p>"+mathText(job.question)+"</p><p class=dim>"+esc(packs[job.kind].title)+". "+(papers?"On "+papers+". ":"")+"Done under "+link("/instructions/"+url(job.kind),versionName(job.kind,job.instructions)+" of the instructions")+".</p>"+
     (rows.length ? "<h2>The answer</h2>"+rows.join("")+(job.not_compared ? "<p class=dim>A program compared the quotations from arXiv with their sources. The reviewers compared the others.</p>" : job.found_in ? "<p class=dim>A program found every quotation in the paper’s own source.</p>" : "") : "");
 }
 export function showRecord(v) {
@@ -297,6 +297,7 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
+    (v.weak_instructions ? "<p><strong>The instructions behind this result were later found weak.</strong> "+esc(v.weak_instructions.because)+" It goes through two new reviews.</p>" : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
     (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +
     (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +

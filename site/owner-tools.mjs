@@ -1,7 +1,8 @@
 import {z} from "zod";
 import {adminRead,admins} from "./admin.mjs";
 import {founderActive} from "./founding-review.mjs";
-import {workingAssistant,reopenSide} from "./paired-review.mjs";
+import {markWeak} from "./instructions.mjs";
+import {midReview,workingAssistant,reopenSide} from "./paired-review.mjs";
 import {demand} from "./record.mjs";
 
 // The connection the owner named as their working assistant does what the owner can do on the website. The two paired
@@ -25,6 +26,7 @@ export function ownerTools(server,env,researcher,via,{guarded,text,desk}){
     inputSchema:{path:z.string().max(1200).regex(/^\/admin(?:[/?]|$)/).optional(),offset:z.number().int().nonnegative().optional()},
     annotations:{readOnlyHint:true,idempotentHint:true,destructiveHint:false}},
     guarded(async({path="/admin",offset=0})=>{
+      demand(!await midReview(env,researcher),"report_first","conversation",null,409);
       const response=await adminRead(env,new URL(path,via.origin));
       const page=plain(await response.text());
       demand(response.ok,"admin_page_unavailable","path",null,response.status);
@@ -34,4 +36,7 @@ export function ownerTools(server,env,researcher,via,{guarded,text,desk}){
   server.registerTool("reopen_review",{description:"Reopen a side of the pair that declined a submission, once its reason is resolved.",
     inputSchema:{id:z.string().uuid().describe("The submission.")},annotations:{destructiveHint:false,idempotentHint:true}},
     desk("reopen_review",async({id})=>reopenSide(env,researcher,id)));
+  server.registerTool("mark_weak_instructions",{description:"Record that an earlier version of a set of instructions let a fault through. Every result that was made or reviewed under it goes through two new reviews. The version in use cannot be marked: publish a better one first. The sets and their versions are at /instructions.",
+    inputSchema:{set:z.string().describe("The last part of its address, such as connection."),version:z.number().int(),because:z.string().max(600).describe("Which fault it let through, for readers.")},annotations:{destructiveHint:false,idempotentHint:true}},
+    desk("mark_weak_instructions",async args=>markWeak(env,args)));
 }

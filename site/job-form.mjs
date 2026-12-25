@@ -1,4 +1,5 @@
 // The published form of each kind of job: how an assistant is asked for an answer, and how the answer is shown in words.
+import history from "../schemas/instructions.json" with {type: "json"};
 import packs from "../schemas/jobs-v1.json" with {type: "json"};
 
 export {packs};
@@ -79,3 +80,5 @@ export function publicJob(job){
   const shortened=[],answer=shorten({of:packs[job.kind].answer},job.answer,"answer",shortened);
   return {...job,answer,...(shortened.length?{shortened}:{})};
 }
+// A version of the instructions for one kind of work, by its fingerprint.
+export const versionName=(id,sha256)=>{const v=history[id]?.find(v=>v.sha256===sha256);return v ? "version "+v.version : "version "+sha256.slice(0,12);};

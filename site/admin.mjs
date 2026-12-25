@@ -186,12 +186,12 @@ export async function admin(req, env) {
   return show(req, env, u, p);
 }
 // For the owner's own assistant, after the connector has checked whose it is. Reading only.
-export const adminRead = (env, url) => {
+export const adminRead = async (env, url) => {
   const p = url.pathname.replace(/\/+$/, "");
   insist(/^\/admin(?:\/|$)/.test(p) && p !== "/admin/sign-in", "Choose an admin page", 404);
   // A backup is a copy of the whole store, one-sided reviews and sign-in digests included.
   insist(!/^\/admin\/data\/file$/.test(p) || !(url.searchParams.get("key") || "").startsWith("backups/"), "Backups stay with the owner", 403);
-  return show(new Request(url), {...env, DB: sealedStore(env.DB)}, url, p);
+  return show(new Request(url), {...env, sealed: true, DB: await sealedStore(env)}, url, p);
 };
 // The owner's store as his assistant may read it. Until both sides of a review have sealed, one side's report could
 // reach the other, so every query on these tables reads a copy without it. This holds for every page, the raw tables included.
@@ -205,20 +205,25 @@ const blind = {
   review_controls: `SELECT * FROM main.review_controls t WHERE NOT EXISTS(SELECT 1 FROM main.drafts z WHERE z.owner=t.owner AND z.nonce=t.revision AND z.status IN ('received','screening','review'))`,
   planted_faults: `SELECT * FROM main.planted_faults t WHERE NOT ${planted("t.draft")}`,
   fault_scores: `SELECT * FROM main.fault_scores t WHERE NOT ${planted("t.draft")}`,
-  plant_draws: `SELECT draft,revision,NULL AS due FROM main.plant_draws t`,
+  plant_draws: `SELECT draft,revision,NULL AS due FROM main.plant_draws t WHERE NOT ${planted("t.draft")}`,
   referee_assignments: `SELECT t.draft,t.revision,t.seat,t.reviewer,t.assigned_at,${report} FROM main.referee_assignments t WHERE NOT ${planted("t.draft")}`,
   referee_companions: `SELECT t.draft,t.revision,t.reviewer,t.assigned_at,t.claude,t.codex,t.credit,t.packet,t.consent,${report} FROM main.referee_companions t WHERE NOT ${planted("t.draft")}`,
   assessments: `SELECT * FROM main.assessments t WHERE ${seals}t.proposal_sha)<>1`,
   control_scores: `SELECT * FROM main.control_scores t WHERE ${seals}t.revision)<>1`,
 };
-function sealedStore(DB) {
+async function sealedStore(env) {
+  const DB = env.DB;
+  // Any other table that names a submission leaves the open planted ones out too. A name missing from one list only would give it away.
+  const results = await all(env, "SELECT name,sql FROM sqlite_master WHERE type='table'");
+  const views = {...Object.fromEntries(results.filter((t) => /[(,\s]draft TEXT\b/.test(t.sql || "")).map((t) => [t.name, `SELECT * FROM main.${t.name} t WHERE NOT ${planted("t.draft")}`])), ...blind};
   return {prepare(query) {
-    const used = Object.keys(blind).filter((name) => new RegExp("\\b" + name + "\\b").test(query));
+    const used = Object.keys(views).filter((name) => new RegExp("\\b" + name + "\\b").test(query));
     if (!used.length) return DB.prepare(query);
     insist(/^\s*SELECT\b/i.test(query), "Reading only", 403);
-    return DB.prepare("WITH " + used.map((name) => name + " AS (" + blind[name] + ")").join(",") + " " + query);
+    return DB.prepare("WITH " + used.map((name) => name + " AS (" + views[name] + ")").join(",") + " " + query);
   }};
 }
+const shut = (env, key) => env.sealed && key.includes("/" + plantAccount + "/");
 async function show(req, env, u, p) {
   const q = u.searchParams;
   if (p === "/admin") return view("Everything happening in Atlas", await overview(env), p);
@@ -903,8 +908,8 @@ async function files(env, q) {
   const base = "/admin/data/files?bucket=" + enc(name);
   const strip = (k) => name === "FEED" ? k.slice(FEED.length) : k;
   return "<p>Store " + h(name) + ", folder " + h(strip(prefix) || "(top)") + ".</p>" +
-    table([["Folder", (p) => a(base + "&prefix=" + enc(strip(p)), strip(p))]], listed.delimitedPrefixes || [], "No folders here.") +
-    table([["File", (o) => a("/admin/data/file?bucket=" + enc(name) + "&key=" + enc(strip(o.key)), strip(o.key))], ["Size", (o) => h(o.size)], ["Stored", (o) => when(o.uploaded)]], listed.objects || [], "No files here.") +
+    table([["Folder", (p) => a(base + "&prefix=" + enc(strip(p)), strip(p))]], (listed.delimitedPrefixes || []).filter((p) => !shut(env, p)), "No folders here.") +
+    table([["File", (o) => a("/admin/data/file?bucket=" + enc(name) + "&key=" + enc(strip(o.key)), strip(o.key))], ["Size", (o) => h(o.size)], ["Stored", (o) => when(o.uploaded)]], (listed.objects || []).filter((o) => !shut(env, o.key)), "No files here.") +
     (listed.truncated ? "<p>" + a(base + "&prefix=" + enc(strip(prefix)) + "&cursor=" + enc(listed.cursor), "More files") + "</p>" : "");
 }
 
@@ -914,7 +919,7 @@ async function file(env, q) {
   insist(b, "Unknown store", 404);
   const key = (name === "FEED" ? FEED : "") + (q.get("key") || "");
   insist(!key.startsWith("referee-qualification/"),"Private assessment",403);
-  const o = await b.get(key);
+  const o = !shut(env, key) && await b.get(key);
   insist(o, "No such file", 404);
   const bytes = await o.arrayBuffer();
   const s = new TextDecoder("utf-8", {fatal: false}).decode(bytes);
