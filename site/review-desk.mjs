@@ -1,5 +1,6 @@
 import {sourceNotices} from "./missions.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
+import {saysOf} from "./quotations.mjs";
 import {reviewPage} from "./review-queue.mjs";
 import {causes,teamRoute} from "./paired-review.mjs";
 import {effortField} from "./ai-disclosure.mjs";
@@ -251,7 +252,7 @@ const list=(title,values)=>values?.length?"<h3>"+esc(title)+"</h3><ul>"+values.m
 function proposalDetail(p){
   const o=p.opportunity;if(!o)return "";
   return prose("Why it matters",o.importance)+list("Known results",o.known_results)+
-    (p.quotations?"<h3>Quotations</h3><p>Atlas compared the words with the source. A match shows only what the source printed.</p><ul>"+p.quotations.map(q=>"<li>“"+esc(q.text)+"” "+link(q.source,q.locator)+" · "+esc(q.check)+"</li>").join("")+"</ul>":"")+
+    (p.quotations?"<h3>Quotations</h3><p>Atlas compared the words and numbers with the source, but not formulas and symbols. A match shows only what the source printed.</p><ul>"+p.quotations.map(q=>"<li>“"+esc(q.text)+"” "+link(q.source,q.locator)+" · "+esc(saysOf(q))+"</li>").join("")+"</ul>":"")+
     (p.milestones?.length?'<h3>Milestones</h3><div class=desk-scroll><table class=desk-table><thead><tr><th>Step<th>Task<th>Done when<th>Needs</tr></thead><tbody>'+
       p.milestones.map(m=>"<tr><td>"+esc(m.id)+" "+esc(m.title)+"<td>"+richText(m.task)+"<td>"+richText(m.done_when)+"<td>"+esc(m.depends_on?.join(", ")||"nothing")+"</tr>").join("")+"</tbody></table></div>":"")+
     prose("Prior-work search",[o.prior_work_search?.scope,o.prior_work_search?.conclusion].filter(Boolean).join("\n"))+list("Sources searched",o.prior_work_search?.sources)+

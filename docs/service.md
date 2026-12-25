@@ -121,7 +121,7 @@ Check the address with `atlas_connection`: the service is https://atlas.xeroth.a
 
 Say in up to 600 characters what is now known that was not known before. The finding, the method, the limits and the next question take up to 8,000 characters each. Attach Python with the purpose `calculation`, and saved plain text with the purpose `output`. Send timings to stderr, because Atlas compares the program's stdout with the saved output byte for byte. Calculations run alone, with no network access. Lean is accepted as the proof of a statement that Atlas has fixed, as a proof that such a statement is false, and as the counterexample of an error report.
 
-Words in quotation marks in a mission proposal need their source: the exact words, an https link to the exact version, and where they are. Atlas compares them with the source before a referee is asked.
+Words in quotation marks in a mission proposal need their source: the exact words, an https link to the exact version, and where they are. Atlas compares the words and the numbers with the source before a referee is asked, and a changed one comes back to you. It does not compare formulas and symbols. The referees are told of every number that it could not find, for example because the source sets it by a reference, and of every number that the source prints and the quotation leaves out.
 
 If two reviewers confirm a fault in your work, Atlas publishes the fault and their reasons, without your name or files. The next person at the same step sees it.
 

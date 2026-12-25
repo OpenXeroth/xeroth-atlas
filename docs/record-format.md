@@ -111,7 +111,7 @@ Both ends are the exact versions Atlas read. A citation often gives the number a
 
 ## Answers to tasks from the map
 
-An investigation with `job` answers one task from the map of papers. `job.kind` and `job.id` name the task, `job.inputs` holds everything the author was given, and `job.instructions` is the SHA-256 of the instructions in `schemas/jobs-v1.json` at the time. `job.answer` follows the form published there. `job.found_in` names the source file in which a program found each quotation. `job.not_compared` lists the quotations from works that a program could not open. The reviewers compare those.
+An investigation with `job` answers one task from the map of papers. `job.kind` and `job.id` name the task, `job.inputs` holds everything the author was given, and `job.instructions` is the SHA-256 of the instructions in `schemas/jobs-v1.json` at the time. `job.answer` follows the form published there. `job.found_in` names the source file in which a program found each quotation. `job.not_compared` lists the quotations that a program could not compare, or in which its numbers and words differ in part from what it found. The reviewers compare those.
 
 Reviewers read every quotation whole. Where the paper's licence does not let Atlas print a long passage, the public record keeps one sentence of it and lists the place in `job.shortened`. `job.sha256` is the fingerprint of the answer the reviewers read.
 
@@ -143,7 +143,7 @@ A record of kind `fault` is published when two reports find the same submission 
 
 ## Quotations in a mission
 
-`mission.quotations` lists each passage a proposal quotes, the source version it names and where the passage is. Atlas compares the words with the source's own text when the proposal is prepared, and refuses a quotation that is not there. A formula or a source without readable text is marked for the referees to compare.
+`mission.quotations` lists each passage a proposal quotes, the source version it names and where the passage is. Atlas compares the words and numbers with the source's own text when the proposal is prepared, and refuses a quotation that is not there. `check` says what it found. `apart` lists numbers and short words that it could not find at that place, for example a number that the source sets by a reference. `left_out` lists numbers that only the source prints there. A formula or a source without readable text is marked for the referees to compare.
 
 ## Reviewing milestone evidence
 

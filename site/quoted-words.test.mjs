@@ -5,7 +5,8 @@ import test from "node:test";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
 
 const tex=String.raw`\documentclass{article}\begin{document}
-Let $x_1$ be \emph{independent random vectors} with i.i.d.\ entries, and let the noise be bounded.
+Let $x_1$ be \emph{independent random vectors} with i.i.d.\ entries, and let the noise be bounded. We use Layer 12 as the standard baseline.
+See Table~\ref{t} for the accuracy of each method.
 \end{document}`;
 function desk(){
   const db=new DatabaseSync(":memory:"),objects=new Map(),opened=[];
@@ -29,6 +30,15 @@ test("words in quotation marks are looked for in the arXiv versions that the wor
   assert.equal(opened.length,1,"one look for each revision");
   assert.match(quotedLines(words).join("\n"),/i\.i\.d\. entries”: printed in https:\/\/arxiv\.org\/abs\/2102\.03297v1\.\n2\. “the noise is Gaussian in every run”: NOT FOUND in arXiv 2102\.03297v1\. Find the work that prints them/);
   assert.deepEqual(quotedLines(await look({body:"No quotation here."},"plain")),[]);
+
+  // A changed number is a misquotation, also of the task's own words. A number that the source sets by a reference is left to the reader.
+  const numbers=await look({body:"It says “We use Layer 21 as the standard baseline” and “See Table 3 for the accuracy of each method”.",method:"The task asks “Is the bound that the paper prints in Section 3 the best possible one?”"},"numbers");
+  assert.deepEqual(numbers.map(w=>[w.check,w.changed||w.apart||null]),[["changed",[{says:"21",prints:"12"}]],["found",["3"]],["not found",null]]);
+  assert.match(quotedLines(numbers).join("\n"),/NOT PRINTED LIKE THIS\. https:\/\/arxiv\.org\/abs\/2102\.03297v1 has 12 where the quotation has 21\.[^]*printed in https:\/\/arxiv\.org\/abs\/2102\.03297v1\. Not found at that place: “3”/);
+
+  const short=await look({body:"It says “We use Layer as the standard baseline”."},"short");
+  assert.deepEqual([short[0].check,short[0].left_out],["found",["12"]]);
+  assert.match(quotedLines(short).join("\n"),/printed in [^ ]+\. The source also prints “12” there/);
 
   // A paper that did not answer is asked again. One that is not there is not.
   const later={body:"It says “every step is bounded by the same constant”.",source:"https://arxiv.org/abs/2102.03298v1"};

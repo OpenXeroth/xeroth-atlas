@@ -13,7 +13,8 @@ import {rule,splitResult} from "./open-question.mjs";
 import {marked, partsOf, unmarked} from "./paper-parts.mjs";
 import {pdfName} from "./pdf-text.mjs";
 import {matchesPrinted} from "./printed-number.mjs";
-import {printed} from "./quotations.mjs";
+import {asPrinted,numbersIn} from "./printed-numbers.mjs";
+import {compared,whole} from "./quotations.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {Failure, all, canonical, demand, first, sha, sql, plantAccount} from "./record.mjs";
 import {inTurn} from "./revision-loop.mjs";
@@ -289,31 +290,23 @@ function take(spec,value,path,ctx){
   if(text.length<spec.text[0] || text.length>spec.text[1])bad("answer_invalid","Send between "+spec.text[0]+" and "+spec.text[1]+" characters.");
   return text;
 }
-// The numbers that a passage prints, each whole, as plain decimals: 1.2\times10^{-5} is 1.2e-5.
-const plainNumber=(m,e)=>m.replace(/^(-?)\./,"$10.")+(e===undefined?"":"e"+Number(e));
-const brace="\u200a";
-export function numbersIn(passage){
-  // A brace ends one argument and begins the next, so \frac{357}{16000} holds two numbers. Only an exponent belongs to what stands before it.
-  const t=passage.replace(/\{,\}/g,"").replace(/\{\.\}/g,".").replace(/(?<=\d),(?=\d{3}(?!\d))/g,"").replace(/\\(?:times|cdot)(?![a-z])/g,"×").replace(/(?<=\^)\{/g,"").replace(/\{/g," ").replace(/\}/g,brace)
-    .replace(/\$|\\[,;:! ]/g,"").replace(/−/g,"-").replace(/-{2,3}/g,"–"),out=new Set();
-  for(const m of t.matchAll(/([-–]?)((?:\d+(?:\.\d+)?|\.\d+))(?:\s*[×x*]\s*10\s*\^\s*([+-]?\d+)|e([+-]?\d+)(?![a-z]))?/gi)){
-    const before=t[m.index-1]||"",power=m[3]??m[4],bare=m[2]==="10" && /^\s*\^\s*([+-]?\d+)/.exec(t.slice(m.index+m[0].length))?.[1];
-    if(/[\d.]/.test(before) && !m[1])continue;
-    const value=bare && power===undefined ? "1e"+Number(bare) : plainNumber(m[2],power);
-    // A dash after a number or a word is a range or a hyphen. Anywhere else it is a minus sign.
-    if(m[1]!=="-" || before===brace || /[\w%)]/.test(before))out.add(value);
-    if(m[1])out.add("-"+value);
-  }
-  return out;
-}
-const asPrinted=x=>{const m=/^([+-]?)(\d*\.?\d+)(?:e([+-]?\d+))?$/i.exec(String(x).replace(/[,\s]/g,""));return m ? (m[1]==="-"?"-":"")+plainNumber(m[2],m[3]) : null;};
 const bare=t=>t.replace(/(?<!\\)%[^\n]*/g,"").replace(/\s+/g,"");
 const page=t=>t.normalize("NFKC").replace(/[\s\u00ad]+/g,"");
-// The file that holds the exact words. Spacing, comments and how letters are typeset may differ, the words may not.
-export function placeOf(quote,members){
+// The file that holds the exact words. Spacing, comments and how letters are typeset may differ, the words and numbers may not.
+// `partly`: a number or a few words differ from what a program found at that place, for example because the source sets a number by a reference.
+function found(quote,members){
   const files=[...members].map(([file,data])=>[file,typeof data==="string"?data:new TextDecoder("utf-8").decode(data),file===pdfName?page:bare]);
-  return (files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote))) || files.find(([file,t])=>printed(quote,t,file!==pdfName)==="found"))?.[0]??null;
+  const same=files.find(([,t,tight])=>tight(quote).length>=8 && tight(t).includes(tight(quote)));
+  if(same)return {file:same[0],partly:false};
+  let near=null;
+  for(const [file,t] of files){
+    const r=compared(t,file!==pdfName)(quote);
+    if(whole(r))return {file,partly:false};
+    if(r.check==="found")near||={file,partly:true};
+  }
+  return near;
 }
+export const placeOf=(quote,members)=>found(quote,members)?.file??null;
 const wholeNumber="The quotation must hold the printed number whole, with every digit that the paper prints. Write a power of ten as 1.2e-5. For a number inside a picture, quote the words under that picture.";
 // A number that Atlas found in a picture is answered with the words under it, whatever else the text prints with the same digits.
 const inPicture=place=>/\b(?:figs?\b|figures?\b|plots?\b|charts?\b)/i.test(place);
@@ -323,9 +316,10 @@ const underPicture=(quote,file,data)=>file===pdfName ? /^\W*fig(?:ure|\.)?\s*[A-
 async function placed(ctx,fetcher){
   const opened=new Map(),files={},membersOf=async p=>opened.get(p.version) || opened.set(p.version,p.members||(await source(p.version,fetcher)).members).get(p.version);
   for(const q of ctx.quotes){
-    const p=ctx.papers[q.of],file=placeOf(q.text,await membersOf(p));
-    refuse(file,"quotation_not_found",q.path,q.path+": these words are not in the source of "+p.version+": “"+q.text.slice(0,200)+"”. Copy them from the TeX source exactly.",409);
-    files[q.path]=file;
+    const p=ctx.papers[q.of],at=found(q.text,await membersOf(p));
+    refuse(at,"quotation_not_found",q.path,q.path+": these words and numbers are not in the source of "+p.version+": “"+q.text.slice(0,200)+"”. Copy them from the TeX source exactly.",409);
+    if(at.partly)ctx.unread.push(q.path);
+    files[q.path]=at.file;
   }
   if(ctx.sought){
     // The number stands inside a picture: its record names one and the quotation is the caption, or the digits are nowhere in the text. The reviewers read it there.
@@ -547,10 +541,12 @@ async function obstacles(env,id){
 
 // Which quotations a program has compared with their source, and which are left to the reader.
 export function comparedNote(job){
-  const found=Object.keys(job.found_in||{}).length,left=job.not_compared||[];
+  const left=job.not_compared||[],partly=left.filter(p=>job.found_in?.[p]),none=left.filter(p=>!job.found_in?.[p]),found=Object.keys(job.found_in||{}).length-partly.length;
   if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source. It does not hold the printed number, which stands inside a picture. Open the paper and read it there";
-  return !found && !left.length ? "" : !left.length ? "a program found every quotation in the paper’s source" :
-    (found?"a program found "+one(found,"quotation")+" in the arXiv papers they name. ":"")+"No program has compared "+left.join(", ")+": open those works and compare the words yourself";
+  if(!left.length)return found ? "a program found every quotation in the paper’s source" : "";
+  return [found?"a program found "+one(found,"quotation")+" in the arXiv papers they name":"",
+    partly.length?"a program found "+partly.join(", ")+" except for a number or a few words. Compare those with the page":"",
+    none.length?"No program has compared "+none.join(", ")+": open those works and compare the words yourself":""].filter(Boolean).join(". ");
 }
 // What a reviewer reads: the task as its author had it, then the answer, then what to test.
 // given holds the lines of a planted record, which stands in no public record.

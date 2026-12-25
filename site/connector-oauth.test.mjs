@@ -1009,7 +1009,7 @@ test("a proposal's quotations are compared with the paper before a referee sees 
     await action(owner,env,"mission-submit",{...proposalForm,known,quotations:line("independent random vectors with i.i.d. entries"),preview:preview.preview,attest:"yes"},ctx);
   }finally{globalThis.fetch=network;}
   const text=await pack(claude);
-  assert.match(text,/QUOTATIONS \(Atlas compared the words with the source[^]*“independent random vectors with i\.i\.d\. entries”\n   https:\/\/arxiv\.org\/abs\/2102\.03297v1, Section 1: found in the source/);
+  assert.match(text,/QUOTATIONS \(Atlas compared the words and numbers with the source, but not formulas and symbols\.[^]*“independent random vectors with i\.i\.d\. entries”\n   https:\/\/arxiv\.org\/abs\/2102\.03297v1, Section 1: found in the source/);
 });
 
 test("a mission lists the files Atlas serves for it, and a proposer hears about a hash nobody can open",async()=>{
@@ -4144,7 +4144,7 @@ test("an assistant looks for what a paper leaves out, and every item gets a verd
 });
 
 test("a printed number is read whole, however the paper sets it",async()=>{
-  const {numbersIn}=await import("./jobs.mjs");
+  const {numbersIn}=await import("./printed-numbers.mjs");
   for(const [tex,numbers] of [["\\frac{357}{16000}",["357","16000"]],["\\cellcolor{gray!20}0.912",["20","0.912"]],["$6.40\\!\\times\\!10^{13}$",["6.40e13"]],["$1.2\\times 10^{-5}$",["1.2e-5"]],["6{,}400 and 16,000",["6400","16000"]],["$x_{1}-0.5$",["1","0.5","-0.5"]],["from $-0.7$ to 0.5--0.7",["-0.7","0.5","0.7"]]])
     assert.deepEqual([...numbersIn(tex)],numbers,tex);
 });
