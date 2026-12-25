@@ -1032,7 +1032,7 @@ const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics
   importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
-  milestone2_title:"Extension",milestone2_task:"Extend to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
+  milestone2_title:"Extension",milestone2_task:"Extend milestone 1 to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
   deliverable:"A proof or a counterexample.",review_criteria:"Each step follows from the previous one.",prerequisites:"Induction",resources:"A laptop",limits:"Only the sample claim.",assistance:"An assistant drafted this.",author_models:"Claude Sonnet 5.5",effort:"high"};
 const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_source:"https://example.org/paper",prior_query:"sample claim induction",
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
@@ -1048,6 +1048,27 @@ async function proposalSession(){
   return {env,id:data.id,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),editor:new Request(origin,{headers:{cookie:await signedIn(env,0,"e")}})};
 }
 const decide=(editor,env,id)=>action(editor,env,"decide",{draft:id,decision:"accepted",reason:"Both referees accept."},ctx);
+
+test("a second accepted answer to one step ends with the reason, and is not tried again",async()=>{
+  const {db,env,claude,codex,author,input}=await pairedSession();
+  const {processScienceDecisions}=await import("./desk.mjs");
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"},ids=[];
+  // Both are sent and reviewed while the step is open.
+  for(const title of ["The base case","The base case in another way"]){
+    const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+    ids.push((await author("submit",{...work(pin),title,pack_sha256})).structuredContent.submission_id);
+  }
+  for(const id of ids)for(const tool of [claude,codex]){
+    const text=(await tool("next_review",{id,models:"unavailable",effort:"unavailable"})).content[0].text;
+    const sealed=await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"accept"}));
+    assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+  }
+  for(const id of ids){await processScienceDecisions(env,ctx,id);db.exec("UPDATE publications SET archived=1");}
+  const told=async id=>{const {status,referees}=(await author("get_submission",{submission_id:id})).structuredContent;return [status,referees];};
+  assert.deepEqual(await told(ids[0]),["accepted",{outcome:"accept",status:"settled",note:"The assigned scientific review accepted this revision."}]);
+  assert.deepEqual(await told(ids[1]),["withdrawn",{outcome:"accept",status:"settled",note:"This answer passed. Another answer to this milestone was accepted first, so this one is not published."}]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0,"nothing waits to be published");
+});
 
 test("the task and referee pack distinguish unavailable and superseded exact sources",async()=>{
   const {env,author,bea,id:draft}=await refereeSession();
@@ -3276,6 +3297,7 @@ test("an assistant proposes a mission and reports an error through the website's
 
   const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
   assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
+  assert.match(offered.fields.find(f=>f.name==="field").label,/Referees cover Statistics; .*Add detail after a colon/,"the assistant learns which fields have referees");
   const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
   assert.ok(!proposed.isError,JSON.stringify(proposed));
@@ -3285,6 +3307,20 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.ok(!check.isError,JSON.stringify(check));
   assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(check.structuredContent.submission_id).proposal).claim_check.statement,"The claim holds for n=1.");
   assert.equal((await tool("contribute",{kind:"correction",...pin})).structuredContent.code,"kind_unavailable_for_record");
+
+  // A field study starts from the public data it used. It is a result of its own, not a claim taken from a paper.
+  const own=(await tool("contribute",{kind:"result"})).structuredContent;
+  assert.equal(own.record,"new");
+  assert.match(own.fields.find(f=>f.name==="field").label,/Referees cover Statistics; /,"a result without a referee's field would wait for ever");
+  assert.ok(!own.fields.some(f=>/^(claim|error|reading|measurement|milestone)/.test(f.name)),JSON.stringify(own.fields.map(f=>f.name)));
+  const study={field:"Signals, optics and imaging: ocean waves",title:"A current correction halves a pressure gauge's error",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
+    evidence:"https://doi.org/10.4121/534d00ae-4355-49f4-91a9-740575481cb5",locator:"Version 1, adcp_signature_F2.nc",limits:"One frame.",next:"A second frame.",assistance:"Claude ran the comparison.",
+    attachment1_purpose:"calculation",attachment1_text:"print(0.130)"};
+  const measured=await tool("contribute",{kind:"result",...who,fields:study});
+  assert.ok(!measured.isError,JSON.stringify(measured));
+  const kept=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(measured.structuredContent.submission_id).proposal);
+  assert.deepEqual([kept.mode,kept.new_source,kept.field,kept.source],["investigation",true,study.field,study.evidence]);
+  assert.ok(!["source_claim","error_report","measurement","milestone","claim_check"].some(k=>kept[k]));
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{
@@ -3627,4 +3663,25 @@ test("the owner's connection approved before every contribution kind existed pro
   assert.ok(offered && !offered.code,JSON.stringify(offered));
   env.db.prepare("UPDATE contributor_agent_keys SET target='none'").run();
   assert.ok(!(await names()).includes("contribute"),"a connection without permission to submit gets nothing");
+});
+
+test("listing submissions prepares the tables once, however long the list is",async()=>{
+  const {submissionStatuses}=await import("./submission-history.mjs");
+  const {env,db,id}=await pairedSession(),row=db.prepare("SELECT * FROM drafts WHERE id=?").get(id),names=Object.keys(row);
+  let calls=0;
+  const count=q=>Object.fromEntries(["first","all","run"].map(k=>[k,()=>{calls++;return q[k]();}]));
+  const counted={...env,DB:{prepare:q=>({bind:(...a)=>{const bound=env.DB.prepare(q).bind(...a);return {...bound,...count(bound)};}}),batch:x=>{calls++;return env.DB.batch(x);}}};
+  const list=async(owner=row.owner)=>{calls=0;const {results}=await submissionStatuses(counted,{id:owner,role:"contributor"},undefined,100);return {results,calls};};
+  const nothing=await list("c");
+  assert.deepEqual([nothing.results.length,nothing.calls<=3],[0,true],"an empty list took "+nothing.calls+" calls");
+  await list();
+  const short=await list();
+  for(let i=0;i<9;i++){
+    const copy={...row,id:crypto.randomUUID(),nonce:crypto.randomUUID()};
+    db.prepare("INSERT INTO drafts("+names.join(",")+") VALUES("+names.map(()=>"?").join(",")+")").run(...names.map(n=>copy[n]));
+  }
+  const long=await list();
+  assert.equal(long.results.length,short.results.length+9);
+  for(const r of long.results)assert.deepEqual([r.status,r.referees.state,r.check.status],[short.results[0].status,"pending",short.results[0].check.status]);
+  assert.ok(long.calls-short.calls<=9*5,"each further submission took "+(long.calls-short.calls)/9+" calls");
 });

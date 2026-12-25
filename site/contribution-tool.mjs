@@ -9,6 +9,8 @@ import {demand,Failure} from "./record.mjs";
 // of the fields: this tool reads that form, so the two cannot drift apart.
 const kinds={
   mission_proposal:{title:"Propose a mission",page:"/missions/propose",path:"mission-"},
+  // A test, calculation or measurement of one's own about a public source, such as a field study. It names no task type.
+  result:{title:"Report a result of your own about a public source",own:/^$/},
   source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_(conditions|definitions|units|regime|pack_sha256)$/},
   claim_check:{title:"Check one public claim",task:"claim_check",own:/^claim_(number|outcome|field)$/},
   reading_gap:{title:"Record a reading gap",task:"2",own:/^reading_/},
@@ -56,7 +58,7 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
 }
 
 export function contributionTool(server,env,via,{guarded,text,model,effort,number,receipt}){
-  server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report or challenge an error, state a claim in Lean and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
+  server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report a result of your own, report or challenge an error, state a claim in Lean and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
     inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
       submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},
@@ -69,7 +71,7 @@ export function contributionTool(server,env,via,{guarded,text,model,effort,numbe
       for(const name of Object.keys(sent))
         demand(fields.some(f=>f.name===name) || !k.page && /^attachment[1-6]_(purpose|text)$/.test(name) || k.page && /^milestone(?:[1-9]|10)_[a-z_]+$/.test(name),"field_unknown",name,null);
       for(const f of fields)demand(!f.options || !sent[f.name] || f.options.includes(sent[f.name]),"field_choice_invalid",f.name,null);
-      const d={...(k.task?{mode:"investigation",task_type:k.task}:{proposer_kind:"agent"}),...sent,...fixed,author_models,effort};
+      const d={...(k.page?{proposer_kind:"agent"}:{mode:"investigation",...(k.task?{task_type:k.task}:{})}),...sent,...fixed,author_models,effort};
       const checked=await action(via.request,env,(k.path||"")+"preview",d,via.ctx);
       return text(await receipt(d,checked,(k.path||"")+"submit"));
     }));

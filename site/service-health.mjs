@@ -43,6 +43,15 @@ async function deskProblems(env,now){
     n=>count(n,"published result","published results")+" could not be offered to referees.");
   return problems;
 }
+// A paper that Atlas has judged can be corrected by its authors. Merlin asks arXiv every day, and each finding made on
+// an earlier version stays listed here until someone has compared it with the new one.
+async function changedPapers(env){
+  const held=await env.STAGING?.get("admin/feed/gcs/aether-xeroth-atlas-merlin/merlin/current.json"),papers=new Map();
+  for(const [finding,newer] of Object.entries(held && JSON.parse(await held.text()).changed || {}))
+    for(const n of newer)papers.set(n.paper,{...n,findings:[...papers.get(n.paper)?.findings||[],finding]});
+  return [...papers.values()].map(p=>({what:"arXiv "+p.paper,since:p.date,detail:"Version "+p.version+" is newer than the one Atlas judged. "+
+    count(p.findings.length,"finding has","findings have")+" not been compared with it: "+p.findings.sort().join(", ")+"."}));
+}
 export async function serviceHealth(env,now=Date.now()){
   const held=await env.STAGING?.get("admin/feed/runs.json"),problems=[];
   const at=held?.uploaded ? new Date(held.uploaded).getTime() : null;
@@ -51,6 +60,6 @@ export async function serviceHealth(env,now=Date.now()){
     if(at && now-at>4*hour)problems.push({what:"job results",since:new Date(at).toISOString(),detail:"Results from the scheduled jobs have not been collected for more than four hours."});
     problems.push(...jobProblems(JSON.parse(await held.text()).jobs||[],now));
   }
-  problems.push(...await deskProblems(env,now));
+  problems.push(...await deskProblems(env,now),...await changedPapers(env));
   return {ok:!problems.length,checked_at:new Date(now).toISOString(),jobs_collected_at:at?new Date(at).toISOString():null,problems};
 }

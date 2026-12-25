@@ -38,3 +38,16 @@ test("the public answer has counts and job names, and no private text",async()=>
   assert.match((await serviceHealth(env,now)).problems[0].detail,/No results have been collected/);
   db.close();
 });
+
+test("a paper that its authors changed is listed once with every finding that judges it",async()=>{
+  const n={paper:"2504.10143",version:9,date:"2026-10-25",comment:"private to the page",judged:8};
+  const ledger={ledger:[],changed:{"M-b":[n],"M-a":[n,{...n,paper:"2606.27014",version:3,date:"2026-12-20"}]}};
+  const env={STAGING:{get:async k=>k.endsWith("merlin/current.json")?{text:async()=>JSON.stringify(ledger)}:{uploaded:new Date(now-hour),text:async()=>'{"jobs":[]}'}},
+    DB:{prepare:()=>({bind:()=>({first:()=>({n:0}),all:()=>({results:[]})})})}};
+  const seen=await serviceHealth(env,now);
+  assert.equal(seen.ok,false);
+  assert.deepEqual(seen.problems,[{what:"arXiv 2504.10143",since:"2026-10-25",detail:"Version 9 is newer than the one Atlas judged. 2 findings have not been compared with it: M-a, M-b."},
+    {what:"arXiv 2606.27014",since:"2026-12-20",detail:"Version 3 is newer than the one Atlas judged. 1 finding has not been compared with it: M-a."}]);
+  ledger.changed={};
+  assert.equal((await serviceHealth(env,now)).ok,true);
+});

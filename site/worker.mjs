@@ -4,7 +4,7 @@ import {reviseMission} from "./mission-revision.mjs";
 import {teamRoute,teamPage} from "./paired-review.mjs";
 import {deskPage,submissionPage} from "./review-desk.mjs";
 import {activityPage,logged} from "./desk-activity.mjs";
-import {subject,subjectField} from "./referee-fields.mjs";
+import {fieldAdvice,subject,subjectField} from "./referee-fields.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
@@ -91,7 +91,7 @@ import { internalPublication } from "./import-publication.mjs";
 import { observe } from "./watch.mjs";
 import { receiveFormalIndex } from "./current-formal-index.mjs";
 import { catalogueReturn } from "./current-formal-index.mjs";
-import { homePage, papersPage, paperPage, findingsPage, takePartPage, aboutPage } from "./public.mjs";
+import { homePage, papersPage, paperPage, findingsList, findingsPage, takePartPage, aboutPage } from "./public.mjs";
 import { observedExport, query, librarySearch, currentFormalSearch, latestTheorems, checkpoint } from "./api.mjs";
 import { recoveryPage } from "./researcher-recovery.mjs";
 import { accountEmail, contributionTask, loginPage, emailLinks } from "./account-email.mjs";
@@ -279,6 +279,10 @@ async function site(req, env, ctx, viaConnector = false) {
   if(p==="/api/v1/reading-gaps" || p==="/api/v1/task-packs/reading-gap"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
     return Response.json(p.endsWith("/reading-gap") ? await readingGapPack() : await listReadingGaps(env,new URL(req.url).searchParams));
+  }
+  if(p==="/api/v1/findings"){
+    insist(["GET","HEAD"].includes(req.method),"Use GET",405);
+    return Response.json(await findingsList(env,new URL(req.url).searchParams));
   }
   if(p==="/api/v1/claim-checks"){
     insist(["GET","HEAD"].includes(req.method),"Use GET",405);
@@ -1005,7 +1009,7 @@ async function site(req, env, ctx, viaConnector = false) {
             hidden("target", r?.id || "new") +
             (r
               ? hidden("revision", r.revision)
-              : field("field", "Research field", false, old.field || "")) +
+              : field("field", "Research field. " + fieldAdvice, false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"
               ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +

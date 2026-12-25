@@ -1,0 +1,46 @@
+{
+  "version": "atlas.freed-steps/1",
+  "about": "Steps that Atlas has stopped from waiting for a step whose result they do not use. The mission's own text and revision are unchanged. Entries are added and never removed, because an archived result is checked against the locks that held when it was accepted.",
+  "steps": [
+    {
+      "mission": "urn:xeroth-atlas:question:d7aa0057-11b8-881c-a45b-2d6932b59240",
+      "revision": "e95e68bd2131ab0bca50002c86fa79cc2a0ba492932f508572c3e45210236d8e",
+      "step": "m3",
+      "from": ["m2"],
+      "date": "2026-12-25",
+      "why": "A proof that the two minima are always equal does not use the bound of step 2. Only a negative answer needs a bound, and it can bring its own."
+    },
+    {
+      "mission": "urn:xeroth-atlas:question:80c0a95b-5735-88c6-accb-39b6f1cc125f",
+      "revision": "54b693091758e5cb3b709e24f2c882b257a6c5333ee68394c174831f70fd92ab",
+      "step": "m3",
+      "from": ["m2"],
+      "date": "2026-12-25",
+      "why": "A proof for every dimension, or a counterexample in another one, does not use the answer in dimension five."
+    },
+    {
+      "mission": "urn:xeroth-atlas:question:2f28ae7e-d5ae-8ee9-abba-b0ac13a775ba",
+      "revision": "dd8f48bddbeeb4d9b77707f33164ca08b1e94efffb8c229ee8099ec3ddae4efe",
+      "step": "m4",
+      "from": ["m3"],
+      "date": "2026-12-25",
+      "why": "Whether the transition probabilities can be recovered at every depth does not use the finite tables of step 3."
+    },
+    {
+      "mission": "urn:xeroth-atlas:question:e0c01887-ede4-8573-a742-a07be26a9668",
+      "revision": "1df446501694d80f50104e81ca2ff9ff0a77548ed07d1c976b9560432fd4b132",
+      "step": "m3",
+      "from": ["m2"],
+      "date": "2026-12-25",
+      "why": "The two costs are measured on the census and the panel. Neither uses the correction of step 2."
+    },
+    {
+      "mission": "urn:xeroth-atlas:question:701647c9-cc0c-82ad-a08c-c1bddcdcd0c7",
+      "revision": "ecf6f908600da9efeb1337c90fb6744876c253e5ae50200c05c56be055e0e034",
+      "step": "m2",
+      "from": ["m1"],
+      "date": "2026-12-25",
+      "why": "The published curves are replayed from the features of the photographs. That uses neither the list of files nor the sea turtle table of step 1."
+    }
+  ]
+}
