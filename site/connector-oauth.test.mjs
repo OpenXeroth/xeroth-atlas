@@ -823,11 +823,9 @@ test("the question decision stays distinct from referee evidence in records, bri
 
 // The same Atlas on a database recovered from the private copy of its writer.
 async function recoveredFrom(env){
-  const {AtlasWriter}=await import("./native-store.mjs"),blank=new DatabaseSync(":memory:");
-  const writer=copy=>Object.assign(new AtlasWriter(),{ctx:{storage:{
-    sql:{exec(query,...args){const rows=copy.prepare(query).all(...args);return {toArray:()=>rows};}},
-    transactionSync(work){copy.exec("BEGIN");try{const out=work();copy.exec("COMMIT");return out;}catch(e){copy.exec("ROLLBACK");throw e;}}}}});
-  writer(blank).initialize(writer(env.db).snapshot());
+  const {localStorage,localWriter}=await import("./writer.fixture.mjs"),blank=new DatabaseSync(":memory:"),bucket=localStorage();
+  const made=await localWriter(env.db,bucket).backup(),loaded=await localWriter(blank,bucket).load(made.value.key);
+  assert.equal(loaded.problem,undefined);
   const prepare=query=>({bind:(...args)=>({first:async()=>blank.prepare(query).get(...args),all:async()=>({results:blank.prepare(query).all(...args)}),
     run:async()=>({meta:blank.prepare(query).run(...args)})})});
   return {...env,db:blank,DB:{prepare,batch:async list=>{const out=[];for(const q of list)out.push(await q.run());return out;}}};

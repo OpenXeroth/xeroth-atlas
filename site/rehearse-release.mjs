@@ -95,7 +95,7 @@ async function request(path, { body, status = 200, admin = false } = {}) {
       ...(admin ? { authorization: "Bearer " + key } : {}),
       "content-type": "application/json",
     },
-    body: JSON.stringify(body),
+    body: body instanceof Uint8Array ? body : JSON.stringify(body),
   });
   const text = await response.text();
   assert.equal(response.status, status, "Unexpected response from " + path.split("?")[0]);
@@ -209,21 +209,25 @@ try {
   assert.equal(await sha(canonical(await manage("backup"))), await sha(canonical(backup)));
   console.log("Promoted the same candidate again, including the recorded opt-out");
 
-  const snapshot = JSON.parse(
-    execFileSync(python, ["../tests/recover_fixture.py"], {
-      input: JSON.stringify(backup),
-      maxBuffer: 16 * 1024 * 1024,
-    }),
-  );
-  const fingerprint = await sha(canonical(snapshot));
+  const copy = execFileSync(python, ["../tests/recover_fixture.py"], {
+    input: JSON.stringify(backup),
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const fingerprint = await sha(canonical(JSON.parse(copy)));
   assert.equal(fingerprint, await sha(canonical(backup)));
   await mf.setOptions(options(candidate, "frozen", "replacement"));
-  await manage("restore", { snapshot, digest: "0".repeat(64) }, 409);
-  const incomplete = structuredClone(snapshot);
-  delete incomplete.data.mail_suppressions;
-  await manage("restore", { snapshot: incomplete, digest: await sha(canonical(incomplete)) }, 409);
-  const result = await manage("restore", { snapshot, digest: fingerprint });
-  assert.equal(result.digest, fingerprint);
+  const hash = digest(copy);
+  await manage("restore", { digest: "0".repeat(64) }, 409);
+  await manage("restore-copy/" + "0".repeat(64), copy, 409);
+  const cut = copy.toString().replace(/"mail_suppressions":\[\n[^]*?\n\],?\n/, "");
+  assert.notEqual(cut.length, copy.length);
+  const incomplete = Buffer.from(cut);
+  await manage("restore-copy/" + digest(incomplete), incomplete);
+  await manage("restore", { digest: digest(incomplete) }, 409);
+  await manage("restore-copy/" + hash, copy);
+  const result = await manage("restore", { digest: hash });
+  assert.equal(result.rows.mail_suppressions, 1);
+  assert.deepEqual(await manage("restore", { digest: hash }), result, "a repeated restore only compares");
   await mf.setOptions(options(candidate, "active", "replacement"));
   assert.equal(await smoke(candidate, row.revision), page);
   assert.deepEqual(await integrity(), after);
