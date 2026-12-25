@@ -132,6 +132,12 @@ def said_in(formula):
     return len(re.findall(r"(?<![\\A-Za-z{])[A-Za-z]{4,}(?![A-Za-z}])", re.sub(r"\\(?:text\w*|mbox|operatorname\*?|label|ref|begin|end)\s*\{[^{}]*\}", "", formula)))
 
 
+def cells(t):
+    """Whether a piece of LaTeX is rows of a table: two or more column marks on each line, and no line that states a relation."""
+    lines = [line for line in t.split("\\\\") if line.strip()]
+    return bool(lines) and all(line.count("&") > 1 and not re.search(r"[=<>]|\\(?:leq?|geq?|sim|approx|equiv|propto|to|in|neq?|ll|gg)(?![A-Za-z])", line) for line in lines)
+
+
 def with_whole_ends(t):
     """A quotation that starts or ends inside a formula. The part of the formula is closed, or left out if it cannot stand alone."""
     marks = list(re.finditer(rf"\\(begin|end)\s*\{{({MATHS})(\*?)\}}|\\([\[\]])", t))
@@ -209,7 +215,7 @@ def readable(tex, own=None):
         inside, end = braces(t, at + len("\\ensuremath"))
         t = t[:at] + "$" + FORMULA.sub(lambda m: held[int(m[1])].strip("$"), inside or "") + "$" + t[max(end, at + len("\\ensuremath")) :]
     t = hold(t)
-    if not held and re.search(r"\\[A-Za-z]", t) and re.search(r"[=<>^_&]|\\(?:leq?|geq?|sim|approx|to|in|frac|sum)(?![A-Za-z])", t) and not said_in(t) and balanced(t):
+    if not held and re.search(r"\\[A-Za-z]", t) and re.search(r"[=<>^_]|\\(?:leq?|geq?|sim|approx|to|in|frac|sum)(?![A-Za-z])", t) and not cells(t) and not said_in(t) and balanced(t):
         # A quotation of nothing but a part of a formula.
         held.append("$$" + ("\\begin{aligned}" + t.strip() + "\\end{aligned}" if "&" in t or "\\\\" in t else t.strip()) + "$$")
         t = "\x010\x02"

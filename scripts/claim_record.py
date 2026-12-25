@@ -299,8 +299,19 @@ def unchanged_passages(claims, text):
     return kept
 
 
+# The commands of a formula that a statement in words names too. All others only set the formula.
+NAMED = set("""alpha beta gamma delta epsilon varepsilon zeta eta theta kappa lambda mu nu xi pi rho sigma tau phi varphi chi psi omega
+    min max argmin argmax sup inf sum prod int log exp sin cos tan lim det rank dim ker""".split())
+# Words that stand in most sentences and say nothing of what a sentence is about.
+COMMON = set("the and for with that this are was were from which where then thus hence such has have can may its our any all each every also into when over under these there given let".split())
+
+
 def likeness(a, b):
-    a, b = (set(re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", s.lower())) for s in (a, b))
+    def words(s):
+        said = re.sub(r"\\([A-Za-z]+)", lambda m: f" {m[1]} " if m[1].lower() in NAMED else " ", s)
+        return {w.removeprefix("var") if w in ("varepsilon", "varphi") else w for w in re.findall(r"[a-z]{3,}|\d+(?:\.\d+)?", said.lower())} - COMMON
+
+    a, b = words(a), words(b)
     return len(a & b) / (len(a) ** 0.5 + 1) if a else 0
 
 
@@ -314,8 +325,12 @@ def quoted(source):
 def own_words(source, statement, licence, table_row=False, own=None):
     """The paper's own words for a claim: the whole passage where its licence allows, one sentence where it does not."""
     passages = [(name, readable(text, own)) for name, text in QUOTE.findall(source)]
-    # A passage with many column marks outside its formulas is a piece of a table.
-    passages = [(n, t) for n, t in passages if t and sum(p.count("&") for p, formula in pieces(t) if not formula) < (1 if table_row else 3)]
+    # A passage with many column marks outside its formulas is a piece of a table, and so is a short one of three cells.
+    def table(t):
+        marks = sum(p.count("&") for p, formula in pieces(t) if not formula)
+        return marks > (0 if table_row else 2) or marks == 2 and not re.search(r"[a-z]{2,} [a-z]{2,} [a-z]{2,}", t)
+
+    passages = [(n, t) for n, t in passages if t and not table(t)]
     if not passages:
         return None
     if licence and not table_row:
