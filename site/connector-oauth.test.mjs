@@ -4019,3 +4019,30 @@ test("one wrong sentence in an answer is put right without a new review of the r
   const kept=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='review_decision'").get().body).content.referee_round.text_corrections;
   assert.deepEqual(kept.map(c=>[c.place,c.before,c.after]),[["answer.claims[1].premises",claim.premises,fixed.premises]]);
 });
+
+test("the owner's connection approved before every contribution kind existed proposes a mission without being named",async()=>{
+  // The release before f6d17a66 wrote no contribute flag into a grant. Issue one the way it did.
+  const {OAuthAuthorizationServer}=await import("@cloudflare/workers-oauth-provider");
+  const original=OAuthAuthorizationServer.prototype.getOAuthApi;
+  OAuthAuthorizationServer.prototype.getOAuthApi=function(env){
+    const api=original.call(this,env);
+    return new Proxy(api,{get(target,name){
+      if(name==="completeAuthorization")return options=>{const {contribute,...props}=options.props;return target.completeAuthorization({...options,props});};
+      const value=target[name];return typeof value==="function"?value.bind(target):value;}});
+  };
+  let session;
+  try{session=await researcherSession();}finally{OAuthAuthorizationServer.prototype.getOAuthApi=original;}
+  const {env,token}=session;
+  // Through the website's own Worker, as in the test above: a bare connector has no forms to offer.
+  const rpc=async(method,params={})=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+token},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})}),env,ctx)).json()).result;
+  const names=async()=>(await rpc("tools/list")).tools.map(t=>t.name);
+  assert.ok(!(await names()).includes("contribute"),"that consent named milestone research only, so another researcher connects again");
+  env.ADMIN_ACCOUNTS="a";
+  assert.ok((await names()).includes("contribute"),"the owner's own connection needs nothing more");
+  assert.ok(!(await names()).includes("admin"),"the working assistant's powers stay with the named connection");
+  const offered=(await rpc("tools/call",{name:"contribute",arguments:{kind:"mission_proposal",record:missionId,revision:missionRevision}})).structuredContent;
+  assert.ok(offered && !offered.code,JSON.stringify(offered));
+  env.db.prepare("UPDATE contributor_agent_keys SET target='none'").run();
+  assert.ok(!(await names()).includes("contribute"),"a connection without permission to submit gets nothing");
+});
