@@ -303,7 +303,7 @@ Each accepted task below earns its contributor one certificate, issued under the
 | 20 | Write the corrected statement beside the original | Accepted by fidelity review |  |
 | 21 | Contact the authors and record their reply | The exchange is attached to the record | Confirmed errors only |
 | **Missions** |  |  |  |
-| 22 | Propose a mission | The mission is published | 5 published missions a month per person |
+| 22 | Propose a mission | The mission is published | 5 published missions a month per person. The limit does not apply to the owner while the founding phase is on, because those missions carry no certificate |
 | 23 | Prior-work search, with queries and sources listed | The reviewer reruns a sample of the queries | If missed prior work turns up later, the record is corrected; two misses end the right to search |
 | 24 | Review a mission proposal | Submitted, whichever way it goes |  |
 | 25 | Complete a milestone | Accepted evidence | One certificate per milestone |
