@@ -3276,6 +3276,7 @@ test("an assistant proposes a mission and reports an error through the website's
 
   const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
   assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
+  assert.match(offered.fields.find(f=>f.name==="field").label,/Referees cover Statistics; .*Add detail after a colon/,"the assistant learns which fields have referees");
   const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
   assert.ok(!proposed.isError,JSON.stringify(proposed));
