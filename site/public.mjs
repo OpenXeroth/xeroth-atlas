@@ -73,8 +73,10 @@ async function everyFinding(env) {
         consequences: atlasText(e.consequences), admitted: e.admitted,
         known: atlasText(e.known_already || "").replace(ADDRESS, "").trim(), told: told(e.authors_told), published: atlasText(e.published || ""),
         later: atlasText(e.later || ""), withdrawn: atlasText(e.withdrawal || ""),
-        // Later versions of the paper that this finding has not been compared with, and what Atlas has corrected in it.
-        newer: (changed?.[e.id] || []).map((n) => ({ paper: n.paper, version: n.version, date: n.date, comment: String(n.comment || "").slice(0, 300) })),
+        // Later versions and published corrections of the paper that this finding has not been compared with, and what
+        // Atlas has corrected in it.
+        newer: (changed?.[e.id] || []).map((n) => n.correction ? { paper: n.paper, correction: n.correction, title: String(n.title || "").slice(0, 300) } :
+          { paper: n.paper, version: n.version, date: n.date, comment: String(n.comment || "").slice(0, 300) }),
         corrections: (e.corrections || []).map((c) => ({ date: c.date, why: atlasText(c.why) })),
         claims: (e.sources || []).map((s) => /\/claims\/(c\d+)\.txt$/.exec(String(s))?.[1]).filter(Boolean),
         checks: (Array.isArray(e.checks) ? e.checks : []).filter((c) => typeof c?.kind === "string" && Object.hasOwn(CHECKS,c.kind)).map((c) => ({ kind: c.kind, detail: atlasText(c.detail || "") })),
@@ -136,8 +138,9 @@ function findingCard(f, held, group, single = false) {
     (held ? "<h3>" + link(findingPath(f, held), f.paper_title || f.paper || "Read this result") + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
     (f.withdrawn ? "<p class=finding-meta><strong>Atlas was wrong here.</strong> " + mathText(sentence(f.withdrawn)) + "</p>" : label(f) ? "<p class=finding-meta><strong>" + esc(label(f)) + ".</strong>" + (note(f) ? " " + mathText(note(f)) : "") + "</p>" : "") +
-    f.newer.map((n) => "<p class=finding-meta>The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
-      " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "") + ". Atlas has not compared this finding with it yet.</p>").join("") +
+    f.newer.map((n) => "<p class=finding-meta>" + (n.correction ? "The publisher has registered a correction to this paper: " + link("https://doi.org/" + n.correction, n.title || n.correction) :
+      "The paper has changed since Atlas judged it. " + link("https://arxiv.org/abs/" + n.paper + "v" + n.version, "Version " + n.version) +
+      " is dated " + esc(n.date) + (n.comment ? ", with the authors’ note “" + esc(n.comment) + "”" : "")) + ". Atlas has not compared this finding with it yet.</p>").join("") +
     (held ? "" :
       paperTask(group, own) +
       "<details class=evidence" + (single ? " open" : "") + "><summary>Read the evidence</summary><dl class=finding-detail><dt>What the paper says</dt><dd>" + mathText(f.paper_says || "") + "</dd>" +
