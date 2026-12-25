@@ -15,7 +15,7 @@ export async function technicalReturn(env,draft,decision){
     if (!row || await sha(row.body)!==row.digest) continue;
     const body=JSON.parse(row.body);
     const reason=kind==="calculation" && body.calculation_replay && body.calculation_replay.outcome!=="matches" ? "The assigned input replay failed: "+body.calculation_replay.outcome :
-      kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded" && !savedOutputs(body).includes(c.file)) || (body.comparison && body.comparison.outcome!=="matches")) ? "Submitted calculation failed the execution or output comparison" :
+      kind==="calculation" && (body.experiment?.outcome==="not_reproduced" || body.checks?.some(c=>c.status!=="succeeded" && !savedOutputs(body).includes(c.file)) || (body.comparison && body.comparison.outcome!==(proposal.printed_number?.expected||"matches"))) ? "Submitted calculation failed the execution or output comparison" :
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.some(c=>c.status==="unsupported_statement" && c.reason==="challenge_not_elaborated" && c.build) ? "Lean could not compile the submitted fixed declaration" :
       kind==="opening" && proposal.target_disproof && body.some(c=>c.worked_conclusion?.status==="holds") ? "At the supplied input the original conclusion holds, so it does not disprove the target" :

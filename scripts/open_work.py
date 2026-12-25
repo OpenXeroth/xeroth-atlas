@@ -16,7 +16,7 @@ ARGUED = ("Theorem", "Lemma", "Proposition", "Corollary")
 NAMED = (*ARGUED, "Conjecture", "Definition", "Assumption", "Algorithm", "Remark", "Example", "Table", "Equation")
 # A result with one of these is wrong as printed. A failed proof or a misprint leaves the result itself standing.
 WRONG = ("headline result", "main result", "result", "secondary result", "ambiguity / missing condition")
-GRADES = {s: i for i, s in enumerate((*WRONG, "proof gap only", "misprint"))}
+GRADES = {s: i for i, s in enumerate((*WRONG, "proof gap only", "number", "misprint"))}
 CERTAIN = ("reviewed", "read", "named")
 
 
@@ -109,6 +109,27 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         if ("still", slug, result, e) not in finished and e not in known[slug, result]:
             still.append([versions[slug], result, e, weights[slug, result] + 1, *([1] if ties[e].get("review") == "confirmed" else [])])
 
+    missing, number = [], []
+    searched = {paper_slug(a["job"]["paper"]) for a in answers if a["job"]["kind"] == "missing" and not a.get("gap")}
+    computed = {a["job"]["id"] for a in answers if a["job"]["kind"] == "number" and not a.get("gap")}
+    at = {(slug, key): n for n, (slug, key) in enumerate(nodes)}
+    for slug, version in versions.items():
+        if groups[slug].get("left_out") and slug not in searched:
+            missing.append([version, groups[slug]["left_out"]])
+        for key, r in rows[slug].items():
+            if r["kind"] != "claim" or r["fields"].get("withdrawal"):
+                continue
+            used = weight.get(at.get((slug, r.get("part_of") or key)), 0)
+            place = label(r["fields"].get("location", "")) or key.split("/")[1]
+            for n, m in enumerate(r.get("misses", []), 1):
+                if f"number:{version}:{key.split('/')[1]}:{n}" not in computed:
+                    number.append([version, key.split("/")[1], n, used, f"{m['name']} in {place}"])
+        for r in rows[slug].values():
+            if r.get("found") and "proof" not in r["fields"].get("type", ""):
+                for c in re.split(r"[,\s]+", r["fields"].get("claim", "")):
+                    if "claims/" + c in rows[slug] and f"number:{version}:{c}" not in computed:
+                        number.append([version, c, 0, 1, label(rows[slug]["claims/" + c]["fields"].get("location", "")) or c])
+
     cited = {r["paper"]: r for r in wanted}
     asked = [r["paper"] for r in queue if r["state"] in ("queued", "rerun")]
     reading = [[p, cited.get(p, {}).get("category", ""), int(cited.get(p, {}).get("cited_by") or 0), cited.get(p, {}).get("title", "")]
@@ -124,6 +145,8 @@ def open_work(groups, rows, links, graph, errors, queue, wanted, answers):
         argument=sorted(argument, key=order),
         still=sorted(still, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
         repair=sorted(repair, key=order),
+        missing=sorted(missing, key=lambda e: (-e[1], e[0])),
+        number=sorted(number, key=lambda e: (-e[3], e[0], natural(e[1]), e[2])),
         reading=sorted(reading, key=lambda e: (-e[2], e[0])),
         error=[[e["id"], readings(e)] for e in sorted(waiting, key=lambda e: (GRADES.get(e.get("severity"), 9), readings(e), e["id"]))],
     )

@@ -5,7 +5,7 @@ import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revis
 import {workingAssistant,reviewSeats,pairReport,soundPair,cannotJudge} from "./paired-review.mjs";
 import {publishFaults} from "./confirmed-faults.mjs";
 import {publicJob} from "./job-form.mjs";
-import {acceptJob,prepareJob} from "./jobs.mjs";
+import {acceptJob,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
@@ -304,6 +304,7 @@ async function prepared(env, d, a) {
   if(job){
     fields.job=job.record;
     if(d.gap_reason)fields.gap={...await gapReturn(d,{id:fields.job.id,evidence_kind:"job"},false),pack_sha256:fields.job.inputs_sha256};
+    else if(job.record.kind==="number"){fields.printed_number=numberToRun(job.record,fields.artifacts);fields.code_review_version=1;}
   }
   if(d.task_type==="claim_check"){
     fields.claim_check=checkClaim(target,d);

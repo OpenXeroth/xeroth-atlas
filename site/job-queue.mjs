@@ -24,7 +24,7 @@ async function published(env){
 }
 const label=id=>id.split(":")[2]?.replace("-"," ");
 const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?",
-  repair:j=>"Repair "+label(j.id)+" of "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
+  repair:j=>"Repair "+label(j.id)+" of "+j.title,missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
 // Every open task, most depended on first. subject keeps the tasks whose papers or field hold all of its words.
 export async function openJobs(env,{kind,subject,paper}={}){
   const {groups,jobs}=await published(env),wanted=k=>!kind || kind===k,done=await settled(env),list=[];
@@ -36,6 +36,8 @@ export async function openJobs(env,{kind,subject,paper}={}){
   if(wanted("argument"))for(const [a,l,w] of jobs.argument||[])add(jobId.argument(a,l),"argument",a,w);
   if(wanted("still"))for(const [a,l,e,w,confirmed] of jobs.still||[])add(jobId.still(a,l,e),"still",a,w,confirmed?{confirmed:true}:{});
   if(wanted("repair"))for(const [a,l,w,confirmed] of jobs.repair||[])add(jobId.repair(a,l),"repair",a,w,confirmed?{confirmed:true}:{});
+  if(wanted("missing"))for(const [a,w] of jobs.missing||[])add(jobId.missing(a),"missing",a,w);
+  if(wanted("number"))for(const [a,id,n,w,place] of jobs.number||[])add(jobId.number(a,id,n),"number",a,w,{place});
   if(wanted("reading")){
     const rows=await present(env,"paper_requests") ? await all(env,"SELECT * FROM paper_requests ORDER BY requested_at") : [],asked=new Set(rows.map(r=>r.paper)),weights=new Map((jobs.reading||[]).map(([p,,w])=>[base(p),w]));
     // A paper that has been begun is finished before another is opened.
@@ -60,7 +62,7 @@ async function hold(env,person,id){
     sql(env,"INSERT OR IGNORE INTO milestone_suggestions VALUES(?,?,unixepoch()+3600)",id,person),sql(env,"SELECT 1 FROM milestone_suggestions WHERE step=? AND person=?",id,person)]);
   return out[2].results.length>0;
 }
-export const mapKinds=["connection","argument","still","repair","reading"];
+export const mapKinds=["connection","argument","still","repair","missing","number","reading"];
 const shuffled=list=>list.map(x=>[crypto.getRandomValues(new Uint32Array(1))[0],x]).sort((a,b)=>a[0]-b[0]).map(([,x])=>x);
 // What follows from a confirmed error comes first. Then one kind of work at random, and in it the task most depends on.
 export async function nextJob(env,who,{kind,subject,paper}={},fetcher=fetch){
@@ -124,16 +126,17 @@ export async function jobsApi(env,params){
   const list=await openJobs(env,{kind,subject:params.get("q")||undefined,paper:params.get("paper")||undefined});
   return {total:list.length,results:list.slice(offset,offset+limit).map(j=>JSON.parse(JSON.stringify(shown(j)))),next:offset+limit<list.length?String(offset+limit):null};
 }
-const KIND={connection:"Connections between papers",argument:"Arguments to check",still:"Results that relied on an error",repair:"Results to repair",reading:"Papers to read"};
+const KIND={connection:"Connections between papers",argument:"Arguments to check",still:"Results that relied on an error",repair:"Results to repair",missing:"Data, code and definitions to find",number:"Printed numbers to recompute",reading:"Papers to read"};
 const WHY={connection:"One paper names another, and nobody has said which result it uses.",argument:"Other recorded results rest on these, and nobody has checked the printed argument.",still:"Something these results use is wrong as printed.",
-  repair:"These are wrong as printed, and nobody has recorded a corrected statement.",reading:"Papers that Atlas has not read. The ones that the most papers on Atlas cite come first."};
+  repair:"These are wrong as printed, and nobody has recorded a corrected statement.",missing:"These papers leave out something that their results need. Whoever finds it makes the results checkable.",
+  number:"Atlas’s own program gives another value, or the input that was missing has been found.",reading:"Papers that Atlas has not read. The ones that the most papers on Atlas cite come first."};
 export async function tasksPage(env,params){
   const kind=mapKinds.includes(params.get("kind"))?params.get("kind"):null,q=(params.get("q")||"").trim().slice(0,120),sections=[];
   for(const k of kind?[kind]:mapKinds){
     const list=await openJobs(env,{kind:k,subject:q||undefined});
     if(!list.length && !kind)continue;
     sections.push("<h2>"+KIND[k]+' <span class=dim>('+list.length.toLocaleString("en-GB")+")</span></h2><p>"+WHY[k]+"</p>"+(list.length?"<ul class=tasks>"+list.slice(0,kind?100:8).map(j=>"<li>"+esc(TITLES[k](j))+' <span class=dim>· '+esc(j.field)+
-      (j.weight?" · "+(k==="reading"?j.weight%1000+" papers on Atlas cite it":k==="connection"?"":j.weight+(j.weight===1?" result rests":" results rest")+" on it"):"")+"</span>"+(j.id?"<br><code>"+esc(j.id)+"</code>":"")+"</li>").join("")+"</ul>":"<p>Nothing is open here"+(q?" for “"+esc(q)+"”":"")+".</p>")+
+      (j.weight?" · "+(k==="reading"?j.weight%1000+" papers on Atlas cite it":k==="connection"?"":k==="missing"?j.weight+(j.weight===1?" result waits":" results wait")+" for it":k==="number"?(j.weight?j.weight+(j.weight===1?" result rests":" results rest")+" on it":""):j.weight+(j.weight===1?" result rests":" results rest")+" on it"):"")+"</span>"+(j.id?"<br><code>"+esc(j.id)+"</code>":"")+"</li>").join("")+"</ul>":"<p>Nothing is open here"+(q?" for “"+esc(q)+"”":"")+".</p>")+
       (!kind && list.length>8?"<p>"+link("/tasks?kind="+k+(q?"&q="+url(q):""),"All "+list.length.toLocaleString("en-GB"))+"</p>":""));
   }
   return page("Open work",'<h1>Open work</h1><p class=lead>Each of these can be done by your assistant in one chat. Tell it “start” and it takes the most useful one, or give it the name of a task from this page.</p>'+

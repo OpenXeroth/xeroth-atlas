@@ -23,5 +23,5 @@ export async function acceptedAnswer(env,revision){
   const row=await first(env,`SELECT v.id,v.revision,v.status,v.body ${answers} AND v.revision=?`,revision);
   insist(row,"No accepted answer has this revision",404);
   const c=JSON.parse(row.body).content;
-  return {id:row.id,revision,day:c.created_at.slice(0,10),...(JSON.parse(row.status).review==="self_reviewed"?{own:true}:{}),job:c.job,...(c.gap?{gap:{reason:gapReasons[c.gap.reason].label,evidence:c.gap.evidence,follow_up:c.gap.follow_up}}:{})};
+  return {id:row.id,revision,day:c.created_at.slice(0,10),...(JSON.parse(row.status).review==="self_reviewed"?{own:true}:{}),job:c.job,...(c.gap?{gap:{why:c.gap.reason,reason:gapReasons[c.gap.reason].label,evidence:c.gap.evidence,follow_up:c.gap.follow_up}}:{})};
 }

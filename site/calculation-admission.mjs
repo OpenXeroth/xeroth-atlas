@@ -124,7 +124,8 @@ export async function requiredCalculation(env,draft,proposal,confirmations=[]) {
   const mismatch=(what,code="calculation_output_mismatch")=>new Failure(409,"Atlas reran this calculation and its output did not match: "+what+", so an accept cannot be sealed. Reject the work, or wait for the author to revise it.",{code:code,field:"verdict",limit:null});
   if(proposal.calculation_replay && !(receipt.calculation_replay?.outcome==="matches" && receipt.calculation_replay.driver_sha256===proposal.calculation_replay.driver_sha256))
     throw mismatch("it did not reproduce the assigned inputs ("+(receipt.calculation_replay?.outcome||"no replay outcome")+")");
-  if(proposal.printed_number && receipt.comparison?.outcome!=="matches")throw mismatch("it did not reproduce the cited quantity, units and printed value","printed_number_mismatch");
+  const expected=proposal.printed_number?.expected||"matches";
+  if(proposal.printed_number && receipt.comparison?.outcome!==expected)throw mismatch(expected==="matches"?"it did not reproduce the cited quantity, units and printed value":"it does not bear out that the printed value differs","printed_number_mismatch");
   if(saved.length || reports){
     // Keep the original replay receipt intact. The public description cites
     // that receipt and separates the matching outputs from executed programs.

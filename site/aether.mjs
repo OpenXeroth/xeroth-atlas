@@ -131,7 +131,7 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       ...(manifest.jobs ? [manifest.jobs] : []),
       ...(manifest.findings ? [manifest.findings] : []),
       ...(manifest.accepted || []),
-      ...manifest.groups.map((g) => g.links).filter(Boolean),
+      ...manifest.groups.flatMap((g) => [g.links, g.needs]).filter(Boolean),
       ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),
       ...manifest.groups.map((g) => g.search).filter(Boolean),
@@ -218,7 +218,7 @@ function sourceId(g, r) {
   );
 }
 function groupInfo(g) {
-  const { identity, parts, search, files, links, ...info } = g;
+  const { identity, parts, search, files, links, needs, ...info } = g;
   return info;
 }
 // A program or proof has its text in a separate object. Rows in older snapshots hold the text themselves.

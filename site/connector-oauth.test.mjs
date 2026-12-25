@@ -3552,6 +3552,7 @@ We study plans of one step. The regret $r$ of a plan is its loss against the bes
 \begin{proof} The model error bounds the loss, and the best plan has no loss. \end{proof}
 \begin{theorem}\label{many} The regret over $T$ steps is at most $T B$. \end{theorem}
 \begin{proof} By Theorem 4.1 each step is bounded, so we add the $T$ bounds. \end{proof}
+The accuracy on set A is $0.91$, from 23 of 25 cases.
 Nothing else is needed here, and the text goes on for a while so that it is long enough to be a paper of its own kind, with some more words at the end of it.
 \end{document}`;
 const safety=String.raw`\documentclass{article}\begin{document}\section{Safety}
@@ -3581,7 +3582,8 @@ function arxiv(t){
 async function mapSession(t){
   const session=await refereeSession(),{env}=session,held=published();
   env.db.exec("DELETE FROM drafts");
-  env.ARCHIVE=held.ARCHIVE;env.STAGING={...env.STAGING,get:async k=>env.STAGED?.get(k)||null};
+  const kept=env.STAGING?.get;
+  env.ARCHIVE=held.ARCHIVE;env.STAGING={...env.STAGING,get:async k=>env.STAGED?.get(k)||(/^(drafts|objects)\//.test(k) && kept ? kept(k) : null)};
   const calls=arxiv(t),{processScienceDecisions}=await import("./desk.mjs");
   const settle=async(verdictOf,change={})=>{
     await processScienceDecisions(env,ctx);
@@ -3589,7 +3591,7 @@ async function mapSession(t){
     const read=[];
     for(const tool of [await session.bea.fresh(),await session.cal.fresh()]){
       const text=(await tool("next_review")).content[0].text;read.push(text);
-      const sealed=await tool("submit_review",verdict(pinOf(text),{verdict:verdictOf,...change}));
+      const sealed=await tool("submit_review",verdict(pinOf(text),{verdict:verdictOf,...typeof change==="function"?change(text):change}));
       assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
     }
     await processScienceDecisions(env,ctx);
@@ -3673,6 +3675,55 @@ test("a rejected answer publishes its fault, and the next person at the task is 
   assert.ok(!revised.isError,JSON.stringify(revised));
   await settle("accept");
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs").get().n,1);
+});
+
+test("an assistant looks for what a paper leaves out, and every item gets a verdict",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  const text=await task("next_task",{kind:"missing"});
+  for(const part of ["TASK missing:2606.27014v2: Find what a paper leaves out","1. Table 1, 1 result. The data or code is not published. The scores of set B are not published.","2. The paper, 1 result. A step, definition or condition is missing."])assert.ok(text.includes(part),"the task says: "+part);
+  const found={items:[1],verdict:"found",address:"https://example.org/scores-v1.csv",holds:"The scores of both sets, one line for each case.",searched:"The authors’ page and Zenodo."},none={items:[2],verdict:"not given",searched:"The paper, its appendix and the two papers it cites."};
+  const send={...pins(text),learned:"The scores of set B are public.",...who};
+  for(const [entries,say] of [[[found],/belong to no entry: 2/],[[found,{...none,items:[1,2]}],/belong to two entries: 1/],[[{...found,address:undefined},none],/give the exact address/],[[found,{...none,items:[3]}],/no listed passage 3|no listed item 3|There is no listed/]]){
+    const r=(await author("submit",{...send,answer:{entries}})).structuredContent;
+    assert.match(r.message,say);
+  }
+  const sent=await author("submit",{...send,answer:{entries:[found,none]}});
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  const [read]=await settle("accept");
+  assert.match(read,/Open every address\./);
+  const c=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body).content;
+  assert.match(c.body,/- Table 1: found at https:\/\/example\.org\/scores-v1\.csv\. The scores of both sets/);
+  assert.match(c.body,/- The paper: neither the paper nor its sources state it\./);
+});
+
+test("a printed number is recomputed by a program that Atlas runs, and a number that does not follow is accepted too",async t=>{
+  const {env,author,task,pins,who,settle}=await mapSession(t);
+  const text=await task("next_task",{kind:"number"});
+  for(const part of ["TASK number:2606.27014v2:c010:1: Recompute a printed number","lead to the number it prints in Table 1 (b, printed 0.91)?","- For b it gives 0.92, and the paper prints 0.91. https://atlas.xeroth.ai/papers/2606.27014?record=results%2Fo001"])assert.ok(text.includes(part),"the task says: "+part);
+  const program='right, cases = 23, 25\nprint("accuracy", right / cases, "1", sep="\\t")\n';
+  const answer={verdict:"does not follow",quantity:"accuracy",unit:"1",printed:"0.91",quote:"The accuracy on set A is $0.91$, from 23 of 25 cases.",computed:"0.92",inputs:"23 right answers in 25 cases, Section 1.",conditions:"Set A, all 25 cases.",control:"With 20 right answers the program gives 0.8.",cause:"the paper contradicts itself",because:"The sentence gives 23 of 25, which is 0.92 and not 0.91. No other count is printed."};
+  const send={...pins(text),learned:"The accuracy that follows from 23 of 25 is 0.92.",answer,...who,attachment1_purpose:"calculation",attachment1_text:program};
+  for(const [change,code] of [[{answer:{...answer,verdict:"follows",cause:undefined,because:undefined}},"answer_invalid"],[{answer:{...answer,cause:undefined}},"answer_incomplete"],[{answer:{...answer,printed:"0.93"}},"answer_invalid"],[{attachment1_text:undefined,attachment1_purpose:undefined},"calculation_missing"]]){
+    const r=await author("submit",{...send,...change});
+    assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
+  }
+  const sent=await author("submit",send);
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  // Atlas's calculation worker takes the program without its author's name, runs it and returns the output.
+  const {nextCodeReviewProgram,receiveCalculation,calculationImage}=await import("./calculation-admission.mjs");
+  const {program:job}=await nextCodeReviewProgram(env);
+  assert.deepEqual([job.source,Object.keys(job).sort()],[program,["draft","revision","sha256","source"]]);
+  const stdout="accuracy\t0.92\t1\n",run={input_sha256:job.sha256,ran:true,exit:0,stdout,stdout_sha256:await sha(stdout),stdout_bytes:stdout.length,stderr:""};
+  await receiveCalculation(env,{draft:job.draft,revision:job.revision,image:calculationImage,build:"00000000-0000-4000-8000-000000000001",result_sha256:"a".repeat(64),results:[run]});
+  const fields={review_code_line:"2",review_code_quote:program.split("\n")[1],code_conclusion:"computed",code_check_method:"executed",code_changed_input:"20 right answers",code_expected:"0.8",code_observed:"0.8",source_code_comparison:"The program divides the two printed counts."};
+  const [read]=await settle("accept",text=>({fields,fields_sha256:/fields_sha256 ([a-f0-9]{64})/.exec(text)[1]}));
+  assert.ok(read.includes('print("accuracy", right / cases'),"the reviewer reads the whole program");
+  const {body}=env.db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get()||{};
+  assert.ok(body,JSON.stringify(env.db.prepare("SELECT status,feedback FROM drafts").all()));
+  const c=JSON.parse(body).content;
+  assert.deepEqual([c.job.answer.verdict,c.printed_number.expected,c.artifacts.map(a=>a.purpose)],["does not follow","differs",["calculation"]]);
+  assert.match(c.body,/accuracy is 0\.92\. The paper prints 0\.91\. The two do not agree\. Best supported reason: the paper contradicts itself\./);
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs WHERE kind='number'").get().n,1);
 });
 
 test("a paper is asked for, read in parts, and every item of a part has a claim or a reason",async t=>{

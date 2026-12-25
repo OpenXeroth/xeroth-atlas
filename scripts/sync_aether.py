@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 import accepted_work
 import claim_record
 import connections
+import gaps
 import open_work
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
@@ -27,7 +28,7 @@ comparison_basis independence_evidence artifact_digest uncertainty claim_dataset
 measured_source measured_dataset lineage source_digest reported_value qualification outcome study finding computed
 related_source observable version_note historical_evidence method reading contrast assessment diagnostic controls
 precision validation observation version scope_review sources source_span printed_form test mission origin result
-implementation replay_bundle artifact expect support_digests withdrawal""".split()
+implementation replay_bundle artifact expect support_digests withdrawal why""".split()
 )
 SENSITIVE = re.compile(
     r"\b(?:weapon(?:ization|isation|s)?|warhead|missiles?|munition|pathogen|virulence|bioweapon|malware|exploit chain|remote code execution|synthesis screening)\b",
@@ -143,7 +144,7 @@ def clean(text):
 
 def exporter():
     """What produced a projection. A change to any of these files rebuilds an unchanged source revision."""
-    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__, accepted_work.__file__, open_work.__file__)))
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, open_work.__file__)))
 
 
 def arxiv(path):
@@ -758,6 +759,11 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             hidden=hidden,
         )
         accepted_work.place(rows[slug], record, slug, accepted["answers"])
+        gaps.settle(rows[slug], [a for a in accepted_work.done(accepted["answers"], "missing") if claim_record.paper_slug(a["job"]["paper"]) == slug])
+        gaps.misses(rows[slug])
+        if left := gaps.left_out(rows[slug]):
+            groups[slug]["needs"] = store(left)
+            groups[slug]["left_out"] = sum(i["results"] for i in left)
         for row in rows[slug].values():
             if "suffix" not in row:
                 row["suffix"] = digest(row["key"].encode())[:8]

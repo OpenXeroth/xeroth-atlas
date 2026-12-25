@@ -36,6 +36,7 @@ export const SEVERITY = {
   "secondary result": "A supporting result is wrong as printed",
   "ambiguity / missing condition": "A condition is missing",
   "proof gap only": "The proof fails, and the result may still be true",
+  "number": "A printed number does not follow from the paper’s own inputs",
   "misprint": "A misprint",
 };
 const GRADES = Object.keys(SEVERITY);

@@ -6,7 +6,7 @@ import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } fro
 import { CHECKS, REVIEWED, SEVERITY, TIE } from "./findings.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
-const NAMES = { argument: "Printed argument", survival: "After an error", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
+const NAMES = { argument: "Printed argument", survival: "After an error", recomputed: "Recomputed number", proof: "Proof", local_proof: "Proof", operator: "Calculation", measurement: "Measurement", gap: "Could not check",
   research_run: "Experiment", instrument: "Experiment", result: "Result", claim: "Claim", error: "Error" };
 const day = (d) => d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
 export const versionOf = (v) => /v(\d+)$/.exec(v || "")?.[1];

@@ -55,7 +55,7 @@ class AcceptedWork(unittest.TestCase):
         B: [claim(1, "Theorem 7"), claim(2, "Corollary 8", depends_on=f"{B}/claims/c001")],
     }
 
-    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES):
+    def project(self, answers=(), refuted=(), errors=(), papers=None, uses=None, table="", tables=TABLES, results=None, checks=None):
         accepted = dict(answers=list(answers), refuted=list(refuted))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -65,6 +65,13 @@ class AcceptedWork(unittest.TestCase):
                     path = records / paper / "claims" / (r["id"] + ".txt")
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text("\n".join(f"{k}: {v}" for k, v in {"paper": paper + "v1", **r}.items()) + "\n--- quote a.tex\nIt holds.\n--- end quote\n")
+            for paper, found in (results or {}).items():
+                for r in found:
+                    path = records / paper / "results" / (r["id"] + ".txt")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("\n".join(f"{k}: {v}" for k, v in r.items()) + "\n")
+                    if (checks or {}).get(paper, {}).get(r["id"]):
+                        path.with_suffix(".check").write_text(checks[paper][r["id"]])
             (root / "aether2/uses").mkdir()
             for paper, places in (uses or {}).items():
                 (root / f"aether2/uses/{paper}.jsonl").write_text("\n".join([json.dumps({"paper": paper + "v1"}), *map(json.dumps, places)]) + "\n")
@@ -163,11 +170,42 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual([a[1] for a in jobs["argument"] if a[0] == C + "v2"], ["Lemma 1"])
 
     def test_an_obstacle_is_shown_and_leaves_the_question_open(self):
-        stopped = answer("argument", A + "v1", revision="4", result="Theorem 1", inputs=dict(claims=named("c001")), gap=dict(reason="Data is missing", evidence=dict(missing="The table."), follow_up="Find the table"))
+        stopped = answer("argument", A + "v1", revision="4", result="Theorem 1", inputs=dict(claims=named("c001")), gap=dict(why="missing_material", reason="Data is missing", evidence=dict(missing="The table."), follow_up="Find the table"))
         rows, _, jobs, _, _, _ = self.project([stopped])
         row = rows[A]["checks/4444444444"]
-        self.assertEqual((row["kind"], row["status"], row["fields"]["reason"]), ("gap", ["gap", "Could not check"], "Data is missing. The table."))
+        self.assertEqual((row["kind"], row["why"], row["fields"]["reason"]), ("gap", "missing_material", "Data is missing. The table."))
         self.assertIn("Theorem 1", [a[1] for a in jobs["argument"]])
+
+    RESULTS = {A: [dict(id="g001", claim="c001", type="calculation", reason="Table 1 gives no run-level scores."), dict(id="g002", claim="c002", type="calculation", reason="The seeds are unavailable."),
+                   dict(id="g003", claim="c002", type="proof", reason="The width is not defined."), dict(id="g004", claim="c003", type="proof", reason="The Prove2Me mission for this paper was written before Aether recorded the paper's claims."),
+                   dict(id="g005", claim="c009", type="proof", reason="Mathlib has no such integral.")]}
+
+    def test_reasons_are_sorted_and_what_is_missing_becomes_one_task(self):
+        rows, _, jobs, _, manifest, objects = self.project(results=self.RESULTS)
+        self.assertEqual([rows[A][f"results/g00{n}"].get("why") for n in range(1, 5)], ["missing_material", "missing_material", "missing_premise", "open"])
+        self.assertEqual(rows[A]["results/g005"]["fields"]["withdrawal"], "every claim it was about has been replaced")
+        needs = objects[manifest["groups"][0]["needs"]]
+        self.assertEqual([(i["place"], i["why"], i["results"], i["gaps"]) for i in needs],
+                         [("Theorem 1", "missing_material", 1, ["results/g001"]), ("Theorem 2", "missing_material", 1, ["results/g002"]), ("Theorem 2", "missing_premise", 1, ["results/g003"])])
+        self.assertEqual(jobs["missing"], [[A + "v1", 3]])
+        search = answer("missing", A + "v1", revision="7", inputs=dict(items=[dict(n=n, place=i["place"], why=i["why"]) for n, i in enumerate(needs, 1)]), given=dict(entries=[
+            dict(items=[1], verdict="found", address="https://example.org/scores.csv", holds="All scores.", searched="The authors' page."), dict(items=[2, 3], verdict="not public", searched="Zenodo and GitHub.")]))
+        rows, _, jobs, _, manifest, _ = self.project([search], results=self.RESULTS)
+        self.assertEqual((rows[A]["results/g001"]["why"], rows[A]["results/g001"]["found"]["address"], rows[A]["results/g002"]["searched"]), ("open", "https://example.org/scores.csv", "not public"))
+        self.assertEqual((jobs["missing"], jobs["number"], manifest["groups"][0].get("needs")), ([], [[A + "v1", "c001", 0, 1, "Theorem 1"]], None), "what was found can now be computed")
+
+    def test_a_number_that_misses_is_recomputed_and_the_answer_says_why(self):
+        check = "acc: NOT REPRODUCED computed 0.952 printed 0.914 difference 0.038 tolerance 0.0005\nf1: NOT REPRODUCED computed 0.9155 printed 0.915 difference 0.0005 tolerance 0.0005\nk: REPRODUCED computed 5 printed 5 tolerance 0.5"
+        results = {A: [dict(id="o001", claim="c002", type="calculation", title="Accuracy")]}
+        rows, _, jobs, _, _, _ = self.project(results=results, checks={A: {"o001": check}})
+        self.assertEqual(rows[A]["claims/c002"]["misses"], [dict(name="acc", computed="0.952", printed="0.914", program="results/o001")], "one unit in the last digit is rounding")
+        self.assertEqual(jobs["number"], [[A + "v1", "c002", 1, 1, "acc in Theorem 2"]])
+        given = dict(verdict="does not follow", quantity="accuracy", unit="1", printed="0.914", quote="0.914", computed="0.952", inputs="Table 1", conditions="Set A", control="Half the data", cause="an input was rounded or changed", because="Table 1 rounds.")
+        recomputed = answer("number", A + "v1", revision="8", result="Theorem 2", inputs=dict(claims=named("c002")), given=given)
+        recomputed["job"]["id"] = f"number:{A}v1:c002:1"
+        rows, _, jobs, findings, _, _ = self.project([recomputed], results=results, checks={A: {"o001": check}})
+        self.assertEqual((jobs["number"], rows[A]["checks/8888888888"]["kind"], rows[A]["checks/8888888888"]["status"][0]), ([], "recomputed", "error"))
+        self.assertEqual((findings["J-8888888888"]["severity"], findings["J-8888888888"]["headline"]), ("number", "The paper prints 0.914 for accuracy. Its own inputs give 0.952."))
 
     def test_the_reading_list_follows_what_held_papers_cite(self):
         tables = dict(queue=TABLES["queue"] + f"2501.00001\tqueued\tMaths\t\t\t\n{A}\tread\tMaths\t\t\t\nzenodo-12\tqueued\tMaths\t\t\t\n2501.00003\trerun\tMaths\t\t\t\n",

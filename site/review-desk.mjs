@@ -163,7 +163,7 @@ export function checkSummary(d){
     const runs=calc.checks.filter(c=>!saved.includes(c.file)&&!d.legacy_reports?.files.includes(c.file));
     const good=runs.filter(c=>c.status==="succeeded"&&c.exit===0&&d.calculation_replay.excerpts?.[c.file]?.repeatability?.status!=="run failed").length;
     if(!good||good!==runs.length)return {ok:false,text:good+" of "+runs.length+" programs ran successfully. Atlas refuses an accept."};
-    if((p.printed_number&&calc.comparison?.outcome!=="matches") ||
+    if((p.printed_number&&calc.comparison?.outcome!==(p.printed_number.expected||"matches")) ||
        (p.calculation_replay&&calc.calculation_replay?.outcome!=="matches") ||
        (p.experiment&&!["prediction_supported","prediction_contradicted"].includes(calc.experiment?.outcome)))
       return {ok:false,text:"The required comparison failed. Atlas refuses an accept."};

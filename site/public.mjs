@@ -1,4 +1,4 @@
-import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus } from "./evidence.mjs";
+import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus, couldNot } from "./evidence.mjs";
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { claimHtml, claimParts, newerNotice, ownWords } from "./claim-record.mjs";
 import { KINDS as USES, STATES, account, linkedPapers, paperLinks, recordAddress as exact, wholeMap } from "./connections.mjs";
@@ -8,7 +8,7 @@ import { fieldName } from "./fields.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
 // Every page is built from the records Atlas already keeps; nothing here is hand-written per paper.
 import { esc, link, mathText, page, richText, url } from "./views.mjs";
-import { corpus, paperGroups, paperRows, recordFile, sourceView } from "./aether.mjs";
+import { corpus, object, paperGroups, paperRows, recordFile, sourceView } from "./aether.mjs";
 import { proofFeed } from "./proof-returns.mjs";
 import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
@@ -145,7 +145,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   const d = await paperRows(env, slug);
   insist(d, "Atlas has not read this paper", 404);
   const { group: g, rows } = d;
-  const [all, feed, reported, work, links, held] = await Promise.all([findings(env), proofFeed(env), reportedErrors(env, g, rows), paperWork(env, g), paperLinks(env, g), paperGroups(env)]);
+  const [all, feed, reported, work, links, held, needs] = await Promise.all([findings(env), proofFeed(env), reportedErrors(env, g, rows), paperWork(env, g), paperLinks(env, g), paperGroups(env), g.needs ? object(env, g.needs) : []]);
   const errors = reported.map((r) => flat(r, g));
   const discoveries = (all || []).filter((f) => f.kind !== "error" && slugOf(f.paper) === slugOf(g.paper_version || g.slug));
   const names = new Map(rows.filter((r) => r.kind === "claim").map((r) => [r.key, (r.fields.location || "").replace(/,? PDF p.*$/, "").slice(0, 60) || r.key.split("/")[1]]));
@@ -216,13 +216,22 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     '<div id=claim-filter hidden><div class=filter><label>Find a claim<input type=search placeholder="Try a theorem or phrase"></label>' +
     '<label>Check status<select><option value="">All statuses</option></select></label></div><p role=status></p></div>' +
     '<ol class=claims>' + current.map(claimBlock).join("") + '</ol><button hidden>Show more claims</button></section>' +
-    (gaps.length ? "<details><summary>What Atlas could not check (" + gaps.length + ")</summary><ul>" + gaps.map((r) =>
-      "<li>" + link(record(r), r.key.split("/")[1]) + " · " + mathText(paperText(r.fields.reason || r.title)) + "</li>").join("") + "</ul></details>" : "") +
+    gapSection(gaps, needs, record) +
     (withdrawn.length ? "<details><summary>Withdrawn by Atlas (" + withdrawn.length + ")</summary><ul>" + withdrawn.map((c) => "<li id=" + esc(c.key.split("/")[1]) + ">" +
       link(record(c), c.key.split("/")[1]) + " · " + esc(paperText(c.fields.location || "")) + " · " + esc(paperText(c.fields.withdrawal)) + "</li>").join("") + "</ul></details>" : "") +
     "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
 }
 
+// What stopped the checks. Results that lack the same thing in the same table or figure stand together.
+const WANTS = { missing_material: "the data or code is not published", missing_premise: "a step, definition or condition is missing", ambiguous_source: "the passage can be read in two ways" };
+function gapSection(gaps, needs, record) {
+  const told = new Set(needs.flatMap((i) => i.gaps)), rest = gaps.filter((r) => !told.has(r.key) && couldNot(r)[0] === "gap");
+  const total = needs.reduce((n, i) => n + i.results, 0) + rest.length;
+  return total ? "<details><summary>What Atlas could not check (" + total.toLocaleString("en-GB") + ")</summary>" + (needs.length ? "<p>Your assistant can look for what is missing. Ask it for " + "<code>next_task</code> with kind missing.</p>" : "") + "<ul>" +
+    needs.map((i) => "<li><strong>" + esc(i.place) + "</strong>, " + plural(i.results, "result") + ": " + WANTS[i.why] + ". " + mathText(paperText(i.says)) + " " + link(record({ key: i.gaps[0] }), i.results > 1 ? "The first of them" : "The record") + "</li>").join("") +
+    rest.slice(0, 60).map((r) => "<li>" + link(record(r), r.key.split("/")[1]) + " · " + esc(couldNot(r)[1].replace(/^Could not check · /, "").replace(/^./, (c) => c.toUpperCase())) + ". " + mathText(paperText(r.fields.reason || r.title)) + "</li>").join("") + "</ul>" +
+    (rest.length > 60 ? "<p>" + (rest.length - 60).toLocaleString("en-GB") + " more are among this paper’s records.</p>" : "") + "</details>" : "";
+}
 // How many uses a reader has named, by kind, and how many passages wait for a reader.
 const useCount = (p) => [...Object.entries(p.read).sort((a, b) => Object.keys(USES).indexOf(a[0]) - Object.keys(USES).indexOf(b[0])).map(([k, n]) => (k === "cites" ? "only cites it" : USES[k].out) + (n > 1 ? " (" + n + ")" : "")),
   ...(p.unread ? [plural(p.unread, "passage") + " nobody has read"] : [])].join(" · ");
@@ -395,7 +404,7 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["quantity", "Quantity"], ["units", "Units"], ["reported_value", "Value the paper reports"], ["computed", "Value Atlas computed"],
   ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
   ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"]];
-const KINDS = { argument: "Printed argument, checked step by step", survival: "Check after an error", claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
+const KINDS = { argument: "Printed argument, checked step by step", survival: "Check after an error", recomputed: "Recomputed number", claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
   "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
   "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "check output": "Calculation output" };
 const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
@@ -469,7 +478,7 @@ export async function paperRecordPage(env, slug, sp) {
     mathText(paperText(title)) + "</h1>" +
     "<p>" + original(g) + "</p>" +
     (r.record ? "<p>" + link(exact(r.record), r.key.startsWith("checks/") ? "Read the whole check" : "Read the accepted reading that recorded this") + "</p>" : "") +
-    (evidenceKind(r) === "gap" ? "<p>Atlas could not complete this check. The method describes the missing evidence.</p>" : "") +
+    (evidenceKind(r) === "gap" ? "<p><strong>" + esc(couldNot(r)[1]) + ".</strong></p>" + (r.found ? "<p>It stands at " + link(r.found.address, r.found.address) + ". " + mathText(r.found.holds) + "</p>" : "") : "") +
     (r.kind === "claim" && !pinned ? paperTask(g,recordUrl(key),key) + guideScript : "") +
     (r.kind==="claim" && source ? "<p>"+link("#report","Report an error")+"</p>" : "")+
     (claim ? newerNotice(g, key) + claimHtml(claim, { root: recordUrl(key) }) : related + (fieldRows ? "<dl class=finding-detail>" + fieldRows + "</dl>" : "")) +

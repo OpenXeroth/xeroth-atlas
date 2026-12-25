@@ -9,6 +9,7 @@ from collections import defaultdict
 import re
 
 import claim_record
+from connections import label
 
 TWO = "Two reviewers who did not see each other’s report accepted it."
 OWN = "Both reports came from the author’s own assistants. Nobody else has reviewed it."
@@ -133,6 +134,18 @@ def found_wrong(answers, title_of):
         ), names(job), dict(fails_at=f"“{answer['quote']}”\n\n{answer['because']}", **({"corrected_statement": answer["left"]} if answer.get("left") else {}))
 
 
+    for a in done(answers, "number"):
+        job, answer = a["job"], a["job"]["answer"]
+        if answer["verdict"] != "does not follow":
+            continue
+        unit = "" if answer["unit"] == "1" else " " + answer["unit"]
+        yield {**error(
+            a, title_of(job["paper"]), severity="number",
+            headline=f"The paper prints {answer['printed']}{unit} for {answer['quantity']}. Its own inputs give {answer['computed']}{unit}.",
+            paper_says=answer["quote"], truth=f"Best supported reason: {answer['cause']}. {answer['because']}", how_shown=f"Atlas ran a program on the paper’s inputs. {answer['inputs']}",
+        ), "result": label(job["result"]) or job["result"][:80]}, names(job), {}
+
+
 def apply_reviews(errors, accepted, title_of):
     """The reported errors as the reviews leave them.
 
@@ -172,23 +185,30 @@ OUTCOMES = {
     ("still", "not used"): ("calc", "Does not use the faulty result"),
     ("still", "stands in part"): ("error", "Stands only in part"),
     ("still", "falls"): ("error", "Does not stand as printed"),
+    ("number", "follows"): ("calc", "The printed number follows from the paper’s inputs"),
+    ("number", "holds as a bound"): ("calc", "The printed value is a bound, and it holds"),
+    ("number", "does not follow"): ("error", "The printed number does not follow from the paper’s inputs"),
 }
+KINDS = dict(argument="argument", still="survival", number="recomputed")
 
 
 def check_row(answer):
     job = answer["job"]
     kind, result = job["kind"], job.get("result", "")
-    about = f"{result} after the error in {job['inputs']['error']['result']}" if kind == "still" else f"the printed argument for {result}"
+    about = f"{result} after the error in {job['inputs']['error']['result']}" if kind == "still" else f"the number printed in {result}" if kind == "number" else f"the printed argument for {result}"
     if answer.get("gap"):
         gap = answer["gap"]
         evidence = " ".join(line(" ".join(v) if isinstance(v, list) else v) for v in gap["evidence"].values())
         shown = "gap", ["gap", "Could not check"], f"Why {about} could not be checked", dict(reason=f"{gap['reason']}. {evidence}", note=f"What would help: {gap['follow_up']}. {reviewed(answer)}")
     else:
         a = job["answer"]
-        finding = a["because"] if kind == "still" else "\n\n".join(f"{n}. {s['says']} {s['check']}" for n, s in enumerate(a["steps"], 1))
-        shown = ("argument" if kind == "argument" else "survival"), list(OUTCOMES[kind, a["verdict"]]), about[0].upper() + about[1:], dict(finding=finding, note=reviewed(answer))
+        if kind == "number":
+            about = f"{a['quantity']}: {a['computed']} computed, {a['printed']} printed"
+        finding = "\n\n".join(f"{n}. {s['says']} {s['check']}" for n, s in enumerate(a["steps"], 1)) if kind == "argument" else a["because"] if a.get("because") else "The program’s value agrees with the printed one."
+        shown = KINDS[kind], list(OUTCOMES[kind, a["verdict"]]), about[0].upper() + about[1:], dict(finding=finding, note=reviewed(answer))
     row_kind, status, title, fields = shown
-    return dict(key="checks/" + answer["revision"][:10], kind=row_kind, title=title[:230], fields=dict(title=title, claim=" ".join(names(job)), **fields), status=status, record=pin(answer))
+    return dict(key="checks/" + answer["revision"][:10], kind=row_kind, title=title[:230], fields=dict(title=title, claim=" ".join(names(job)), **fields), status=status, record=pin(answer),
+                **({"why": answer["gap"]["why"]} if answer.get("gap") else {}))
 
 
 def place(rows, record, slug, answers):
@@ -196,7 +216,7 @@ def place(rows, record, slug, answers):
     prefix = slug + "/claims/"
     for a in answers:
         job = a["job"]
-        if job["kind"] not in ("argument", "still") and not (a.get("gap") and job["kind"] == "repair") or claim_record.paper_slug(job["paper"]) != slug:
+        if job["kind"] not in KINDS and not (a.get("gap") and job["kind"] == "repair") or claim_record.paper_slug(job["paper"]) != slug:
             continue
         now = [record.current(prefix + c) if c.startswith("c") else prefix + c for c in names(job)]
         keys = [k.split("/", 1)[1] for k in dict.fromkeys(now) if k and k.split("/", 1)[1] in rows]

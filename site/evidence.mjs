@@ -64,11 +64,26 @@ export function evidenceIndex(rows) {
   return {records, tests, files, checks};
 }
 
+// Why Atlas could not check a claim. The first five are the accepted reasons. The others are not reasons, so the claim is
+// still to be checked by other means.
+const REASONS = {
+  missing_material: ["gap", "Could not check · the data or code is not published"],
+  missing_premise: ["gap", "Could not check · a step, definition or condition is missing"],
+  ambiguous_source: ["gap", "Could not check · the passage can be read in two ways"],
+  missing_library: ["gap", "Could not check · Lean’s library lacks what it needs"],
+  resource_limit: ["gap", "Could not check · the run reached its limit"],
+  wrong: ["gap", "Not stated in Lean · false as printed"],
+  nothing_printed: ["none", "No printed number or measurement to test"],
+  open: ["none", "Not yet checked"],
+};
+export const couldNot = (r) => r.found ? ["none", "Not yet checked · what was missing has been found"] :
+  r.searched ? ["gap", r.searched === "not public" ? "Could not check · two reviewers confirmed that the data or code is not public" : "Could not check · two reviewers confirmed that the paper and its sources do not give it"] : REASONS[r.why] || ["gap", "Could not check"];
+
 export function checkStatus(r, proof, index) {
   if (r.fields.withdrawal) return ["withdrawn", "Withdrawn"];
   // An answer that reviewers accepted says what it found.
   if (r.status) return r.status;
-  if (evidenceKind(r) === "gap") return ["gap", "Could not check"];
+  if (evidenceKind(r) === "gap") return couldNot(r);
   const outputs = index.checks(r).map(x => outcome(x.check_output));
   if (outputs.some(o => o?.not_reproduced)) return ["error", outputs.some(o => o?.reproduced || o?.last_digit)
     ? "Mixed results · some values not reproduced" : "Values not reproduced"];
@@ -92,8 +107,8 @@ export function checkStatus(r, proof, index) {
 export function claimStatus(claim, flagged, states) {
   if (claim.fields.withdrawal) return ["withdrawn", "Withdrawn by Atlas"];
   if (flagged) return ["error", typeof flagged === "string" ? "Error reported · " + flagged : "Error reported"];
-  const current = states.filter(([kind]) => kind !== "withdrawn");
-  if (!current.length) return ["none", states.length ? "No current check · prior checks withdrawn" : "Not yet checked"];
+  const current = states.filter(([kind]) => kind !== "withdrawn" && kind !== "none");
+  if (!current.length) return ["none", states.length && states.every(([kind]) => kind === "withdrawn") ? "No current check · prior checks withdrawn" : "Not yet checked"];
   return current.find(([kind]) => kind === "error") ||
     (new Set(current.map(([,label]) => label)).size > 1 ? ["open", "See the separate checks below"] : current[0]);
 }

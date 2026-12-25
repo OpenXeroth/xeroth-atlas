@@ -188,7 +188,7 @@ async function nextTask(env,researcher,{kind,subject,paper},via){
   const missions=async()=>paper ? null : nextMilestone(env,who,subject).catch(e=>{if(e.code==="no_open_milestone")return null;throw e;});
   const step=async pin=>pin && taskText(env,pin,via.submit,researcher,chosen);
   const map=async k=>{const job=await nextJob(env,who,{kind:k,subject,paper});return job && mapTask(env,researcher,job.id,via,chosen);};
-  // Missions are one kind of work among six.
+  // Missions are one kind of work among the others.
   const first=kind==="mission" || !kind && crypto.getRandomValues(new Uint8Array(1))[0]%(mapKinds.length+1)===0;
   const found=kind==="mission" ? await step(await missions()) : kind ? await map(kind) : first ? await step(await missions()) || await map() : await map() || await step(await missions());
   demand(found,"no_open_task",subject?"subject":paper?"paper":"kind",null,404);
@@ -241,7 +241,8 @@ async function nextMilestone(env,researcher,subject){
 // A task from the map of papers. The fields the desk needs are written from the answer.
 async function submitTask(env,researcher,{task,inputs_sha256,answer,learned,assistance,author_models,effort,revision_response,full_review,submission_id,id,previous,...rest},via,row){
   demand(isJob(task),"task_unknown","task",null);
-  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_"));
+  // Only a recomputed number comes with a program.
+  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !(task.startsWith("number:") && /^attachment1_(?:purpose|text)$/.test(k)));
   demand(!extra,"field_unknown",extra||"task",null);
   demand(rest.gap_reason || learned?.trim(),"learned_required","learned",fieldLimits.learned);
   const d={mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task,inputs_sha256,...(answer===undefined?{}:{answer})}),...rest,assistance,author_models,effort,...(learned?.trim()?{learned}:{}),
@@ -831,8 +832,8 @@ export function researcherTools(server,env,researcher,via){
       const chosen=new Date().toISOString();
       return text(await taskText(env,await nextMilestone(env,via.submit?researcher:null),via.submit,researcher,chosen));
     }));
-  server.registerTool("next_task",{description:"The most useful open task on Atlas for this researcher, with everything needed to do it: a review that is waiting, a step of a mission, part of a paper to read, a connection between two papers, an argument to check, a result to repair. Give subject, paper or kind to choose. Nothing is assigned: the task stays open to others.",
-    inputSchema:{kind:z.enum(["mission",...mapKinds]).optional().describe("mission: a step of a mission. connection: how one paper uses another. argument: check a printed argument. still: does a result survive an error it relied on. repair: a true version of a false result. reading: read part of a paper."),
+  server.registerTool("next_task",{description:"The most useful open task on Atlas for this researcher, with everything needed to do it: a review that is waiting, a step of a mission, part of a paper to read, a connection between two papers, an argument to check, a result to repair, a printed number to recompute, or what a paper leaves out. Give subject, paper or kind to choose. Nothing is assigned: the task stays open to others.",
+    inputSchema:{kind:z.enum(["mission",...mapKinds]).optional().describe("mission: a step of a mission. connection: how one paper uses another. argument: check a printed argument. still: does a result survive an error it relied on. repair: a true version of a false result. missing: find the data, code or definition that a paper leaves out. number: recompute a printed number. reading: read part of a paper."),
       subject:z.string().max(120).optional().describe("Words that the task's subject or paper must hold, such as radar"),paper:z.string().max(120).optional().describe("Only tasks on this paper, by arXiv number")},annotations:{...readOnly,readOnlyHint:!via.submit}},
     guarded(async args=>text(await nextTask(env,researcher,args,via))));
   server.registerTool("get_task",{description:"Read one whole task as plain text: the question, known results, inputs, instructions, the form of the answer, the checks it will face and how to report that it cannot be done. For a task from the map send task. For a mission step send record, revision and milestone.",

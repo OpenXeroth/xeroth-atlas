@@ -4,13 +4,14 @@ import {standing} from "./accepted-work.mjs";
 import {answerLines,answerRows,form,packs} from "./job-form.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import {openPaper} from "./admit-paper.mjs";
-import {paperRows} from "./aether.mjs";
+import {object, paperRows} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
 import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
 import {rule} from "./open-question.mjs";
 import {marked, partsOf, unmarked} from "./paper-parts.mjs";
+import {matchesPrinted} from "./printed-number.mjs";
 import {printed} from "./quotations.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {Failure, all, canonical, demand, first, sha, sql} from "./record.mjs";
@@ -28,6 +29,8 @@ export const jobId={
   argument:(paper,label)=>["argument",paper,labelId(label)].join(":"),
   still:(paper,label,error)=>["still",paper,labelId(label),error].join(":"),
   repair:(paper,label)=>["repair",paper,labelId(label)].join(":"),
+  missing:paper=>["missing",paper].join(":"),
+  number:(paper,record,n)=>["number",paper,record,...(n?[n]:[])].join(":"),
   reading:(paper,part)=>["reading",paper,part].join(":"),
   error:id=>["error",id].join(":"),
 };
@@ -107,6 +110,28 @@ async function repair(env,[paper,label]){
   return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,errors},
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errors.flatMap(errorLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
+// What the paper leaves out, gathered from every result that Atlas could not check.
+const WANTS={missing_material:"The data or code is not published",missing_premise:"A step, definition or condition is missing",ambiguous_source:"The passage can be read in two ways"};
+async function missing(env,[paper]){
+  const a=await held(env,paper),found=a.group.needs?await object(env,a.group.needs):[];
+  refuse(found.length,"task_closed","task","Atlas has recorded nothing that this paper leaves out.",404);
+  const items=found.map((i,n)=>({n:n+1,place:i.place,why:i.why,results:i.results,says:i.says}));
+  return {papers:{paper:a},inputs:{paper,items},counts:{items:items.length},
+    show:["PAPER: "+a.title+", arXiv "+paper,"ITEMS",...items.map(i=>i.n+". "+i.place+", "+one(i.results,"result")+". "+WANTS[i.why]+". "+i.says)]};
+}
+// One printed number, with what Atlas's own program made of it.
+async function numbers(env,[paper,id,n]){
+  const a=await held(env,paper),row=a.rows.find(r=>r.key==="claims/"+id && r.kind==="claim" && !r.fields.withdrawal);
+  refuse(row,"task_closed","task","Atlas holds no current record "+id+" of "+paper+".",404);
+  const about=r=>!r.fields.withdrawal && String(r.fields.claim||"").split(/[,\s]+/).includes(id),checks=a.rows.filter(r=>r.key.startsWith("results/") && about(r)),miss=row.misses?.[Number(n)-1];
+  refuse(!n || miss,"task_closed","task","Atlas has no such number for "+id+" of "+paper+".",404);
+  const earlier=miss && {...miss,program:"https://atlas.xeroth.ai/papers/"+a.group.slug+"?record="+encodeURIComponent(miss.program)};
+  const gaps=checks.filter(r=>/^results\/g/.test(r.key)).map(r=>paperText(r.fields.reason)).filter(Boolean),found=checks.flatMap(r=>r.found?[r.found]:[]);
+  return {papers:{paper:a},inputs:{paper,result:row.fields.location||id,claims:[claim(row)],...(miss?{earlier}:{}),...(found.length?{found}:{}),...(gaps.length?{gaps}:{})},words:{result:(row.result||row.fields.location||id)+(miss?" ("+miss.name+", printed "+miss.printed+")":"")},
+    show:["PAPER: "+a.title+", arXiv "+paper,...claimLines(claim(row)),...(row.fields.quantity?["  Quantity: "+row.fields.quantity+(row.fields.units?" ("+row.fields.units+")":"")]:[]),
+      ...(miss?["ATLAS’S EARLIER PROGRAM (read it, and do not rely on it)","- For "+miss.name+" it gives "+miss.computed+", and the paper prints "+miss.printed+". "+earlier.program]:[]),
+      ...(found.length?["FOUND SINCE",...found.map(f=>"- "+f.address+": "+f.holds)]:[]),...(gaps.length?["WHY IT WAS NOT CHECKED BEFORE",...gaps.map(g=>"- "+g)]:[])]};
+}
 async function reading(env,[paper,number],fetcher){
   refuse(versionedPaper.test(paper),"task_unknown","task","Name the paper by its arXiv number with its version.");
   const opened=await source(paper,fetcher),{macros,parts}=partsOf(opened.members),part=parts[Number(number)-1];
@@ -124,7 +149,7 @@ async function error(env,[id]){
   return {papers:{paper:{version:d?.group.paper_version||e.paper,title:d?paperText(d.group.title):e.paper,group:d?.group||{}}},inputs:{paper:d?.group.paper_version||e.paper,result:e.result,error:e,claims},
     show:["PAPER: "+(d?paperText(d.group.title)+", arXiv "+d.group.paper_version:e.paper),"RESULT: "+e.result,...claims.flatMap(claimLines),"THE REPORT",...errorLines(e)]};
 }
-const builders={connection,argument,still,repair,reading,error};
+const builders={connection,argument,still,repair,missing,number:numbers,reading,error};
 export async function jobInputs(env,id,fetcher=fetch){
   refuse(isJob(id),"task_unknown","task","This is not a task Atlas has given. Call next_task.");
   const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher);
@@ -180,7 +205,7 @@ function take(spec,value,path,ctx){
   }
   if(spec.numbers){
     const list=[...new Set((Array.isArray(value)?value:String(value).split(/[\s,;]+/)).map(Number))];
-    for(const n of list)if(!Number.isInteger(n) || n<1 || n>ctx.counts[spec.numbers])bad("answer_invalid","There is no listed passage "+n+".");
+    for(const n of list)if(!Number.isInteger(n) || n<1 || n>ctx.counts[spec.numbers])bad("answer_invalid","There is no listed "+spec.numbers.replace(/s$/,"")+" "+n+".");
     return list;
   }
   if(typeof value!=="string")bad("answer_invalid","Send text.");
@@ -233,6 +258,24 @@ const rules={
     refuse(a.verdict!=="falls" || a.case || /proof|argument|deriv/i.test(a.because),"answer_incomplete","answer.case","Give a case that breaks the result, or say in because that only its proof is lost.");
   },
   repair(){},
+  missing(a,job){
+    const named=a.entries.flatMap(e=>e.items),twice=named.filter((n,i)=>named.indexOf(n)!==i),left=job.inputs.items.map(i=>i.n).filter(n=>!named.includes(n));
+    refuse(!left.length && !twice.length,"answer_incomplete","answer.entries",left.length?"These items belong to no entry: "+left.join(", ")+".":"These items belong to two entries: "+twice.join(", ")+".");
+    a.entries.forEach((e,i)=>{
+      const at="answer.entries["+(i+1)+"]";
+      refuse(e.verdict!=="found" || e.holds && /^https:\/\/[^\s]+$/.test(e.address||""),"answer_incomplete",at+".address",at+": give the exact address, starting with https, and say in holds what stands there.");
+      refuse(e.verdict==="found" || !e.address,"answer_invalid",at+".address",at+": an item with an address is found.");
+    });
+  },
+  number(a){
+    let agrees;
+    try{agrees=matchesPrinted(a.computed,a.printed);}catch{refuse(false,"answer_invalid","answer.computed","printed and computed are plain decimals, such as 0.914 or 1.2e-5.");}
+    refuse(a.quote.replace(/[{},\\]/g,"").includes(a.printed),"answer_invalid","answer.quote","The quotation must hold the printed number as you give it.");
+    refuse(agrees===(a.verdict==="follows"),"answer_invalid","answer.verdict","The computed value "+(agrees?"agrees":"does not agree")+" with the printed one to half a unit in its last digit. The verdict says otherwise.");
+    refuse((a.verdict==="does not follow")===Boolean(a.cause),"answer_incomplete","answer.cause","Give cause when the number does not follow, and only then.");
+    refuse(agrees || a.because,"answer_incomplete","answer.because","Say what shows that the printed value "+(a.verdict==="does not follow"?"does not follow.":"is a bound and holds."));
+    refuse(![a.quantity,a.unit].some(t=>/[\t\r\n]/.test(t)),"answer_invalid","answer.quantity","quantity and unit are one line each, without tabs.");
+  },
   reading(a,job){
     const named=[...a.claims.flatMap(c=>c.covers||[]),...(a.skipped||[]).flatMap(s=>s.items),...(a.gaps||[]).flatMap(g=>g.items||[])],missing=[...job.items].filter(i=>!named.includes(i));
     refuse(!missing.length,"answer_incomplete","answer.skipped","These items belong to no claim, skipped entry or gap: "+missing.slice(0,60).join(" ")+".");
@@ -273,6 +316,14 @@ const describe={
     method:"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
   repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+i.result+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,
     limits:"How good it is: "+a.quality+"\n\nEarlier corrections searched for: "+a.prior,next:"Prove the corrected statement in Lean, and check what rests on the original.",locator:i.result}),
+  missing:({inputs:i,papers:p},a)=>({title:"What "+brief(p.paper.title,90)+" leaves out, and where it can be found",
+    finding:a.entries.map(e=>"- "+e.items.map(n=>i.items[n-1]).map(x=>x.place).filter((x,k,l)=>l.indexOf(x)===k).join(", ")+": "+({found:"found at "+e.address+". "+e.holds,"not public":"the data or code is not public.","not given":"neither the paper nor its sources state it."})[e.verdict]).join("\n"),
+    method:"Each listed item was searched for in the paper, its extra files and versions, the authors’ pages, public archives and the cited papers.\n\n"+a.entries.map(e=>"Items "+e.items.join(", ")+": "+e.searched).join("\n"),
+    limits:"It says what could be found on the day of the search for arXiv "+i.paper+"."+(a.notes?"\n\n"+a.notes:""),next:a.entries.some(e=>e.verdict==="found")?"Check the results that the found material makes checkable.":"Ask the authors when Atlas opens that route, or measure the quantity again.",locator:"The whole paper"}),
+  number:({inputs:i,papers:p},a)=>({title:brief(a.quantity,70)+" in "+brief(i.result,40)+" of "+brief(p.paper.title,50)+": "+"the printed value "+a.verdict,
+    finding:"From the inputs the paper gives, "+a.quantity+" is "+a.computed+(a.unit==="1"?"":" "+a.unit)+". The paper prints "+a.printed+"."+({follows:" The two agree to the last printed digit.","holds as a bound":" The printed value is a bound, and the computed value respects it.\n\n"+a.because,"does not follow":" The two do not agree. Best supported reason: "+a.cause+".\n\n"+a.because})[a.verdict],
+    method:"A program computes the number from the inputs below. Atlas ran it again without a network.\n\nInputs: "+a.inputs+"\n\nConditions: "+a.conditions+"\n\nChanged input: "+a.control,
+    limits:"It tests whether the number follows from what arXiv "+i.paper+" states. It does not test whether nature or another experiment gives the same number.",next:a.verdict!=="does not follow"?"Compare the number with an independent measurement.":"Correct the printed value or the stated input, and check what rests on it.",locator:brief(i.result,400)}),
   reading:({inputs:i,papers:p},a)=>({title:"Part "+i.part+" of "+i.parts+" of "+brief(p.paper.title,110)+", read into Atlas",
     finding:a.claims.length?"This part makes "+one(a.claims.length,"claim")+": "+a.claims.map(c=>c.location+": "+brief(c.statement,200)).join("\n- ").replace(/^/,"\n- "):"This part makes no claim of its own.",
     method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
@@ -306,6 +357,13 @@ export async function prepareJob(env,d,fetcher=fetch){
   refuse(!sent.answer,"answer_invalid","answer","Send either an answer or a reason why there is none.");
   return {record:await jobRecord(job),fields:{title:cut("Why this cannot be done yet: "+job.question,180),finding:reason.label+".",method:"The task was tried with its fixed inputs.",limits:"It says only that the task could not be done with what was available.",
     next:reason.follow+".",locator:job.inputs.result||(job.kind==="reading"?"Part "+job.inputs.part+" of "+job.inputs.parts:"The whole paper"),evidence:"https://arxiv.org/abs/"+job.inputs.paper,field:paperField(job.papers.paper.group.category)}};
+}
+
+// Atlas runs the attached program and compares its one line with the printed number. The answer says how that should come out.
+export function numberToRun(record,artifacts){
+  refuse(artifacts.length===1 && artifacts[0].purpose==="calculation","calculation_missing","attachment1_text","Attach the one complete Python program with attachment1_purpose=calculation.");
+  const a=record.answer;
+  return {pack_sha256:record.instructions,claim_sha256:record.inputs_sha256,quantity:a.quantity,unit:a.unit,printed:a.printed,conditions:a.conditions,inputs:a.inputs,file:artifacts[0].sha256,...(a.verdict==="follows"?{}:{expected:"differs"})};
 }
 
 const table="CREATE TABLE IF NOT EXISTS accepted_jobs(job TEXT PRIMARY KEY,kind TEXT NOT NULL,paper TEXT NOT NULL,publication TEXT NOT NULL REFERENCES publications(id))";

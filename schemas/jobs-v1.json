@@ -119,6 +119,67 @@
     ],
     "review": "Test the corrected statement with a case of your own that meets every condition. Look for a condition it uses and does not state. Check the claim about how good it is by looking for a stronger true statement."
   },
+  "missing": {
+    "title": "Find what a paper leaves out",
+    "question": "Where are the data, code, definitions and steps that {paper} does not give?",
+    "done_when": "Every listed item has a verdict: the exact address at which it can be found, or the places that were searched.",
+    "instructions": [
+      "Read the items below. Each names results of the paper that Atlas could not check, and what was missing.",
+      "Search in this order: the appendices and the extra files of the paper's own source, its newer versions, the journal's supplement, the authors' pages and code, public archives such as Zenodo, OSF, GitHub and Hugging Face, and the papers it cites.",
+      "Call an item found only if you opened it and it holds what the results need. Give the address of the exact file, with its version or commit, and say how it answers the item. A repository that exists and lacks the item is not a find.",
+      "A definition, a condition or a step can stand in a cited paper. Name that paper's version and the place in it, and quote the words in holds.",
+      "If you do not find an item, list every place you searched, so that the next person does not search them again.",
+      "Do not write to the authors. Do not run the calculation here. That is the next task."
+    ],
+    "answer": {
+      "entries": {"list": [1, 40], "help": "One entry for each group of items with the same verdict", "of": {
+        "items": {"numbers": "items", "help": "Numbers of the listed items that this entry covers"},
+        "verdict": {"choice": ["found", "not public", "not given"], "help": "found: it can be opened today. not public: the data or code exists and is not published. not given: neither the paper nor a source it cites states it"},
+        "address": {"text": [12, 600], "core": true, "optional": true, "help": "The exact address of the file, starting with https. Needed for found"},
+        "holds": {"text": [20, 2500], "core": true, "optional": true, "help": "What stands there, and which results it lets someone check. Needed for found"},
+        "searched": {"text": [20, 2500], "help": "The places you searched, with their addresses"}
+      }},
+      "notes": {"text": [10, 2000], "optional": true, "help": "Anything else the next person should know"}
+    },
+    "checks": [
+      "Every listed item belongs to exactly one entry.",
+      "A found item has an address.",
+      "Two reviewers, who see neither your name nor each other's report, open every address and search one more place."
+    ],
+    "review": "Open every address. Check that it holds what the item needs, and not only something with the same name. For an item that was not found, search one place that the answer does not name. Reject if you find it there."
+  },
+  "number": {
+    "title": "Recompute a printed number",
+    "question": "Do the inputs that {paper} gives lead to the number it prints in {result}?",
+    "done_when": "A complete program computes the number from the paper's own inputs, Atlas has run it again, and the answer says whether the printed value follows, holds as a bound, or does not follow.",
+    "instructions": [
+      "Read the claim, its conditions and the place in the paper where the number stands. Call read_paper.",
+      "List every input with its value and the place that gives it. If an input is missing, do not make one up. Search the paper, its extra files and the sources it cites, and use gap_reason if it cannot be found.",
+      "Write one complete Python 3 program that computes the number from those inputs by the paper's own formula or method. Do not write the printed value into it. Fix the random seed if it draws numbers.",
+      "The program prints one line and nothing else: quantity, computed value and unit, separated by tabs, with the quantity and the unit exactly as you give them in the answer. Print the value before rounding, with enough digits. Use 1 as the unit of a number without one.",
+      "Attach it with attachment1_purpose=calculation and the program in attachment1_text. Atlas runs it again on its own machine, without a network.",
+      "The value follows if it agrees with the printed one to half a unit in its last printed digit. If it does not, look for the reason before you say so: a bound printed as a value, another reading of the formula, a rounded input, a condition you missed. Change an input to see that the program responds."
+    ],
+    "answer": {
+      "verdict": {"choice": ["follows", "holds as a bound", "does not follow"], "help": "follows: the values agree. holds as a bound: the paper prints a bound or a rough figure, and the computed value respects it. does not follow: the values differ and no reading of the paper joins them"},
+      "quantity": {"text": [2, 100], "core": true, "help": "The name of the quantity on one line, as the program prints it"},
+      "unit": {"text": [1, 100], "core": true, "help": "Its unit, as the program prints it"},
+      "printed": {"text": [1, 45], "core": true, "help": "The number exactly as the paper prints it, such as 0.914"},
+      "quote": {"quote": "paper", "help": "The exact words or the table row that hold the printed number"},
+      "computed": {"text": [1, 45], "core": true, "help": "The value your program prints"},
+      "inputs": {"text": [20, 2000], "help": "Every input with its value and the place in the paper that gives it"},
+      "conditions": {"text": [10, 1600], "help": "The conditions under which the number is printed"},
+      "control": {"text": [20, 2000], "help": "The input you changed, and how the result moved"},
+      "cause": {"choice": ["the paper contradicts itself", "a definition is left open", "an input was rounded or changed", "the formula gives another value"], "optional": true, "help": "Needed for does not follow: the best supported reason"},
+      "because": {"text": [40, 3000], "core": true, "optional": true, "help": "Needed unless the value follows: what shows it, and the other readings you tried"}
+    },
+    "checks": [
+      "A program finds the quotation in the paper's own source, and the printed number in the quotation.",
+      "Atlas runs the program again without a network. Its value must bear out your verdict.",
+      "Two reviewers, who see neither your name nor each other's report, read all of the code and change an input."
+    ],
+    "review": "Read every line of the program. Compare each input, unit and condition with the paper. Look for the printed value written into the code. Change an input, work out what the answer should become and see if the program follows. If the verdict is that the number does not follow, look for the reading of the paper under which it does."
+  },
   "reading": {
     "title": "Read one part of a paper into Atlas",
     "question": "What does part {part} of {paper} claim, and under what conditions?",
@@ -171,7 +232,9 @@
     "done_when": "Two reviewers have tested the report against the paper's own conditions.",
     "instructions": [],
     "answer": {},
-    "checks": ["Two reviewers, who do not see each other's report, test the evidence against the paper."],
-    "review": "Read the paper's statement and its conditions in the paper itself, before the report. Then test the evidence: check that the counterexample meets every printed condition, or do the calculation again. Give the strongest reading of the paper under which it is right, and say why it fails. Accept only if the paper says what the report quotes and the evidence shows it to be wrong. Reject if a condition was overlooked, if the paper corrects itself elsewhere, or if the report makes a misprint sound like a false result."
+    "checks": [
+      "Two reviewers, who do not see each other's report, test the evidence against the paper."
+    ],
+    "review": "Read the paper's statement and its conditions in the paper itself, before the report. Then test the evidence: check that the counterexample meets every printed condition, or do the calculation again. Give the strongest reading of the paper under which it is right, and say why it fails. Check that the claims listed above are the ones the report concerns. Accept only if the paper says what the report quotes and the evidence shows it to be wrong. Reject if a listed claim is not concerned, if a condition was overlooked, if the paper corrects itself elsewhere, or if the report makes a misprint sound like a false result."
   }
 }
