@@ -359,8 +359,15 @@ def own_words(source, statement, licence, table_row=False):
     if not passages:
         return None
     if licence and not table_row:
-        # The passage that states the claim comes first in a record. Later ones support it.
-        name, text = passages[0]
+        # The passage that states the claim comes first in most records, and later ones support it. Where a later one is much nearer
+        # to the claim, it states it, and a short passage before it holds the condition.
+        near = [likeness(t, statement) for _, t in passages]
+        best = near.index(max(near))
+        if near[best] <= 1.5 * near[0] + 0.05:
+            best = 0
+        name, text = passages[best]
+        if best and near[0] >= 0.3 and len(passages[0][1]) <= 300:
+            text = passages[0][1].strip() + "\n" + text
         return dict(text=text[:6000], source=name, whole=len(text) <= 6000, licence=licence)
     best = None
     for name, text in passages:

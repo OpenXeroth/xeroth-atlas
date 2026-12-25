@@ -5,7 +5,7 @@ import {answerLines,answerRows,form,packs,versionName} from "./job-form.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import {openPaper} from "./admit-paper.mjs";
 import {catalogue, object, paperRows} from "./aether.mjs";
-import {paperText} from "./atlas-copy.mjs";
+import {paperText, sourceLine} from "./atlas-copy.mjs";
 import {jobFaults} from "./confirmed-faults.mjs";
 import {errorsBelow, linksOf, nodeOf, paperLinks, resultRows, wholeMap} from "./connections.mjs";
 import {SEVERITY, TIE, findings, slugOf} from "./findings.mjs";
@@ -70,12 +70,16 @@ export async function held(env,version){
 const current=rows=>rows.filter(r=>r.kind==="claim" && !r.fields.withdrawal && !r.part_of);
 export const claim=r=>JSON.parse(JSON.stringify({record:r.key.split("/")[1],where:r.fields.location,says:paperText(r.fields.statement),conditions:paperText(r.fields.premises),applies_in:paperText(r.fields.regime),
   defined_as:paperText(r.fields.definition)}));
+// Records in the paper's order: c009 comes before c010.
+const inOrder=(x,y)=>x.key.length-y.key.length || (x.key<y.key?-1:1);
+// A result that the paper gives no name goes by its record.
+export const spoken=result=>/^c\d+$/.test(result)?"claim "+result:result;
 const results=/\b(?:theorem|lemma|proposition|corollary|algorithm|definition|equation|eq\.|table)\b/i;
 async function connection(env,[paper,other]){
   const a=await held(env,paper),b=await held(env,other),links=(await paperLinks(env,a.group)).filter(l=>l.from[0]===a.group.slug && l.to[0]===b.group.slug);
   const seen=new Set(),passages=links.filter(l=>l.words && !seen.has(l.words) && seen.add(l.words)).map((l,i)=>({n:i+1,words:l.words,file:l.source,...(l.from[1].length?{in:l.from[1].map(k=>k.split("/")[1]).join(" ")}:{})}));
   refuse(passages.length,"task_closed","task","Atlas holds no passage in which this paper names the other.",404);
-  const named=new Set(links.flatMap(l=>l.to[1])),list=current(b.rows).sort((x,y)=>Number(named.has(y.key))-Number(named.has(x.key)) || Number(results.test(y.fields.location))-Number(results.test(x.fields.location)));
+  const named=new Set(links.flatMap(l=>l.to[1])),list=current(b.rows).sort((x,y)=>Number(named.has(y.key))-Number(named.has(x.key)) || Number(results.test(y.fields.location))-Number(results.test(x.fields.location)) || inOrder(x,y));
   return {papers:{paper:a,other:b},counts:{passages:passages.length},inputs:{paper,other,passages},
     show:["PAPER: "+a.title+", arXiv "+paper,"IT NAMES: "+b.title+", arXiv "+other,"","PASSAGES",...passages.map(p=>p.n+". "+(p.in?"(in "+p.in+") ":"")+p.words+(p.file?"  ["+p.file+"]":"")),"",
       "RESULTS OF "+other+(list.length>60?" (60 of "+list.length+", the rest with read_collection)":""),...list.slice(0,60).map(r=>"- "+r.key.split("/")[1]+", "+r.fields.location+": "+brief(paperText(r.fields.statement),260))]};
@@ -85,7 +89,7 @@ export const claimLines=c=>["- "+c.record+", "+c.where+": "+c.says,...(c.conditi
 // A passage beside Equation (12) names it too. The records of the result itself come first.
 export function recordsOf(rows,label){const found=resultRows(rows,label),own=found.filter(r=>r.result===label);return own.length?own:found;}
 async function result(env,paper,label){
-  const a=await held(env,paper),rows=recordsOf(a.rows,labelText(label));
+  const a=await held(env,paper),rows=[...recordsOf(a.rows,labelText(label))].sort(inOrder);
   refuse(rows.length,"task_closed","task","Atlas holds no current record of "+labelText(label)+" in "+paper+".",404);
   const map=await wholeMap(env),links=await paperLinks(env,a.group),keys=rows.map(r=>r.key);
   const out=linksOf(links,map,a.group.slug,keys,"out").filter(l=>l.rests),starts=map?keys.map(k=>map.at.get(a.group.slug+"/"+k)).filter(n=>n!==undefined):[];
@@ -96,14 +100,14 @@ async function result(env,paper,label){
 async function argument(env,[paper,label]){
   const {a,claims,uses,faulty}=await result(env,paper,label);
   return {papers:{paper:a},inputs:{paper,result:labelText(label),claims},known:faulty,
-    show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
+    show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 export async function reported(env,id){
   const e=(await findings(env))?.find(f=>f.id===id && f.kind==="error");
   refuse(e,"task_closed","task","This error is no longer reported.",404);
   return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:SEVERITY[e.severity]||e.severity,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
 }
-export const errorLines=e=>["- "+e.id+", "+e.result+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
+export const errorLines=e=>["- "+e.id+", "+spoken(e.result)+" of "+e.paper+(e.severity?" ("+e.severity+")":""),"  "+e.headline,...(e.paper_says?["  The paper says: "+e.paper_says]:[]),...(e.finding?["  What was found: "+e.finding]:[]),...(e.how_shown?["  How it was shown: "+e.how_shown]:[]),...(e.corrected?["  Corrected statement: "+e.corrected]:[])];
 export async function correctionOf(env,e){
   const d=await paperRows(env,slugOf(e.paper)),row=d?.rows.find(r=>r.key==="errors/"+e.id);
   return row?.detail?.corrected_statement ? {...e,corrected:row.detail.corrected_statement} : e;
@@ -123,15 +127,15 @@ async function stillNative(env,[id,report]){
 async function still(env,[paper,label,id]){
   if(id===undefined)return stillNative(env,[paper,label]);
   const {a,claims,uses}=await result(env,paper,label),error=await correctionOf(env,await reported(env,id));
-  return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,error},words:{other_result:error.result+(slugOf(error.paper)===a.group.slug?"":" of "+error.paper)},
-    show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(error),...(uses.length?["ATLAS HAS RECORDED THAT THE RESULT USES",...uses.map(u=>"- "+u)]:[])]};
+  return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,error},words:{other_result:spoken(error.result)+(slugOf(error.paper)===a.group.slug?"":" of "+error.paper)},
+    show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(error),...(uses.length?["ATLAS HAS RECORDED THAT THE RESULT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 async function repair(env,[paper,label]){
   const {a,rows,claims,uses}=await result(env,paper,label),ids=[...new Set(rows.flatMap(r=>(r.errors||[]).map(e=>e.key.split("/")[1])))];
   refuse(ids.length,"task_closed","task","No error is reported in this result.",404);
   const errors=await Promise.all(ids.map(id=>reported(env,id)));
   return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,errors},
-    show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errors.flatMap(errorLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
+    show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errors.flatMap(errorLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 // Atlas holds a few of the works that build on a paper. This task looks at the others.
 async function reach(env,[id]){
@@ -141,7 +145,7 @@ async function reach(env,[id]){
   const a=await held(env,d.group.paper_version),rows=current(a.rows).filter(r=>(r.errors||[]).some(x=>x.key==="errors/"+id)),claims=rows.map(claim);
   const map=await wholeMap(env),links=await paperLinks(env,a.group),known=linksOf(links,map,a.group.slug,rows.map(r=>r.key),"in").filter(l=>l.rests && l.paper!==a.group.slug).map(l=>(l.result||"a result")+" of "+(map?.titles.get(l.paper)?.paper_version||l.paper));
   return {papers:{paper:a},inputs:{paper:a.version,result:e.result,error:e,claims},
-    show:["PAPER: "+a.title+", arXiv "+a.version,"RESULT: "+e.result,...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(e),...(known.length?["ATLAS HAS RECORDED THESE USES ALREADY",...[...new Set(known)].map(u=>"- "+u)]:[])]};
+    show:["PAPER: "+a.title+", arXiv "+a.version,"RESULT: "+spoken(e.result),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(e),...(known.length?["ATLAS HAS RECORDED THESE USES ALREADY",...[...new Set(known)].map(u=>"- "+u)]:[])]};
 }
 // What the paper leaves out, gathered from every result that Atlas could not check.
 const WANTS={missing_material:"The paper does not print the data that a check needs",figure_only:"The values stand only in a figure",missing_premise:"A step, definition or condition is missing",ambiguous_source:"The passage can be read in two ways"};
@@ -172,8 +176,8 @@ async function earlier(env,[id]){
   refuse(row,"task_closed","task","Atlas holds no accepted result with this number.",404);
   const c=JSON.parse(row.body).content,{learned,finding}=splitResult(c.body),said=learned||c.title;
   return {target:{id:row.id,revision:row.revision},papers:{},field:c.field,
-    inputs:{result:c.title,finding:JSON.parse(JSON.stringify({id:row.id,revision:row.revision,known:learned,finding,limits:c.limits,sources:(c.sources||[]).map(s=>s.source_url).filter(Boolean)}))},words:{result:brief(said,240)},
-    show:["RESULT: "+c.title,...(learned?["WHAT IS NOW KNOWN: "+learned]:[]),"",finding,...(c.limits?["","ITS LIMITS: "+c.limits]:[]),...(c.sources?.length?["","ITS SOURCES",...c.sources.map(s=>"- "+[s.title,s.source_url].filter(Boolean).join(", "))]:[]),
+    inputs:{result:c.title,finding:JSON.parse(JSON.stringify({id:row.id,revision:row.revision,known:learned,finding,limits:c.limits,sources:(c.sources||[]).map(s=>s.url).filter(Boolean)}))},words:{result:brief(said,240)},
+    show:["RESULT: "+c.title,...(learned?["WHAT IS NOW KNOWN: "+learned]:[]),"",finding,...(c.limits?["","ITS LIMITS: "+c.limits]:[]),...(c.sources?.length?["","ITS SOURCES",...c.sources.map(s=>"- "+sourceLine(s))]:[]),
       "","The whole record: https://atlas.xeroth.ai/records/"+encodeURIComponent(row.id)+"/revisions/"+row.revision]};
 }
 async function reading(env,[paper,number],fetcher){
@@ -195,7 +199,7 @@ async function error(env,[id],fetcher,alter){
   const e=await correctionOf(env,await reported(env,id)),d=await paperRows(env,slugOf(e.paper)),claims=d?current(d.rows).filter(r=>(r.errors||[]).some(x=>x.key==="errors/"+id)).map(claim):[];
   alter?.({error:e,claims});
   return {papers:{paper:{version:d?.group.paper_version||e.paper,title:d?paperText(d.group.title):e.paper,group:d?.group||{}}},inputs:{paper:d?.group.paper_version||e.paper,result:e.result,error:e,claims},
-    show:["PAPER: "+(d?paperText(d.group.title)+", arXiv "+d.group.paper_version:e.paper),"RESULT: "+e.result,...claims.flatMap(claimLines),"THE REPORT",...errorLines(e)]};
+    show:["PAPER: "+(d?paperText(d.group.title)+", arXiv "+d.group.paper_version:e.paper),"RESULT: "+spoken(e.result),...claims.flatMap(claimLines),"THE REPORT",...errorLines(e)]};
 }
 async function recordedClaim(env,[paper,id],fetcher,alter){
   const a=await held(env,paper),row=a.rows.find(r=>r.key==="claims/"+id && r.kind==="claim" && !r.fields.withdrawal);
@@ -223,7 +227,7 @@ export async function jobInputs(env,id,fetcher=fetch,alter=null){
   refuse(isJob(id),"task_unknown","task","This is not a task Atlas has given. Call next_task.");
   const [kind,...rest]=id.split(":"),pack=packs[kind],built=await builders[kind](env,rest,fetcher,alter);
   built.inputs=JSON.parse(JSON.stringify(built.inputs));
-  const words={paper:built.papers.paper?.version,other:built.papers.other?.version,result:built.inputs.result,...built.words};
+  const words={paper:built.papers.paper?.version,other:built.papers.other?.version,result:spoken(built.inputs.result),...built.words};
   const question=pack.question.replace(/\{(\w+)\}/g,(m,k)=>words[k]??m);
   return {id,kind,pack,question,...built,inputs_sha256:await sha(canonical(built.inputs)),instructions:await instructionsOf(kind)};
 }
@@ -423,25 +427,26 @@ async function readAnswer(env,{task,inputs_sha256,answer},fetcher=fetch){
 const one=(n,s)=>n+" "+s+(n===1?"":"s");
 const nameOf=(list,result,version)=>(result||(list||[]).map(k=>k.split("/")[1]).join(", ")||"a result it does not name")+" of "+version;
 const VERBS={requires:"requires",definition:"takes over",proves:"proves",contradicts:"contradicts",corrects:"corrects",cites:"only cites"};
+const named=i=>spoken(i.result),capital=t=>t.replace(/^./,c=>c.toUpperCase());
 const describe={
   connection:({inputs:i,papers:p},a)=>({title:"How "+brief(p.paper.title,70)+" uses "+brief(p.other.title,70),
     finding:a.uses.map(u=>"- "+(u.from_result||(u.from||[]).map(k=>k.split("/")[1]).join(", ")||"The paper")+" "+VERBS[u.kind]+" "+(u.kind==="cites"?p.other.version:nameOf(u.to,u.to_result,p.other.version))+". "+u.how+(u.mismatch?" Mismatch: "+u.mismatch:"")).join("\n"),
     method:"Every passage in which arXiv "+i.paper+" names arXiv "+i.other+" was read in its place and compared with the result it points to.",
     limits:"It covers these two versions, the "+one(i.passages.length,"passage")+" a program found and the uses named beside them.",next:"If one of the two results is found wrong, check the other again.",locator:"Passages that name arXiv "+i.other}),
-  argument:({inputs:i,papers:p},a)=>({title:"The argument for "+i.result+" of "+brief(p.paper.title,90)+": "+(a.verdict==="fails"?"a step fails":"each step follows"),
+  argument:({inputs:i,papers:p},a)=>({title:"The argument for "+named(i)+" of "+brief(p.paper.title,90)+": "+(a.verdict==="fails"?"a step fails":"each step follows"),
     finding:a.verdict==="fails"?"The printed argument fails at this step: “"+brief(a.failure.quote,400)+"”\n\n"+a.failure.why+"\n\nA case: "+a.failure.case+"\n\nThe result as printed is "+({false:"false",true:"true for another reason",open:"neither proved nor refuted by this check"})[a.failure.result]+". "+a.failure.because:
-      "Each of the "+one(a.steps.length,"step")+" of the printed argument for "+i.result+" follows, under the conditions the paper states.",
+      "Each of the "+one(a.steps.length,"step")+" of the printed argument for "+named(i)+" follows, under the conditions the paper states.",
     method:"The printed argument was read step by step, and each step was checked on its own.\n\n"+a.steps.map((s,n)=>(n+1)+". "+s.says+" Check: "+s.check).join("\n"),
     limits:"It judges the argument as printed in arXiv "+i.paper+". A true result can have a faulty argument, and the other way round."+(a.notes?"\n\n"+a.notes:""),next:a.verdict==="fails"?"Repair the result and check what rests on it.":"State the result in Lean and prove it.",locator:i.result}),
   still:({inputs:i,papers:p},a)=>i.finding?{title:brief(i.result,90)+", after an error in what it relied on: "+a.verdict,
     finding:"The result"+({stands:" stands.","stands in part":" stands in part: "+a.left,falls:" does not stand.","not used":" does not use what was found wrong."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
     method:"The result was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns this one error and this revision of the result."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),
-    next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Open the step of the mission again, and check what rests on this result.",locator:brief(i.result,400)}:({title:i.result+" of "+brief(p.paper.title,80)+" after the error in "+brief(i.error.result,60)+": "+a.verdict,
-    finding:i.result+({stands:" stands as printed.","stands in part":" stands in part: "+a.left,falls:" does not stand as printed.","not used":" does not use the faulty result."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
+    next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Open the step of the mission again, and check what rests on this result.",locator:brief(i.result,400)}:({title:capital(named(i))+" of "+brief(p.paper.title,80)+" after the error in "+brief(named(i.error),60)+": "+a.verdict,
+    finding:capital(named(i))+({stands:" stands as printed.","stands in part":" stands in part: "+a.left,falls:" does not stand as printed.","not used":" does not use the faulty result."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
     method:"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
-  repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+i.result+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,
+  repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+named(i)+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,
     limits:"How good it is: "+a.quality+"\n\nEarlier corrections searched for: "+a.prior,next:"Prove the corrected statement in Lean, and check what rests on the original.",locator:i.result}),
-  reach:({inputs:i,papers:p},a)=>({title:"What relies on "+i.result+" of "+brief(p.paper.title,90)+", which is wrong as printed",
+  reach:({inputs:i,papers:p},a)=>({title:"What relies on "+named(i)+" of "+brief(p.paper.title,90)+", which is wrong as printed",
     finding:a.works.length?one(a.works.length,"work")+(a.works.length===1?" uses":" use")+" the result:\n"+a.works.map(w=>"- "+w.title+", "+w.source+", "+w.place+": "+w.uses+". "+({yes:"It needs the part that is wrong.",no:"It does not need the part that is wrong.","not known":"Whether it needs the part that is wrong is not known."})[w.affected]+" "+w.why).join("\n"):"No work outside Atlas was found that uses the result.",
     method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+s.found).join("\n"),limits:"It covers these searches on the day they were run. Works that no index lists are not in it.",
     next:a.works.some(w=>w.affected!=="no")?"Read the affected works into Atlas and check them.":"Search again when the paper has been cited more.",locator:i.result}),
@@ -461,8 +466,8 @@ const describe={
     finding:a.claims.length?"This part makes "+one(a.claims.length,"claim")+": "+a.claims.map(c=>c.location+": "+brief(c.statement,200)).join("\n- ").replace(/^/,"\n- "):"This part makes no claim of its own.",
     method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
     next:"Read the next part, and connect the claims to the results they use.",locator:"Part "+i.part+" of "+i.parts}),
-  error:({inputs:i,papers:p})=>({title:i.result+" of "+brief(p.paper.title,90)+": "+brief(i.error.headline,80),finding:i.error.finding||i.error.headline,method:i.error.how_shown||"The report gives its evidence in the finding.",
-    limits:"It concerns "+i.result+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
+  error:({inputs:i,papers:p})=>({title:capital(named(i))+" of "+brief(p.paper.title,90)+": "+brief(i.error.headline,80),finding:i.error.finding||i.error.headline,method:i.error.how_shown||"The report gives its evidence in the finding.",
+    limits:"It concerns "+named(i)+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
   claim:({inputs:i,papers:p})=>({title:"How Atlas records "+brief(i.result,70)+" of "+brief(p.paper.title,70),finding:i.claims[0].says,method:"The record was compared with the paper at the place it names.",
     limits:"It says whether the record states what arXiv "+i.paper+" claims. It does not say whether the claim is true.",next:"Check the claim itself.",locator:i.result}),
   link:({inputs:{link:l},papers:p})=>({title:"How "+brief(p.paper.title,70)+" uses "+brief(p.other.title,70),
@@ -552,18 +557,19 @@ async function obstacles(env,id){
 export function comparedNote(job){
   const left=job.not_compared||[],partly=left.filter(p=>job.found_in?.[p]),none=left.filter(p=>!job.found_in?.[p]),found=Object.keys(job.found_in||{}).length-partly.length;
   if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source. It does not hold the printed number, which stands inside a picture. Open the paper and read it there";
-  if(!left.length)return found ? "a program found every quotation in the paper’s source" : "";
+  if(!left.length)return found ? "a program found every quotation in the "+(job.answer.works?"source of the arXiv paper it comes from":"paper’s source") : "";
   return [found?"a program found "+one(found,"quotation")+" in the arXiv papers they name":"",
     partly.length?"a program found "+partly.join(", ")+" except for a number or a few words. Compare those with the page":"",
     none.length?"No program has compared "+none.join(", ")+": open those works and compare the words yourself":""].filter(Boolean).join(". ");
 }
 // What a reviewer reads: the task as its author had it, then the answer, then what to test.
-// given holds the lines of a planted record, which stands in no public record.
-export async function jobReview(env,job,given=null,fetcher=fetch){
+// given holds the lines of a planted record, which stands in no public record. An obstacle has no answer to test.
+const obstacleTest="The author reports what stands in the way, and gives no answer. Look for the missing item yourself, in the paper, its extra files and the sources it cites. Reject if you find it, or if the task can be done without it.";
+export async function jobReview(env,job,given=null,obstacle=false,fetcher=fetch){
   const pack=packs[job.kind],now=given?null:await jobInputs(env,job.id,fetcher).catch(()=>null);
   const shown=given || (now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)]);
   return ["TASK "+job.id+": "+pack.title,"QUESTION: "+job.question,"",...shown,"",...await earlierRounds(env,job.id),"DONE WHEN",pack.done_when,"",
-    ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),"HOW TO TEST IT",pack.review];
+    ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),"HOW TO TEST IT",obstacle?obstacleTest:pack.review];
 }
 export async function requested(env,paper){
   return await present(env,"paper_requests") ? first(env,"SELECT * FROM paper_requests WHERE version=? OR paper=?",paper,base(paper)) : null;

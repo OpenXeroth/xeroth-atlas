@@ -527,7 +527,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
     "This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
-  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,await plantedShow(env,row.id,row.nonce)));
+  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,await plantedShow(env,row.id,row.nonce),Boolean(p.gap)));
   else for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],...(before?[["Assistance the author declared","assistance"],["Models the author declared","author_models"]]:[])])
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
@@ -568,7 +568,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
   if(p.error_report?.counterexample)lines.push("","THE COUNTEREXAMPLE IN LEAN ("+p.error_report.counterexample.theorem+")","This theorem says that the printed claim is false. Two proof checkers have replayed its proof, so the proof is not in question. What you have to judge is whether the Lean statement is the printed claim: the same conditions, none added and none dropped.",p.error_report.counterexample.source);
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
-    "Send your observations in gap_test. Acceptance confirms the obstacle and leaves the milestone open.");
+    "Send your observations in gap_test. Acceptance confirms the obstacle and leaves the "+(p.job?"task":"milestone")+" open.");
   const kept=[];
   for(const [name,column] of [["milestone_calculation_receipts","calculation rerun"],["milestone_proof_receipts","kernel receipt"]])
     if(await tableExists(env,name)){

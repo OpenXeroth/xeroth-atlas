@@ -151,6 +151,12 @@ class AcceptedWork(unittest.TestCase):
         rows, _, jobs, findings, _, _ = self.project([still("falls", case="n = 0")], errors=reported)
         self.assertEqual((findings["J-bbbbbbbbbb"]["severity"], jobs["still"]), ("result", [[A + "v1", "Lemma 3", "J-bbbbbbbbbb", 1, 1]]), "a result that falls is followed in its turn")
         self.assertEqual(self.project([still("falls")], errors=reported)[3]["J-bbbbbbbbbb"]["severity"], "proof gap only", "without a case only the proof is lost")
+        # A result without a name in the paper goes by its record, and the finding quotes what the record says the paper claims.
+        fell = still("falls", case="n = 0")
+        fell["job"].update(result="c002", inputs=dict(claims=[dict(record="c002", says="The bound holds.")], error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
+        found = self.project([fell], errors=reported)[3]["J-bbbbbbbbbb"]
+        self.assertEqual((found["result"], found["headline"], found["paper_says"]), ("claim c002", "Claim c002 is false as printed. It rests on Theorem 1, which is wrong as printed.", "The bound holds."))
+        self.assertEqual(found["truth"], "I followed it. It uses Theorem 1 at these words: “By Theorem 1.”")
 
     def test_reviews_confirm_refute_and_repair_a_reported_error(self):
         reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]

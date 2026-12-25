@@ -106,6 +106,11 @@ class Text(unittest.TestCase):
         self.assertEqual(whole["text"], "Bound. \nLet $x>0$. Then regret is at most $2x$.\nA later remark.".replace(". \n", ".\n"))
         one = record.own_words(source, "Regret is at most 2x", record.reuse("http://arxiv.org/licenses/nonexclusive-distrib/1.0/"))
         self.assertEqual((one["text"], one["whole"], one["licence"]), ("Then regret is at most $2x$.", False, None))
+        # A record can quote the condition first, or a sentence that only leads to the claim.
+        said = lambda *quotes: record.own_words("".join(f"--- quote a.tex\n{q}\n--- end quote\n" for q in quotes), "The supremum of the ratio equals its limit when psi is convex", record.reuse(BY))["text"]
+        self.assertEqual(said("Suppose $psi$ is convex.", "The supremum of the ratio equals its limit."), "Suppose $psi$ is convex.\nThe supremum of the ratio equals its limit.")
+        self.assertEqual(said("Refer to Figure 3 for details.", "The supremum of the ratio equals its limit."), "The supremum of the ratio equals its limit.")
+        self.assertEqual(said("The supremum equals its limit.", "The ratio of the two is studied by others."), "The supremum equals its limit.")
         # The length and the hash say which words were quoted, whatever the licence lets Atlas print.
         even = " ".join(THEOREM.split()).encode()
         self.assertEqual(record.quoted(source + "\n--- quote tex/b.tex\n\n--- end quote"), [{"file": "tex/a.tex", "bytes": len(even), "sha256": hashlib.sha256(even).hexdigest()}])

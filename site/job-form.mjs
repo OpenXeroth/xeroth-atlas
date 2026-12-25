@@ -11,11 +11,12 @@ export function form(spec,name,depth=0){
 }
 
 const label=k=>k.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
+const single=k=>k.replace(/ies$/,"y").replace(/(ch|sh|ss|x)es$/,"$1").replace(/s$/,"");
 function rows(spec,value,name,depth){
   if(value===undefined)return [];
-  if(spec.list)return value.flatMap((v,i)=>[{depth,label:label(name).replace(/s$/,"")+" "+(i+1)},...Object.entries(spec.of).flatMap(([k,s])=>rows(s,v[k],k,depth+1))]);
+  if(spec.list)return value.flatMap((v,i)=>[{depth,label:label(single(name))+" "+(i+1)},...Object.entries(spec.of).flatMap(([k,s])=>rows(s,v[k],k,depth+1))]);
   if(spec.of)return [{depth,label:label(name)},...Object.entries(spec.of).flatMap(([k,s])=>rows(s,value[k],k,depth+1))];
-  return [{depth,label:label(name),value:Array.isArray(value)?value.map(v=>String(v).replace(/^claims\//,"")).join(", "):value,...(spec.quote?{quote:true}:{})}];
+  return [{depth,label:label(name),value:Array.isArray(value)?value.map(v=>String(v).replace(/^claims\//,"")).join(", "):spec.shown?.[spec.choice.indexOf(value)]??value,...(spec.quote?{quote:true}:{})}];
 }
 // The answer in words, by the same form the assistant filled in.
 export const answerRows=job=>Object.entries(packs[job.kind].answer).flatMap(([k,s])=>rows(s,job.answer[k],k,0));

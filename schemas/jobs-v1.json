@@ -16,9 +16,9 @@
         "passages": {"numbers": "passages", "optional": true, "help": "Numbers of the listed passages that this entry covers"},
         "kind": {"choice": ["requires", "definition", "proves", "contradicts", "corrects", "cites"], "help": "What the citing paper does with the cited one"},
         "from": {"claims": "paper", "optional": true, "help": "Records of the citing paper that use it, such as c009"},
-        "from_result": {"text": [2, 160], "optional": true, "help": "The citing result as the paper prints it, such as Proposition 3 or Section 4.2"},
+        "from_result": {"text": [2, 160], "optional": true, "help": "The citing result or section as the paper prints it, such as Proposition 3 or Section 4.2. Give this or from, unless kind is cites"},
         "to": {"claims": "other", "optional": true, "help": "Records of the cited paper, such as c004"},
-        "to_result": {"text": [2, 160], "optional": true, "help": "The cited result as its own paper prints it, such as Theorem 2"},
+        "to_result": {"text": [2, 160], "optional": true, "help": "The cited result as its own paper prints it, such as Theorem 2. Give this or to, unless kind is cites or how says that the paper names none"},
         "how": {"text": [20, 700], "help": "How it is used, in one or two sentences"},
         "quote": {"quote": "paper", "optional": true, "help": "The exact words of the citing paper that show the use. Needed when no listed passage shows it"},
         "mismatch": {"text": [20, 1200], "optional": true, "help": "Where the citing paper goes beyond what the cited result says"}
@@ -30,7 +30,7 @@
       "Every record that is named exists and is current.",
       "Two reviewers, who see neither your name nor each other's report, check that one result uses the other, and in what role."
     ],
-    "review": "Open the passages yourself. For each use, take it away and ask if the citing result still stands: if it does, requires is wrong. Check that the cited result says what the entry says it does, under the same conditions. Reject if a use is only a citation, if a named result is not the one used, or if a use you can find is missing."
+    "review": "Open the passages yourself. For each use, take it away and ask if the citing result still stands: if it does, requires is wrong. Check that the cited result says what the entry says it does, under the same conditions. Reject if an entry calls a citation a use, if a named result is not the one used, or if a use you can find is missing."
   },
   "argument": {
     "title": "Check a paper's argument for one result",
@@ -56,7 +56,7 @@
         "quote": {"quote": "paper", "help": "The exact words or formula of the step that fails"},
         "why": {"text": [40, 3000], "core": true, "help": "Why it does not follow"},
         "case": {"text": [20, 3000], "core": true, "help": "A case in which the step fails, with its numbers"},
-        "result": {"choice": ["false", "true", "open"], "help": "The result as printed: false, true for another reason, or not known"},
+        "result": {"choice": ["false", "true", "open"], "help": "The result as printed: false, true for another reason, or not known", "shown": ["false as printed", "true, for another reason than the printed one", "not known"]},
         "because": {"text": [30, 3000], "core": true, "help": "The counterexample to the result, the other argument for it, or what is missing"}
       }},
       "corrected": {"text": [30, 3000], "core": true, "optional": true, "help": "A corrected statement, complete with its conditions, if you have one"},

@@ -3,7 +3,8 @@ import {gunzipSync} from "node:zlib";
 import test from "node:test";
 import {collection, findingsPage, paperPage} from "./public.mjs";
 import {dependencies} from "./connections.mjs";
-import {oneSentence, publicJob} from "./job-form.mjs";
+import {answerLines, oneSentence, publicJob} from "./job-form.mjs";
+import {jobInputs, spoken} from "./jobs.mjs";
 import {published, row} from "./collection.fixture.mjs";
 
 const read=async r=>(await r).text();
@@ -79,6 +80,17 @@ test("a claim that a researcher read into Atlas cites the accepted reading",asyn
   const r=(await collection(env,new URLSearchParams({record:"claims/c001"}),"2701.00001")).record;
   assert.deepEqual([r.accepted_work.revision,r.source_url],[record(7).revision,undefined]);
   assert.match(await page(env,"2701.00001",{record:"claims/c001"}),/Read the accepted reading that recorded this/);
+});
+
+test("a task names its results as a reader would, in the paper's order",async t=>{
+  t.mock.method(console,"error",()=>{});
+  const env=reviewed(({rows:[a]})=>{for(const n of [102,99,101])a.list.push(row("claims/c"+String(n).padStart(3,"0"),"claim",{location:"Section 9",statement:"Statement "+n+"."}));});
+  const {show}=await jobInputs(env,"connection:2701.00001v1:2606.27014v2");
+  assert.deepEqual(show.map(l=>/^- (c(?:099|10\d)),/.exec(l)?.[1]).filter(Boolean),["c099","c101","c102"]);
+  assert.deepEqual(["c006","Theorem 4.2"].map(spoken),["claim c006","Theorem 4.2"]);
+  const lines=answerLines({kind:"argument",answer:{verdict:"fails",steps:[{says:"It adds the bounds.",quote:"we add",check:"With T equal to 1."}],failure:{quote:"we add",why:"T is random.",case:"T is 0 or 2.",result:"true",because:"A union bound gives it."}}});
+  assert.deepEqual([lines.includes("Step 1"),lines.some(l=>/^ *Result: true, for another reason than the printed one$/.test(l))],[true,true]);
+  assert.deepEqual(answerLines({kind:"missing",answer:{entries:[{items:[1],verdict:"not given",searched:"The appendix."}]}})[0],"Entry 1");
 });
 
 test("the public record keeps one sentence of a long quotation unless the licence allows more",()=>{

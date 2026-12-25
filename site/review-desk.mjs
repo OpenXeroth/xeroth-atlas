@@ -301,7 +301,7 @@ export async function submissionPage(env,a,id){
     (p.text_correction?prose("What was corrected",correctionNote(p.text_correction)):"")+
     (p.reading_gap?"<p>"+link("/api/v1/reading-gaps?paper="+url(p.reading_gap.paper),"Inspect earlier reading gaps for this paper")+"</p>":"")+
     (p.source_claim?"<p>"+link("/api/v1/source-claims?paper="+url(p.source_claim.paper),"Inspect previously accepted claims from this paper version")+"</p>":"")+
-    (p.job?"<h2>The task and the answer</h2><pre class=task>"+esc((await jobReview(env,p.job,await plantedShow(env,d.id,d.nonce))).join("\n"))+"</pre>":"")+
+    (p.job?"<h2>The task and the answer</h2><pre class=task>"+esc((await jobReview(env,p.job,await plantedShow(env,d.id,d.nonce),Boolean(p.gap))).join("\n"))+"</pre>":"")+
     KINDS.filter(([k])=>k!=="job"&&p[k]&&typeof p[k]==="object").map(([k,label])=>"<h3>"+esc(label)+"</h3>"+dl(p[k])).join("")+
     (fixedTerms(d.proposal)?"<h3>Scope of this review</h3><pre>"+esc(fixedTerms(d.proposal))+"</pre>":"")+
 (d.related_evidence?.length?"<h3>Related submissions</h3><p>Same contributor and milestone. Each receives its own review.</p>"+pre(d.related_evidence):"") +

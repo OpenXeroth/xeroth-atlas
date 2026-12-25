@@ -34,6 +34,11 @@ def done(answers, kind):
     return [a for a in answers if a["job"]["kind"] == kind and not a.get("gap")]
 
 
+def spoken(result):
+    """The name of a result. One that the paper gives no name goes by its record."""
+    return "claim " + result if re.fullmatch(r"c\d+", result) else result
+
+
 def names(job):
     """The ids of the claims an answer is about, such as c004."""
     return [c["record"] for c in job["inputs"].get("claims", [])]
@@ -115,7 +120,7 @@ def check(answer):
 
 
 def error(answer, paper_title, **fields):
-    return dict(id="J-" + answer["revision"][:10], kind="error", paper=answer["job"]["paper"], paper_title=paper_title, result=answer["job"]["result"],
+    return dict(id="J-" + answer["revision"][:10], kind="error", paper=answer["job"]["paper"], paper_title=paper_title, result=spoken(answer["job"]["result"]),
                 consequences="", admitted=answer["day"], known="", told="No", records=[], checks=[check(answer)],
                 review="own" if answer.get("own") else "confirmed", record=pin(answer), **fields)
 
@@ -126,11 +131,11 @@ def found_wrong(answers, title_of):
         job, answer = a["job"], a["job"]["answer"]
         if answer["verdict"] != "fails":
             continue
-        f, result = answer["failure"], job["result"]
+        f, result = answer["failure"], spoken(job["result"])
         yield error(
             a, title_of(job["paper"]),
             severity="result" if f["result"] == "false" else "proof gap only",
-            headline={"false": f"{result} is false as printed. A step of its proof fails, and a case breaks the result.",
+            headline={"false": f"{result[0].upper() + result[1:]} is false as printed. A step of its proof fails, and a case breaks the result.",
                       "true": f"A step of the printed proof of {result} fails. The result holds for another reason.",
                       "open": f"A step of the printed proof of {result} fails. Nobody has shown whether the result holds."}[f["result"]],
             paper_says=f["quote"], truth=f["why"], how_shown=f["case"],
@@ -140,14 +145,16 @@ def found_wrong(answers, title_of):
         if answer["verdict"] not in ("falls", "stands in part"):
             continue
         cause = job["inputs"]["error"]
-        origin = cause["result"] + ("" if claim_record.paper_slug(cause["paper"]) == claim_record.paper_slug(job["paper"]) else " of " + cause["paper"])
+        origin, result = spoken(cause["result"]), spoken(job["result"])
+        origin += ("" if claim_record.paper_slug(cause["paper"]) == claim_record.paper_slug(job["paper"]) else " of " + cause["paper"])
         part = answer["verdict"] == "stands in part"
         broken = part or bool(answer.get("case"))
         yield error(
             a, title_of(job["paper"]),
             severity="result" if broken else "proof gap only",
-            headline=f"{job['result']} " + ("holds only in part" if part else "is false as printed" if broken else "has lost its proof") + f". It rests on {origin}, which is wrong as printed.",
-            paper_says=answer["quote"], truth=answer["because"], how_shown=answer.get("case") or "The argument was followed with the corrected step in place.",
+            headline=f"{result[0].upper() + result[1:]} " + ("holds only in part" if part else "is false as printed" if broken else "has lost its proof") + f". It rests on {origin}, which is wrong as printed.",
+            paper_says=" ".join(c["says"] for c in job["inputs"]["claims"][:4] if c.get("says")) or answer["quote"],
+            truth=f"{answer['because']} It uses {origin} at these words: “{answer['quote']}”", how_shown=answer.get("case") or "The argument was followed with the corrected step in place.",
         ), names(job), dict(fails_at=f"“{answer['quote']}”\n\n{answer['because']}", **({"corrected_statement": answer["left"]} if answer.get("left") else {}))
 
 
@@ -242,8 +249,8 @@ KINDS = dict(argument="argument", still="survival", number="recomputed")
 
 def check_row(answer):
     job = answer["job"]
-    kind, result = job["kind"], job.get("result", "")
-    about = f"{result} after the error in {job['inputs']['error']['result']}" if kind == "still" else f"the number printed in {result}" if kind == "number" else f"the printed argument for {result}"
+    kind, result = job["kind"], spoken(job.get("result", ""))
+    about = f"{result} after the error in {spoken(job['inputs']['error']['result'])}" if kind == "still" else f"the number printed in {result}" if kind == "number" else f"the printed argument for {result}"
     if answer.get("gap"):
         gap = answer["gap"]
         evidence = " ".join(line(" ".join(v) if isinstance(v, list) else v) for v in gap["evidence"].values())

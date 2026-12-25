@@ -4052,7 +4052,7 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   assert.ok(!sent.isError,JSON.stringify(sent));
   assert.doesNotMatch(await task("next_task",{kind:"argument"}),/Theorem-4\.2/,"work in review is not handed out again");
   const [read]=await settle("accept");
-  for(const part of ["What the author says is now known: The printed argument for Theorem 4.2 follows","TASK argument:2606.27014v2:Theorem-4.2","a program found every quotation in the paper’s source","Steps 1","HOW TO TEST IT","Repeat at least one step that carries weight"].map(p=>p.replace("Steps 1","Step 1")))
+  for(const part of ["What the author says is now known: The printed argument for Theorem 4.2 follows","TASK argument:2606.27014v2:Theorem-4.2","a program found every quotation in the paper’s source","Step 1","HOW TO TEST IT","Repeat at least one step that carries weight"])
     assert.ok(read.includes(part),"the reviewer reads: "+part);
   assert.ok(!read.includes("Alice") && !read.includes(who.assistance),"the reviewer does not learn whose work it is");
   const {id,revision,body}=env.db.prepare("SELECT id,revision,body FROM revisions WHERE kind='investigation'").get(),c=JSON.parse(body).content;
@@ -4244,9 +4244,9 @@ test("nobody calls an accepted result new before someone has searched for it, an
     return env.db.prepare("SELECT id,revision,body,status FROM revisions WHERE kind='investigation'").get();
   })();
   const body=JSON.parse(first.body);
-  env.db.prepare("UPDATE revisions SET body=? WHERE revision=?").run(JSON.stringify({...body,content:{...body.content,job:undefined,milestone:{id:"m1",evidence_kind:"analysis"},title:"Regret of a learned model"}}),first.revision);
+  env.db.prepare("UPDATE revisions SET body=? WHERE revision=?").run(JSON.stringify({...body,content:{...body.content,job:undefined,milestone:{id:"m1",evidence_kind:"analysis"},title:"Regret of a learned model",sources:[{url:"https://arxiv.org/abs/2606.27014v2",locator:"Theorem 4.2",version:"v2"}]}}),first.revision);
   const text=await task("next_task",{kind:"earlier"});
-  for(const part of ["TASK earlier:"+first.id.split(":").at(-1)+": Search for earlier work","QUESTION: Was the result “The regret bound of Theorem 4.2 follows.” known before Atlas accepted it?","RESULT: Regret of a learned model","WHAT IS NOW KNOWN: The regret bound of Theorem 4.2 follows."])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,900));
+  for(const part of ["TASK earlier:"+first.id.split(":").at(-1)+": Search for earlier work","QUESTION: Was the result “The regret bound of Theorem 4.2 follows.” known before Atlas accepted it?","RESULT: Regret of a learned model","WHAT IS NOW KNOWN: The regret bound of Theorem 4.2 follows.","ITS SOURCES\n- https://arxiv.org/abs/2606.27014v2 — Theorem 4.2"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,900));
   const {showRecord}=await import("./views.mjs"),{query}=await import("./api.mjs");
   const shown=async()=>showRecord(await query(env,"records/"+encodeURIComponent(first.id)+"/revisions/"+first.revision,new URLSearchParams()));
   assert.match(await shown(),/Earlier work\.<\/strong> Nobody has searched for it yet\./);
@@ -4263,6 +4263,7 @@ test("nobody calls an accepted result new before someone has searched for it, an
   assert.ok(!sent.isError,JSON.stringify(sent));
   const [read]=await settle("accept");
   assert.match(read,/Run at least one of the listed searches again/);
+  assert.match(read,/\nWork 1\n[^]*\nSearch 1\n/);
   assert.match(read,/THE ANSWER \(a program found 1 quotation in the arXiv papers they name\. No program has compared answer\.works\[2\]\.quote: open those works/);
   const record=env.db.prepare("SELECT id,revision FROM revisions WHERE kind='investigation' AND json_extract(body,'$.content.job.kind')='earlier'").get();
   assert.match(showRecord(await query(env,"records/"+encodeURIComponent(record.id)+"/revisions/"+record.revision,new URLSearchParams())),/Reviewers were asked to compare the others with theirs\./);
@@ -4489,7 +4490,9 @@ test("an accepted reason leaves the task open and tells the next person what sto
   assert.ok(!sent.isError,JSON.stringify(sent));
   const {processScienceDecisions}=await import("./desk.mjs");
   await processScienceDecisions(env,ctx);
-  await settle("accept",{gap_test:"I searched both sections for the horizon and found none."});
+  const [read]=await settle("accept",{gap_test:"I searched both sections for the horizon and found none."});
+  assert.match(read,/HOW TO TEST IT\nThe author reports what stands in the way, and gives no answer\./);
+  assert.match(read,/Acceptance confirms the obstacle and leaves the task open\./);
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='accepted_jobs'").get().n ? env.db.prepare("SELECT COUNT(*) n FROM accepted_jobs").get().n : 0,0);
   assert.match(await task("get_task",{task:"argument:2701.00001v1:Theorem-7"}),/An earlier attempt was stopped, and two reviewers confirmed why: A step, definition or condition is missing.*The paper does not say which horizon it uses/);
 });

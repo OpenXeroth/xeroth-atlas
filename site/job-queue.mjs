@@ -7,7 +7,7 @@ import {holder} from "./conversations.mjs";
 import {slugOf} from "./findings.mjs";
 import {fieldName} from "./fields.mjs";
 import {foundation} from "./accepted-work.mjs";
-import {jobId, requested, settled, source} from "./jobs.mjs";
+import {jobId, requested, settled, source, spoken} from "./jobs.mjs";
 import {partsOf} from "./paper-parts.mjs";
 import {paperField} from "./referee-fields.mjs";
 import {Failure, all, first, insist, sha, sql, plantAccount} from "./record.mjs";
@@ -25,7 +25,7 @@ export async function published(env){
   const c=await catalogue(env).catch(()=>null);
   return {groups:new Map((c?.m.groups||[]).map(g=>[g.slug,g])),jobs:c?.m.jobs?await object(env,c.m.jobs,true):{}};
 }
-const label=id=>id.split(":")[2]?.replace("-"," ");
+const label=id=>spoken(id.split(":")[2]?.replace("-"," "));
 const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>j.paper?"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?":"Does this result survive an error it relied on? "+j.title,
   repair:j=>"Repair "+label(j.id)+" of "+j.title,reach:j=>"Find what relies on "+j.result+" of "+j.title+", which is wrong as printed",missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,earlier:j=>"Was it known before? "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
 // Every open task, most depended on first. subject keeps the tasks whose papers or field hold all of its words.
