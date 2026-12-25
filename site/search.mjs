@@ -2,6 +2,7 @@
 import { catalogue, object } from "./aether.mjs";
 import { atlasText, dispositionText, paperText } from "./atlas-copy.mjs";
 import { librarySearch, query } from "./api.mjs";
+import { commandsIn, inWordsOf } from "./formulas.mjs";
 import { insist, sha } from "./record.mjs";
 import { esc, link, mathText, page, url } from "./views.mjs";
 
@@ -37,7 +38,8 @@ async function published(env, terms, after) {
     total: hits.length, next: after + size < hits.length ? after + size : null, snapshot: c.snapshot,
     results: shown.map((n) => {
       const [group, key, kind, where, text] = blocks.get(Math.floor(n / find.size))[n % find.size], g = c.m.groups[group];
-      return { kind: KIND[kind] || kind, where, text: paperText(text), paper: g.slug, paper_title: g.title, key,
+      const shorthands = commandsIn(text, g.shorthands);
+      return { kind: KIND[kind] || kind, where, text: paperText(text), ...(shorthands ? { shorthands } : {}), paper: g.slug, paper_title: g.title, key,
         url: "/papers/" + url(g.slug) + (kind === "error" ? "?finding=" + url(key.split("/")[1]) : "?record=" + url(key)) };
     }),
   };
@@ -80,6 +82,6 @@ export async function searchPage(env, params) {
       section("Papers", d.papers.map((p) => row(p, (p.authors || []).slice(0, 3).join(", ") + " · " + p.paper))) +
       section("Missions", d.missions.map((m) => row(m, m.state))) + section("Results", d.results.map((r) => row(r))) + section("Theorems in Lean", d.theorems.map((t) => row(t))) +
       (d.records.total ? "<section><h2>Claims, errors and checks</h2><p class=dim>" + d.records.total.toLocaleString("en-GB") + " found</p><ul class=papers>" + d.records.results.map((r) =>
-        "<li><a href=\"" + esc(r.url) + "\">" + esc(r.kind + (r.where ? " · " + r.where.replace(/,? PDF p.*$/, "") : "")) + "</a><p>" + mathText(r.text) + "</p><p class=dim>" + mathText(r.paper_title) + "</p></li>").join("") + "</ul>" +
+        "<li><a href=\"" + esc(r.url) + "\">" + esc(r.kind + (r.where ? " · " + r.where.replace(/,? PDF p.*$/, "") : "")) + "</a><p>" + inWordsOf(r.shorthands, () => mathText(r.text)) + "</p><p class=dim>" + mathText(r.paper_title) + "</p></li>").join("") + "</ul>" +
         (d.records.next ? "<p>" + link("/search?q=" + url(d.q) + "&after=" + d.records.next, "Show more") + "</p>" : "") + "</section>" : "")), 200, {}, "/search");
 }

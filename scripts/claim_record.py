@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import unicodedata
 
+from plain_tex import cut, pieces, printed, readable, with_whole_formulas
+
 ABBREVIATION = re.compile(
     r"(?:\b(?:[Ee]qs?|[Ee]qn|Sec|Secs|[Ff]igs?|Thm|Thms|Prop|Cor|Lem|Def|Tab|Alg|App|[Rr]efs?|No|Nos|Ch|cf|vs|al|resp|ca|"
     r"approx|p|pp|St|Dr|Prof|i\.e|e\.g|etc|w\.r\.t|i\.i\.d|a\.s|s\.t)|\b[A-Z])\.$"
@@ -260,48 +262,7 @@ def reuse(url):
     return REUSE.get(re.sub(r"^https?://|/$", "", url or ""))
 
 
-MATHS = "equation|align|alignat|gather|multline|eqnarray|flalign|displaymath|math|dmath|IEEEeqnarray"
 QUOTE = re.compile(r"^--- quote (\S+)[ \t]*\n(.*?)\n--- end quote[ \t]*$", re.S | re.M)
-
-
-def readable(tex):
-    """A passage of LaTeX as text with $maths$, close enough to print. The words are never changed."""
-    t = re.sub(r"(?<!\\)%.*", "", tex)
-    t = re.sub(r"\\(?:label|vspace\*?|hspace\*?|index|footnotemark|tag\*?|thispagestyle|setlength)\s*(?:\[[^\]]*\])?\{[^{}]*\}", "", t)
-    t = re.sub(r"\\(?:noindent|centering|nonumber|notag|hfill|smallskip|medskip|bigskip|newline|par|qedhere|maketitle|displaystyle|allowdisplaybreaks)\b", " ", t)
-
-    def display(m):
-        body = m[3].strip()
-        if m[1] in ("alignat", "IEEEeqnarray"):
-            body = re.sub(r"^\{[^{}]*\}", "", body)
-        if m[1] in ("eqnarray", "IEEEeqnarray"):
-            body = re.sub(r"&\s*(=|\\leq?|\\geq?|<|>|\\approx|\\sim)\s*&", r"&\1", body)
-        body = re.sub(r"\s*\n\s*(?:\n\s*)*", "\n", body)
-        return "\n$$" + ("\\begin{aligned}" + body + "\\end{aligned}" if "&" in body or "\\\\" in body else body) + "$$\n"
-
-    t = re.sub(r"\\begin\{(" + MATHS + r")(\*?)\}(?:\[[^\]]*\])?(.*?)\\end\{\1\2\}", display, t, flags=re.S)
-    for _ in range(3):
-        t = re.sub(r"\{\\(?:bf|it|em|sl|sc|tt|rm|sf|bfseries|itshape)\b\s*((?:[^{}]|\{[^{}]*\})*)\}", r"\1", t)
-    t = re.sub(r"\\\[(.*?)\\\]", lambda m: "\n$$" + m[1].strip() + "$$\n", t, flags=re.S)
-    t = re.sub(r"\\\((.*?)\\\)", r"$\1$", t, flags=re.S)
-    out = []
-    for part in re.split(r"(\$\$.*?\$\$|(?<!\\)\$[^$]+(?<!\\)\$)", t, flags=re.S):
-        if part.startswith("$"):
-            out.append(part if part.startswith("$$") else re.sub(r"\s*\n\s*", " ", part))
-            continue
-        part = re.sub(r"\\begin\{(\w+)\*?\}(?:\[([^\]]*)\])?(?:\{[^{}]*\})?", lambda m: "\n" + (m[2] + ". " if m[2] and m[1] not in ("itemize", "enumerate", "figure", "table", "tabular") else ""), part)
-        part = re.sub(r"\\end\{\w+\*?\}", "\n", part)
-        part = re.sub(r"\\item\s*(?:\[([^\]]*)\])?", lambda m: "\n" + (m[1] or "•") + " ", part)
-        part = re.sub(r"\\(?:cite\w*|citep|citet)\*?(?:\[[^\]]*\])*\{[^{}]*\}", "[reference]", part)
-        part = re.sub(r"\\(?:eqref|[cC]?refs?|autoref|cref|Cref|thref|hyperref)\*?(?:\[[^\]]*\])?\{([^{}]*)\}", "(ref.)", part)
-        for _ in range(3):
-            part = re.sub(r"\\(?:textit|textbf|emph|textrm|textsc|texttt|textsf|text|mbox|underline|textnormal|caption|paragraph|subsection|section|subsubsection|footnote|uline|textcolor\{\w+\}|color\{\w+\})\*?\{([^{}]*)\}", r"\1", part)
-        part = re.sub(r"\\(?:bf|it|em|sl|sc|tt|rm|sf|bfseries|itshape|xspace|small|footnotesize)\b\s*", "", part)
-        part = part.replace("~", " ").replace("``", "“").replace("''", "”").replace("---", "–").replace("--", "–")
-        part = re.sub(r"\\([%&_#{}$ ,])", r"\1", part).replace("\\\\", "\n")
-        out.append(part)
-    t = re.sub(r"[ \t]+", " ", "".join(out))
-    return re.sub(r"\s*\n\s*(?:\n\s*)*", "\n", t).strip(" \n{}")
 
 
 def plain_source(text):
@@ -350,12 +311,11 @@ def quoted(source):
     return [dict(file=name, bytes=len(t), sha256=hashlib.sha256(t).hexdigest()) for name, t in even if t]
 
 
-def own_words(source, statement, licence, table_row=False):
+def own_words(source, statement, licence, table_row=False, own=None):
     """The paper's own words for a claim: the whole passage where its licence allows, one sentence where it does not."""
-    passages = [(name, readable(text)) for name, text in QUOTE.findall(source)]
-    passages = [(n, t) for n, t in passages if t and (t.count("&") - 2 * t.count("aligned")) < 3]
-    if table_row or not passages:
-        passages = [(n, t) for n, t in passages if "&" not in t] if table_row else passages
+    passages = [(name, readable(text, own)) for name, text in QUOTE.findall(source)]
+    # A passage with many column marks outside its formulas is a piece of a table.
+    passages = [(n, t) for n, t in passages if t and sum(p.count("&") for p, formula in pieces(t) if not formula) < (1 if table_row else 3)]
     if not passages:
         return None
     if licence and not table_row:
@@ -369,22 +329,14 @@ def own_words(source, statement, licence, table_row=False):
         if best and near[0] >= 0.3 and len(passages[0][1]) <= 300:
             text = passages[0][1].strip() + "\n" + text
         return dict(text=text[:6000], source=name, whole=len(text) <= 6000, licence=licence)
-    best = None
+    found = []
     for name, text in passages:
-        for s in sentences(re.sub(r"\s*\n\s*", " ", text)):
-            score = likeness(s, statement) * (1 if len(s) <= 420 else 0.6)
-            if len(s) > 12 and (best is None or score > best[0]):
-                best = (score, name, s)
-    if not best:
-        return None
-    s = best[2]
-    if len(s) > 420:
-        s = s[:420].rsplit(" ", 1)[0]
-        # A cut inside a formula would print as raw LaTeX.
-        if s.replace("$$", "").count("$") % 2 or s.count("$$") % 2:
-            s = s[: s.rfind("$")].rstrip("$ ")
-        s += " …"
-    return dict(text=s, source=best[1], whole=False, licence=licence) if len(s) > 12 else None
+        for s in with_whole_formulas(re.sub(r"\s*\n\s*", " ", text), sentences):
+            whole = printed(s) <= 420
+            s = s if whole else cut(s, 420)
+            if len(s) > 12:
+                found.append((likeness(s, statement) * (1 if whole else 0.6), -len(found), name, s))
+    return dict(text=max(found)[3], source=max(found)[2], whole=False, licence=licence) if found else None
 
 
 TABLE = re.compile(r"\bTab(?:le|\.)\s*([A-Z]?\.?\d+(?:\.\d+)?|[IVX]+)\b", re.I)
@@ -414,14 +366,14 @@ def tables(claims):
     return {k: sorted(v, key=lambda c: natural(c["id"])) for k, v in found.items() if len(v) > 2}
 
 
-def caption(sources, label):
+def caption(sources, label, own=None):
     """A table's own caption, where a quotation holds it."""
     for text in sources:
         for m in re.finditer(r"\\caption(?:\[[^\]]*\])?\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}", text):
-            words = re.sub(r"\s+", " ", readable(m[1])).strip()
+            words = re.sub(r"\s+", " ", readable(m[1], own)).strip()
             if len(words) > 12:
-                first = sentences(words)[0]
-                return first if len(first) <= 420 else first[:420].rsplit(" ", 1)[0] + " …"
+                first = with_whole_formulas(words, sentences)[0]
+                return cut(first, 420)
     return None
 
 
@@ -629,7 +581,7 @@ def error_rows(errors, slug, claims, read, worked, record, reviewed=()):
             dict(
                 key="errors/" + e["id"],
                 kind="error",
-                title=(e.get("headline") or e.get("result") or e["id"])[:230],
+                title=cut(e.get("headline") or e.get("result") or e["id"], 230),
                 fields={k: e[k] for k in ERROR if e.get(k)},
                 claims=[dict(key="claims/" + c, basis=basis) for c in found],
                 **({"detail": worked[e["id"]]} if e["id"] in worked else {}),
@@ -665,7 +617,7 @@ def in_order(events):
     return [e for _, _, e in sorted((day, n, e) for n, (day, e) in enumerate(zip(reversed(days), events)))]
 
 
-def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
+def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden, own=None):
     """Join the parts of each claim's record inside one paper's rows, and add its tables and reported errors."""
     prefix = slug + "/"
     claims = {k[len(prefix):]: r for k, r in record.nodes.items() if k.startswith(prefix + "claims/c")}
@@ -684,7 +636,7 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
     # A question that the authors leave open keeps their words, and is no claim.
     for key, source in ((k[len(prefix):], r) for k, r in record.nodes.items() if k.startswith(prefix + "claims/q")):
         if key in rows and "availability" not in rows[key]["fields"]:
-            words = own_words(Path(source["file"]).read_text(encoding="utf-8", errors="replace"), source.get("statement", ""), licence)
+            words = own_words(Path(source["file"]).read_text(encoding="utf-8", errors="replace"), source.get("statement", ""), licence, own=own)
             if words and not hidden(words["text"]):
                 rows[key]["words"] = words
 
@@ -698,10 +650,10 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
             statement, comment = split_comment(statement, text)
         if statement:
             row["fields"]["statement"] = statement
-            row["title"] = statement[:230]
+            row["title"] = cut(statement, 230)
         if comment:
             row["fields"]["comment"] = comment
-        words = own_words(text, statement, licence, table_row=is_cell(source))
+        words = own_words(text, statement, licence, table_row=is_cell(source), own=own)
         if words and not hidden(words["text"]):
             row["words"] = words
         if quoted(text):
@@ -727,7 +679,7 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
         keys = ["claims/" + c["id"] for c in cells if "availability" not in rows["claims/" + c["id"]]["fields"]]
         if len(keys) < 3:
             continue
-        words = caption([texts[k] for k in keys], label)
+        words = caption([texts[k] for k in keys], label, own)
         quantities = list(dict.fromkeys(c.get("quantity", "") for c in cells))
         fields = dict(
             paper=cells[0].get("paper", ""),
@@ -737,7 +689,7 @@ def describe(rows, record, slug, *, licence, errors, dates, path_of, hidden):
             + (" of " + ", ".join(q[:80] for q in quantities[:6]) + (f" and {len(quantities) - 6} other quantities" if len(quantities) > 6 else "") if quantities else "")
             + ".",
         )
-        rows[key] = dict(key=key, kind="claim", title=fields["statement"][:230], fields=fields, cells=keys)
+        rows[key] = dict(key=key, kind="claim", title=cut(fields["statement"], 230), fields=fields, cells=keys)
         if words and not hidden(words):
             rows[key]["words"] = dict(text=words, source="table caption", whole=False, licence=licence)
         for k in keys:
@@ -801,7 +753,7 @@ def search_index(groups, rows_by_slug, store):
             shards[hashlib.sha256(w.encode()).hexdigest()[:2]][w].append(n)
         if n % 400 == 0:
             blocks.append([])
-        blocks[-1].append([i, key, kind, (f.get("location") or f.get("result") or "")[:80], (f.get("statement") or f.get("headline") or r["title"])[:240]])
+        blocks[-1].append([i, key, kind, (f.get("location") or f.get("result") or "")[:80], cut(f.get("statement") or f.get("headline") or r["title"], 240)])
     for shard in shards.values():
         for w, found in shard.items():
             shard[w] = [found[0], *(b - a for a, b in zip(found, found[1:]))]

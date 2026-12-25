@@ -59,13 +59,15 @@ The collections at `collections/aether/` hold one row for each claim, check, fil
 | Part | Where it stands in the row |
 | --- | --- |
 | Source and place | `fields.paper`, `fields.location` |
-| What it says | `fields.statement`, and `words` for the paper's own words with the file they come from. `words.whole` is true when the licence in `words.licence` lets Atlas print the passage. Otherwise Atlas prints one sentence. `quoted` gives the file, the length in bytes and the SHA-256 of every quotation, with each run of white space made one space. With the paper's source, `python -m atlas rerun quotations` finds them all |
+| What it says | `fields.statement`, and `words` for the paper's own words with the file they come from. `words.whole` is true when the licence in `words.licence` lets Atlas print the passage. Otherwise Atlas prints one sentence. Formulas stand between dollar signs, in the paper's own LaTeX. `quoted` gives the file, the length in bytes and the SHA-256 of every quotation, with each run of white space made one space. With the paper's source, `python -m atlas rerun quotations` finds them all |
 | Atlas's comment | `fields.comment`. It never stands in the statement |
 | Conditions | `fields.premises`, `fields.regime`, `fields.definition`, `fields.quantity`, `fields.units` |
 | What it rests on, and what relied on it | The paper's links, described below |
 | What was found | `errors`, and every row whose `fields.claim` names this one. `misses` lists the printed numbers that Atlas's own program did not reach |
 | Where the proof fails, the corrected statement and how good it is | `detail` of the error's row |
 | History | `history`, with the day each record was first committed |
+
+A paper often defines commands for itself, such as `\E` for `\mathbb{E}`. The paper's entry in the manifest lists those that its rows use in `shorthands`: the command, with its body, or with the number of its arguments, its body and the first argument when that can be left out. One claim or one link, asked for by itself, comes with the commands that stand in it.
 
 A proof that two separate checkers accepted carries `checked_by` in the row of its result, with the names of the checkers and the day. Their report is the file `checkers.json` beside the proof.
 

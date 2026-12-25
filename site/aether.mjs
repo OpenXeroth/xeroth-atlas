@@ -376,11 +376,11 @@ export async function paperGroups(env) {
   const c = await catalogue(env);
   return c ? c.m.groups.filter((g) => g.family === "Papers").map(groupInfo) : [];
 }
-// One paper's group and all of its records.
+// One paper's group and all of its records. A saved address can also name a research file of an earlier collection.
 export async function paperRows(env, slug, pin = null) {
   if (pin !== null) insist(hex(pin), "Invalid corpus snapshot", 400);
   const c = await catalogue(env, pin);
-  const g = c?.m.groups.find((x) => x.slug === slug && x.family === "Papers");
+  const g = c?.m.groups.find((x) => x.slug === slug && (pin || x.family === "Papers"));
   if (!g) return null;
   const parts = await Promise.all(g.parts.map(([, hash]) => object(env, hash)));
   return { group: g, rows: parts.flat(), snapshot: c.snapshot };
@@ -479,7 +479,8 @@ export async function corpus(env, params, slug) {
       coverage: m.coverage,
       families,
       total: groups.length,
-      results: groups.slice(offset, offset + 35).map(groupInfo),
+      // The commands that each paper defines for its formulas come with that paper alone.
+      results: groups.slice(offset, offset + 35).map(({ shorthands, ...g }) => groupInfo(g)),
       next: offset + 35 < groups.length ? offset + 35 : null,
     };
   }

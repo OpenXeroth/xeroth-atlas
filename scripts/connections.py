@@ -17,7 +17,8 @@ import json
 from pathlib import Path
 import re
 
-from claim_record import MATHS, natural, numbered, readable
+from claim_record import natural, numbered
+from plain_tex import FRAME, MATHS, cut, readable, spelled
 
 KINDS = ("requires", "definition", "proves", "contradicts", "corrects", "cites")
 # Two results can be linked more than once. The strongest account of the use is the one the map follows.
@@ -55,6 +56,16 @@ def load(root):
     return read, places
 
 
+def shorthands(root):
+    """{paper: the commands that it defines for itself and that its recorded passages use}."""
+    found = {}
+    for path in sorted((Path(root) / "aether2/uses").glob("*.jsonl")):
+        with path.open(encoding="utf-8") as lines:
+            if own := json.loads(lines.readline()).get("shorthands"):
+                found[path.stem] = own
+    return found
+
+
 def short(authors, slug):
     """How a sentence can name a paper: its first author's surname and its number."""
     names = [a.split()[-1] for a in authors or []]
@@ -82,10 +93,11 @@ def written_out(before, command, name):
     return said if spoken else f"({said})"
 
 
-def passage(words, command, name):
+def passage(words, command, name, own=None):
     """The passage as a sentence that can be read, with the reference in question written out."""
     if command and name and command in words:
         before, after = words.split(command, 1)
+        before = re.sub(r"\\(protect|S)\s*$", lambda m: "§ " if m[1] == "S" else "", before)
         if not re.match(r"\\[A-Za-z]*[cC]it", command):
             # The paper writes “Theorem \ref{x}”. The number belongs to the word before it.
             before = re.sub(rf"\b{re.escape(name.split()[0])}s?\.?[\s~]*\(?$", "", before)
@@ -95,13 +107,14 @@ def passage(words, command, name):
         if key := re.search(r"\{[^{},]+\}$", command) if re.match(r"\\[A-Za-z]*[cC]it", command) else None:
             words = re.sub(r"\\[A-Za-z]*[cC]it\w*\*?(?:\[[^\]]*\])*" + re.escape(key[0]), lambda m: written_out(m.string[: m.start()], m[0], name), words)
     words = re.sub(r"\\hypertarget\s*\{[^{}]*\}\s*\{[^{}]*\}|^\[[^\]]*\]\s*", "", words)
+    words = spelled(words, own or {}, FRAME)
     # A quotation cut inside a displayed formula keeps the words around the formula.
     cut = [m for m in re.finditer(rf"\\(begin|end)\{{(?:{MATHS})\*?\}}|\\(\[|\])", words)]
     if cut and (cut[-1][1] == "begin" or cut[-1][2] == "["):
         words = words[: cut[-1].start()].rstrip() + " …"
     if cut and (cut[0][1] == "end" or cut[0][2] == "]"):
         words = "… " + words[cut[0].end():].lstrip()
-    text = re.sub(r"\s*\n\s*", " ", readable(words))
+    text = re.sub(r"\s*\n\s*", " ", readable(words, own))
     if text.replace("$$", "").count("$") % 2:
         text = text[: text.rfind("$")].rstrip() + " …"
     return re.sub(r"(?:\s*…)+$", " …", text).strip()
@@ -144,6 +157,9 @@ def link_papers(rows, record, read, places, groups, hidden, reviewed=(), ruled=N
     def writer(slug):
         return short((groups.get(slug) or {}).get("authors"), slug)
 
+    def own(slug):
+        return (groups.get(slug) or {}).get("shorthands")
+
     def add(link):
         for slug in dict.fromkeys((link["from"][0], link["to"][0], link.get("seen_in", link["from"][0]))):
             links[slug].append(link)
@@ -155,7 +171,7 @@ def link_papers(rows, record, read, places, groups, hidden, reviewed=(), ruled=N
             continue
         settled[a, b] = r["passages"]
         for u in r["uses"]:
-            words = passage(u["quote"], None, None) if u["quote"] else u["words"]
+            words = passage(u["quote"], None, None, own(a)) if u["quote"] else u["words"]
             add({"state": "reviewed", "kind": u["kind"], "from": [a, now(a, u["claims"])], "to": [b, now(b, u["targets"])], "how": u["how"], **{k: u[k] for k in ("place", "at", "mismatch") if u[k]},
                  **({"words": words} if words and not hidden(words) else {}), "record": r["record"], **({"own": True} if r["own"] else {})})
     commands = {(slug, p["words"]): p for slug, found in places.items() for p in found if "paper" in p}
@@ -169,7 +185,7 @@ def link_papers(rows, record, read, places, groups, hidden, reviewed=(), ruled=N
         if r["id"] in ruled and ruled[r["id"]] is None:
             continue
         found = commands.get((seen, r["words"]), {})
-        words = passage(r["words"], found.get("as"), writer(b if seen == a else a))
+        words = passage(r["words"], found.get("as"), writer(b if seen == a else a), own(seen))
         done.add((seen, b if seen == a else a, r["words"]))
         if (a, b) in settled:
             continue
@@ -221,16 +237,12 @@ def link_papers(rows, record, read, places, groups, hidden, reviewed=(), ruled=N
                 if not here or not targets:
                     continue
                 name = best_name(p["words"], p["as"], [place(slug, k) for k in targets])
-            words = passage(p["words"], p.get("as"), name)
+            words = passage(p["words"], p.get("as"), name, own(slug))
             if words in settled.get((slug, other), ()):
                 continue
             add({"state": "found", "in": p["in"], "from": [slug, here], "to": [other, targets], **({"place": p["names"]} if p.get("names") else {}),
                  **({"words": words} if words and not hidden(words) else {}), "source": p["file"]})
     return dict(links), graph(links, rows, groups)
-
-
-def brief(text, limit=120):
-    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
 def weight(link):
@@ -260,7 +272,7 @@ def graph(links, rows, groups):
     return dict(
         kinds=list(KINDS),
         papers=papers,
-        nodes=[[index[slug], key, label(rows[slug][key]["fields"].get("location", "")), brief(rows[slug][key]["title"])] for slug, key in nodes],
+        nodes=[[index[slug], key, label(rows[slug][key]["fields"].get("location", "")), cut(rows[slug][key]["title"], 120)] for slug, key in nodes],
         edges=[[number[a], number[b], account] for (a, b), (_, account) in sorted(best.items(), key=lambda e: (number[e[0][0]], number[e[0][1]]))],
         # Each error with how it was tied to the claim, so that an unconfirmed match is never passed on as a fact.
         errors={str(number[n]): [[e["key"].split("/")[1], e["basis"]] for e in rows[n[0]][n[1]]["errors"]] for n in nodes if rows[n[0]][n[1]].get("errors")},

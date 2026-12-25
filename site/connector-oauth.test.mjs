@@ -4207,7 +4207,7 @@ test("two chats of one person get two tasks, one answer at a time is reviewed, a
 test("a rejected answer publishes its fault, and the next person at the task is told of it",async t=>{
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("get_task",{task:"connection:2701.00001v1:2606.27014v2"});
-  for(const part of ["PASSAGES","1. (in c001) Apply Theorem 4.2 of Author et al. [2606.27014].","2. Planning was studied by Author et al. [2606.27014].","RESULTS OF 2606.27014v2","- c076, §4.1, Theorem 4.2: Regret over T steps."])assert.ok(text.includes(part),"the task says: "+part);
+  for(const part of ["PASSAGES","1. (in c001) Apply Theorem 4.2 of Author et al. [2606.27014] to $\\loss$.","2. Planning was studied by Author et al. [2606.27014].","RESULTS OF 2606.27014v2","- c076, §4.1, Theorem 4.2: Regret over T steps."])assert.ok(text.includes(part),"the task says: "+part);
   const use={passages:[1],kind:"requires",from:["c001"],from_result:"Theorem 7",to:["c076"],to_result:"Theorem 4.2",how:"Safety follows from the bound over all steps."};
   const send={...pins(text),learned:"Theorem 7 requires Theorem 4.2.",answer:{uses:[use]},...who};
   const refused=(await author("submit",send)).structuredContent;
@@ -4811,7 +4811,7 @@ test("a planted fault in something Atlas recorded shows only the reviewer the al
   assert.match(seen.link.text,/THE PASSAGE: “Apply Theorem 4.2 of/);
   assert.deepEqual([seen.claim.plant.kind,seen.claim.plant.mark],["comparison turned round","at least"]);
   assert.match(seen.claim.text,/Regret is at least B\./);
-  assert.match(seen.claim.text,/Then \$r \\le B\$/);
+  assert.match(seen.claim.text,/Then \$\\risk \\le B\$/);
   const {paperPage}=await import("./public.mjs");
   assert.doesNotMatch(await (await paperPage(env,"2606.27014",new URLSearchParams("claim=c075"))).text(),/at least B/,"the public record keeps the true text");
   // Copies are made after the founding phase has ended, too.

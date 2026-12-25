@@ -18,7 +18,7 @@ export async function readers(env){
   const again=await present(env,"repeated_tasks") ? await all(env,"SELECT assistant,COUNT(*) AS given,SUM(outcome='said it could not be done') AS refused,SUM(outcome='agreed') AS agreed,SUM(outcome='differed') AS differed FROM repeated_tasks WHERE outcome IS NOT NULL GROUP BY assistant ORDER BY assistant") : [];
   return {known,planted,finished:again};
 }
-const table=(head,rows)=>'<div class=desk-scroll><table class=desk-table><thead><tr>'+head.map(h=>"<th>"+esc(h)).join("")+"</tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(c=>"<td>"+c).join("")+"</tr>").join("")+"</tbody></table></div>";
+const table=(head,rows)=>'<div class=desk-scroll><table class="desk-table open"><thead><tr>'+head.map(h=>"<th>"+esc(h)).join("")+"</tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(c=>"<td>"+c).join("")+"</tr>").join("")+"</tbody></table></div>";
 export async function readersPage(env){
   const {known,planted,finished}=await readers(env);
   return page("How often readers are wrong",heading("How often readers are wrong")+

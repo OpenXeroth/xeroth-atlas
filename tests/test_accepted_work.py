@@ -268,14 +268,15 @@ class AcceptedWork(unittest.TestCase):
         self.assertIn([A + "v1", "Theorem 1", 4], jobs["argument"], "two more claims now rest on it from the other paper")
 
     def test_a_paper_appears_when_every_part_was_accepted(self):
-        def part(n, claims, revision, gaps=()):
-            return answer("reading", C + "v2", revision=revision, inputs=dict(part=n, parts=2, archive_sha256="1" * 64), given=dict(claims=claims, gaps=list(gaps)),
+        def part(n, claims, revision, gaps=(), **own):
+            return answer("reading", C + "v2", revision=revision, inputs=dict(part=n, parts=2, archive_sha256="1" * 64, **own), given=dict(claims=claims, gaps=list(gaps)),
                           found_in={f"answer.claims[{i}].quote": "main file.tex" for i in range(1, len(claims) + 1)})
 
-        first = part(1, [dict(location="Lemma 1", kind="theorem", statement="P falls\nwith range.", quote="$P$ falls.", premises="Free space.")], "2", [dict(location="Figure 2", reason="No numbers.")])
-        second = part(2, [dict(location="Theorem 2", kind="theorem", statement="R is bounded.", quote="$R$ is bounded.", premises="None stated", rests_on="Lemma 1; Theorem 2; Lemma 9")], "3")
+        first = part(1, [dict(location="Lemma 1", kind="theorem", statement="P falls\nwith range.", quote="$P$ falls.", premises="Free space.")], "2", [dict(location="Figure 2", reason="No numbers.")], shorthands={"\\E": "\\mathbb{E}"})
+        second = part(2, [dict(location="Theorem 2", kind="theorem", statement="R is bounded.", quote="$R$ is bounded.", premises="None stated", rests_on="Lemma 1; Theorem 2; Lemma 9")], "3", shorthands={"\\R": "\\mathbb{R}"})
         self.assertNotIn(C, self.project([first])[0])
-        rows, links, jobs, _, _, _ = self.project([second, first])
+        rows, links, jobs, _, manifest, _ = self.project([second, first])
+        self.assertEqual([g.get("shorthands") for g in manifest["groups"]], [None, None, {"\\E": "\\mathbb{E}", "\\R": "\\mathbb{R}"}])
         self.assertEqual(sorted(rows[C]), ["claims/c101", "claims/c201", "results/g101"])
         made = rows[C]["claims/c201"]
         self.assertEqual((made["fields"]["depends_on"], made["record"]["revision"], made["blob"], "path" in made, made["words"]["source"]), (C + "v2/claims/c101", "3" * 64, "3" * 64, False, "main_file.tex"))

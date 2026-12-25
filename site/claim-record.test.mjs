@@ -47,6 +47,36 @@ test("an assistant, the data address and the page read the same record of a clai
   assert.equal(other.fails_at, undefined);
 });
 
+test("each paper's formulas are drawn with its own commands, on the page and for an assistant", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const env = published(), at = (params) => paperPage(env, "2606.27014", new URLSearchParams(params)), drawn = /<mi mathvariant="double-struck">E<\/mi>/;
+  assert.match(await read(at({ record: "claims/c075" })), new RegExp("<blockquote class=own-words>Then .*" + drawn.source, "s"));
+  assert.deepEqual((await collection(env, new URLSearchParams({ record: "claims/c075" }), "2606.27014")).record.claim.shorthands, { "\\risk": "\\E[R]", "\\E": "\\mathbb{E}" });
+  // The second paper means another letter by the same name, and its passage stands on both pages.
+  for (const page of [{ record: "claims/c076" }, { view: "connections" }]) assert.match(await read(at(page)), /to <span class="katex">.*?<mi mathvariant="script">L<\/mi>/s, JSON.stringify(page));
+  const [use] = (await dependencies(env, { paper: "2606.27014", result: "Theorem 4.2", direction: "in" })).rests_on_this.direct;
+  assert.deepEqual(use.shorthands, { "\\loss": "\\mathcal{L}" });
+  assert.deepEqual([(await collection(env, new URLSearchParams(), "2701.00001")).group.shorthands, (await collection(env, new URLSearchParams())).results.map((g) => g.shorthands)],
+    [{ "\\loss": "\\mathcal{L}" }, [undefined, undefined]], "a list of papers leaves them out");
+});
+
+test("a saved address opens a research file of an earlier collection, and the papers of today leave it out", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const env = published({ family: "Research collections" }), { snapshot } = (await env.ARCHIVE.head("current.json")).customMetadata;
+  assert.match(await read(paperPage(env, "2606.27014", new URLSearchParams({ record: "claims/c072", snapshot }))), /Saved collection .*Regret is at most B \+ D\./s);
+  await assert.rejects(paperPage(env, "2606.27014", new URLSearchParams()), { status: 404 });
+});
+
+test("a record that was replaced says so first", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const old = published({}, {}, () => ({}), [row("claims/c004", "claim", { statement: "An older reading.", withdrawal: "superseded by claims/c075" }, { history: [{ event: "recorded" }, { event: "replaced by", key: "claims/c075" }] }),
+    row("claims/c005", "claim", { statement: "A wrong reading.", withdrawal: "The page was misread" })]);
+  const page = async (id) => read(paperPage(old, "2606.27014", new URLSearchParams({ record: "claims/" + id })));
+  assert.match(await page("c004"), /Atlas has replaced this record\.<\/strong> Read <a href="[^"]*record=claims%2Fc075[^"]*">c075<\/a> instead\..*<dt>What it says/s);
+  assert.match(await page("c005"), /Atlas has withdrawn this record\.<\/strong> The page was misread/);
+  assert.doesNotMatch(await page("c075"), /Atlas has (?:replaced|withdrawn) this record/);
+});
+
 test("anyone who opens a claim is told of an error in what it rests on, through any number of steps", async (t) => {
   t.mock.method(console, "error", () => {});
   const env = published(), page = (paper, record) => read(paperPage(env, paper, new URLSearchParams({ record })));
@@ -69,7 +99,7 @@ test("an assistant is told what rests on a printed result, in every paper, and w
   assert.deepEqual(v.rests_on_this.direct.map((r) => r.result), ["Theorem 4.2"]);
   assert.deepEqual(v.rests_on_this.further.map((r) => [r.paper, r.result, r.steps, r.through]), [["2701.00001", "Theorem 7", 2, "Theorem 4.2"], ["2701.00001", "Corollary 8", 3, "2701.00001 Theorem 7"]]);
   const w = await ask({ paper: "arXiv:2606.27014v2", result: "thm. 4.2", direction: "in" });
-  assert.deepEqual(w.rests_on_this.direct.map((r) => [r.paper_title, r.result, r.kind, r.how, r.passage]), [["Safe planning", "Theorem 7", "requires", "Safety follows from the bound on each step.", "Apply Theorem 4.2 of Author et al. [2606.27014]."]]);
+  assert.deepEqual(w.rests_on_this.direct.map((r) => [r.paper_title, r.result, r.kind, r.how, r.passage]), [["Safe planning", "Theorem 7", "requires", "Safety follows from the bound on each step.", "Apply Theorem 4.2 of Author et al. [2606.27014] to $\\loss$."]]);
   assert.equal(w.this_rests_on, undefined);
   assert.deepEqual((await ask({ paper: "2701.00001", result: "c002", direction: "out" })).errors_in_what_it_rests_on.map((e) => [e.result, e.errors.map((x) => x.id), /No reader has yet confirmed/.test(e.errors[0].tie)]), [["Theorem 4.2", ["M-2"], true], ["Theorem 4.1", ["M-1"], false]]);
   const papers = await ask({ paper: "2606.27014" });

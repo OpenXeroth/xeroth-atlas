@@ -1,6 +1,7 @@
 import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus, couldNot } from "./evidence.mjs";
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { changedSince, claimHtml, claimParts, newerNotice, outsideWorks, ownWords } from "./claim-record.mjs";
+import { inWordsOf } from "./formulas.mjs";
 import { KINDS as USES, STATES, account, linkedPapers, paperLinks, recordAddress as exact, wholeMap } from "./connections.mjs";
 import { CHECKS, REVIEWED, errorStatus, everyFinding, findings, machineChecked, reportedErrors, slugOf } from "./findings.mjs";
 import { label, note, weight, SERIOUSNESS } from "./outcomes.mjs";
@@ -157,10 +158,10 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     insist(all, "Findings are temporarily unavailable", 503);
     const selected = [...errors, ...discoveries, ...taken].find(f => f.id === sp.get("finding"));
     insist(selected, "This finding is unavailable for this paper", 404);
-    return page(g.title, '<p class=crumb>' + link("/papers/" + url(g.slug), "Back to the paper") +
+    return inWordsOf(g.shorthands, () => page(g.title, '<p class=crumb>' + link("/papers/" + url(g.slug), "Back to the paper") +
       '</p><h1 class=paper-title>' + mathText(g.title) + '</h1><p>' +
       original(g) +
-      '</p>' + newerNotice(g, selected.claims?.[0]?.key) + findingCard(selected, null, g, true, names) + guideScript, 200, guideHeaders, "/papers/"+url(g.slug)+"?finding="+url(selected.id));
+      '</p>' + newerNotice(g, selected.claims?.[0]?.key) + findingCard(selected, null, g, true, names) + guideScript, 200, guideHeaders, "/papers/"+url(g.slug)+"?finding="+url(selected.id)));
   }
   const proofs = proofStates(feed, g);
   const byId = (a, b) => a.key.localeCompare(b.key, "en", { numeric: true });
@@ -198,7 +199,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
   }).length;
   const current = claims.filter((c) => !c.fields.withdrawal && !c.part_of);
   const withdrawn = claims.filter((c) => c.fields.withdrawal);
-  return page(g.title,
+  return inWordsOf(g.shorthands, () => page(g.title,
     "<p class=crumb>" + link("/papers", "Papers") + "</p>" +
     "<h1 class=paper-title>" + mathText(g.title) + "</h1>" +
     "<p class=paper-meta>" + esc(authorsLine(g.authors)) + (g.published ? " · " + esc(g.published.slice(0, 4)) : "") +
@@ -218,7 +219,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     '<label>Check status<select><option value="">All statuses</option></select></label></div><p role=status></p></div>' +
     '<ol class=claims>' + current.map(claimBlock).join("") + '</ol><button hidden>Show more claims</button></section>' +
     (questions.length ? "<section id=questions><h2>Questions the authors leave open</h2><p>Each was open when the authors wrote this version. Where Atlas knows a later answer, it is given.</p><ul class=papers>" + questions.map((r) =>
-      "<li>" + link(record(r), paperText(r.fields.statement)) + "<p>" + esc(paperText(r.fields.location)) + "</p>" +
+      "<li><a href=\"" + esc(record(r)) + "\">" + mathText(paperText(r.fields.statement)) + "</a><p>" + esc(paperText(r.fields.location)) + "</p>" +
       (r.fields.answer ? "<p><strong>Answered since.</strong> " + mathText(paperText(r.fields.answer)) + "</p>" : "") + "</li>").join("") + "</ul></section>" : "") +
     gapSection(gaps, needs, record) +
     "<p>" + link("/tasks?paper=" + url(g.slug), "Open work on this paper") + "</p>" +
@@ -227,7 +228,7 @@ export async function paperPage(env, slug, sp = new URLSearchParams()) {
     (taken.length ? "<details><summary>Errors and results that Atlas reported and has withdrawn (" + taken.length + ")</summary>" + taken.map((f) => findingCard(f, null, g, false, names)).join("") + "</details>" : "") +
     under.filter((u) => u.weak).map((u) => "<p><strong>The instructions behind this reading were later found weak.</strong> " + esc(u.weak.because) + " Claims of such papers go first when Atlas draws claims for review.</p>").join("") +
     (under.length ? "<details><summary>How Atlas read this paper</summary><ul>" + under.map((u) => "<li>" + link("/instructions/" + url(u.set), u.title) + ", version " + u.version + (u.model ? ", " + esc(u.model) : "") + "</li>").join("") + "</ul></details>" : "") +
-    "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug));
+    "<p class=paper-foot>" + link("/papers/" + url(g.slug) + "?view=files", "Browse all public records for this paper") + "</p>" + guideScript, 200, guideHeaders, "/papers/"+url(g.slug)));
 }
 
 // What stopped the checks. Results that lack the same thing in the same table or figure stand together.
@@ -265,7 +266,7 @@ async function paperConnectionsPage(env, slug, sp) {
     .map((l) => ({ ...l, ends: l.from[1].length || l.to[1].length || l.at || l.place ? " " + end(l.from, l.at || "The paper") + " → " + end(l.to, l.place) : "",
       judged: l.state === "reviewed" ? " " + link(exact(l.record), l.own ? "Reviewed by its author’s own assistants" : "Confirmed by two reviewers") + "." : "" }))
     .map((l) => "<li><strong>" + (l.kind ? esc((l.kind === "cites" ? "Only cites it" : USES[l.kind].out.replace(/^./, (c) => c.toUpperCase()))) : "Not read yet") + ".</strong>" + l.ends + (l.how ? "<p>" + mathText(l.how) + l.judged + "</p>" : "") + (l.mismatch ? "<p><strong>It goes beyond what the other result says.</strong> " + mathText(l.mismatch) + "</p>" : "") +
-      (l.words ? "<blockquote class=own-words>" + mathText(l.words) + "</blockquote>" : "") + "</li>").join("");
+      (l.words ? "<blockquote class=own-words>" + inWordsOf(groups.get(l.seen_in || l.from[0])?.shorthands, () => mathText(l.words)) + "</blockquote>" : "") + "</li>").join("");
   const section = (label, dir) => {
     const papers = linkedPapers(links, g.slug, dir).filter((p) => !only || p.paper === only);
     return papers.length ? "<h2>" + label + "</h2>" + papers.map((p, i) => "<details" + (only || i === 0 ? " open" : "") + "><summary>" + mathText(groups.get(p.paper)?.title || p.paper) + " <span class=dim>" + esc(useCount(p)) + "</span></summary><p>" + link("/papers/" + url(p.paper), "Open that paper") + "</p><ul>" + items(p.paper, dir) + "</ul></details>").join("") : "";
@@ -476,14 +477,14 @@ export async function paperRecordPage(env, slug, sp) {
     "<li>" + link(recordUrl(x.key), kindName(x) + " · " + x.key.split("/").pop()) +
     (targets.includes(x) || x.check_output ? " · " + esc(checkStatus(x, null, index)[1]) : "") +
     outputLinks(index,x,y => recordUrl(y.key)) + "</li>").join("") + "</ul>" : "";
-  const fieldRows = LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
-    (k === "claim" ? f.claim.split(/([,\s]+)/).map(c =>
-      index.records.get("claims/" + c)?.kind === "claim" ? link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c) : esc(c)).join("") : r.key.startsWith("checks/") ? prose(f[k]) : mathText(f[k])) + "</dd>").join("");
   const claim = r.kind === "claim" ? await claimRecord(env, d, key, pinned ? snapshot : null, feed) : null;
   if (claim && sp.has("data")) return Response.json(claim, { headers: { "access-control-allow-origin": "*" } });
+  const fieldRows = inWordsOf(g.shorthands, () => LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
+    (k === "claim" ? f.claim.split(/([,\s]+)/).map(c =>
+      index.records.get("claims/" + c)?.kind === "claim" ? link(pinned ? recordUrl("claims/" + c) : root + "#" + c, c) : esc(c)).join("") : r.key.startsWith("checks/") ? prose(f[k]) : mathText(f[k])) + "</dd>").join(""));
   const title = f.title || (r.kind === "claim" ? "Claim " + id + (f.location ? " · " + f.location : "") :
     r.title === r.key ? r.key.split("/").pop() : r.title);
-  return page(paperText(title), top + "<p class=paper-meta>" + esc(kindName(r)) + "</p><h1 class=paper-title>" +
+  return inWordsOf(g.shorthands, () => page(paperText(title), top + "<p class=paper-meta>" + esc(kindName(r)) + "</p><h1 class=paper-title>" +
     mathText(paperText(title)) + "</h1>" +
     "<p>" + original(g) + "</p>" +
     (r.record ? "<p>" + link(exact(r.record), r.key.startsWith("checks/") ? "Read the whole check" : "Read the accepted reading that recorded this") + "</p>" : "") +
@@ -506,5 +507,5 @@ export async function paperRecordPage(env, slug, sp) {
     (r.withheld ? "<p>Atlas does not publish the text of this file. " + esc(r.withheld) + "</p>" : "") +
     (source ? "<section id=report class=paper-foot><h2>Think this is wrong?</h2><p>" + link("/contribute?task_type=18&record=" + url(source.id) + "&revision=" + source.revision, "Report an error in this record") +
       ". Sign in or create an account first; a referee assesses the report and the decision is published with this record.</p></section>" : "") +
-    "<p>" + link(root, pinned ? "Open the current paper" : "Back to the paper") + "</p>", 200, r.kind === "claim" && !pinned ? guideHeaders : {},recordUrl(key));
+    "<p>" + link(root, pinned ? "Open the current paper" : "Back to the paper") + "</p>", 200, r.kind === "claim" && !pinned ? guideHeaders : {},recordUrl(key)));
 }

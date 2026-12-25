@@ -10,6 +10,7 @@ import re
 
 import claim_record
 from connections import label
+from plain_tex import cut
 
 TWO = "Two reviewers who did not see each other’s report accepted it."
 OWN = "Both reports came from the author’s own assistants. Nobody else has reviewed it."
@@ -54,6 +55,18 @@ def whole_papers(answers):
         i = a["job"]["inputs"]
         parts[i["paper"], i["archive_sha256"], i["parts"]][i["part"]] = a
     return {paper: [found[n] for n in sorted(found)] for (paper, _, count), found in sorted(parts.items()) if set(found) == set(range(1, count + 1))}
+
+
+def shorthands(answers):
+    """{paper: the commands that it defines for itself} for each paper that was read on Atlas, as its tasks held them."""
+    found = {}
+    for version, parts in whole_papers(answers).items():
+        own = {}
+        for a in parts:
+            own.update(a["job"]["inputs"].get("shorthands") or {})
+        if own:
+            found[claim_record.paper_slug(version)] = own
+    return found
 
 
 def phrase(name):
@@ -262,7 +275,7 @@ def check_row(answer):
         finding = "\n\n".join(f"{n}. {s['says']} {s['check']}" for n, s in enumerate(a["steps"], 1)) if kind == "argument" else a["because"] if a.get("because") else "The program’s value agrees with the printed one."
         shown = KINDS[kind], list(OUTCOMES[kind, a["verdict"]]), about[0].upper() + about[1:], dict(finding=finding, note=reviewed(answer))
     row_kind, status, title, fields = shown
-    return dict(key="checks/" + answer["revision"][:10], kind=row_kind, title=title[:230], fields=dict(title=title, claim=" ".join(names(job)), **fields), status=status, record=pin(answer),
+    return dict(key="checks/" + answer["revision"][:10], kind=row_kind, title=cut(title, 230), fields=dict(title=title, claim=" ".join(names(job)), **fields), status=status, record=pin(answer),
                 **({"why": answer["gap"]["why"]} if answer.get("gap") else {}))
 
 

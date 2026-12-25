@@ -4,6 +4,7 @@ import { checkStatus, evidenceIndex, evidenceKind, leavesOpen, openAfter, source
 import { paperFields, paperText } from "./atlas-copy.mjs";
 import { KINDS, STATES, errorsBelow, linksOf, nodeOf, reach, recordAddress } from "./connections.mjs";
 import { CHECKS, REVIEWED, TIE, unsupported } from "./findings.mjs";
+import { commandsIn, inWordsOf } from "./formulas.mjs";
 import { broken, fault, incomplete, label, note } from "./outcomes.mjs";
 import { esc, link, mathText, richText, url } from "./views.mjs";
 
@@ -34,9 +35,11 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
   const f = paperFields(r.fields);
   const own = (k) => address(k, g.slug);
   // Withdrawn claims have no links: every link leads to the current record.
-  const reference = ({ uses, passages, ...l }) => ({ ...l, url: l.key ? address(l.key, l.paper) : "/papers/" + url(l.paper), passage: passages[0],
-    ...(l.paper === g.slug ? {} : { paper_title: paperText(map?.titles.get(l.paper)?.title), paper_authors: map?.titles.get(l.paper)?.authors }) });
-  const outward = linksOf(links, map, g.slug, [key], "out").map(reference), inward = linksOf(links, map, g.slug, [key], "in").map(reference);
+  // A passage is in the words of the paper that uses the other's result, and a title in those of its own paper.
+  const reference = (side) => ({ uses, passages, ...l }) => ({ ...l, url: l.key ? address(l.key, l.paper) : "/papers/" + url(l.paper), passage: passages[0],
+    ...(l.paper === g.slug ? {} : { paper_title: paperText(map?.titles.get(l.paper)?.title), paper_authors: map?.titles.get(l.paper)?.authors,
+      shorthands: commandsIn([l.title, side === "in" && passages[0]].join(" "), map?.titles.get(l.paper)?.shorthands) }) });
+  const outward = linksOf(links, map, g.slug, [key], "out").map(reference("out")), inward = linksOf(links, map, g.slug, [key], "in").map(reference("in"));
   const node = map?.at.get(g.slug + "/" + key), report = new Map(reported.map((e) => [e.id, e]));
   const further = node === undefined ? [] : reach(map, [node], "in").filter((f) => f.depth > 1);
   const errors = (r.errors || []).map((l) => [index.records.get(l.key), l.basis]).filter(([e]) => e);
@@ -91,7 +94,9 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
       r.examined ? { outcome: "right", by: r.examined.own ? "Xeroth’s own assistants" : "Two reviewers", url: recordAddress(r.examined.record), day: r.examined.day } : undefined,
     not_supported: errors.some(([e]) => unsupported(e.fields, e.detail)) || undefined,
   };
-  return JSON.parse(JSON.stringify(parts));
+  // What the paper's own commands mean, such as \E for \mathbb{E}, for those that stand in this record.
+  const words = [], record = JSON.stringify(parts, (k, v) => (typeof v === "string" && words.push(v), v)), shorthands = commandsIn(words.join("\n"), g.shorthands);
+  return { ...JSON.parse(record), ...(shorthands ? { shorthands } : {}) };
 }
 
 const names = (a) => !a?.length ? "" : a.length === 1 ? a[0] : a.length === 2 ? a.join(" and ") : a[0] + " and others";
@@ -102,11 +107,12 @@ const where = (l) => l.result || (l.key ? l.key.split("/")[1] : "");
 function linkItem(l, side) {
   const other = l.paper_title ? (l.paper_authors ? esc(names(l.paper_authors.map((a) => a.split(" ").pop()))) + ", " : "") + "<em>" + mathText(l.paper_title) + "</em>" : "";
   const named = link(l.url, [where(l), !l.key && l.place].filter(Boolean).join(" ") || "The paper");
-  return "<strong>" + named + "</strong>" + (other ? " of " + other : "") + (l.title ? ": " + mathText(l.title) : "") + (l.replaces ? " <span class=dim>(recorded first as " + esc(l.replaces.split("/")[1]) + ")</span>" : "") +
+  const theirs = (t) => l.paper_title ? inWordsOf(l.shorthands, () => mathText(t)) : mathText(t);
+  return "<strong>" + named + "</strong>" + (other ? " of " + other : "") + (l.title ? ": " + theirs(l.title) : "") + (l.replaces ? " <span class=dim>(recorded first as " + esc(l.replaces.split("/")[1]) + ")</span>" : "") +
     (l.missing ? " <span class=dim>(this record is missing)</span>" : "") +
     (l.state === "read" || l.state === "reviewed" ? "<br><span class=dim>" + (side === "out" ? "This claim " + KINDS[l.kind].out : "That result " + KINDS[l.kind].in) + ".</span>" + (l.how ? " " + mathText(l.how) : "") +
       (l.mismatch ? "<br><strong>It goes beyond what the other result says.</strong> " + mathText(l.mismatch) : "") + (l.record ? "<br>" + link(recordAddress(l.record), l.own ? "Reviewed by its author’s own assistants" : "Confirmed by two reviewers") : "") : l.state === "recorded" ? "" : "<br><span class=dim>" + esc(STATES[l.state]) + "</span>") +
-    (l.passage ? "<details><summary>The passage</summary><blockquote class=own-words>" + mathText(l.passage) + "</blockquote></details>" : "");
+    (l.passage ? "<details><summary>The passage</summary><blockquote class=own-words>" + (side === "in" ? theirs : mathText)(l.passage) + "</blockquote></details>" : "");
 }
 const linkList = (items, side) => items.length > 12 ? list(items.slice(0, 12).map((l) => linkItem(l, side))) + "<details><summary>" + (items.length - 12) + " more</summary>" + list(items.slice(12).map((l) => linkItem(l, side))) + "</details>" :
   list(items.map((l) => linkItem(l, side)));
@@ -191,7 +197,10 @@ export function claimHtml(p, { root }) {
     (e.through ? " through " + link(e.through.url, e.through.result || e.through.key.split("/")[1]) : "") + ". " + e.errors.slice(0, 1).map((x) => esc(x.severity || "Error reported") + ". " + (x.headline ? mathText(x.headline) + " " : "") + link(x.url, "Read the evidence") + (x.tie === TIE.number ? ". " + esc(TIE.number) : "")).join("") +
       (e.errors.length > 1 ? " " + (e.errors.length - 1) + " more " + (e.errors.length === 2 ? "is" : "are") + " reported there." : ""));
   const more = open.length - below.length;
-  return (below.length ? "<div class=notice role=note><p><strong>An error is reported in something this claim rests on.</strong></p>" + list(below) + (more ? "<p>" + more + " more are in this record’s data.</p>" : "") + "</div>" : "") + (followed.length ? list(followed) : "") +
+  // A record that is no longer current says so before anything else.
+  const next = p.withdrawn && p.history.find((h) => h.event === "replaced by" && h.url);
+  const old = !p.withdrawn ? "" : "<div class=notice role=note><p><strong>" + (next ? "Atlas has replaced this record.</strong> Read " + link(next.url, next.key.split("/")[1]) + " instead." : "Atlas has withdrawn this record.</strong> " + mathText(p.withdrawn)) + "</p></div>";
+  return old + (below.length ? "<div class=notice role=note><p><strong>An error is reported in something this claim rests on.</strong></p>" + list(below) + (more ? "<p>" + more + " more are in this record’s data.</p>" : "") + "</div>" : "") + (followed.length ? list(followed) : "") +
     "<dl class=finding-detail id=record>" +
     part("Source", (p.source.authors ? esc(names(p.source.authors)) + ", " : "") + "<em>" + mathText(p.source.title) + "</em>" + (p.source.url ? ", " + link(p.source.url, "arXiv " + p.source.version) : "") +
       (p.source.location ? ", " + mathText(p.source.location) : "")) +
@@ -212,6 +221,6 @@ export function claimHtml(p, { root }) {
       (p.relied_on_by.claims.length ? linkList(p.relied_on_by.claims, "in") : p.relied_on_by.account || p.relied_on_by.reported?.length ? "" : "<p>Atlas has recorded nothing that rests on this claim.</p>") +
       (p.relied_on_by.further ? "<p>" + p.relied_on_by.further + " more " + (p.relied_on_by.further === 1 ? "claim rests" : "claims rest") + " on those" + (p.relied_on_by.papers > 1 ? ", in " + p.relied_on_by.papers + " papers" : "") + ".</p>" : "") + p.relied_on_by.outside.map(outsideWorks).join("") +
       aside(p.also_named_by, "in", "Other results that name it")) +
-    part("History", (p.withdrawn ? "<p>" + mathText(p.withdrawn) + "</p>" : "") + (p.history.length ? history(p.history) : "No earlier entry.")) + "</dl>" +
+    part("History", p.history.length ? history(p.history) : "No earlier entry.") + "</dl>" +
     "<p>" + link(root + "&data=1", "This record as data") + "</p>";
 }

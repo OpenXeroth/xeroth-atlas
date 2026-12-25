@@ -615,6 +615,10 @@ nav[aria-label="Pages"] a { display:inline-flex; align-items:center; min-height:
 .desk-table th, .desk-table td { padding: .4rem .7rem .4rem 0; vertical-align: top; text-align: left; overflow-wrap: normal; }
 .desk-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .desk-table td:first-child:not(.nowrap) { min-width: 15rem; }
+/* A public table with few columns fits a phone. */
+.desk-table.open { min-width: 0; }
+.desk-table.open th { white-space: normal; }
+.desk-table.open td:first-child:not(.nowrap) { min-width: 8rem; }
 .desk-table details { margin: 0; }
 .desk-table .dim, .desk-facts .dim { font-size: .8rem; }
 .verdict { font-weight: 600; }

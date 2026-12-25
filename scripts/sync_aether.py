@@ -17,6 +17,7 @@ import connections
 import gaps
 import instructions
 import open_work
+import plain_tex
 
 ARCHIVE = "640d11edf4d9dd01c37ab347ce3a577c836dd107"
 RESEARCH_HANDOFF = "e83d5537bf72a593396dd46d523b7a4607e1a68a"
@@ -167,7 +168,7 @@ def clean(text):
 
 def exporter():
     """What produced a projection. A change to any of these files rebuilds an unchanged source revision."""
-    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, instructions.__file__, open_work.__file__)))
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, plain_tex.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, instructions.__file__, open_work.__file__)))
 
 
 def arxiv(path):
@@ -781,6 +782,9 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of)
     worked = {k: {**worked.get(k, {}), **answered.get(k, {})} for k in {*worked, *answered}}
     hidden = lambda text: bool(SENSITIVE.search(text) or RESTRICTED_TOPIC.search(text))
+    for slug, own in {**accepted_work.shorthands(accepted["answers"]), **connections.shorthands(root)}.items():
+        if slug in groups:
+            groups[slug]["shorthands"] = own
     for slug, found in paper_index.items():
         meta = titles.get(versions.get(slug), {})
         current = [r for r in found["claims"] if not r.get("withdrawal")]
@@ -794,6 +798,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             dates=dates,
             path_of=lambda name: Path(name).relative_to(root).as_posix(),
             hidden=hidden,
+            own=groups[slug].get("shorthands"),
         )
         accepted_work.place(rows[slug], record, slug, accepted["answers"])
         accepted_work.examined(rows[slug], slug, accepted)

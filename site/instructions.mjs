@@ -116,7 +116,7 @@ export async function instructionsPage(env,id){
   if(!id){
     const groups=[...new Set(list.map(s=>s.group))];
     return page("Instructions",heading("Instructions")+"<p class=lead>These are the texts that Atlas gives an assistant for each kind of work, word for word. Results name the version they were made under, from 25 December 2026 on and earlier where it was written down.</p>"+
-      groups.map(g=>"<h2>"+esc(g)+"</h2><div class=desk-scroll><table class=desk-table><thead><tr><th>Work<th>Version<th>Since<th>Tested on known faults</tr></thead><tbody>"+list.filter(s=>s.group===g).map(s=>{const v=s.versions.at(-1);return "<tr><td>"+link("/instructions/"+url(s.id),s.title)+"<td>"+v.version+"<td class=nowrap>"+esc(day(v.date))+"<td>"+testedShort(s)+"</tr>";}).join("")+"</tbody></table></div>").join("")+
+      groups.map(g=>"<h2>"+esc(g)+"</h2><div class=desk-scroll><table class='desk-table open'><thead><tr><th>Work<th>Version<th>Since<th>Tested on known faults</tr></thead><tbody>"+list.filter(s=>s.group===g).map(s=>{const v=s.versions.at(-1);return "<tr><td>"+link("/instructions/"+url(s.id),s.title)+"<td>"+v.version+"<td class=nowrap>"+esc(day(v.date))+"<td>"+testedShort(s)+"</tr>";}).join("")+"</tbody></table></div>").join("")+
       "<p>"+link("/readers","How often readers are wrong")+" · "+link("/api/v1/instructions","These texts as data")+"</p>");
   }
   const s=list.find(s=>s.id===id);

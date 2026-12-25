@@ -38,7 +38,7 @@ class Words(unittest.TestCase):
 
 
 class Links(unittest.TestCase):
-    def project(self, papers, table="", uses=None):
+    def project(self, papers, table="", uses=None, own=None):
         with tempfile.TemporaryDirectory() as tmp:
             root, index = Path(tmp).resolve(), {}
             for paper, claims in papers.items():
@@ -52,7 +52,8 @@ class Links(unittest.TestCase):
                 (root / "aether2/connections.tsv").write_text(HEAD + table)
             (root / "aether2/uses").mkdir()
             for paper, places in (uses or {}).items():
-                (root / f"aether2/uses/{paper}.jsonl").write_text("\n".join([json.dumps({"paper": paper + "v1"}), *map(json.dumps, places)]) + "\n")
+                head = {"paper": paper + "v1", **({"shorthands": own[paper]} if paper in (own or {}) else {})}
+                (root / f"aether2/uses/{paper}.jsonl").write_text("\n".join([json.dumps(head), *map(json.dumps, places)]) + "\n")
             git = lambda *args: subprocess.check_output(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", *args], text=True).strip()
             git("init", "-q")
             git("add", "-A")
@@ -65,6 +66,7 @@ class Links(unittest.TestCase):
                 return key
 
             manifest = corpus.project(root, git("rev-parse", "HEAD"), index, store, None)
+        self.groups = {g["slug"]: g for g in manifest["groups"]}
         return {g["slug"]: objects[g["links"]] if g.get("links") else [] for g in manifest["groups"]}, objects[manifest["graph"]]
 
     A, B = "2701.00001", "2702.00002"
@@ -91,6 +93,14 @@ class Links(unittest.TestCase):
         self.assertEqual(links[self.A], [{"state": "found", "in": "proof", "from": [self.A, ["claims/c002"]], "to": [self.A, ["claims/c003"]], "words": "By Lemma 1 the bound holds.", "source": "main.tex"}],
                          "two claims of one theorem do not refer to each other")
         self.assertEqual(graph["edges"], [[0, 1, "proof"]])
+
+    def test_a_passage_keeps_the_papers_own_commands_and_the_paper_says_what_they_mean(self):
+        own = {"\\be": "\\begin{equation}", "\\ee": "\\end{equation}", "\\E": "\\mathbb{E}"}
+        place = {"as": r"\cite{a}", "file": "main.tex", "in": "text", "paper": self.A, "words": r"By \cite{a}, \be \E[X] \le 1. \ee"}
+        links, _ = self.project({self.A: [claim(self.A + "v1", 2, "Theorem 2")], self.B: [claim(self.B + "v1", 1, "Lemma 5")]}, uses={self.B: [place]}, own={self.B: own})
+        self.assertEqual(links[self.B][0]["words"], f"By ([{self.A}]), $$\\E[X] \\le 1.$$")
+        self.assertEqual(self.groups[self.B]["shorthands"], own)
+        self.assertNotIn("shorthands", self.groups[self.A])
 
     def test_a_connection_to_a_paper_atlas_does_not_hold_stops_the_projection(self):
         table = f"x0001\tcites\t{self.A}v1\t2703.00003v1\t\t\t{self.A}v1\tmain.tex\tSee it.\treader\n"

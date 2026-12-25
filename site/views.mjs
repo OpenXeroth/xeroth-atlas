@@ -2,7 +2,7 @@ import {answerRows, packs, versionName} from "./job-form.mjs";
 import {statements,checkURL,isClaim} from "./claim-check.mjs";
 import { decisionLabel, dispositionText, atlasText, sourceLabel, recordCopy } from "./atlas-copy.mjs";
 import {metadataFields,correctedMetadata} from "./metadata-correction.mjs";
-import katex from "katex";
+import { drawn, pieces } from "./formulas.mjs";
 import {reportLabels} from "./report-parts.mjs";
 import {openAfter} from "./evidence.mjs";
 export const esc = (x) =>
@@ -13,28 +13,7 @@ export const esc = (x) =>
         c
       ],
   );
-export function mathText(value) {
-  return String(value)
-    .split(/(\$\$[^$]{1,8000}\$\$|\$[^$\n]{1,4000}\$)/g)
-    .map((part) => {
-      if (!(part.startsWith("$") && part.endsWith("$") && part.length > 2))
-        return esc(part);
-      const del = part.startsWith("$$") ? 2 : 1;
-      try {
-        return katex.renderToString(part.slice(del, -del), {
-          output: "mathml",
-          displayMode: del === 2,
-          trust: false,
-          throwOnError: true,
-          maxExpand: 200,
-          maxSize: 20,
-        });
-      } catch {
-        return esc(part);
-      }
-    })
-    .join("");
-}
+export const mathText = (value) => pieces(String(value)).map(([text, mark]) => mark ? drawn(text, mark === "$$") ?? esc(mark + text + mark) : esc(text)).join("");
 // Prose with $maths$ and markdown links [words](https://...); links to Atlas become site-relative.
 export function richText(value) {
   const s = String(value ?? ""), re = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]{1,2000})\)/g;

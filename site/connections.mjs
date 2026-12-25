@@ -3,6 +3,7 @@
 import { catalogue, object, paperRows } from "./aether.mjs";
 import { paperText } from "./atlas-copy.mjs";
 import { TIE } from "./findings.mjs";
+import { commandsIn } from "./formulas.mjs";
 import { insist } from "./record.mjs";
 
 // How one result uses another, seen from each end.
@@ -147,7 +148,7 @@ export async function dependencies(env, { paper, result, direction }) {
   insist(rows.length, "Atlas holds no record of " + result + " in " + slug + ". read_collection lists what it holds.", 404);
   const keys = rows.map((r) => r.key), starts = map ? keys.map((k) => map.at.get(slug + "/" + k)).filter((n) => n !== undefined) : [];
   const side = (dir) => {
-    const direct = linksOf(links, map, slug, keys, dir).map(({ rests, passages, ...e }) => ({ ...e, rests_on_it: rests, passage: passages[0], paper_title: e.paper === slug ? undefined : map?.titles.get(e.paper)?.title,
+    const direct = linksOf(links, map, slug, keys, dir).map(({ rests, passages, ...e }) => ({ ...e, rests_on_it: rests, passage: passages[0], shorthands: commandsIn(passages[0] || "", map?.titles.get(dir === "in" ? e.paper : slug)?.shorthands), paper_title: e.paper === slug ? undefined : map?.titles.get(e.paper)?.title,
       url: address(e.paper, e.key), told_by: e.own ? "Both reports came from the author’s own assistants." : STATES[e.state], record: e.record && recordAddress(e.record) }));
     const named = new Set(direct.map((e) => e.paper + "/" + (e.key || "")));
     const further = !map ? [] : reach(map, starts, dir).filter((f) => f.depth > 1).map((f) => ({ ...nodeOf(map, f.node), steps: f.depth, through: nodeOf(map, f.through) }))
