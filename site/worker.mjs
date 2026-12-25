@@ -4,7 +4,7 @@ import {reviseMission} from "./mission-revision.mjs";
 import {teamRoute,teamPage} from "./paired-review.mjs";
 import {deskPage,submissionPage} from "./review-desk.mjs";
 import {activityPage,logged} from "./desk-activity.mjs";
-import {subject,subjectField} from "./referee-fields.mjs";
+import {fieldAdvice,subject,subjectField} from "./referee-fields.mjs";
 import {effortField} from "./ai-disclosure.mjs";
 import {discovery,privacy,participation,processing} from "./information.mjs";
 import { missionPrograms } from "./mission-programs.mjs";
@@ -1009,7 +1009,7 @@ async function site(req, env, ctx, viaConnector = false) {
             hidden("target", r?.id || "new") +
             (r
               ? hidden("revision", r.revision)
-              : field("field", "Research field", false, old.field || "")) +
+              : field("field", "Research field. " + fieldAdvice, false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"
               ? "<label>Mission milestone<select name=milestone><option value=''>No single milestone</option>" +

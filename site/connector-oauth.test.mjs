@@ -3307,6 +3307,20 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.ok(!check.isError,JSON.stringify(check));
   assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(check.structuredContent.submission_id).proposal).claim_check.statement,"The claim holds for n=1.");
   assert.equal((await tool("contribute",{kind:"correction",...pin})).structuredContent.code,"kind_unavailable_for_record");
+
+  // A field study starts from the public data it used. It is a result of its own, not a claim taken from a paper.
+  const own=(await tool("contribute",{kind:"result"})).structuredContent;
+  assert.equal(own.record,"new");
+  assert.match(own.fields.find(f=>f.name==="field").label,/Referees cover Statistics; /,"a result without a referee's field would wait for ever");
+  assert.ok(!own.fields.some(f=>/^(claim|error|reading|measurement|milestone)/.test(f.name)),JSON.stringify(own.fields.map(f=>f.name)));
+  const study={field:"Signals, optics and imaging: ocean waves",title:"A current correction halves a pressure gauge's error",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
+    evidence:"https://doi.org/10.4121/534d00ae-4355-49f4-91a9-740575481cb5",locator:"Version 1, adcp_signature_F2.nc",limits:"One frame.",next:"A second frame.",assistance:"Claude ran the comparison.",
+    attachment1_purpose:"calculation",attachment1_text:"print(0.130)"};
+  const measured=await tool("contribute",{kind:"result",...who,fields:study});
+  assert.ok(!measured.isError,JSON.stringify(measured));
+  const kept=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(measured.structuredContent.submission_id).proposal);
+  assert.deepEqual([kept.mode,kept.new_source,kept.field,kept.source],["investigation",true,study.field,study.evidence]);
+  assert.ok(!["source_claim","error_report","measurement","milestone","claim_check"].some(k=>kept[k]));
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{
