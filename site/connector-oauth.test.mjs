@@ -3628,3 +3628,22 @@ test("the owner's connection approved before every contribution kind existed pro
   env.db.prepare("UPDATE contributor_agent_keys SET target='none'").run();
   assert.ok(!(await names()).includes("contribute"),"a connection without permission to submit gets nothing");
 });
+
+test("listing submissions prepares the tables once, however long the list is",async()=>{
+  const {submissionStatuses}=await import("./submission-history.mjs");
+  const {env,db,id}=await pairedSession(),row=db.prepare("SELECT * FROM drafts WHERE id=?").get(id),names=Object.keys(row);
+  let calls=0;
+  const count=q=>Object.fromEntries(["first","all","run"].map(k=>[k,()=>{calls++;return q[k]();}]));
+  const counted={...env,DB:{prepare:q=>({bind:(...a)=>{const bound=env.DB.prepare(q).bind(...a);return {...bound,...count(bound)};}}),batch:x=>{calls++;return env.DB.batch(x);}}};
+  const list=async()=>{calls=0;const {results}=await submissionStatuses(counted,{id:row.owner,role:"contributor"},undefined,100);return {results,calls};};
+  await list();
+  const short=await list();
+  for(let i=0;i<9;i++){
+    const copy={...row,id:crypto.randomUUID(),nonce:crypto.randomUUID()};
+    db.prepare("INSERT INTO drafts("+names.join(",")+") VALUES("+names.map(()=>"?").join(",")+")").run(...names.map(n=>copy[n]));
+  }
+  const long=await list();
+  assert.equal(long.results.length,short.results.length+9);
+  for(const r of long.results)assert.deepEqual([r.status,r.referees.state,r.check.status],[short.results[0].status,"pending",short.results[0].check.status]);
+  assert.ok(long.calls-short.calls<=9*5,"each further submission took "+(long.calls-short.calls)/9+" calls");
+});
