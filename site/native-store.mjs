@@ -47,7 +47,7 @@ export class AtlasWriter extends DurableObject {
     if(!this.checkedErrorViews){
       const db=this.ctx.storage.sql;
       if(db.exec("SELECT 1 FROM sqlite_master WHERE name='revisions' AND type='table'").toArray().length){
-        if(!db.exec("SELECT 1 FROM sqlite_master WHERE name='qualified_heads' AND type='view' AND instr(sql,'SELECT id,revision FROM impacts')>0").toArray().length){
+        if(!db.exec("SELECT 1 FROM sqlite_master WHERE name='qualified_heads' AND type='view' AND instr(sql,'uncertified_review')>0").toArray().length){
           this.ctx.storage.transactionSync(()=>{for(const statement of errorImpactsSQL)db.exec(statement);});
         }
         this.checkedErrorViews=true;

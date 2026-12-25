@@ -14,14 +14,17 @@ def verify_replication(db, result, round_, manifest):
     spec = result["replication"]
     original = spec["original"]
     prior = db.execute(
-        "SELECT r.body,p.payload FROM revisions r JOIN publications p ON p.seq=r.seq WHERE r.id=? AND r.revision=?",
+        "SELECT r.body,p.payload,p.id FROM revisions r JOIN publications p ON p.seq=r.seq WHERE r.id=? AND r.revision=?",
         (original["id"], original["revision"]),
     ).fetchone()
     if not prior:
         raise ValueError("Missing original measurement")
     measurement = json.loads(prior[0])["content"]["measurement"]
-    entries = json.loads(prior[1]).get("certificate_contributions", [])
-    if (spec["original_contribution"] not in entries or spec["original_measurement"] != measurement["sha256"]
+    release = json.loads(prior[1])
+    # Without a certificate, the release names the accepted result in its own evidence.
+    accepted = (spec["original_contribution"] in release.get("certificate_contributions", []) if "original_contribution" in spec
+                else spec["original_publication"] == prior[2] and release.get("uncertified_review", {}).get("result") == {k: original[k] for k in ("id", "revision")})
+    if (not accepted or spec["original_measurement"] != measurement["sha256"]
             or any(spec[k] != measurement[k] for k in ("prediction", "quantity", "unit", "regime"))
             or spec["original_outcome"] != measurement["outcome"]
             or (spec["dataset"], spec["version"]) == (measurement["dataset"], measurement["version"])):

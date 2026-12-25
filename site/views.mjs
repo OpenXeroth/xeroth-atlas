@@ -298,6 +298,7 @@ export function showRecord(v) {
         "</p>"
       : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
+    (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +
     (v.earlier_work ? "<p><strong>Earlier work.</strong> "+(v.earlier_work.length ? v.earlier_work.map(e=>esc({known:"Known before Atlas accepted it.","known in part":"Known in part before Atlas accepted it.","not found":"A search found no earlier statement of it."}[e.verdict])+" "+link("/records/"+url(e.id)+"/revisions/"+e.revision,"Read the search of "+e.day)).join(" ") : "Nobody has searched for it yet.")+"</p>" : "") +
     (c.fault ? "" : recordBody(c.body)) +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
@@ -548,7 +549,7 @@ export function showRecord(v) {
     (r.content.formal_statement ? "<h2>Formal statement</h2>"+pre(r.content.formal_statement.target.formal_challenge.source)+link("/records/"+url(r.content.formal_statement.claim.id)+"/revisions/"+r.content.formal_statement.claim.revision,"Read the original paper claim") : "")+
     (v.author_responses?.length ? "<h2>Replies to this report</h2><ul>"+v.author_responses.map(x=>"<li>"+link("/records/"+url(x.id)+"/revisions/"+x.revision,x.title)+"</li>").join("")+"</ul>" : "")+
     (v.accepted_contribution ? link("/contribute?task_type=33&record="+url(r.id)+"&revision="+r.revision,"Challenge this acceptance") : "")+
-    (c.scientific_challenge ? "<h2>Upheld challenge</h2>"+dl({consequence:c.scientific_challenge.consequence})+link("/api/v1/certificates/"+c.scientific_challenge.contribution+"/manifest.json","Read the challenged acceptance") : "")+
+    (c.scientific_challenge ? "<h2>Upheld challenge</h2>"+dl({consequence:c.scientific_challenge.consequence})+link(c.scientific_challenge.contribution ? "/api/v1/certificates/"+c.scientific_challenge.contribution+"/manifest.json" : "/records/"+url(c.scientific_challenge.original.id)+"/revisions/"+c.scientific_challenge.original.revision,"Read the challenged result") : "")+
     (c.author_response ? "<h2>Published exchange with the author</h2>"+dl({question:c.author_response.question,respondent:c.author_response.respondent,reply:c.author_response.reply,permission:"The author released this wording and public credit."})+
       link("/records/"+url(c.author_response.report.id)+"/revisions/"+c.author_response.report.revision,"Open the confirmed report") : "")+
     (c.metadata_correction ? "<h2>Accepted metadata correction</h2>"+dl({field:c.metadata_correction.field,previous:c.metadata_correction.before,corrected:c.metadata_correction.value,evidence:c.metadata_correction.reason})+

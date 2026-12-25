@@ -16,7 +16,7 @@ test("a missed private control freezes assignments until a fresh ten-item field 
     batch(statements){db.exec("BEGIN");try{const result=statements.map(s=>s.all());db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}}
   }};
   db.exec(`CREATE TABLE desk_accounts(id PRIMARY KEY,key_hash,role,disabled DEFAULT 0);
-    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal);
+    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,publication);
     CREATE TABLE revisions(id,revision,body);
     CREATE TABLE publications(id PRIMARY KEY);
     CREATE TABLE assessments(id PRIMARY KEY,draft,reviewer,proposal_sha,body);
@@ -32,7 +32,7 @@ test("a missed private control freezes assignments until a fresh ten-item field 
   async function draft(id,kind,expected) {
     const nonce=await sha(id), input={owner_key:ownerKey,revision:nonce,field,kind,expected,evidence:"Reference calculation for "+id};
     if(kind) await registerControl(env,input);
-    db.prepare("INSERT INTO drafts VALUES(?,'author',?,'received',?)").run(id,nonce,JSON.stringify({field}));
+    db.prepare("INSERT INTO drafts VALUES(?,'author',?,'received',?,NULL)").run(id,nonce,JSON.stringify({field}));
     if(kind) await assert.rejects(registerControl(env,{...input,expected:expected==="accept"?"reject":"accept"}),{status:409});
     await drawRounds(env,id);
     return {id,nonce,status:"received"};

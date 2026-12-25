@@ -14,7 +14,7 @@ const reviewQueue = async (...args) => (await reviewPage(...args)).results;
 test("HTML and API expose only the reader's assessment and omit author metadata", async () => {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE publications(id PRIMARY KEY);
-    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,feedback);
+    CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status,proposal,feedback,publication);
     CREATE TABLE desk_accounts(id PRIMARY KEY,credit,role,disabled DEFAULT 0);
     CREATE TABLE assessments(id PRIMARY KEY,draft,proposal_sha,reviewer,body);
     INSERT INTO desk_accounts(id,credit,role) VALUES('author','Author Name','contributor'),('reviewer','Reviewer','reviewer'),('second','Other','reviewer');
@@ -43,7 +43,7 @@ test("HTML and API expose only the reader's assessment and omit author metadata"
   const reviewer = {id:"reviewer", role:"reviewer"};
   const reader = {id:"machine", role:"mission_reader"};
   const proposal = {mode:"mission",credit:"Author Name",proposed_by:{name:"Author Name"},artifacts:[{sha256:"h"}]};
-  const add = (id, owner, status, proposal) => db.prepare("INSERT INTO drafts VALUES(?,?,'n',?,?, 'operator notes')").run(id,owner,status,JSON.stringify(proposal));
+  const add = (id, owner, status, proposal) => db.prepare("INSERT INTO drafts VALUES(?,?,'n',?,?, 'operator notes',NULL)").run(id,owner,status,JSON.stringify(proposal));
   // Keep the old desk busy while walking beyond its original 50-submission ceiling.
   const backlog = Array.from({length:65},()=>crypto.randomUUID());
   for(const id of backlog)add(id,"author","received",proposal);

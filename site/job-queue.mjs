@@ -24,7 +24,7 @@ async function published(env){
   return {groups:new Map((c?.m.groups||[]).map(g=>[g.slug,g])),jobs:c?.m.jobs?await object(env,c.m.jobs,true):{}};
 }
 const label=id=>id.split(":")[2]?.replace("-"," ");
-const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?",
+const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>j.paper?"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?":"Does this result survive an error it relied on? "+j.title,
   repair:j=>"Repair "+label(j.id)+" of "+j.title,reach:j=>"Find what relies on "+j.result+" of "+j.title+", which is wrong as printed",missing:j=>"Find what "+j.title+" leaves out",number:j=>"Recompute "+(j.place||label(j.id))+" of "+j.title,earlier:j=>"Was it known before? "+j.title,reading:j=>j.part?"Read part "+j.part+" of "+j.parts+" of "+j.title:"Read "+j.title};
 // Every open task, most depended on first. subject keeps the tasks whose papers or field hold all of its words.
 export async function openJobs(env,{kind,subject,paper}={}){
@@ -36,6 +36,12 @@ export async function openJobs(env,{kind,subject,paper}={}){
   if(wanted("connection"))for(const [a,b,w] of jobs.connection||[])add(jobId.connection(a,b),"connection",a,w,{other:b,other_title:paperText(known(b)?.title)||b});
   if(wanted("argument"))for(const [a,l,w] of jobs.argument||[])add(jobId.argument(a,l),"argument",a,w);
   if(wanted("still"))for(const [a,l,e,w,confirmed] of jobs.still||[])add(jobId.still(a,l,e),"still",a,w,confirmed?{confirmed:true}:{});
+  // Results of missions that rest on something in which an error was confirmed, and that nobody has checked again.
+  if(wanted("still"))for(const r of await all(env,`SELECT DISTINCT i.id,i.report_id,v.title,json_extract(v.body,'$.content.field') AS field,(SELECT COUNT(DISTINCT u.id) FROM relations u WHERE u.target=v.id AND u.type='requires') AS uses
+    FROM confirmed_error_impacts i JOIN heads h ON h.id=i.id AND h.revision=i.revision JOIN revisions v ON v.id=i.id AND v.revision=i.revision WHERE v.kind='investigation' AND i.id<>i.source_id AND json_type(v.body,'$.content.error_report') IS NULL AND json_type(v.body,'$.content.job') IS NULL`)){
+    const id=jobId.stillNative(r.id,r.report_id);
+    if(!done.has(id))list.push({id,kind:"still",paper:"",title:r.title,field:r.field||"",subject:r.field||"",weight:r.uses+1,confirmed:true});
+  }
   if(wanted("repair"))for(const [a,l,w,confirmed] of jobs.repair||[])add(jobId.repair(a,l),"repair",a,w,confirmed?{confirmed:true}:{});
   if(wanted("reach"))for(const [e,a,l,w] of jobs.reach||[])add(jobId.reach(e),"reach",a,w,{result:l,confirmed:true});
   if(wanted("missing"))for(const [a,w] of jobs.missing||[])add(jobId.missing(a),"missing",a,w);

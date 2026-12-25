@@ -23,7 +23,7 @@ const staging=items=>({get:async key=>key==="referee-qualification/items.json" ?
 function fixture(){
   const db=new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE desk_accounts(id TEXT PRIMARY KEY,credit TEXT,role TEXT,key_hash TEXT,disabled INTEGER DEFAULT 0);
-    CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback);
+    CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback,publication);
     CREATE TABLE assessments(id TEXT PRIMARY KEY,draft,reviewer,proposal_sha,body);
     CREATE TABLE revisions(id,revision,body); CREATE TABLE publications(id TEXT PRIMARY KEY);`);
   const statement=(q,args)=>({
@@ -135,7 +135,7 @@ for(const human of [true,false]) test((human?"free":"provider")+" identity, two 
   await prepareRounds(env);
   await enableScienceDecisions(env);
   const milestone=id=>{
-    db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'')").run(id,"author","n-"+id,
+    db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'',NULL)").run(id,"author","n-"+id,
       JSON.stringify({mode:"investigation",field:label,milestone:{id:"m1"}}));
     return {id,nonce:"n-"+id};
   };
@@ -290,7 +290,7 @@ test("only the original pending application gets an owner waiver, with no verifi
   await sit(other,"Machine learning theory");
   await prepareRounds(env);
   for(const owner of ["owner","founder"]){
-    db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'')").run(owner,owner,"n-"+owner,
+    db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'',NULL)").run(owner,owner,"n-"+owner,
       JSON.stringify({mode:"investigation",field:label,milestone:{id:"m1"}}));
     await drawRounds(env,owner);
     const seats=db.prepare("SELECT reviewer FROM referee_assignments WHERE draft=?").all(owner).map(x=>x.reviewer);

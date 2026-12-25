@@ -7,7 +7,7 @@ import {editorPairHistory,privateDrawPage,recordPairAudit,pendingPairAudits} fro
 test("Private draws distinguish forced meetings from unlikely reciprocal approvals and preserve the certificate for audit",async()=>{
   const db=new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE desk_accounts(id TEXT PRIMARY KEY,role TEXT,disabled INTEGER DEFAULT 0);
-    CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback);
+    CREATE TABLE drafts(id TEXT PRIMARY KEY,owner,nonce,status,proposal,feedback,publication);
     CREATE TABLE assessments(id TEXT PRIMARY KEY,draft,reviewer,proposal_sha,body);
     CREATE TABLE revisions(id,revision,body); CREATE TABLE publications(id TEXT PRIMARY KEY);
     INSERT INTO publications VALUES('pub');`);
@@ -23,7 +23,7 @@ test("Private draws distinguish forced meetings from unlikely reciprocal approva
   }
   db.prepare("INSERT INTO desk_accounts(id,role) VALUES(?,?)").run("editor","editor");
   const editor={id:"editor",role:"editor"}, params=new URLSearchParams({first:"a",second:"b",month:new Date().toISOString().slice(0,7)});
-  const draft=(id,owner)=>{db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'')").run(id,owner,id,JSON.stringify({field:"math"}));return {id,nonce:id};};
+  const draft=(id,owner)=>{db.prepare("INSERT INTO drafts VALUES(?,?,?,'received',?,'',NULL)").run(id,owner,id,JSON.stringify({field:"math"}));return {id,nonce:id};};
   const inject=(d,author,pool,picks)=>db.prepare("INSERT INTO referee_draw_input VALUES(?,?,?,?,?,?,?,NULL)").run(d.id,d.nonce,author,"math","test",JSON.stringify(pool),JSON.stringify(picks));
   const sign=(d,id)=>sealReview(env,d,{id},{basis:"independent_person",reason:"Recorded fixture comparison"},"accept");
   const forced=draft("forced","a");

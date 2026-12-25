@@ -1099,7 +1099,7 @@ async function site(req, env, ctx, viaConnector = false) {
               '<p>Give the full replacement in the finding, its derivation in the method, and its conditions in the limitations.</p></details>' : "")+
             (r ? '<details'+(challenge || old.error_report || sp.get("task_type")==="18"?' open':'')+'><summary>'+ (challenge ? "Challenge the accepted result" : "Report an error")+'</summary>'+
               (challenge ? '<label><input type="radio" name="task_type" value="33" checked> Submit a challenge to this acceptance</label>'+
-                link("/api/v1/certificates/"+challenge.contribution+"/manifest.json","Read the original acceptance")+hidden("challenged_acceptance",challenge.manifest_sha256)+
+                link(challenge.contribution ? "/api/v1/certificates/"+challenge.contribution+"/manifest.json" : "/records/"+url(r.id)+"/revisions/"+r.revision,"Read the original acceptance")+hidden("challenged_acceptance",challenge.manifest_sha256)+
                 hidden("challenge_pack",(await challengePack()).sha256)+field("challenge_consequence","Which conclusions change if the objection is upheld?",true,old.scientific_challenge?.consequence||"",false) :
                 '<label><input type="radio" name="task_type" value="18"'+(old.error_report || sp.get("task_type")==="18"?' checked':'')+'> Report an error in this revision</label>')+
               hidden("error_pack",(await errorReportPack()).sha256)+(subject(r.content.field)?"":subjectField("error_research_field","Research field",old.field))+

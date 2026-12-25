@@ -258,6 +258,11 @@ export async function query(env, path, params) {
       if(r.record.kind==="investigation"){
         const faults=await resultFaults(env,r.record.id,r.record.revision,cp.archived);
         if(faults.length)r.confirmed_faults=faults;
+        // What was found when the result was checked again after an error in something it relied on.
+        const again=(await all(env,`SELECT DISTINCT v.id,v.revision,json_extract(v.body,'$.content.job.answer.verdict') AS verdict,json_extract(v.body,'$.content.job.answer.left') AS what_stands,json_extract(v.body,'$.content.job.inputs.error.id') AS error
+          FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE e.target=? AND e.consumed=? AND v.seq<=? AND v.kind='investigation' AND json_extract(v.body,'$.content.job.kind')='still'
+          AND json_type(v.body,'$.content.gap') IS NULL ORDER BY v.seq DESC LIMIT 10`,r.record.id,r.record.revision,cp.archived)).map(x=>({...x}));
+        if(again.length)r.checked_after_errors=again;
         // What a search for earlier work found. Until someone has made one, the page says so.
         if(await first(env,`SELECT 1 FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.id=? AND v.revision=? AND ${foundation}`,r.record.id,r.record.revision))
           r.earlier_work=(await all(env,`SELECT v.id,v.revision,json_extract(v.body,'$.content.job.answer.verdict') AS verdict,substr(json_extract(v.body,'$.content.created_at'),1,10) AS day

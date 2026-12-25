@@ -3759,6 +3759,101 @@ test("nobody calls an accepted result new before someone has searched for it, an
   assert.match(await task("next_task",{kind:"earlier"}),/no_open_task/);
 });
 
+test("an accepted result can be challenged and its author asked to answer, although nobody holds a certificate",async()=>{
+  const x=await foundingSession(),{env,db}=x;
+  await x.phase("on");
+  await x.seal(x.claude);await x.seal(x.codex);
+  assert.equal((await x.finish()).status,"accepted");
+  db.exec("UPDATE publications SET archived=1");
+  assert.equal(db.prepare("SELECT count(*) n FROM contribution_certificates").get().n,0);
+  const result=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body),pin={target:result.id,revision:result.revision};
+  const {challengePack,challengeSource}=await import("./scientific-challenge.mjs"),{errorReportPack}=await import("./error-report.mjs"),{assignReferees}=await import("./referee-round.mjs").then(m=>({assignReferees:m.drawRounds}));
+  const accepted=await challengeSource(env,result);
+  assert.deepEqual(Object.keys(accepted),["publication","manifest_sha256"]);
+  const {milestone,evidence_kind,target,revision,record,learned,...base}=work({record:result.id,revision:result.revision,milestone:"m1"});
+  const quote=result.content.limits.slice(0,30);
+  const form={...base,...pin,mode:"investigation",task_type:"33",error_pack:(await errorReportPack()).sha256,error_field:"limits",error_quote:quote,error_kind:"reasoned_argument",error_statement:"The limits are too wide.",error_argument:"At n=0 the statement fails.",
+    challenge_pack:(await challengePack()).sha256,challenged_acceptance:accepted.manifest_sha256,challenge_consequence:"The result holds for n of at least 1 only."};
+  const by=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  await assert.rejects(action(by,env,"preview",{...form,challenged_acceptance:"0".repeat(64)},ctx),/inspect its exact acceptance/);
+  const {data:{preview}}=await action(by,env,"preview",form,ctx);
+  const {data:{id}}=await action(by,env,"submit",{...form,preview,attest:"yes"},ctx);
+  const sent=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  assert.equal(sent.scientific_challenge.publication,accepted.publication);
+  // Whoever wrote the result, or judged it, does not judge the challenge.
+  await assignReferees(env,id);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_assignments WHERE draft=? AND reviewer='b'").get(id).n,0);
+  const page=await (await worker.fetch(new Request(origin+"/contribute?task_type=33&record="+encodeURIComponent(result.id)+"&revision="+result.revision,{headers:{cookie:await signedIn(env,0,"a")}}),env,ctx)).text();
+  assert.match(page,/Submit a challenge to this acceptance<\/label><a href="\/records\/[^"]+">Read the original acceptance/);
+
+  // Once an error in it is confirmed, its author can be asked, and answers under their own account.
+  const report={id:"urn:xeroth-atlas:investigation:00000000-0000-4000-8000-0000000000ee",revision:"e".repeat(64)},body={...report,kind:"investigation",content:{error_report:{identity:"i",sha256:"9".repeat(64),target:{id:result.id,revision:result.revision}}}};
+  db.prepare("INSERT INTO publications(id,payload,archived) SELECT ?,json_object('parent',id),1 FROM publications ORDER BY seq DESC LIMIT 1").run("9".repeat(64));
+  const {seq}=db.prepare("SELECT seq FROM publications WHERE id=?").get("9".repeat(64));
+  db.prepare("INSERT INTO revisions(id,revision,kind,seq,title,body,status) VALUES(?,?,'investigation',?,'An error',?,'{}')").run(report.id,report.revision,seq,JSON.stringify(body));
+  db.exec("CREATE TABLE IF NOT EXISTS confirmed_error_reports(identity TEXT PRIMARY KEY, publication TEXT UNIQUE NOT NULL REFERENCES publications(id));INSERT INTO confirmed_error_reports VALUES('i','"+"9".repeat(64)+"')");
+  const {answerAuthor,askAuthor,questionState}=await import("./author-response.mjs");
+  assert.deepEqual([await questionState(env,{id:"b"},report.id,report.revision),await questionState(env,{id:"a"},report.id,report.revision)],["author","available"]);
+  const {exchange}=await askAuthor(env,{id:"a"},{target:report.id,revision:report.revision,share:"yes",question:"Does the result hold at n=0?"});
+  await assert.rejects(answerAuthor(env,{id:"a"},{exchange,reply:"No.",consent:"publish"}),{status:403});
+  assert.deepEqual(await answerAuthor(env,{id:"b"},{exchange,reply:"No, it needs n of at least 1.",consent:"publish"}),{exchange,consent:"publish"});
+});
+
+test("an error confirmed in an accepted result is followed to the results that rest on it, and each is checked again",async()=>{
+  const x=await foundingSession(),{env,db}=x;
+  await x.phase("on");
+  await x.seal(x.claude);await x.seal(x.codex);
+  assert.equal((await x.finish()).status,"accepted");
+  const archived=()=>db.exec("UPDATE publications SET archived=1");
+  archived();
+  const {completionsSQL}=await import("./completions.mjs"),{errorReportPack}=await import("./error-report.mjs"),{processScienceDecisions}=await import("./desk.mjs"),{showRecord}=await import("./views.mjs"),{query}=await import("./api.mjs");
+  const first=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body),complete=()=>db.prepare("SELECT id FROM ("+completionsSQL+") WHERE target=?").all(missionId).map(r=>r.id);
+  // A second result that rests on the first, as its own page would record it.
+  const later={...first,id:"urn:xeroth-atlas:investigation:00000000-0000-4000-8000-0000000000aa",revision:"a".repeat(64),content:{...first.content,title:"The general case",body:"The claim holds for every n, by induction from the base case.",milestone:{...first.content.milestone,id:"m2"}}};
+  db.prepare("INSERT INTO publications(id,payload,archived) SELECT ?,json_object('parent',id),1 FROM publications ORDER BY seq DESC LIMIT 1").run("7".repeat(64));
+  const {seq}=db.prepare("SELECT seq FROM publications WHERE id=?").get("7".repeat(64)),add=db.prepare("INSERT INTO revisions(id,revision,kind,seq,title,body,status) VALUES(?,?,?,?,?,?,?)");
+  add.run(later.id,later.revision,"investigation",seq,later.content.title,JSON.stringify(later),JSON.stringify({review:"self_reviewed"}));
+  add.run("urn:xeroth-atlas:review_decision:1","b".repeat(64),"review_decision",seq,"Accepted",JSON.stringify({content:{target:{id:later.id,revision:later.revision},referee_round:{verdict:"accept"}}}),"{}");
+  db.prepare("INSERT INTO heads VALUES(?,?)").run(later.id,later.revision);
+  db.prepare("INSERT INTO relations(id,revision,type,target,consumed,role) VALUES(?,?,'requires',?,?,'earlier result this evidence builds on'),(?,?,'explores',?,?,'revision investigated')").run(later.id,later.revision,first.id,first.revision,later.id,later.revision,missionId,missionRevision);
+  assert.deepEqual(complete().sort(),[first.id,later.id].sort());
+
+  const {milestone,evidence_kind,record,learned,...base}=work({record:first.id,revision:first.revision,milestone:"m1"}),quote=first.content.limits.slice(0,12);
+  const form={...base,target:first.id,revision:first.revision,title:"The base case fails",task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"limits",error_quote:quote,error_kind:"reasoned_argument",error_statement:"The substitution is wrong.",error_argument:"At n=1 the two sides differ by 2."};
+  const by=new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}});
+  const {data:{preview}}=await action(by,env,"preview",form,ctx),{data:{id}}=await action(by,env,"submit",{...form,preview,attest:"yes"},ctx);
+  const seal=async(id,fields)=>{
+    for(const t of [await x.claude.fresh(),await x.codex.fresh()]){
+      await t("review");
+      const opened=await t("next_review",{id,models:"unavailable",effort:"unavailable"});
+      assert.ok(!opened.isError,JSON.stringify(opened));
+      const packet=opened.content[0].text,digest=/review_digest (\w+)/.exec(packet)[1];
+      const sent=await t("submit_review",{...(fields?formPin(packet):pinArgs(packet)),review_digest:digest,...(fields?{fields}:{}),models:"claude-opus-4-6",effort:"high",verdict:"accept",reason:"Put n=1 into both sides. They differ by 2, as the work says."});
+      assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
+    }
+    await processScienceDecisions(env,ctx);archived();
+    assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted",JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all()));
+  };
+  const pinArgs=text=>{const p=pinOf(text);return {id:p.id,revision:p.revision,pack_sha256:p.digest,...tested};};
+  await seal(id,{error_outcome:"confirmed",error_check:"Both sides at n=1.",error_alternative:"The author may mean n=0.",error_prior:"No previous report."});
+  assert.deepEqual(complete(),[later.id],"a result with a confirmed error completes nothing");
+  const report=db.prepare("SELECT id FROM revisions WHERE kind='investigation' AND json_type(body,'$.content.error_report')='object'").get().id;
+  assert.deepEqual(db.prepare("SELECT id,report_id FROM confirmed_error_impacts WHERE id<>source_id").all().map(r=>({...r})),[{id:later.id,report_id:report}]);
+
+  // The result that rests on it becomes a task.
+  const author=await x.bea.fresh(),text=(await author("next_task",{kind:"still"})).content[0].text,task="still:"+later.id.split(":").at(-1)+":"+report.split(":").at(-1);
+  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold, now that something it relied on is wrong as printed?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
+  const send={task,inputs_sha256:/inputs_sha256 ([a-f0-9]{64})/.exec(text)[1],learned:"The general case has lost its base case.",assistance:"An assistant followed the induction.",author_models:"Claude Sonnet 5.5",effort:"high",
+    answer:{verdict:"falls",quote:"by induction from the base case",because:"The induction starts at n=1, where the two sides differ. No other start is given in the record.",case:"n=1: the two sides differ by 2."}};
+  assert.match((await author("submit",{...send,answer:{...send.answer,quote:"by induction from another case"}})).structuredContent.message,/not in the source/);
+  const sent=await author("submit",send);
+  assert.ok(!sent.isError,JSON.stringify(sent));
+  await seal(sent.structuredContent.submission_id);
+  assert.deepEqual(complete(),[],"the second step of the mission is open again");
+  assert.match(showRecord(await query(env,"records/"+encodeURIComponent(later.id)+"/revisions/"+later.revision,new URLSearchParams())),/This result does not stand\.<\/strong> <a href="[^"]+">Read the check/);
+  assert.match((await (await x.bea.fresh())("get_task",{task})).content[0].text,/already been accepted|does not rest|TASK still/);
+});
+
 test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at a time, and a disagreement goes to another pair",async t=>{
   const x=await foundingSession(),{env,db}=x,held=published();
   await x.phase("on");

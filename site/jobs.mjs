@@ -31,6 +31,7 @@ export const jobId={
   connection:(paper,other)=>["connection",paper,other].join(":"),
   argument:(paper,label)=>["argument",paper,labelId(label)].join(":"),
   still:(paper,label,error)=>["still",paper,labelId(label),error].join(":"),
+  stillNative:(record,report)=>["still",record.split(":").at(-1),report.split(":").at(-1)].join(":"),
   repair:(paper,label)=>["repair",paper,labelId(label)].join(":"),
   reach:error=>["reach",error].join(":"),
   missing:paper=>["missing",paper].join(":"),
@@ -105,7 +106,20 @@ async function correctionOf(env,e){
   const d=await paperRows(env,slugOf(e.paper)),row=d?.rows.find(r=>r.key==="errors/"+e.id);
   return row?.detail?.corrected_statement ? {...e,corrected:row.detail.corrected_statement} : e;
 }
+// A result of Atlas that relied on another one in which an error was confirmed.
+async function stillNative(env,[id,report]){
+  const read=async n=>{const row=await first(env,"SELECT v.id,v.revision,v.body FROM heads h JOIN revisions v ON v.id=h.id AND v.revision=h.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE h.id=? AND v.kind='investigation'",investigation(n));return row && {...row,c:JSON.parse(row.body).content};};
+  const r=await read(id),e=await read(report),found=r && e && await first(env,"SELECT source_id,source_revision FROM confirmed_error_impacts WHERE id=? AND revision=? AND report_id=? LIMIT 1",r.id,r.revision,e.id);
+  refuse(found,"task_closed","task","This result does not rest on that error.",404);
+  const x=e.c.error_report,path=v=>"https://atlas.xeroth.ai/records/"+encodeURIComponent(v.id)+"/revisions/"+v.revision,{learned,finding}=splitResult(r.c.body),text=[r.c.title,r.c.body,r.c.method,r.c.limits].filter(Boolean).join("\n\n");
+  const uses=(await all(env,"SELECT t.title,e.role,e.type FROM relations e JOIN revisions t ON t.id=e.target AND t.revision=e.consumed WHERE e.id=? AND e.revision=?",r.id,r.revision)).map(u=>u.title+" ("+u.type+", "+u.role+")");
+  return {target:{id:r.id,revision:r.revision},field:r.c.field,papers:{paper:{version:"the record of this result",members:new Map([["the record",text]]),title:r.c.title,group:{}}},
+    inputs:{result:r.c.title,finding:JSON.parse(JSON.stringify({id:r.id,revision:r.revision,known:learned,finding,method:r.c.method,limits:r.c.limits})),error:{id:e.id,revision:e.revision,result:e.c.title,quote:x.quote,statement:x.statement,argument:x.argument}},
+    words:{result:"the result “"+brief(r.c.title,160)+"”",paper:"Atlas",other_result:"something it relied on"},
+    show:["RESULT: "+r.c.title,"The whole record: "+path(r),...(learned?["WHAT IT SAYS IS KNOWN: "+learned]:[]),"",finding,"","HOW IT WAS REACHED",r.c.method||"",...(r.c.limits?["ITS LIMITS: "+r.c.limits]:[]),"","WHAT WAS FOUND WRONG","- "+e.c.title+", "+path(e),"  It concerns: “"+x.quote+"”","  "+x.statement,"  "+x.argument,...(uses.length?["","WHAT THE RESULT NAMES",...uses.map(u=>"- "+u)]:[])]};
+}
 async function still(env,[paper,label,id]){
+  if(id===undefined)return stillNative(env,[paper,label]);
   const {a,claims,uses}=await result(env,paper,label),error=await correctionOf(env,await reported(env,id));
   return {papers:{paper:a},inputs:{paper,result:labelText(label),claims,error},words:{other_result:error.result+(slugOf(error.paper)===a.group.slug?"":" of "+error.paper)},
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+labelText(label),...claims.flatMap(claimLines),"WHAT WAS FOUND WRONG",...errorLines(error),...(uses.length?["ATLAS HAS RECORDED THAT THE RESULT USES",...uses.map(u=>"- "+u)]:[])]};
@@ -374,7 +388,10 @@ const describe={
       "Each of the "+one(a.steps.length,"step")+" of the printed argument for "+i.result+" follows, under the conditions the paper states.",
     method:"The printed argument was read step by step, and each step was checked on its own.\n\n"+a.steps.map((s,n)=>(n+1)+". "+s.says+" Check: "+s.check).join("\n"),
     limits:"It judges the argument as printed in arXiv "+i.paper+". A true result can have a faulty argument, and the other way round."+(a.notes?"\n\n"+a.notes:""),next:a.verdict==="fails"?"Repair the result and check what rests on it.":"State the result in Lean and prove it.",locator:i.result}),
-  still:({inputs:i,papers:p},a)=>({title:i.result+" of "+brief(p.paper.title,80)+" after the error in "+brief(i.error.result,60)+": "+a.verdict,
+  still:({inputs:i,papers:p},a)=>i.finding?{title:brief(i.result,90)+", after an error in what it relied on: "+a.verdict,
+    finding:"The result"+({stands:" stands.","stands in part":" stands in part: "+a.left,falls:" does not stand.","not used":" does not use what was found wrong."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
+    method:"The result was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns this one error and this revision of the result."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),
+    next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Open the step of the mission again, and check what rests on this result.",locator:brief(i.result,400)}:({title:i.result+" of "+brief(p.paper.title,80)+" after the error in "+brief(i.error.result,60)+": "+a.verdict,
     finding:i.result+({stands:" stands as printed.","stands in part":" stands in part: "+a.left,falls:" does not stand as printed.","not used":" does not use the faulty result."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
     method:"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
   repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+i.result+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,

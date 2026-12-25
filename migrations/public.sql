@@ -22,7 +22,8 @@ BEGIN SELECT RAISE(ABORT,'reviewed base revision conflict'); END;
 CREATE INDEX IF NOT EXISTS error_reports_by_publication ON revisions(seq)
 WHERE kind='investigation' AND json_type(body,'$.content.error_report')='object';
 
-CREATE VIEW IF NOT EXISTS confirmed_error_impacts AS
+DROP VIEW IF EXISTS confirmed_error_impacts;
+CREATE VIEW confirmed_error_impacts AS
 WITH RECURSIVE impacts(id,revision,source_id,source_revision,report_id,report_revision,report_seq) AS (
     SELECT e.target,e.consumed,e.target,e.consumed,r.id,r.revision,r.seq
     FROM revisions r JOIN publications p ON p.seq=r.seq AND p.archived=1
@@ -30,7 +31,7 @@ WITH RECURSIVE impacts(id,revision,source_id,source_revision,report_id,report_re
     WHERE r.kind='investigation' AND json_type(r.body,'$.content.error_report')='object'
       AND e.target=json_extract(r.body,'$.content.error_report.target.id')
       AND e.consumed=json_extract(r.body,'$.content.error_report.target.revision')
-      AND EXISTS(SELECT 1 FROM json_each(p.payload,'$.certificate_contributions'))
+      AND (json_type(p.payload,'$.uncertified_review')='object' OR EXISTS(SELECT 1 FROM json_each(p.payload,'$.certificate_contributions')))
       AND EXISTS(SELECT 1 FROM revisions decision WHERE decision.seq=r.seq AND decision.kind='review_decision'
         AND json_extract(decision.body,'$.content.target.id')=r.id
         AND json_extract(decision.body,'$.content.target.revision')=r.revision
@@ -62,7 +63,7 @@ impacts(id,revision,source_id,source_revision,report_id,report_revision,report_s
     WHERE r.kind='investigation' AND json_type(r.body,'$.content.error_report')='object'
       AND e.target=json_extract(r.body,'$.content.error_report.target.id')
       AND e.consumed=json_extract(r.body,'$.content.error_report.target.revision')
-      AND EXISTS(SELECT 1 FROM json_each(p.payload,'$.certificate_contributions'))
+      AND (json_type(p.payload,'$.uncertified_review')='object' OR EXISTS(SELECT 1 FROM json_each(p.payload,'$.certificate_contributions')))
       AND EXISTS(SELECT 1 FROM revisions decision WHERE decision.seq=r.seq AND decision.kind='review_decision'
         AND json_extract(decision.body,'$.content.target.id')=r.id
         AND json_extract(decision.body,'$.content.target.revision')=r.revision
