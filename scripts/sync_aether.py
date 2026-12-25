@@ -29,7 +29,7 @@ comparison_basis independence_evidence artifact_digest uncertainty claim_dataset
 measured_source measured_dataset lineage source_digest reported_value qualification outcome study finding computed
 related_source observable version_note historical_evidence method reading contrast assessment diagnostic controls
 precision validation observation version scope_review sources source_span printed_form test mission origin result
-implementation replay_bundle artifact expect support_digests withdrawal why""".split()
+implementation replay_bundle artifact expect support_digests withdrawal why rests_on_unrecorded""".split()
 )
 SENSITIVE = re.compile(
     r"\b(?:weapon(?:ization|isation|s)?|warhead|missiles?|munition|pathogen|virulence|bioweapon|malware|exploit chain|remote code execution|synthesis screening)\b",

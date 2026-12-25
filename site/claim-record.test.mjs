@@ -23,6 +23,7 @@ test("a claim's page holds the ten parts of its record in one order", async (t) 
   assert.match(html, /First recorded as <a[^>]*>c004<\/a> · 2 November 2026/);
   assert.match(html, /Atlas read version 2.*version 3<\/a> on 20 December 2026\. The passage behind this claim stands there word for word/s);
   assert.match(await read(paperPage(published(), "2606.27014", new URLSearchParams({ record: "claims/c076" }))), /has changed there or is gone/);
+  assert.match(await read(paperPage(published(), "2606.27014", new URLSearchParams({ record: "claims/c050" }))), /<dt>What it rests on<\/dt><dd><figure.*?<\/figure><p>The reading of the paper names The covering lemma\. Atlas has no claim of the paper by that name\./);
 });
 
 test("an assistant, the data address and the page read the same record of a claim", async (t) => {

@@ -51,9 +51,26 @@ def whole_papers(answers):
     return {paper: [found[n] for n in sorted(found)] for (paper, _, count), found in sorted(parts.items()) if set(found) == set(range(1, count + 1))}
 
 
+def phrase(name):
+    """A name without a number, such as The core theorem, in the form it is compared in."""
+    return re.sub(r"^(?:the|our) ", "", line(name).strip(" .").casefold())
+
+
+def called(location):
+    """What other claims can call the claim at this place: its numbered label, or its name where it has no number."""
+    return claim_record.numbered(location) | {phrase(p) for p in re.split("[,;:]", location) if p.strip() and not re.search(r"\d", p)}
+
+
 def rests_on(text, found):
-    """The claims of this paper that a list such as Lemma 2; Theorem 1 names."""
-    return sorted({c for n in claim_record.numbered(text) for c in found.get(n, [])}, key=claim_record.natural)
+    """The claims of this paper that a list such as Lemma 2; The core theorem names, and the names that no claim has."""
+    claims, unknown = set(), []
+    for name in filter(str.strip, text.split(";")):
+        asked = claim_record.numbered(name) or {phrase(name)}
+        claims |= {c for n in asked for c in found.get(n, [])}
+        missing = sorted(n for n in asked if n not in found)
+        if missing:
+            unknown.append(line(name) if len(missing) == len(asked) else ", ".join(f"{kind.capitalize()} {number}" for kind, number in missing))
+    return sorted(claims, key=claim_record.natural), unknown
 
 
 def write_records(records, answers):
@@ -69,13 +86,13 @@ def write_records(records, answers):
         for a in parts:
             for n, c in enumerate(a["job"]["answer"].get("claims", []), 1):
                 claims.append((f"c{a['job']['inputs']['part'] * 100 + n}", a, n, c))
-                for name in claim_record.numbered(c["location"]):
+                for name in called(c["location"]):
                     at[name].append(claims[-1][0])
         for cid, a, n, c in claims:
             # A claim rests on what comes before it. A label can belong to several claims, and never to the claim itself.
-            below = [k for k in rests_on(c.get("rests_on", ""), at) if k != cid]
+            below, unknown = rests_on(c.get("rests_on", ""), at)
             fields = dict(id=cid, paper=version, location=c["location"], applies=APPLIES.get(c["kind"]), statement=c["statement"], comment=c.get("comment"),
-                          **{k: c.get(k) for k in CARRIED}, depends_on=" ".join(f"{version}/claims/{k}" for k in below))
+                          **{k: c.get(k) for k in CARRIED}, depends_on=" ".join(f"{version}/claims/{k}" for k in below if k != cid), rests_on_unrecorded="; ".join(unknown))
             source = a["job"].get("found_in", {}).get(f"answer.claims[{n}].quote", "source.tex")
             path = folder / "claims" / (cid + ".txt")
             path.parent.mkdir(parents=True, exist_ok=True)

@@ -62,6 +62,8 @@ export function claimParts(g, rows, key, { address, proofs = new Map(), missions
       errors: errors.map(({ id, tie }) => ({ id, url: "/papers/" + url(e.paper) + "?finding=" + url(id), severity: SEVERITY[report.get(id)?.severity], headline: report.get(id)?.headline, tie, checked_since: survived(id) })) })),
     rests_on: outward.filter((l) => l.rests),
     also_names: outward.filter((l) => !l.rests),
+    // What the reader of the paper named, and no claim of the paper is called by.
+    rests_on_unrecorded: f.rests_on_unrecorded,
     found: {
       errors: errors.map(([e, basis]) => ({ id: e.key.split("/")[1], url: "/papers/" + url(g.slug) + "?finding=" + url(e.key.split("/")[1]),
         result: e.fields.result, severity: SEVERITY[e.fields.severity], headline: e.fields.headline, finding: e.fields.truth, how_shown: e.fields.how_shown,
@@ -187,7 +189,8 @@ export function claimHtml(p, { root }) {
     (p.comment ? part("Atlas’s comment", mathText(p.comment)) : "") +
     part("Conditions", conditions.length ? conditions.map((t) => "<p>" + t + "</p>").join("") : "Atlas has recorded none.") +
     part("What it rests on", picture(p, (p.source.location || "").replace(/^.*?((?:Theorem|Lemma|Proposition|Corollary|Definition|Table|Equation|Algorithm)\s*\(?[\w.]+\)?).*$/, "$1").slice(0, 24) || "This claim") +
-      (p.rests_on.length ? linkList(p.rests_on, "out") : "<p>Atlas has recorded nothing that this claim rests on.</p>") + aside(p.also_names, "out", "Other results it names") + unreviewed([...p.rests_on, ...p.also_names])) +
+      (p.rests_on.length ? linkList(p.rests_on, "out") : p.rests_on_unrecorded ? "" : "<p>Atlas has recorded nothing that this claim rests on.</p>") +
+      (p.rests_on_unrecorded ? "<p>The reading of the paper names " + mathText(p.rests_on_unrecorded) + ". Atlas has no claim of the paper by that name.</p>" : "") + aside(p.also_names, "out", "Other results it names") + unreviewed([...p.rests_on, ...p.also_names])) +
     part("What was found", found.length ? list(found) + (left ? "<p class=dim>" + left + "</p>" : "") : "Nobody has checked this claim yet.") +
     part("Where the proof fails", p.fails_at ? paragraphs(p.fails_at) : p.found.errors.length ? "Atlas has not yet written this part. The evidence of each error is linked above." : "No failure is recorded.") +
     part("Corrected statement", p.corrected ? (p.corrected.statement ? paragraphs(p.corrected.statement) : "") + (p.corrected.checked ? paragraphs(p.corrected.checked) : "") + (p.corrected.accepted_in ? "<p>" + link(p.corrected.accepted_in, "The accepted correction") + "</p>" : "") +

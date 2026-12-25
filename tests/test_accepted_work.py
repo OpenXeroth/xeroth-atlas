@@ -227,14 +227,23 @@ class AcceptedWork(unittest.TestCase):
                           found_in={f"answer.claims[{i}].quote": "main file.tex" for i in range(1, len(claims) + 1)})
 
         first = part(1, [dict(location="Lemma 1", kind="theorem", statement="P falls\nwith range.", quote="$P$ falls.", premises="Free space.")], "2", [dict(location="Figure 2", reason="No numbers.")])
-        second = part(2, [dict(location="Theorem 2", kind="theorem", statement="R is bounded.", quote="$R$ is bounded.", premises="None stated", rests_on="Lemma 1; Theorem 2")], "3")
+        second = part(2, [dict(location="Theorem 2", kind="theorem", statement="R is bounded.", quote="$R$ is bounded.", premises="None stated", rests_on="Lemma 1; Theorem 2; Lemma 9")], "3")
         self.assertNotIn(C, self.project([first])[0])
         rows, links, jobs, _, _, _ = self.project([second, first])
         self.assertEqual(sorted(rows[C]), ["claims/c101", "claims/c201", "results/g101"])
         made = rows[C]["claims/c201"]
         self.assertEqual((made["fields"]["depends_on"], made["record"]["revision"], made["blob"], "path" in made, made["words"]["source"]), (C + "v2/claims/c101", "3" * 64, "3" * 64, False, "main_file.tex"))
+        self.assertEqual((made["fields"]["rests_on_unrecorded"], "rests_on_unrecorded" in rows[C]["claims/c101"]["fields"]), ("Lemma 9", False))
         self.assertEqual((rows[C]["claims/c101"]["fields"]["statement"], rows[C]["claims/c101"]["history"][0]["date"]), ("P falls with range.", "2026-12-26"))
         self.assertEqual([a[1] for a in jobs["argument"] if a[0] == C + "v2"], ["Lemma 1"])
+
+    def test_a_result_without_a_number_is_found_by_its_name(self):
+        at = {}
+        for cid, place in (("c101", "Section 1, The core theorem"), ("c102", "Lemma 2"), ("c103", "Section 1")):
+            for name in accepted_work.called(place):
+                at.setdefault(name, []).append(cid)
+        self.assertEqual(accepted_work.rests_on("Core theorem; Lemma 2", at), (["c101", "c102"], []))
+        self.assertEqual(accepted_work.rests_on("Lemmas 2 and 3; Bang's  lemma; Section 1", at), (["c102"], ["Lemma 3", "Bang's lemma", "Section 1"]))
 
     def test_an_obstacle_is_shown_and_leaves_the_question_open(self):
         stopped = answer("argument", A + "v1", revision="4", result="Theorem 1", inputs=dict(claims=named("c001")), gap=dict(why="missing_material", reason="Data is missing", evidence=dict(missing="The table."), follow_up="Find the table"))
