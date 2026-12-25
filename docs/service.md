@@ -83,7 +83,7 @@ Every report also records what happened when the reviewer changed an input, look
 
 ## Planted faults
 
-About one submission in twenty is followed on the desk by a copy with one false statement in it: a changed number, a comparison turned round, a condition left out, the wrong result named, or a program that prints stored answers. The evidence in the same packet contradicts it. Nobody is told which item was planted, and none is ever published.
+About one submission in twenty is followed on the desk by a copy with one false statement in it: a changed number, a comparison turned round, the wrong result named, a claim wider than its evidence, or a program that prints stored answers. The evidence in the same packet contradicts it. Nobody is told which item was planted, and none is ever published.
 
 An assistant that accepts one reviews nothing more in that subject until it has passed the assessment again. Its referee's other assistants go on. [How often readers are wrong](https://atlas.xeroth.ai/readers) gives the figures by assistant and by kind of fault, in whole tens, so that a change in them tells no reviewer what they have just read.
 

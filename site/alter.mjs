@@ -4,7 +4,6 @@ const random=n=>Math.floor(crypto.getRandomValues(new Uint32Array(1))[0]/2**32*n
 const pick=list=>list[random(list.length)];
 const shuffled=list=>list.map(x=>[random(2**31),x]).sort((a,b)=>a[0]-b[0]).map(([,x])=>x);
 const escaped=t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-const sentences=t=>t.split(/(?<=[.?!;])\s+|\n+/);
 // The sentence that holds a position in a text.
 const sentenceAt=(text,at)=>{
   const before=text.slice(0,at),start=Math.max(...[". ",".\n","\n","? ","! "].map(s=>{const i=before.lastIndexOf(s);return i<0?0:i+s.length;})),rest=text.slice(at).search(/[.?!](?=\s|$)|\n/);
@@ -16,8 +15,8 @@ const words=t=>[...new Set((t.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!
 
 // ---- A changed number ----
 
-// Not the number of a theorem, a section or a version, and not the front of 1.1e-13.
-const NUMBER=/(?<![\w.\\/:-])(?<!(?:theorem|lemma|proposition|corollary|remark|definition|assumption|section|sections|sec\.|§|§§|appendix|appendices|equation|eq\.|table|figure|fig\.|algorithm|example|version|python|numpy|scipy|lean|mathlib)[\s~]?)\d+\.\d+(?![\w.]*\d|e[-+]?\d|\*\*)/gi;
+// Not the number of a theorem, a section, a version or a displayed equation such as (3.4), and not the front of 1.1e-13.
+const NUMBER=/(?<![\w.\\/:-]|\((?=\d+\.\d+\)))(?<!(?:theorem|lemma|proposition|corollary|remark|definition|assumption|section|sections|sec\.|§|§§|appendix|appendices|equation|eq\.|table|figure|fig\.|algorithm|example|version|python|numpy|scipy|lean|mathlib)[\s~]?)\d+\.\d+(?![\w.]*\d|e[-+]?\d|\*\*)/gi;
 const paperNumber=/^\d{4}\.\d{4,5}$/;
 const digitsAfter=t=>t.split(".")[1].length;
 const given=(evidence,token)=>{
@@ -53,6 +52,13 @@ const LESS=["at most","no more than","is bounded above by","less than","smaller 
   MORE=["at least","no less than","is bounded below by","greater than","larger than","higher than","above","increases","increasing","lower bound","never falls below"];
 const lessSign=/≤|\\leq?(?![a-z])|\\leqslant|\\lesssim|<|\\lt(?![a-z])/g,moreSign=/≥|\\geq?(?![a-z])|\\geqslant|\\gtrsim|>|\\gt(?![a-z])/g;
 const word=w=>new RegExp("(?<![\\w-])"+escaped(w)+"(?![\\w-])","gi");
+// What stands close to a comparison: the numbers and the words within sixty characters of it, up to the ends of its clause.
+const around=(t,at,length)=>{
+  const left=t.slice(Math.max(0,at-60),at).split(/[.;:?!]\s/).at(-1),right=t.slice(at+length,at+length+60).split(/[.;:?!](?:\s|$)/)[0];
+  return {numbers:[...(left+" "+right).matchAll(/\d+(?:\.\d+)?/g)].map(m=>m[0]),words:words(left+" "+right)};
+};
+const sameThing=(a,b)=>a.words.filter(w=>b.words.includes(w)).length+2*a.numbers.filter(n=>b.numbers.includes(n)).length>=3;
+const places=(t,list)=>list.flatMap(w=>[...t.matchAll(word(w))].map(m=>around(t,m.index,m[0].length)));
 const count=(texts,re)=>texts.reduce((n,t)=>n+(t.match(re)||[]).length,0),uses=(texts,list)=>list.reduce((n,w)=>n+count(texts,word(w)),0);
 function turnedRound(texts,evidence){
   const said=[uses(texts,LESS),uses(texts,MORE)],shown=[uses(evidence,LESS),uses(evidence,MORE)],signs=[count(evidence,lessSign),count(evidence,moreSign)];
@@ -65,8 +71,8 @@ function turnedRound(texts,evidence){
       .replace(/\b(a)n? (?=(upper|increasing)\b)|\b(a)n (?=(?:lower|decreasing|larger|smaller|higher|greater)\b)/gi,(m,a,vowel,b)=>vowel?a+"n ":b+" ");
     const text=texts.find(t=>swap(t)!==t),before=sentenceAt(text,text.search(word(from[i])));
     // A sentence that names both directions would only become nonsense, and evidence about something else would settle nothing.
-    const near=x=>words(x).filter(w=>words(before).includes(w)).length;
-    if(uses([before],to) || !evidence.some(t=>signs[0]+signs[1]===1 && shown[0]+shown[1]===0 ? t.length<200 || near(t) : sentences(t).some(x=>uses([x],from) && near(x)>=2)))continue;
+    const spoken=places(text,[from[i]]);
+    if(uses([before],to) || (signs[0]+signs[1]===1 && shown[0]+shown[1]===0 ? !evidence.some(t=>t.length<200) : !spoken.every(s=>evidence.some(t=>places(t,from).some(e=>sameThing(s,e))))))continue;
     return {kind:"comparison turned round",mark:to[i],swap,sentence:sentenceAt(swap(text),swap(text).search(word(to[i]))),because:"The evidence beside it says “"+from[i]+"” in words or by a sign, and the text says “"+to[i]+"”."};
   }
   return null;
@@ -88,17 +94,6 @@ function widened(texts,evidence,{finite=false}={}){
     return {kind:"claim wider than its evidence",mark:to,swap,sentence:sentenceAt(swap(text),swap(text).indexOf(to)),because:"The program ran “"+m[0]+"”, and the text claims it "+to+"."};
   }
   return null;
-}
-
-// ---- A condition left out ----
-
-export function leftOut(conditions,evidence){
-  const parts=String(conditions||"").split(/(?<=[.;])\s+/).map(s=>s.trim()).filter(Boolean);
-  if(parts.length<2)return null;
-  const held=new Set(evidence.flatMap(words)),sure=parts.filter(p=>{const w=words(p);return w.length>=3 && w.filter(x=>held.has(x)).length>=0.7*w.length;});
-  if(!sure.length)return null;
-  const gone=pick(sure);
-  return {kind:"condition left out",conditions:parts.filter(p=>p!==gone).join(" "),sentence:gone,because:"The quoted passage states this condition, and the record leaves it out."};
 }
 
 // One fault in the texts an author wrote. evidence holds the texts beside them that stay as they are.

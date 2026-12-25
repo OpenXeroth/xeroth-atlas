@@ -876,7 +876,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
         graph=store(graph),
         jobs=store(jobs),
         # The texts that Atlas's own reader works under, and how each text did on known faults.
-        instructions=store(instructions.texts(root)),
+        instructions=store(instructions.texts(root, lambda t: MACHINE_FOLDER.sub("", t))),
         measured=store(instructions.runs(root)),
         find=claim_record.search_index(packed, rows, store),
     )

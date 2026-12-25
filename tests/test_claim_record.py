@@ -24,6 +24,13 @@ class Text(unittest.TestCase):
         said, remark = record.split_comment("The bound is 2x (eq. (3)). The paper gives no proof. It holds for x > 0. Reader's note: x is undefined. So is y.")
         self.assertEqual(said, "The bound is 2x (eq. (3)). It holds for x > 0.")
         self.assertEqual(remark, "The paper gives no proof. Reader's note: x is undefined. So is y.")
+        said, remark = record.split_comment("The MAE is 0.46. (Reader's recomputation: 0.4604.) It falls to 0.41 with more views. No spread is printed. The number of runs is not stated. A reader's check: 0.46/2 = 0.23. That agrees.")
+        self.assertEqual(said, "The MAE is 0.46. It falls to 0.41 with more views.")
+        self.assertEqual(remark, "(Reader's recomputation: 0.4604.) No spread is printed. The number of runs is not stated. A reader's check: 0.46/2 = 0.23. That agrees.")
+        said, remark = record.split_comment("CROMA beats I-JEPA in every cell. Checked against the table: true in all 12 cells. The smallest margin is 0.02.")
+        self.assertEqual((said, remark), ("CROMA beats I-JEPA in every cell.", "Checked against the table: true in all 12 cells. The smallest margin is 0.02."))
+        kept = "The method converges. If the step size is not specified by the user, it converges at rate 1/t."
+        self.assertEqual(record.split_comment(kept), (kept, ""))
         only = "As printed the bound is false."
         self.assertEqual(record.split_comment(only), (only, ""))
 

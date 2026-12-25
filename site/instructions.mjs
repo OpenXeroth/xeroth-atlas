@@ -65,7 +65,7 @@ async function collected(env){
 }
 export const measured=async env=>(await collected(env)).tests;
 async function sets(env){
-  const {reader,tests}=await collected(env),list=[...own.map(s=>({...s,versions:history[s.id]})),...reader.map(r=>({id:r.id,group:"Atlas’s own paper reader",title:r.title,versions:r.versions,text:()=>r.text}))];
+  const {reader,tests}=await collected(env),list=[...own.map(s=>({...s,versions:history[s.id]})),...reader.map(r=>({id:r.id,group:"Atlas’s own paper reader",title:r.title,versions:r.versions,folders:r.folders,text:()=>r.text}))];
   return list.map(s=>({...s,tests:tests.filter(t=>t.set===s.id)}));
 }
 
@@ -107,7 +107,7 @@ export async function instructionsPage(env,id){
   const list=await sets(env);
   if(!id){
     const groups=[...new Set(list.map(s=>s.group))];
-    return page("Instructions",heading("Instructions")+"<p class=lead>These are the texts that Atlas gives an assistant for each kind of work, word for word. Every result records the version it was made under.</p>"+
+    return page("Instructions",heading("Instructions")+"<p class=lead>These are the texts that Atlas gives an assistant for each kind of work, word for word. Results name the version they were made under, from 25 December 2026 on and earlier where it was written down.</p>"+
       groups.map(g=>"<h2>"+esc(g)+"</h2><div class=desk-scroll><table class=desk-table><thead><tr><th>Work<th>Version<th>Since<th>Tested on known faults</tr></thead><tbody>"+list.filter(s=>s.group===g).map(s=>{const v=s.versions.at(-1);return "<tr><td>"+link("/instructions/"+url(s.id),s.title)+"<td>"+v.version+"<td class=nowrap>"+esc(day(v.date))+"<td>"+testedShort(s)+"</tr>";}).join("")+"</tbody></table></div>").join("")+
       "<p>"+link("/readers","How often readers are wrong")+" · "+link("/api/v1/instructions","These texts as data")+"</p>");
   }
@@ -123,7 +123,7 @@ export async function instructionsPage(env,id){
   }
   return page(s.title,"<p class=dim>"+link("/instructions","Instructions")+" · "+esc(s.group)+"</p>"+heading(s.title)+"<p class=lead>Version "+v.version+", "+esc(day(v.date))+".</p><pre class=task>"+esc(s.text())+"</pre>"+
     "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>Version "+(s.versions.find(x=>x.sha256===t.sha256)?.version||"?")+", "+result(t)+"</li>").join("")+"</ul>":"<p>This text has not been tested yet.</p>")+
-    "<h2>Versions</h2><ul>"+rows.join("")+"</ul>");
+    "<h2>Versions</h2><ul>"+rows.join("")+"</ul>"+(s.folders?"<p class=dim>Atlas has taken its own machine’s folder names out of this copy. The SHA-256 is that of the full text.</p>":""));
 }
 export async function instructionsApi(env,id){
   const weak=await weakRows(env),shown=s=>({id:s.id,group:s.group,title:s.title,versions:s.versions.map(({weak:marked,commits,...v})=>({...v,...(marked||weak.has(v.sha256)?{weak:(marked||weak.get(v.sha256)).because}:{})})),tests:s.tests});

@@ -91,6 +91,9 @@ def passage(words, command, name):
             before = re.sub(rf"\b{re.escape(name.split()[0])}s?\.?[\s~]*\(?$", "", before)
             after = after.removeprefix(")") if words.split(command, 1)[0].endswith("(") and not before.endswith("(") else after
         words = before + written_out(before, command, name) + after
+        # The same work can be cited twice in one passage, each time for another place in it.
+        if key := re.search(r"\{[^{},]+\}$", command) if re.match(r"\\[A-Za-z]*[cC]it", command) else None:
+            words = re.sub(r"\\[A-Za-z]*[cC]it\w*\*?(?:\[[^\]]*\])*" + re.escape(key[0]), lambda m: written_out(m.string[: m.start()], m[0], name), words)
     words = re.sub(r"\\hypertarget\s*\{[^{}]*\}\s*\{[^{}]*\}|^\[[^\]]*\]\s*", "", words)
     # A quotation cut inside a displayed formula keeps the words around the formula.
     cut = [m for m in re.finditer(rf"\\(begin|end)\{{(?:{MATHS})\*?\}}|\\(\[|\])", words)]

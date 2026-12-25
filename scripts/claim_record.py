@@ -51,12 +51,22 @@ REMARK = re.compile(
 )
 
 
+# After the first sentence: what the reader worked out, and what the reader missed in the paper.
+OWN_WORK = re.compile(r"^[(\[]?(?:(?:A |The |This )?(?:reader|recorder)(?:['’]s)?\b|(?:Calculation|Internal consistency) check\b|Recomput(?:ation|ed)\b|Check(?:able|ed|ing)?\b(?=[ :(])|Points a checker|Proof as printed|AMBIGU|Measurement gap)", re.I)
+MISSED = re.compile(r"^[(\[]?(?:No (?:uncertaint|error bar|significance|seed|spread|run|repetition|confidence|variance|standard)|Single (?:\w+ )?(?:values?|runs?|reali[sz]ations?)\b|Not (?:stated|printed|given)\b|Whether\b.*\bnot\b)", re.I)
+UNSAID = re.compile(r"\b(?:is|are|was|were) not (?:stated|given|printed|reported|specified)\b|\bnot stated\b|\brecorded as printed\b|\b(?:is|are|reads?) (?:\w+ )?ambiguous\b|\(typo\b|\binconsistent as printed\b|\bno uncertainty\b|\b(?:paper|text|caption|table) does not (?:say|state)\b", re.I)
+CONDITIONAL = re.compile(r"^[(\[]?(?:Under|For|If|Let|Suppose|Assume|With|When|In|On|At|Given|Then|Moreover|Hence|Thus)\b")
+
+
 def split_comment(statement):
     """What the paper claims, and what Atlas's reader remarked about it. The claim is never left empty."""
     kept, remarks, noting = [], [], False
-    for s in sentences(statement):
-        noting = noting or bool(REMARKS.match(s))
-        (remarks if noting or REMARK.match(s) else kept).append(s)
+    for i, s in enumerate(re.sub(r"(?<=[.;]) (?=(?:Reader|Recorder)(?:['’]s)? (?:note|check|reading|observation)s?\b)", "\n", part) for part in sentences(statement)):
+        for t in s.split("\n"):
+            aside = bool(kept) and bool(OWN_WORK.match(t))
+            noting = noting or bool(REMARKS.match(t)) or aside and not (t[0] in "([" and t.rstrip(".")[-1] in ")]")
+            unsaid = bool(kept) and (MISSED.match(t) or len(t) < 260 and UNSAID.search(t) and not CONDITIONAL.match(t))
+            (remarks if noting or aside or unsaid or REMARK.match(t) else kept).append(t)
     return (" ".join(kept), " ".join(remarks)) if kept else (statement, "")
 
 

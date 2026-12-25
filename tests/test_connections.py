@@ -31,6 +31,11 @@ class Words(unittest.TestCase):
         self.assertEqual(read(r"By Theorem~\ref{t} and \eqref{e}, \begin{align} x &= 1", r"\ref{t}", "Theorem 4.1"), "By Theorem 4.1 and (ref.), …")
         self.assertEqual(connections.best_name(r"By Theorem \ref{t}", r"\ref{t}", ["Equation (15)", "Theorem 4.1"]), "Theorem 4.1")
 
+    def test_every_citation_of_the_paper_in_question_is_written_out(self):
+        words = r"The first follows \cite[Section~3.1]{wsr} and the second is that of \cite{wsr}, known from \cite{other}."
+        for command in (r"\cite{wsr}", r"\cite[Section~3.1]{wsr}"):
+            self.assertEqual(connections.passage(words, command, "Ways [2010.09686]"), "The first follows Ways [2010.09686], Section 3.1 and the second is that of Ways [2010.09686], known from [reference].")
+
 
 class Links(unittest.TestCase):
     def project(self, papers, table="", uses=None):

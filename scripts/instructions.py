@@ -19,8 +19,14 @@ def text(root, parts):
     return "\n".join((root / part).read_text().rstrip("\n") for part in parts)
 
 
-def texts(root):
-    return [dict(id=name, title=s["title"], versions=s["versions"], text=text(root, s["parts"])) for name, s in held(root, SETS, {}).items()]
+def texts(root, clean=lambda t: t):
+    """The texts as the site shows them. Folders of the machine that runs them are taken out, and the SHA-256 is that of the whole text."""
+    out = []
+    for name, s in held(root, SETS, {}).items():
+        whole = text(root, s["parts"])
+        shown = clean(whole)
+        out.append(dict(id=name, title=s["title"], versions=s["versions"], text=shown, **({} if shown == whole else dict(folders=True))))
+    return out
 
 
 def runs(root):

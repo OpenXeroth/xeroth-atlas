@@ -3,7 +3,7 @@
 // Each report is scored by itself. An assistant that accepts the fault reviews nothing more in that subject until it has
 // passed the assessment again. Nobody is told which item was planted, and none is ever published.
 import {catalogue,paperRows} from "./aether.mjs";
-import {copiedAnswer,falseStatement,leftOut} from "./alter.mjs";
+import {copiedAnswer,falseStatement} from "./alter.mjs";
 import {stage,stagedAttachment} from "./attachments.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {conversationSchema} from "./conversations.mjs";
@@ -77,11 +77,8 @@ async function ofRecord(env,kind,prepared,owner){
   let fault=null;
   const alter=kind==="claim" ? ({claim:c})=>{
     const beside=[c.quoted||""],told=["says","applies_in","defined_as"].filter(k=>c[k]);
-    if(!fault){
-      const gone=leftOut(c.conditions,beside),wrong=falseStatement(told.map(k=>c[k]),beside);
-      fault=gone && (!wrong || random(2)) ? {...gone,apply:c=>{c.conditions=gone.conditions;}} : wrong && {...wrong,apply:c=>{for(const k of told)c[k]=wrong.swap(c[k]);}};
-    }
-    fault?.apply(c);
+    fault||=falseStatement(told.map(k=>c[k]),beside);
+    if(fault)for(const k of told)c[k]=fault.swap(c[k]);
   } : ({link:l,to,named,places})=>{
     // The passage names the result it uses. The copy names another one of the same paper.
     if(!fault){
