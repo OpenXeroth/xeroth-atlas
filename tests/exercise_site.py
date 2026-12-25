@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 from urllib.error import HTTPError
@@ -60,6 +61,20 @@ def run(base, state, key, publisher):
     request("/collections/1904.10695?record=claims%2Fc003&snapshot=invalid", expected=400, raw=True)
     initial = request("/api/v1/questions")
     q = initial["results"][0]
+
+    def known(path):
+        """Whether the site has this address, whatever it answers."""
+        names = {"id": quote(q["id"].rsplit(":", 1)[1] if "/proof-" in path else q["id"], safe=""), "revision": q["revision"], "sha256": "0" * 64, "slug": "2606.27014", "name": "formal-statement"}
+        try:
+            with urlopen(Request(base + re.sub(r"\{(\w+)\}", lambda m: names[m[1]], path), headers=headers), timeout=30) as r:
+                said = r.read()
+        except HTTPError as e:
+            said = e.read()
+        return b"Unknown public resource" not in said and b"Unknown API route" not in said
+
+    described = json.loads((ROOT / "site/assets/openapi.json").read_bytes())["paths"]
+    missing = [path for path, verbs in described.items() if "get" in verbs and not known(path)]
+    assert not missing, f"The published description names addresses that the site does not have: {missing}"
 
     def act(path, d, **kw):
         return request("/actions/" + path, d, **kw)

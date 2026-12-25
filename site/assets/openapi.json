@@ -1733,6 +1733,362 @@
         }
       }
     },
+    "/api/v1/raised-questions": {
+      "get": {
+        "operationId": "listRaisedQuestions",
+        "summary": "List the questions that the map of papers raises",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "One kind of question",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stands",
+                "software",
+                "departure",
+                "strongest"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Words that the subject or the title of a paper must hold",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paper",
+            "in": "query",
+            "required": false,
+            "description": "An arXiv number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next page, as the reply gives it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Questions on one page, up to 100",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The questions, how many there are and the next page"
+          }
+        }
+      }
+    },
+    "/api/v1/raised-questions/{id}": {
+      "get": {
+        "operationId": "getRaisedQuestion",
+        "summary": "Read one question and what Atlas holds on it",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id that the list gives",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The question with the claims, errors and connections behind it"
+          },
+          "404": {
+            "description": "The map does not raise this question"
+          }
+        }
+      }
+    },
+    "/api/v1/instructions": {
+      "get": {
+        "operationId": "listInstructions",
+        "summary": "Read every text that Atlas gives an assistant",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Each text with its versions, how it did on work whose faults are known, and any version marked weak"
+          }
+        }
+      }
+    },
+    "/api/v1/instructions/{name}": {
+      "get": {
+        "operationId": "getInstructions",
+        "summary": "Read one of the texts that Atlas gives an assistant",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The id that the list gives",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The text with its versions"
+          },
+          "404": {
+            "description": "No instructions with this name"
+          }
+        }
+      }
+    },
+    "/api/v1/readers": {
+      "get": {
+        "operationId": "listReaders",
+        "summary": "See how often each model missed a planted fault or returned sound work",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "One row for each model and kind of work"
+          }
+        }
+      }
+    },
+    "/api/v1/claim-checks": {
+      "get": {
+        "operationId": "listClaimChecks",
+        "summary": "List the reviewed comparisons of a record's claims with their sources",
+        "parameters": [
+          {
+            "name": "record",
+            "in": "query",
+            "required": true,
+            "description": "The id of the record",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "description": "Its exact revision",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each claim with its checks"
+          },
+          "404": {
+            "description": "Unknown record"
+          }
+        }
+      }
+    },
+    "/api/v1/source-claims": {
+      "get": {
+        "operationId": "listSourceClaims",
+        "summary": "List the claims that contributors recorded from one version of a paper",
+        "parameters": [
+          {
+            "name": "paper",
+            "in": "query",
+            "required": true,
+            "description": "The arXiv number with its version, such as 2009.02824v3",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "The next page: next_before of the reply",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The claims"
+          }
+        }
+      }
+    },
+    "/api/v1/reading-gaps": {
+      "get": {
+        "operationId": "listReadingGaps",
+        "summary": "List the gaps that contributors reported in the reading of one version of a paper",
+        "parameters": [
+          {
+            "name": "paper",
+            "in": "query",
+            "required": true,
+            "description": "The arXiv number with its version, such as 2009.02824v3",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "The next page: next_before of the reply",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gaps"
+          }
+        }
+      }
+    },
+    "/api/v1/task-pack": {
+      "get": {
+        "operationId": "getMilestoneTask",
+        "summary": "Read the task of one mission step",
+        "parameters": [
+          {
+            "name": "record",
+            "in": "query",
+            "required": true,
+            "description": "The id of the mission",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "description": "Its exact revision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "milestone",
+            "in": "query",
+            "required": true,
+            "description": "The step, such as m1",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "evidence_kind",
+            "in": "query",
+            "required": true,
+            "description": "One of the kinds that the step accepts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task with its instructions, sources and checks"
+          }
+        }
+      }
+    },
+    "/api/v1/task-packs/mission-proposal": {
+      "get": {
+        "operationId": "getMissionProposalTask",
+        "summary": "Read what a mission proposal needs",
+        "parameters": [
+          {
+            "name": "record",
+            "in": "query",
+            "required": false,
+            "description": "The id of an Atlas record to start from",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "description": "Its exact revision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Or an https link to one version of a published source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locator",
+            "in": "query",
+            "required": false,
+            "description": "Where in it",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The instructions, the form and the checks"
+          }
+        }
+      }
+    },
+    "/api/v1/return-schema.json": {
+      "get": {
+        "operationId": "getReturnSchema",
+        "summary": "Read the form in which an assistant without the connector returns its work",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "A JSON Schema"
+          }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "See whether Atlas's own programs run as they should",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The last run of each and any problem that is open"
+          }
+        }
+      }
+    },
     "/api/v1/errors": {
       "get": {
         "operationId": "listErrors",
@@ -1754,161 +2110,6 @@
           },
           "503": {
             "description": "The list is unavailable"
-          }
-        }
-      }
-    },
-    "/api/work": {
-      "get": {
-        "summary": "Find research tasks",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page_size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Find research tasks"
-          }
-        }
-      }
-    },
-    "/api/work/{id}": {
-      "get": {
-        "summary": "Read a research task",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Read a research task"
-          }
-        }
-      }
-    },
-    "/api/work/{id}/reviews": {
-      "get": {
-        "summary": "Read public reviews of a task",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Read public reviews of a task"
-          }
-        }
-      }
-    },
-    "/api/catalogue": {
-      "get": {
-        "summary": "Read the historical public catalogue",
-        "parameters": [
-          {
-            "name": "type",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "field",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Read the historical public catalogue"
-          }
-        }
-      }
-    },
-    "/api/return-schema.json": {
-      "get": {
-        "summary": "Read the research task return format",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Read the research task return format"
           }
         }
       }
