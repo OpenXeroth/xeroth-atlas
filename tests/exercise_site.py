@@ -202,6 +202,10 @@ def run(base, state, key, publisher):
     assert brief["question_review"]["id"] == selected["record"]["id"]
     decision_revision = brief["question_review"]["revision"]
     assert decision_revision != selected["record"]["revision"] and decision_revision in brief["markdown"]
+    # The acceptance and the decision on the question it settled are two records of one review.
+    pages = [request("/contributors/" + quote(f"Local exercise referee {i}"), raw=True).decode() for i in range(3)]
+    listed = [p.split("Completed reviews", 1)[1].split("</ul>")[0].count("<li>") for p in pages if "Completed reviews" in p]
+    assert listed == [1, 1], listed
     assert (
         request("/api/v1/questions?disposition=available&snapshot=" + str(board["snapshot"]))["results"]
         == board["results"]

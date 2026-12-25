@@ -1087,7 +1087,8 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     }
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
-  await publishFaults(env,resolveTarget);
+  // A new source may be on record only as a citation until something about it is published.
+  await publishFaults(env,p=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
   if(!only)await offerPublishedEvidence(env,prepared);
 }
 
@@ -1541,7 +1542,6 @@ async function writeDecision(env,draft,d,actor,ctx){
           reason: d.question_reason || reason,
           inspected: reviewed.inspected,
           basis: reviewed.basis,
-          reviewers,
         },
         investigation,
         round,
