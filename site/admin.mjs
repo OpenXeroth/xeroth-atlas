@@ -781,7 +781,7 @@ async function scout(env) {
   const f = await gcs(env, "aether-xeroth-atlas-scout", "scout/current.json");
   if (!f) return fresh(null, "The scout's state");
   const s = f.data;
-  return fresh(f, "The scout's state") + pairs({"Working on": h(s.active?.unit || "nothing"), "Stage": h(s.active?.stage || ""), "Proposals designed": h((s.designed || []).length)}) +
+  return fresh(f, "The scout's state") + pairs({"Working on": s.active?.owner_draft ? "a new version of its proposal " + a("/admin/submissions/" + enc(s.active.owner_draft), s.active.owner_draft) : h(s.active?.unit || "nothing"), "Stage": h(s.active?.stage || ""), "Proposals designed": h((s.designed || []).length)}) +
     "<h3>Proposals it has designed</h3>" + table([["Proposal", (d) => tree(d)]], Object.entries(s.designed || {}).map(([k, v]) => ({k, ...v}))) +
     "<h3>What it is working on, in full</h3>" + tree(s.active || {}) + "<h3>Everything else it keeps</h3>" + tree(Object.fromEntries(Object.entries(s).filter(([k]) => !["active", "designed"].includes(k))));
 }
@@ -817,7 +817,7 @@ async function advice(env) {
     const s = f?.data || {};
     out.push({o, s});
   }
-  return table([["Proposal", (r) => h(r.o.name.split("/")[2] || r.o.name)], ["Status", (r) => h(r.s.status)], ["Problem", (r) => text(r.s.validation_error ? r.s.validation_error + ": " + (r.s.citation_error || r.s.validation_detail || "") : "")], ["Advice", (r) => tree(r.s.advice || r.s.verdict || r.s.evidence?.answer || {})]], out);
+  return table([["Proposal", (r) => a("/admin/submissions/" + enc(r.o.name.split("/")[2]), r.o.name.split("/")[2])], ["Status", (r) => h(r.s.status)], ["Problem", (r) => text(r.s.validation_error ? r.s.validation_error + ": " + (r.s.citation_error || r.s.validation_detail || "") : "")], ["Advice", (r) => r.s.recommendation ? tree(r.s.recommendation) : "none"]], out);
 }
 
 // What the author-mail job decided about each machine-checked error before any email was sent.
