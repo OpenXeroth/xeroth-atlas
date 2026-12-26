@@ -133,7 +133,8 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       ...(manifest.instructions ? [manifest.instructions] : []),
       ...(manifest.measured ? [manifest.measured] : []),
       ...(manifest.accepted || []),
-      ...manifest.groups.flatMap((g) => [g.links, g.needs]).filter(Boolean),
+      ...manifest.groups.flatMap((g) => [g.links, g.needs, g.earlier]).filter(Boolean),
+      ...(manifest.former || []).map((g) => g.earlier),
       ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),
       ...manifest.groups.map((g) => g.search).filter(Boolean),
@@ -208,7 +209,7 @@ const tokens = (s) => [
   ...new Set(s.toLowerCase().match(/[a-z0-9]{2,40}/g) || []),
 ];
 const idPrefix = "urn:xeroth-atlas:source:";
-function sourceId(g, r) {
+export function sourceId(g, r) {
   const s = g.identity + r.suffix;
   return (
     idPrefix +
@@ -222,7 +223,7 @@ function sourceId(g, r) {
   );
 }
 function groupInfo(g) {
-  const { identity, parts, search, files, links, needs, ...info } = g;
+  const { identity, parts, search, files, links, needs, earlier, ...info } = g;
   return info;
 }
 // A program or proof has its text in a separate object. Rows in older snapshots hold the text themselves.
@@ -262,15 +263,26 @@ async function rowAt(env, g, suffix) {
   const part = g.parts.find(([end]) => end >= suffix);
   return part && (await object(env, part[1])).find((r) => r.suffix === suffix);
 }
+// One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since. A record keeps
+// the revision under which it was first published until its file or its standing changes, however Atlas sets it out.
 export async function aetherRecord(env, id, revision, pin) {
   if (!id.startsWith(idPrefix)) return null;
-  const s = id.slice(idPrefix.length).replaceAll("-", "");
+  const s = id.slice(idPrefix.length).replaceAll("-", ""), suffix = s.slice(24);
   const cat = await catalogue(env, pin);
-  const g = cat?.m.groups.find((g) => isPaper(g) && g.identity === s.slice(0, 24));
-  if (!g) return null;
-  const r = await rowAt(env, g, s.slice(24));
-  if (!r || sourceId(g, r) !== id) return null;
-  return sourceView(g, r, cat.snapshot, revision);
+  const g = [...(cat?.m.groups || []), ...(cat?.m.former || [])].find((g) => isPaper(g) && g.identity === s.slice(0, 24));
+  if (!g || sourceId(g, { suffix }) !== id) return null;
+  const row = g.parts && (await rowAt(env, g, suffix)), shown = row ? await sourceView(g, row, cat.snapshot) : null;
+  const notes = (g.earlier && (await object(env, g.earlier))[suffix]) || [], first = notes.findLast((n) => n[2]);
+  const state = async ([part, snapshot]) => sourceView(g, (await object(env, part)).find((r) => r.suffix === suffix), snapshot);
+  const now = shown && { ...shown, ...(first ? { record: (await state(first)).record } : {}) };
+  if (!revision || now?.record.revision === revision) return now;
+  if (shown?.record.revision === revision) return { ...shown, same_as: now.record.revision };
+  for (const note of notes) {
+    const was = await state(note);
+    if (was.record.revision === revision)
+      return { ...was, ...(note[2] ? { same_as: now.record.revision } : { changed_since: now ? { revision: now.record.revision, url: "/papers/" + url(g.slug) + "?record=" + url(row.key) } : { revision: null, url: null } }) };
+  }
+  return null;
 }
 // Follow only explicit replacements within this paper and this catalogue.
 // A missing link, different paper or cycle cannot establish a current claim.
@@ -291,7 +303,7 @@ export async function replacementClaim(env,id,snapshot){
   }
   return seen.size ? item(g,row,cat.snapshot).url : null;
 }
-export async function sourceView(g, r, snapshot, revision) {
+async function sourceView(g, r, snapshot) {
   const id = sourceId(g, r);
   const f = r.fields;
   // A claim that a researcher read into Atlas names the record of that reading instead of a file.
@@ -352,7 +364,6 @@ export async function sourceView(g, r, snapshot, revision) {
       assistance: "Recorded by " + owner,
     },
   });
-  if (revision && revision !== record.revision) return null;
   return {
     record,
     status: {

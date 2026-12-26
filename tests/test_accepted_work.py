@@ -200,6 +200,13 @@ class AcceptedWork(unittest.TestCase):
         row = self.project(errors=[one("condition")])[0][A]["errors/M-1"]["fields"]
         self.assertEqual((row["outcome"], row["note"]), ("condition", "n is at least 2."))
 
+    def test_two_errors_in_one_result_always_come_in_the_same_order(self):
+        errors = [error(n, A, "Theorem 1") for n in (1, 2)]
+        rests = [[A + "v1", result, e["id"], 1] for e in errors for result in ("Theorem 2", "Lemma 3")]
+        for still in (rests, rests[::-1]):
+            found = open_work.raised({A: {}}, {A: A + "v1"}, {}, {}, [], still, errors)
+            self.assertEqual([q["error"] for q in found["stands"]], ["M-1", "M-2"])
+
     def test_a_report_that_atlas_withdrew_keeps_its_reason_and_opens_no_work(self):
         taken_back = dict(error(1, A, "Theorem 1"), records=["claims/c001"], withdrawal="The paper’s own definition excludes the example.", corrections=[dict(date="2026-12-25", why="Atlas used another definition.")])
         rows, _, jobs, findings, _, _ = self.project(errors=[taken_back])

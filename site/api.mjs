@@ -215,8 +215,7 @@ export async function query(env, path, params) {
     let r = await current(id,requested);
     if (
       group === "records" &&
-      (!r || fromResearchRegister(r.record.content.provenance)) &&
-      (!requested || !r || params.has("corpus_snapshot"))
+      (!r || fromResearchRegister(r.record.content.provenance))
     ) {
       const source = await aetherRecord(
         env,
@@ -302,12 +301,12 @@ export async function query(env, path, params) {
       );
       const changes = [];
       for (const premise of premises) {
-        const source = await aetherRecord(env, premise.target);
-        if (source?.record.revision !== premise.consumed)
+        const source = await aetherRecord(env, premise.target, premise.consumed);
+        if (!source || source.changed_since)
           changes.push({
             id: premise.target,
             consumed: premise.consumed,
-            current: source?.record.revision || null,
+            current: source ? source.changed_since.revision : (await aetherRecord(env, premise.target))?.record.revision || null,
           });
       }
       if (changes.length) {

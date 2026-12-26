@@ -47,6 +47,7 @@ def verify(root, head):
     result = corpus.project(root, head["commit"], dependencies.index(root / "aether2/records"), store, titles,
                             errors=errors, accepted=accepted, written=written)
     result.update(previous=manifest["previous"], exporter=manifest["exporter"])
+    corpus.earlier_states.note(result, corpus.published, store)
     snapshot = store(result)
     if result != manifest or hashes != set(head["objects"]) or snapshot != head["snapshot"]:
         differing = [k for k in result if result[k] != manifest[k]]

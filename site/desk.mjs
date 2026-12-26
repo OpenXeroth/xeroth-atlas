@@ -150,11 +150,12 @@ async function resolveTarget(env, id, revision, historical = false) {
     id,
   );
   if (!head || fromResearchRegister(JSON.parse(head.body).content.provenance)) {
-    const aether = await aetherRecord(env, id);
+    // The revision named may set out the same record differently. It is refused when the record has changed.
+    const aether = await aetherRecord(env, id, revision) || await aetherRecord(env, id);
     if (aether) {
       const base = head && JSON.parse(head.body).revision;
       insist(
-        aether.record.revision === revision,
+        aether.record.revision === revision && !aether.changed_since,
         "Source changed since review",
         409,
       );

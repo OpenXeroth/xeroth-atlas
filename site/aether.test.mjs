@@ -9,6 +9,7 @@ import { corpus, aetherRecord, filePart, replacementClaim, syncCorpus } from "./
 import { paperPage } from "./public.mjs";
 import { publicSources, sourceNotices } from "./missions.mjs";
 import { sha } from "./record.mjs";
+import { showRecord } from "./views.mjs";
 
 async function fixture(sourceProject, replacements=[], files=null, listed=true) {
   const objects = new Map();
@@ -118,7 +119,19 @@ async function fixture(sourceProject, replacements=[], files=null, listed=true) 
     objects: keys,
   });
   await put("head", head);
-  return { env, snapshot, put, head };
+  // A later collection in which the paper's records are changed, or in which the paper is missing.
+  const publish = async (change) => {
+    keys.length = 0;
+    const next = structuredClone(manifest);
+    await change(next, structuredClone(rows), pack);
+    next.index = { [Object.keys(index)[0]]: await pack({ intensity: next.groups.length ? [0] : [] }) };
+    const after = await pack(next);
+    await put("head", JSON.stringify({ snapshot: after, exporter: next.exporter, commit: next.commit, objects: keys }), published.at(-1));
+    published.push(after);
+    return after;
+  };
+  const published = [snapshot];
+  return { env, snapshot, put, head, publish, part: group.parts[0][1], suffix };
 }
 test("word search, paper record, native citation and historical snapshot agree", async () => {
   const { env, snapshot } = await fixture();
@@ -173,7 +186,7 @@ test("new research belongs to Atlas and historical records keep their original a
 });
 
 test("review publishes work on a migrated record and on a new source with portable revision pins", async () => {
-  const { env } = await fixture(),
+  const { env, publish, part, suffix, snapshot } = await fixture(),
     db = new DatabaseSync(":memory:");
   for (const name of ["public", "desk", "library"])
     db.exec(
@@ -267,6 +280,14 @@ test("review publishes work on a migrated record and on a new source with portab
         { ...d, preview: preview.preview, attest: "yes" },
         writer,
       );
+      // While reviewers read the work, Atlas begins to set the record out differently.
+      if (target.target !== "new")
+        await publish(async (m, rows, pack) => {
+          rows[0].title = "Equal intensity, set out anew";
+          m.groups[0].parts = [[suffix, await pack(rows), 1]];
+          m.groups[0].earlier = await pack({ [suffix]: [[part, snapshot, true]] });
+          m.former = [];
+        });
       await act(
         "assess",
         {
@@ -387,7 +408,69 @@ test("a replacement link follows the same paper to a current claim and stops on 
   }
 });
 
-test("a stored source gets a withdrawal reason only from the matching catalogue revision",async()=>{
+test("an exact link opens a record as it stood, after the record and its paper have changed",async()=>{
+  const {env,snapshot,publish,part,suffix}=await fixture();
+  const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789"),id=record.id;
+  const before=(await aetherRecord(env,id)).record.revision,href="https://atlas.xeroth.ai/records/"+id+"/revisions/"+before;
+  const reworded=async(m,rows,pack)=>{
+    Object.assign(rows[0].fields,{statement:"Mean intensity is not enough."});delete rows[0].fields.withdrawal;
+    m.groups[0].parts=[[suffix,await pack(rows),1]];m.groups[0].earlier=await pack({[suffix]:[[part,snapshot]]});m.former=[];
+  };
+  const second=await publish(reworded),now=await aetherRecord(env,id),was=await aetherRecord(env,id,before);
+  assert.notEqual(now.record.revision,before);
+  assert.deepEqual([was.record.revision,was.corpus_snapshot,was.status.review,was.changed_since],[before,snapshot,"superseded",{revision:now.record.revision,url:"/papers/1234.56789?record=claims%2Fc003"}]);
+  assert.match(was.record.content.body,/insufficient/);
+  assert.equal(now.changed_since,undefined);
+  assert.equal((await aetherRecord(env,id,now.record.revision)).changed_since,undefined);
+  assert.equal(await aetherRecord(env,id,"0".repeat(64)),null);
+  assert.match(showRecord(was),/Atlas has changed this record since\.<\/strong> <a href="?\/papers\/1234\.56789\?record=claims%2Fc003"?>Read it as it stands now/);
+  assert.equal((await corpus(env,new URLSearchParams(),"1234.56789")).group.earlier,undefined,"the notes are not part of the paper's description");
+  // A text that names the earlier revision is told of the change, and that the record stands today.
+  env.DB={prepare:()=>({bind:()=>({all:()=>({results:[]})})})};
+  assert.deepEqual(await sourceNotices(env,{opportunity:{known_results:[href]}}),["Newer catalogue revision for "+href]);
+  // The paper is read again from the start, and for a time no collection lists it.
+  await publish(async(m,rows,pack)=>{m.former=[{identity:m.groups[0].identity,slug:"1234.56789",family:"Papers",earlier:await pack({[suffix]:[[part,snapshot]]})}];m.groups=[{...m.groups[0],slug:"9999.00001",identity:"f".repeat(24),parts:[[suffix,await pack(rows),1]]}];});
+  assert.equal(await aetherRecord(env,id),null);
+  const gone=await aetherRecord(env,id,before);
+  assert.deepEqual([gone.record.revision,gone.changed_since],[before,{revision:null,url:null}]);
+  assert.match(showRecord(gone),/It is not in the collection now\./);
+  assert.notEqual(second,snapshot);
+});
+
+test("a record keeps its revision while Atlas only sets it out differently",async()=>{
+  const {env,snapshot,publish,part,suffix}=await fixture();
+  const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789"),id=record.id;
+  const first=(await aetherRecord(env,id)).record,anew=rows=>{rows[0].title="Mean intensity";rows[0].fields={...rows[0].fields,statement:"Mean intensity",comment:"is insufficient."};return rows;};
+  let shown;
+  const second=await publish(async(m,rows,pack)=>{m.groups[0].parts=[[suffix,shown=await pack(anew(rows)),1]];});
+  const other=(await aetherRecord(env,id)).record.revision;
+  assert.notEqual(other,first.revision,"nothing yet says that this is the same record");
+  const third=await publish(async(m,rows,pack)=>{m.groups[0].parts=[[suffix,await pack(anew(rows)),1]];m.groups[0].earlier=await pack({[suffix]:[[part,snapshot,true]]});m.former=[];});
+  const now=await aetherRecord(env,id);
+  assert.deepEqual([now.record,now.corpus_snapshot,now.status.review,now.same_as,now.changed_since],[first,third,"superseded",undefined,undefined]);
+  assert.match(now.corpus_url,new RegExp("record=claims%2Fc003&snapshot="+third));
+  assert.ok((await (await paperPage(env,"1234.56789",new URLSearchParams({record:"claims/c003"}))).text()).includes("&amp;revision="+first.revision),"a report names that revision");
+  // The form that was published in between stays open and says which revision stands for the same record.
+  const between=await aetherRecord(env,id,other);
+  assert.deepEqual([between.record.revision,between.record.content.title,between.same_as,between.changed_since],[other,"Mean intensity",first.revision,undefined]);
+  assert.doesNotMatch(showRecord(between),/changed this record since/);
+  env.DB={prepare:()=>({bind:()=>({all:()=>({results:[]})})})};
+  for(const revision of [first.revision,other])
+    assert.deepEqual((await sourceNotices(env,{opportunity:{known_results:["https://atlas.xeroth.ai/records/"+id+"/revisions/"+revision]}})).map(n=>n.slice(0,18)),["Superseded source:"]);
+  // A new file is a new revision, and both earlier ones have changed since.
+  await publish(async(m,rows,pack)=>{anew(rows)[0].blob="e".repeat(40);m.groups[0].parts=[[suffix,await pack(rows),1]];m.groups[0].earlier=await pack({[suffix]:[[shown,second],[part,snapshot]]});m.former=[];});
+  const last=(await aetherRecord(env,id)).record.revision;
+  assert.ok(![first.revision,other].includes(last));
+  for(const revision of [first.revision,other])assert.equal((await aetherRecord(env,id,revision)).changed_since.revision,last);
+});
+
+test("a collection is refused when the notes on earlier states are not in it",async()=>{
+  const {publish,part,snapshot,suffix}=await fixture();
+  await assert.rejects(publish(async m=>{m.groups[0].earlier="e".repeat(64);m.former=[];}),/Corpus inventory mismatch/);
+  assert.ok(await publish(async(m,rows,pack)=>{m.groups[0].parts=[[suffix,await pack(rows),1]];m.groups[0].earlier=await pack({[suffix]:[[part,snapshot]]});m.former=[];}));
+});
+
+test("a source that a text names is judged by what Atlas says of it today",async()=>{
   const {env,snapshot}=await fixture();
   const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789");
   const {id,revision}=(await aetherRecord(env,record.id,null,snapshot)).record;
@@ -399,7 +482,7 @@ test("a stored source gets a withdrawal reason only from the matching catalogue 
     const url="https://atlas.xeroth.ai/records/"+id+"/revisions/"+pin;
     const [notice]=await sourceNotices(env,{opportunity:{known_results:[url]}});
     assert.ok(notice.includes(url));
-    assert.equal(notice.includes("superseded by claims/c004"),pin===revision);
+    assert.ok(notice.includes("superseded by claims/c004"));
   }
   db.close();
 });

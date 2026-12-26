@@ -108,7 +108,8 @@ def raised(rows, versions, weights, claims, repair, still, errors):
     of = {e["id"]: e for e in errors if e.get("kind") == "error" and paper_slug(e.get("paper")) in versions}
     confirmed = lambda e: int(of[e].get("review") in ("confirmed", "own"))
     place = lambda e: [versions[paper_slug(of[e]["paper"])], label(of[e].get("result", "")) or of[e].get("result", "")[:80]]
-    order = lambda q: (-q["confirmed"], -q["weight"], q["paper"], natural(q["result"]))
+    # Two errors can be reported in one result, so the error decides last.
+    order = lambda q: (-q["confirmed"], -q["weight"], q["paper"], natural(q["result"]), q.get("error", ""))
     reached, at, needs = defaultdict(set), defaultdict(set), defaultdict(list)
     for version, result, e, *_ in still:
         reached[e].add((version, result))

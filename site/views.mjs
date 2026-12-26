@@ -277,6 +277,7 @@ export function showRecord(v) {
         link(v.corpus_url, "Read this claim on its paper's page") +
         "</p>"
       : "") +
+    (v.changed_since ? "<p><strong>Atlas has changed this record since.</strong> " + (v.changed_since.url ? link(v.changed_since.url, "Read it as it stands now") : "It is not in the collection now.") + "</p>" : "") +
     (v.weak_instructions ? "<p><strong>The instructions behind this result were later found weak.</strong> "+esc(v.weak_instructions.because)+(v.weak_instructions.reviewed_again?" It goes through two new reviews.":"")+"</p>" : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
     (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +

@@ -556,6 +556,9 @@ export async function publicSources(env, q) {
   return sources.map((s) => (privateBlob.test(s.url) ? { ...s, url: open.get(s.url) || own } : s));
 }
 
+// A record that Atlas took back as wrong may have carried the question. One that was only replaced needs a notice and no more.
+const notOffered=" The open steps of this mission are not offered until a revision of it no longer rests on this record.";
+export const restsOnWithdrawn=m=>(m.source_notices||[]).some(n=>n.endsWith(notOffered));
 // Check the exact source links a reader sees. A short claim number is only
 // unique within its paper. Keep current notices outside the pinned task.
 export async function sourceNotices(env,mission,requireAvailable=false){
@@ -600,28 +603,29 @@ export async function sourceNotices(env,mission,requireAvailable=false){
     FROM json_each(?) item JOIN revisions r ON r.id=json_extract(item.value,'$[0]')
       AND r.revision=json_extract(item.value,'$[1]')`,JSON.stringify(Object.fromEntries(pins)));
   const stored=new Map(rows.map(row=>[row.href,row.review]));
+  const available=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head;
+  // How each record stands now, also where Atlas keeps the revision that the text names.
+  const today=new Map(available ? await Promise.all([...pins].map(async([href,[id]])=>[href,await aetherRecord(env,id)])) : []);
   for(const [href,[id,revision]] of pins){
-    const available=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head;
-    const imported=available && (!stored.has(href) || support.has(href)) ? await aetherRecord(env,id) : null;
-    if(imported && imported.record.revision!==revision){
+    const imported=today.get(href);
+    const named=imported?.record.revision===revision ? imported : available ? await aetherRecord(env,id,revision) : null;
+    if(imported && named!==imported && !named?.same_as && (!stored.has(href) || support.has(href))){
       const note="Newer catalogue revision for "+href;
       insist(!requireAvailable || !support.has(href),note,409);
       notices.push(note);
     }
-    if(!stored.has(href) && imported?.record.revision!==revision){
+    if(!stored.has(href) && !named){
       insist(!requireAvailable,"Source revision unavailable: "+href,422);
       notices.push("Source revision unavailable: "+href);
       continue;
     }
-    const review=imported?.record.revision===revision && ["superseded","challenged"].includes(imported.status.review)
-      ? imported.status.review : stored.get(href) ?? imported?.status.review;
+    // What Atlas says of the record today counts. A source outside the collections has the status kept with it.
+    const review=imported ? imported.status.review : stored.get(href);
     if(review==="superseded" || review==="challenged"){
-      // A locally stored status may omit the catalogue's reason for this exact revision.
-      const source=imported?.record.revision===revision ? imported : available && await aetherRecord(env,id,revision);
-      const reason=source?.status.review===review ? source.support : null;
-      const next=available && review==="superseded" && await replacementClaim(env,id,source?.corpus_snapshot);
+      const next=imported && review==="superseded" && await replacementClaim(env,id,imported.corpus_snapshot);
       notices.push((review==="superseded"?"Superseded":"Challenged")+" source: "+href+
-        (reason?" — "+reason:"")+(next?" · [Current claim](https://atlas.xeroth.ai"+next+")":""));
+        (imported?" — "+imported.support.replace(/\.$/,""):"")+(next?" · [Current claim](https://atlas.xeroth.ai"+next+")":"")+
+        (mission.mission && review==="challenged" && imported && !/superseded by|has been replaced/.test(imported.support)?"."+notOffered:""));
       insist(!requireAvailable || !support.has(href),notices.at(-1)+". Use current evidence or describe the historical dispute in the text.",422);
     }
   }
@@ -966,13 +970,15 @@ export function missionsPage(list, sp, next, signedIn) {
 }
 
 // What the map knows of earlier attempts at one step. Every assistant that takes the step reads the same lines.
+const block = (title, items) => items.length ? [title, ...items] : [];
+export const faultLines = (step, advice) => block("FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP (" + advice + ")",
+  (step?.faults || []).slice(0, 5).map(f => "- " + shortened(f.objections.join(" / "), 900) + " Full reports: https://atlas.xeroth.ai/records/" + url(f.id)));
 export function earlierLines(step) {
-  const at = r => "https://atlas.xeroth.ai/records/" + url(r.id) + "/revisions/" + r.revision, block = (title, items) => items.length ? [title, ...items] : [];
+  const at = r => "https://atlas.xeroth.ai/records/" + url(r.id) + "/revisions/" + r.revision;
   const stopped = [...(step.gaps || []), ...(step.earlier || []).filter(x => x.gap_reason)];
   const published = [...(step.accepted_evidence || []), ...(step.other_evidence || []), ...(step.earlier || []).filter(x => !x.gap_reason)];
   return [
-    ...block("FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP (check yours against each)",
-      (step.faults || []).slice(0, 5).map(f => "- " + shortened(f.objections.join(" / "), 900) + " Full reports: https://atlas.xeroth.ai/records/" + url(f.id))),
+    ...faultLines(step, "check yours against each"),
     ...block("WHAT STOPPED EARLIER ATTEMPTS (if you can supply it, say so in your work)", stopped.slice(-5).map(g => "- " + gapReasons[g.gap_reason].label + ". " +
       shortened(Object.values(g.gap_evidence || {}).flat().join(" / "), 900) + " What would help: " + gapReasons[g.gap_reason].follow.toLowerCase() + ". " + at(g))),
     ...block("EVIDENCE ALREADY PUBLISHED FOR THIS STEP (add to it, or test it, but do not repeat it)", published.slice(-6).map(e => "- “" + shortened(e.title, 200) + "”, " +
