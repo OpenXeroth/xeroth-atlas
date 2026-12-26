@@ -144,9 +144,17 @@ To begin, put a token of the owner’s Zenodo account with the scopes `deposit:w
 
 ## Rebuild the record without Xeroth
 
-The workflow [rebuild.yml](../.github/workflows/rebuild.yml) runs every week on GitHub’s machines, with no secret. It rebuilds the record from the public files, runs a calculation, gives a proof to both checkers and looks up one paper’s quotations. Proofs that are recorded with papers and that one checker alone has accepted go to both, divided among up to twenty machines. Started by hand with **every_proof**, it takes them all.
+From the repository root, run [`scripts/rebuild_record.sh`](../scripts/rebuild_record.sh) with a new output directory. It uses uv, Docker and public downloads. No GitHub account or Atlas credentials are required.
 
-Its artifacts `proofs-*` hold one line for each proof. In the research repository, `python3 aether/second_checker.py RESULTS.jsonl` compares each line with the recorded statement, file and definitions, and writes what the checkers said beside the receipt. Send that as a pull request. A proof that was refused is printed with the reason and needs somebody to look at it.
+```sh
+scripts/rebuild_record.sh ./record-check
+```
+
+The command restores a fresh archive, checks quotations from arXiv paper 2009.02824, repeats a calculation and runs a proof through Lean and Nanoda. It also sends every paper proof waiting for its second checker to both checkers. Append `--every-proof` to include paper proofs already checked by both. Allow about 13 GB for the Lean image. A full pass can take a day.
+
+A failed restore stops all replays. A failed replay leaves the others running and the command returns a nonzero status. The output directory contains the restored copy and each check’s output. Review stderr for failures. An empty `proofs.jsonl` on a successful run means the selection had no paper proofs.
+
+In the research repository, `python3 aether/second_checker.py /path/to/record-check/proofs.jsonl` compares each line with the recorded statement, file and definitions, and writes what the checkers said beside the receipt. Send that as a pull request. A proof that was refused is printed with the reason and needs somebody to look at it.
 
 ## Recover the research collections
 
