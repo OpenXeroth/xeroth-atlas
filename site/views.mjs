@@ -216,7 +216,8 @@ const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewe
 const PROOF_CHECK = { not_requested: "No Lean proof was asked for", replayed: "Lean proof rechecked by Atlas", failed: "Lean proof failed when Atlas rechecked it" };
 const MATCH = { not_reviewed: "Not yet compared with the paper", reviewed: "Compared with the paper", matches: "Matches the paper", differs: "Differs from the paper" };
 function statusLines(st = {}, support, attribution) {
-  const review=attribution?.status==="founding_review" ?
+  const review=attribution?.status==="no_referee_acceptance" ? "No referee acceptance recorded for this revision" :
+    attribution?.status==="founding_review" ?
     (attribution.author_pair?"Checked by the author’s own assistants. ":"Checked by two assistants under one referee. ")+
     (attribution.owner_ruling?"Their referee settled the split. ":"")+"Not independently reviewed." :
     attribution?.status==="paired_assistants" ?

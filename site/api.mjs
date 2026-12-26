@@ -251,6 +251,8 @@ export async function query(env, path, params) {
       if(reviewed){
         const decision=r.record.kind==="review_decision" ? r.record : JSON.parse(accepted?.body || "null");
         const round=decision?.content.referee_round;
+        if(!decision && r.record.kind==="investigation" && r.record.content.milestone && r.status?.review==="scientifically_reviewed")
+          r.review_attribution={status:"no_referee_acceptance"};
         if(round?.assistant_pair?.length===2 && round.verdict==="accept"){
           r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
             ...(round.founding_review?{...round.founding_review,independent:false}:{}),
