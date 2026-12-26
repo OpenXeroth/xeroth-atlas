@@ -47,6 +47,8 @@ class CorpusRecovery(unittest.TestCase):
             earlier = store(dict(version=1, commit="0", exporter="0", index={}, groups=[dict(family="Other", count=1, parts=[["00000002", other, 1]])]))
             objects.remove(other)
             objects.remove(earlier)
+            # A record that has changed since: the part that held it is named, and has to be there.
+            notes = store({"00000001": [[part, "c" * 64]]})
             snapshot = store(
                 dict(
                     version=1,
@@ -58,7 +60,7 @@ class CorpusRecovery(unittest.TestCase):
                     errors=errors,
                     find=find,
                     groups=[
-                        dict(family="Papers", count=1, parts=[["00000001", part, 1]], files=[texts])
+                        dict(family="Papers", count=1, parts=[["00000001", part, 1]], files=[texts], earlier=notes)
                     ],
                 )
             )
@@ -91,3 +93,14 @@ class CorpusRecovery(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 collections.restore(source, offline)
             self.assertEqual(offline.get(collections.HEAD), pointer)
+            lost = store({"00000001": [[other, "c" * 64]]})
+            objects.remove(notes)
+            manifest = json.loads(gzip.decompress(source.get(collections.PREFIX + snapshot + ".gz")))
+            manifest["former"] = [dict(identity="a", slug="b", family="Papers", earlier=lost)]
+            del manifest["groups"][0]["earlier"]
+            objects.remove(snapshot)
+            changed = store(manifest)
+            source.put(collections.HEAD, json.dumps(dict(snapshot=changed, objects=objects, commit="a", exporter="b")).encode(), pointer)
+            mock.patch.object(collections, "FIRST", changed).start()
+            with self.assertRaisesRegex(ValueError, "An earlier state of a record is missing"):
+                collections.restore(source, archive.Local(Path(tmp) / "lost"))

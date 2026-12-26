@@ -6,7 +6,7 @@ import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
 import {gunzipSync,gzipSync} from "node:zlib";
 import {exportJWK,generateKeyPair,SignJWT} from "jose";
-import {published} from "./collection.fixture.mjs";
+import {published,row} from "./collection.fixture.mjs";
 import {checkerReport,statements} from "./lean-statement.fixture.mjs";
 import {emailLinks} from "./account-email.mjs";
 import {acceptedAnswer,acceptedWork,foundIn} from "./accepted-work.mjs";
@@ -258,6 +258,24 @@ async function researcherSession(){
 }
 const work=pin=>({target:pin.record,revision:pin.revision,milestone:pin.milestone,evidence_kind:"argument",learned:"The claim holds in the base case n=1.",title:"The base case",finding:"The claim holds for n=1 by direct substitution.",method:"Substitute n=1 into both sides and compare.",
   limits:"Only n=1 is covered.",next:"Extend the argument to all n.",evidence:"https://example.org/paper",locator:"Section 2",assistance:"An AI assistant drafted this and I checked it.",author_models:"Claude Sonnet 5.5",effort:"high"});
+
+test("no step is offered from a mission that rests on a record Atlas took back as wrong",async()=>{
+  const {env,tool}=await researcherSession(),{aetherRecord}=await import("./aether.mjs");
+  const rests=async withdrawal=>{
+    const claim=row("claims/c090","claim",{statement:"The planner never fails.",...(withdrawal?{withdrawal}:{})});
+    env.ARCHIVE=published({},{},undefined,[claim]).ARCHIVE;
+    const id="urn:xeroth-atlas:source:"+("a".repeat(24)+claim.suffix).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5"),{revision}=(await aetherRecord(env,id)).record;
+    env.db.prepare("UPDATE revisions SET body=json_set(body,'$.content.opportunity.known_results',json(?)) WHERE id=?").run(JSON.stringify(["The planner never fails. https://atlas.xeroth.ai/records/"+id+"/revisions/"+revision]),missionId);
+    return tool("next_milestone");
+  };
+  assert.match((await rests()).content[0].text,/MILESTONE m\d: /);
+  assert.match((await rests("superseded by 2606.27014/claims/c072")).content[0].text,/Superseded source: [^]*superseded by 2606\.27014\/claims\/c072[^]*MILESTONE m\d: /,"a claim that was only replaced gets a notice");
+  assert.match((await rests("requires 2606.27014/claims/c004 (superseded by 2606.27014/claims/c072)")).content[0].text,/MILESTONE m\d: /);
+  const held=await rests("The paper does not say this.");
+  assert.equal(held.structuredContent.code,"rests_on_withdrawn");
+  assert.match(held.content[0].text,/rest on a record that Atlas has withdrawn/);
+  assert.match((await tool("get_task",{record:missionId,revision:missionRevision,milestone:"m1"})).content[0].text,/Challenged source: [^]*The paper does not say this\. The open steps of this mission are not offered until a revision of it no longer rests on this record\./,"whoever opens the step by its address is told");
+});
 
 test("a signed-in researcher goes from next_milestone to get_task, submit, get_submission and my_work",async()=>{
   const {env,tool,token}=await researcherSession();
@@ -2793,6 +2811,12 @@ test("a fault both reviewers confirm is published without its author, and reache
   const task=(await dee("get_task",pin)).content[0].text;
   const shown=task.slice(task.indexOf("FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP"));
   assert.ok(shown.includes("the left side is 3 and the right side is 5.") && shown.includes("The right side drops the factor 2 from equation 4."),shown);
+  // The people who review the next attempt read them as well.
+  const next=await dee("submit",{...work(pin),pack_sha256:/pack_sha256: ([a-f0-9]{64})/.exec(task)[1],method:"Substitute n=1 and compare both sides."});
+  assert.ok(!next.isError,JSON.stringify(next));
+  await processScienceDecisions(env,ctx);
+  const packs=[(await bea("next_review")).content[0].text,(await cal("next_review")).content[0].text];
+  for(const pack of packs)assert.match(pack,/FAULTS REVIEWERS FOUND IN EARLIER WORK ON THIS STEP \(see whether this work still has them\)\n- [^\n]*(the left side is 3|drops the factor 2)/);
   const open=async path=>(await worker.fetch(new Request(origin+path),env,ctx)).text();
   db.prepare(`UPDATE revisions SET body=json_set(body,'$.content.opportunity.prerequisites',json('[]'),'$.content.opportunity.prior_work_search.queries',json('[]'),'$.content.relations',json('[]')) WHERE id=?`).run(missionId);
   assert.match(await open("/missions/"+encodeURIComponent(missionId)),/Faults found in earlier work on this step[^]*(the left side is 3|drops the factor 2)/);
