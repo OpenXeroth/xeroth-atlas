@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import claim_record as record  # noqa: E402
@@ -181,6 +182,12 @@ class Projection(unittest.TestCase):
         _, group, _, _ = self.project([claim(1, "Bound A.")], titles={"2606.27014v2": known}, refresh=(now, 0))
         self.assertEqual(group["latest"], "2606.27014v3")
         self.assertEqual(group["unchanged"], [], "that no passage stands in the newer version is itself a finding")
+
+    def test_the_look_at_newer_versions_ends_when_its_time_is_up(self):
+        asked, found = [], {f"2606.2701{n}v1": dict(latest=f"2606.2701{n}v2") for n in range(3)}
+        with mock.patch.object(corpus, "arxiv", lambda path: asked.append(path) or b""):
+            after = corpus.compare_versions(dict(found), dict.fromkeys(found, []), -1)
+        self.assertEqual((asked, after), ([], found), "they are looked at in the next run")
 
     def test_a_claim_outlives_a_replaced_premise_and_its_old_checks_do_not(self):
         claims = [claim(1, "Premise.", withdrawal="superseded by 2606.27014/claims/c002"), claim(2, "A different premise.", supersedes="c001"),

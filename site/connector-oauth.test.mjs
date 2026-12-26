@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import test from "node:test";
 import {gunzipSync,gzipSync} from "node:zlib";
+import {exportJWK,generateKeyPair,SignJWT} from "jose";
 import {published} from "./collection.fixture.mjs";
 import {checkerReport,statements} from "./lean-statement.fixture.mjs";
 import {emailLinks} from "./account-email.mjs";
@@ -58,6 +59,19 @@ async function setup(){
   const env={...database(),OAUTH_KV:keyValue(),NATIVE_ORIGIN:origin};
   const {passkeySession}=await import("./passkeys.mjs");await passkeySession(new Request(origin,{headers:{cookie:"__Host-atlas_session="+"0".repeat(64)}}),env);
   return env;
+}
+// Requests of the job that publishes the collections, as the live site receives them.
+async function publishingJob(env){
+  const {privateKey,publicKey}=await generateKeyPair("RS256"),audience="https://atlas.xeroth.ai/internal/aether/",keys={keys:[{...await exportJWK(publicKey),alg:"RS256",kid:"test"}]};
+  const live={...env,DB:database().DB,NATIVE_STATE:"active",NATIVE_ORIGIN:"https://atlas.xeroth.ai",CORPUS_GOOGLE_SUB:"exporter",
+    NATIVE_WRITER:{getByName:()=>({exec:async statements=>env.DB.batch(statements.map(s=>env.DB.prepare(s.query).bind(...s.args)))})}};
+  const token=await new SignJWT({}).setProtectedHeader({alg:"RS256",kid:"test"}).setSubject("exporter").setAudience(audience).setIssuer("https://accounts.google.com").setExpirationTime("1m").sign(privateKey);
+  return async path=>{
+    const network=globalThis.fetch;
+    globalThis.fetch=async(u,...rest)=>String(u)==="https://www.googleapis.com/oauth2/v3/certs"?Response.json(keys):network(u,...rest);
+    try{const r=await worker.fetch(new Request(audience+path,{headers:{authorization:"Bearer "+token}}),live,ctx);assert.equal(r.status,200,path);return await r.json();}
+    finally{globalThis.fetch=network;}
+  };
 }
 const call=(env,token,body,extra={})=>connector(new Request(origin+"/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream",...(token?{authorization:"Bearer "+token}:{}),...extra},body:JSON.stringify({jsonrpc:"2.0",id:1,...body})}),env,ctx);
 async function register_client(env,client_name="Test assistant"){
@@ -4180,6 +4194,9 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   assert.deepEqual(listed,{answers:[[id,revision]],refuted:[],disputed:[],letters:{}});
   const handed=await acceptedAnswer(env,revision);
   assert.deepEqual([handed.job.id,handed.job.inputs.claims[0].record,handed.gap,handed.day],[c.job.id,"c076",undefined,c.created_at.slice(0,10)]);
+  // It asks the site, where the record stands behind the writer and the database beside it holds none of these answers.
+  const job=await publishingJob(env);
+  assert.deepEqual([await job("accepted"),await job("accepted/"+revision)],[listed,handed]);
   // A fault that is confirmed in it later takes it off the map and opens the task again.
   const page=await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+revision),env,ctx)).text();
   env.db.exec("PRAGMA foreign_keys=OFF");

@@ -230,13 +230,17 @@ def licences(found, today, seconds):
 DETAILS = ("authors", "published", "category", "licence", "latest", "latest_date", "source_checked", "compared", "unchanged")
 
 
-def compare_versions(found, claims_of):
-    """Where arXiv holds a newer version than Atlas read, which recorded passages stand in it word for word."""
+def compare_versions(found, claims_of, seconds):
+    """Where arXiv holds a newer version than Atlas read, which recorded passages stand in it word for word. What the time
+    allowed does not reach waits for the next run."""
     import time
 
+    start = time.monotonic()
     for k, v in found.items():
         if v.get("latest", k) == k or v.get("compared") == v["latest"] or k not in claims_of:
             continue
+        if time.monotonic() - start > seconds:
+            break
         try:
             text = claim_record.source_text(arxiv("e-print/" + v["latest"]))
         except OSError as e:
@@ -436,7 +440,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     )
     if refresh:
         titles = compare_versions(titles, {
-            versions[pid]: [c for c in p["claims"] if c["id"].startswith("c") and not c.get("withdrawal")] for pid, p in paper_index.items() if versions[pid]})
+            versions[pid]: [c for c in p["claims"] if c["id"].startswith("c") and not c.get("withdrawal")] for pid, p in paper_index.items() if versions[pid]}, refresh[1])
     result_files = {}
     for pid, paper in paper_index.items():
         slug = group(pid, "Papers", pid.replace("_", "/"))
@@ -1046,7 +1050,8 @@ def sync(root, commit, origin, headers, *, index=None):
             store,
             titles,
             errors=errors,
-            refresh=(today(), 240),
+            # Two minutes for each kind of look-up: a run that the job's own limit cuts off would publish nothing.
+            refresh=(today(), 120),
             accepted=accepted,
             written=written,
         )
