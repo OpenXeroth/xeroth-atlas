@@ -1123,6 +1123,15 @@ const proposalVerdict=(pack,change={})=>({...verdict(pack),milestone:"m1",prior_
   check:"Applied the stated test to m1: every step must follow from the one before.",observation:"The test can be applied and the prior-work search is adequate.",
   reason:"The proposal is checkable and its milestones have tests.",...change});
 
+test("a collection label before a colon is still not a mission subject",async()=>{
+  const {env}=await refereeSession();
+  const author=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const preview=field=>action(author,env,"mission-preview",{...proposalForm,field},ctx);
+  for(const field of ["Papers","Papers: inference","records : tests",": tests"])
+    await assert.rejects(preview(field),/Name the research field/);
+  assert.ok((await preview("Statistics: inference")).data.preview);
+});
+
 async function proposalSession(){
   const {env}=await refereeSession();
   env.db.prepare("DELETE FROM drafts").run();
@@ -3713,6 +3722,9 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.deepEqual([offered.rules.title,offered.rules.target],["Propose a research mission",{id:missionId,revision:missionRevision}]);
   assert.match(offered.fields.find(f=>f.name==="field").label,/A referee can qualify in Statistics; .*Add detail after a colon/,"the assistant learns which fields can have referees");
   const {target:t,revision:r,author_models:m,effort:e,proposer_kind,origin:o,proposal_pack_sha256,...proposal}=proposalForm;
+  const collection=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:{...proposal,field:"Papers: inference"}});
+  assert.ok(collection.isError);
+  assert.match(collection.structuredContent.message,/Name the research field/);
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
   assert.ok(!proposed.isError,JSON.stringify(proposed));
   assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(proposed.structuredContent.submission_id).proposal).mode,"mission");
