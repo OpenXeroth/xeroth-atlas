@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { corpus, aetherRecord, filePart, replacementClaim, syncCorpus } from "./aether.mjs";
 import { paperPage } from "./public.mjs";
-import { publicSources, sourceNotices } from "./missions.mjs";
+import { publicSources, recordPins, sourceNotices } from "./missions.mjs";
 import { sha } from "./record.mjs";
 import { showRecord } from "./views.mjs";
 
@@ -348,6 +348,17 @@ test("review publishes work on a migrated record and on a new source with portab
       );
       assert.equal((await archive.json()).revision, pinned.revision);
     }
+    // Once the record itself has changed, a mission that names it takes it as it stands now.
+    assert.deepEqual(await recordPins(env, existing.id, "related record"), [{ id: existing.id, revision: existing.revision }]);
+    await publish(async (m, rows, pack) => {
+      rows[0].blob = "e".repeat(40);
+      m.groups[0].parts = [[suffix, await pack(rows), 1]];
+      m.groups[0].earlier = await pack({ [suffix]: [[part, snapshot]] });
+      m.former = [];
+    });
+    const [now] = await recordPins(env, existing.id, "related record");
+    assert.notEqual(now.revision, existing.revision);
+    assert.equal(now.revision, (await aetherRecord(env, existing.id)).record.revision);
   } finally {
     db.close();
   }

@@ -209,7 +209,7 @@ const tokens = (s) => [
   ...new Set(s.toLowerCase().match(/[a-z0-9]{2,40}/g) || []),
 ];
 const idPrefix = "urn:xeroth-atlas:source:";
-export function sourceId(g, r) {
+function sourceId(g, r) {
   const s = g.identity + r.suffix;
   return (
     idPrefix +
@@ -263,24 +263,32 @@ async function rowAt(env, g, suffix) {
   const part = g.parts.find(([end]) => end >= suffix);
   return part && (await object(env, part[1])).find((r) => r.suffix === suffix);
 }
-// One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since. A record keeps
-// the revision under which it was first published until its file or its standing changes, however Atlas sets it out.
+// The other states in which Atlas has published a record, the newest first. One that says the same as the record does now comes with true.
+const otherStates = async (env, g, suffix) => (g.earlier && (await object(env, g.earlier))[suffix]) || [];
+const stateIn = async (env, g, suffix, [part, snapshot]) =>
+  sourceView(g, (await object(env, part)).find((r) => r.suffix === suffix), snapshot);
+// A record of today's collection. It keeps the revision under which it was first published until its file or its standing changes,
+// however Atlas sets it out.
+export async function recordNow(env, g, row, snapshot, states) {
+  const first = (states || (await otherStates(env, g, row.suffix))).findLast((n) => n[2]), shown = await sourceView(g, row, snapshot);
+  return first ? { ...shown, record: (await stateIn(env, g, row.suffix, first)).record } : shown;
+}
+// One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since.
 export async function aetherRecord(env, id, revision, pin) {
   if (!id.startsWith(idPrefix)) return null;
   const s = id.slice(idPrefix.length).replaceAll("-", ""), suffix = s.slice(24);
   const cat = await catalogue(env, pin);
   const g = [...(cat?.m.groups || []), ...(cat?.m.former || [])].find((g) => isPaper(g) && g.identity === s.slice(0, 24));
   if (!g || sourceId(g, { suffix }) !== id) return null;
-  const row = g.parts && (await rowAt(env, g, suffix)), shown = row ? await sourceView(g, row, cat.snapshot) : null;
-  const notes = (g.earlier && (await object(env, g.earlier))[suffix]) || [], first = notes.findLast((n) => n[2]);
-  const state = async ([part, snapshot]) => sourceView(g, (await object(env, part)).find((r) => r.suffix === suffix), snapshot);
-  const now = shown && { ...shown, ...(first ? { record: (await state(first)).record } : {}) };
+  const [row, states] = await Promise.all([g.parts && rowAt(env, g, suffix), otherStates(env, g, suffix)]);
+  const now = row ? await recordNow(env, g, row, cat.snapshot, states) : null;
   if (!revision || now?.record.revision === revision) return now;
+  const shown = row && (await sourceView(g, row, cat.snapshot));
   if (shown?.record.revision === revision) return { ...shown, same_as: now.record.revision };
-  for (const note of notes) {
-    const was = await state(note);
+  for (const state of states) {
+    const was = await stateIn(env, g, suffix, state);
     if (was.record.revision === revision)
-      return { ...was, ...(note[2] ? { same_as: now.record.revision } : { changed_since: now ? { revision: now.record.revision, url: "/papers/" + url(g.slug) + "?record=" + url(row.key) } : { revision: null, url: null } }) };
+      return { ...was, ...(state[2] ? { same_as: now.record.revision } : { changed_since: now ? { revision: now.record.revision, url: "/papers/" + url(g.slug) + "?record=" + url(row.key) } : { revision: null, url: null } }) };
   }
   return null;
 }

@@ -24,7 +24,7 @@ import freedSteps from "../schemas/freed-steps-v1.json" with {type:"json"};
 // the mission on and submit evidence against its milestones through the
 // ordinary contribution desk; each accepted submission is a published
 // investigation that names the milestone it addresses.
-import {all, edge, external, first, insist, demand, make, now, pin, sha, sql, words, plantAccount} from "./record.mjs";
+import {all, edge, external, first, fromResearchRegister, insist, demand, make, now, pin, sha, sql, words, plantAccount} from "./record.mjs";
 import { questionReview } from "./question-review.mjs";
 import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
@@ -212,10 +212,12 @@ export async function recordPins(env, value, label) {
   for (const id of lines(value, label, false, 12)) {
     const row = await first(
       env,
-      "SELECT r.id,r.revision FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
+      "SELECT r.id,r.revision,r.body FROM heads h JOIN revisions r USING(id,revision) WHERE h.id=?",
       id,
     );
-    const current = row || (await aetherRecord(env, id))?.record;
+    // A record of a paper may have changed since work on it was published.
+    const paper = !row || fromResearchRegister(JSON.parse(row.body).content.provenance) ? (await aetherRecord(env, id))?.record : null;
+    const current = paper || row;
     insist(current, "Unknown Atlas record " + id, 422);
     out.push(pin(current));
   }
