@@ -732,6 +732,7 @@ export async function missionView(env, view) {
       ...(unfinished.has(subjects.get(m.id)) ? { attempts_without_result: unfinished.get(subjects.get(m.id)) } : {}),
       state: completed.has(m.id)
         ? "evidence accepted"
+        : evidence.some(e=>e.original_verdict==="accept") ? "previously accepted, no longer counted"
         : evidence.length
           ? evidence.every(e => e.basis === "self")
             ? "self-reviewed evidence only"

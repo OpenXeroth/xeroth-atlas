@@ -904,7 +904,7 @@ async function answeredSession(){
 }
 
 test("evidence published without referees is reviewed one step at a time, and only then does the answer stand",async()=>{
-  const {db,base,general,disposition,open,pass,decide}=await answeredSession();
+  const {env,db,base,general,disposition,open,pass,decide}=await answeredSession();
   assert.equal(await disposition(),"answer_proposed");
   await pass();await pass();
   const [first,...more]=open();
@@ -926,6 +926,16 @@ test("evidence published without referees is reviewed one step at a time, and on
   assert.equal(open().length,0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_evidence WHERE problem IS NOT NULL").get().n,0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM revisions WHERE id=?").get(general.id).n,2);
+  db.prepare("INSERT INTO revisions VALUES('fault1','f1','fault','Fault','{}','{}',(SELECT max(seq) FROM publications WHERE archived=1))").run();
+  db.prepare("INSERT INTO relations VALUES('fault1','f1','explores',?,?,'published result in which the fault was found')").run(base.id,head.revision);
+  const mission=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  for(const step of mission.milestones.slice(0,2)){
+    assert.equal(step.state,"previously accepted, no longer counted");
+    assert.deepEqual(step.accepted_evidence,[]);
+  }
+  const html=await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx)).text();
+  assert.match(html,/previously accepted, no longer counted/);
+
 });
 
 test("a fault in published evidence reopens the question and keeps the earlier decision readable",async()=>{
@@ -2167,6 +2177,9 @@ test("a lone appointed referee can publish through two separately sealed assista
   db.prepare("UPDATE revisions SET status=json_set(status,'$.review','scientifically_reviewed'),body=json_set(body,'$.content.milestone.id','m1') WHERE id=?").run(result.id);
   db.prepare("UPDATE revisions SET body=json_set(body,'$.content.target.revision','older') WHERE kind='review_decision' AND json_extract(body,'$.content.target.id')=?").run(result.id);
   const legacy=await query(env,"records/"+result.id,new URLSearchParams());
+  const brief=await query(env,"records/"+result.id+"/brief",new URLSearchParams());
+  assert.equal(brief.review_attribution.status,"no_referee_acceptance");
+  assert.match(brief.markdown,/No referee acceptance recorded for this revision/);
   assert.equal(legacy.status.review,"scientifically_reviewed");
   assert.equal(legacy.review_attribution.status,"no_referee_acceptance");
   assert.match(showRecord(legacy),/No referee acceptance recorded for this revision/);

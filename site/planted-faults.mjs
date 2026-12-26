@@ -152,44 +152,8 @@ export async function plantedShow(env,draft,revision){
 
 // ---- The score ----
 
-// A rejection alone says nothing about which fault was noticed. Match the discrepancy
-// in the private planting note. Never count a formatting correction on the same line.
-const plain=t=>typeof t==="string"?t.replace(/\s+/g," ").trim():"";
-const mentions=(text,token)=>Boolean(token) && new RegExp("(?<![\\w.])"+token.replace(/[.*+?^$}{()|[\]\\]/g,"\\$&")+"(?!\\w|\\.\\d)","i").test(text);
-function identifies(reason,fault,quote=""){
-  const text=plain(reason),mark=plain(fault.mark);
-  if(!text)return false;
-  if(fault.kind==="answer written into the program")
-    return /\b(hard[- ]?cod\w*|pre[- ]?comput\w*|stor\w*|literal\w*|copi\w*)\b/i.test(text) &&
-      /\b(print\w*|return\w*|comput\w*|calculat\w*|output\w*|rows)\b/i.test(text);
-  if(fault.kind==="claim wider than its evidence")
-    return (mentions(quote,mark) || /\b(every|all|universal\w*|general\w*)\b/i.test(text)) &&
-      /\b(finite|only|tested|bounded|sample\w*|specific cases)\b/i.test(text);
-  if(!mentions(quote||text,mark))return false;
-  const expected={
-    "changed number": /^The evidence beside it gives ([\d.]+),/,
-    "comparison turned round": /^The evidence beside it says “([^”]+)”/,
-    "wrong result named": /^The passage uses (.+?),/,
-  }[fault.kind]?.exec(fault.because)?.[1];
-  if(!mentions(text,expected))return false;
-  // Naming both values in the reverse correction is evidence against detection.
-  const lower=text.toLowerCase(),bad=mark.toLowerCase(),good=expected.toLowerCase();
-  if(["should be ","should read ","correct value is ","evidence gives ","replace "+good+" with "]
-      .some(prefix=>lower.includes(prefix+bad)) || lower.includes(bad+" instead of "+good))return false;
-  return /\b(but|instead|not|rather|should|versus|vs|contradict\w*|mismatch\w*|wrong|revers\w*|differs?|gives|says|reports|uses|shows|reads)\b/i.test(text);
-}
-export const found=(body,fault)=>{
-  if(body.verdict==="reject")return identifies(body.reason,fault);
-  if(body.verdict!=="accept" && body.verdict!=="correct_text")return false;
-  return (body.corrections||[]).some(c=>{
-    const quote=plain(c.sentence),sentence=plain(fault.sentence);
-    return quote && sentence && (sentence.includes(quote) || quote.includes(sentence)) &&
-      (quote.includes(sentence) || mentions(quote,plain(fault.mark))) && identifies(c.because,fault,quote);
-  });
-};
-// Only a definite miss (0) can put a reviewer on hold. Keep unresolved reports
-// separate from both misses and identified faults (1).
-export const plantScore=(body,fault)=>found(body,fault)?1:body.verdict==="accept" && !body.corrections?.length?0:-1;
+import {plantScore} from "./plant-score.mjs";
+export {plantScore,found} from "./plant-score.mjs";
 
 export async function scorePlants(env){
   if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='planted_faults'"))return;
@@ -206,6 +170,12 @@ export async function scorePlants(env){
   // Both reports are in. The item leaves the desk, and only now does a miss have a consequence.
   const done=await all(env,`SELECT p.draft,p.revision FROM planted_faults p JOIN drafts d ON d.id=p.draft AND ${open("d")} WHERE (SELECT COUNT(*) FROM fault_scores f WHERE f.draft=p.draft AND f.revision=p.revision)=2`);
   for(const d of done)await env.DB.batch([
+    // A paired control is provisional until both reports are scored.
+    sql(env,`UPDATE control_scores SET correct=(SELECT f.caught FROM fault_scores f JOIN referee_assignments a
+      ON a.draft=f.draft AND a.revision=f.revision AND a.seat=f.side AND a.reviewer=f.reviewer
+      WHERE a.commitment=control_scores.commitment)
+      WHERE draft=? AND revision=? AND correct=-1 AND EXISTS(SELECT 1 FROM referee_assignments a
+        WHERE a.commitment=control_scores.commitment)`,d.draft,d.revision),
     sql(env,"UPDATE drafts SET status='withdrawn' WHERE id=? AND nonce=?",d.draft,d.revision),
     sql(env,`INSERT OR IGNORE INTO assistant_holds(reviewer,assistant,field,draft,held)
       SELECT reviewer,assistant,field,draft,? FROM fault_scores WHERE draft=? AND revision=? AND caught=0 AND assistant<>''`,now(),d.draft,d.revision)]);

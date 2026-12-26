@@ -49,6 +49,10 @@ test("a rejection without an identified discrepancy is neither a hit nor an acce
   assert.equal(reject("12.45 should read 12.65"),-1);
   assert.equal(reject("2.45 should read 2.65."),1);
   assert.equal(reject("2.65 should read 2.45."),-1);
+  assert.equal(reject("The evidence reports 2.45 rather than 2.65."),-1);
+  assert.equal(reject("The text correctly says 2.45, not 2.65. I reject the title."),-1);
+  assert.equal(plantScore({verdict:"reject",reason:"All sample labels are illegible."},{kind:"claim wider than its evidence",mark:"for every n"}),-1);
+  assert.equal(plantScore({verdict:"reject",reason:"The computed results are stored incorrectly."},{kind:"answer written into the program"}),-1);
   const correct=(sentence,because)=>plantScore({verdict:"accept",corrections:[{sentence,because}]},fault);
   assert.equal(correct("","Should be 2.65."),-1);
   assert.equal(correct(fault.sentence,"Use italics for the variable."),-1);
