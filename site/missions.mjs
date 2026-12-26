@@ -627,6 +627,11 @@ export async function sourceNotices(env,mission,requireAvailable=false){
       notices.push("Source revision unavailable: "+href);
       continue;
     }
+    // The link still opens the record as Atlas last published it, but nothing stands behind it today.
+    if(!imported && named){
+      notices.push("No longer in the collections of Atlas: "+href+". The link opens the record as it last stood.");
+      insist(!requireAvailable || !support.has(href),notices.at(-1)+" Use current evidence or describe the historical dispute in the text.",422);
+    }
     // What Atlas says of the record today counts. A source outside the collections has the status kept with it.
     const review=imported ? imported.status.review : stored.get(href);
     if(review==="superseded" || review==="challenged"){

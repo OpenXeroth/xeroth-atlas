@@ -275,15 +275,14 @@ async function rowAt(env, g, suffix, cat) {
 }
 // The other states in which Atlas has published a record, the newest first. One that says the same as the record does now comes with true.
 const otherStates = async (env, g, suffix, cat) => (g.earlier && (await partOf(env, g.earlier, cat))[suffix]) || [];
-const stateIn = async (env, g, suffix, [part, snapshot], cat) =>
-  sourceView(g, (await partOf(env, part, cat)).find((r) => r.suffix === suffix), snapshot);
+const rowIn = async (env, suffix, [part], cat) => (await partOf(env, part, cat)).find((r) => r.suffix === suffix);
 // A record of today's collection. It keeps the revision under which it was first published until its file or its standing changes,
 // however Atlas sets it out. The revision keeps its bytes, so how the record reads today comes beside it.
 export async function recordNow(env, g, row, snapshot, states, cat) {
   const first = (states || (await otherStates(env, g, row.suffix))).findLast((n) => n[2]), shown = await sourceView(g, row, snapshot);
   if (!first) return shown;
   const { title, body } = shown.record.content;
-  return { ...shown, record: (await stateIn(env, g, row.suffix, first, cat)).record, today: { title, body } };
+  return { ...shown, record: (await sourceView(g, await rowIn(env, row.suffix, first, cat), first[1])).record, today: { title, body } };
 }
 // One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since.
 // The last argument is a snapshot, or a catalogue that the caller has read.
@@ -296,11 +295,18 @@ export async function aetherRecord(env, id, revision, pin) {
   const [row, states] = await Promise.all([g.parts && rowAt(env, g, suffix, cat), otherStates(env, g, suffix, cat)]);
   const now = row ? await recordNow(env, g, row, cat.snapshot, states, cat) : null;
   if (!revision || now?.record.revision === revision) return now;
-  const shown = row && (await sourceView(g, row, cat.snapshot));
-  if (shown?.record.revision === revision) return { ...shown, same_as: now.record.revision };
+  // Until 26 December 2026 a record without a file named a file that does not exist and no version. A link to that form opens it too.
+  const form = async (r, snapshot) => {
+    for (const old of !r ? [] : r.blob ? [false] : [false, true]) {
+      const shown = await sourceView(g, r, snapshot, old);
+      if (shown.record.revision === revision) return shown;
+    }
+  };
+  const other = await form(row, cat.snapshot);
+  if (other) return { ...other, same_as: now.record.revision };
   for (const state of states) {
-    const was = await stateIn(env, g, suffix, state, cat);
-    if (was.record.revision === revision)
+    const was = await form(await rowIn(env, suffix, state, cat), state[1]);
+    if (was)
       return { ...was, ...(state[2] ? { same_as: now.record.revision } : { changed_since: now ? { revision: now.record.revision, url: "/papers/" + url(g.slug) + "?record=" + url(row.key) } : { revision: null, url: null } }) };
   }
   return null;
@@ -326,20 +332,20 @@ export async function replacementClaim(env,id,pin){
 }
 // A field in words. A reported error lists its checks and the corrections to its report.
 const inWords = (v) => Array.isArray(v) ? v.map(inWords).join("\n") : v && typeof v === "object" ? [v.date, CHECKS[v.kind] || v.kind, v.why, v.detail].filter(Boolean).join(": ") : v;
-async function sourceView(g, r, snapshot) {
+async function sourceView(g, r, snapshot, old = false) {
   const id = sourceId(g, r);
   const f = r.fields;
   // A claim that a researcher read into Atlas names the record of that reading instead of a file. A reported error or a table has
   // no file either. It is Atlas's own record, and its page on Atlas is its source.
-  const atlasResearch = r.source_project === "atlas" || !r.blob, read = r.record;
-  const version = r.blob || (read ? read.revision : await sha(canonical(f)));
+  const atlasResearch = r.source_project === "atlas" || (!r.blob && !old), read = r.record;
+  const version = r.blob || old ? r.blob : read ? read.revision : await sha(canonical(f));
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
   const locator = r.path || g.slug + "/" + r.key;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite = read ? "https://atlas.xeroth.ai/records/" + encodeURIComponent(read.id) + "/revisions/" + read.revision :
-    !r.blob ? "https://atlas.xeroth.ai/papers/" + url(g.slug) + "?record=" + url(r.key) :
+    !r.blob && !old ? "https://atlas.xeroth.ai/papers/" + url(g.slug) + "?record=" + url(r.key) :
     "https://api.github.com/repos/OpenXeroth/" +
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
@@ -348,7 +354,7 @@ async function sourceView(g, r, snapshot) {
     Object.entries(f)
       .map(
         ([k, v]) =>
-          k.replaceAll("_", " ") + ": " + inWords(v),
+          k.replaceAll("_", " ") + ": " + (old && Array.isArray(v) ? v.join("\n") : inWords(v)),
       )
       .join("\n\n") || locator;
   const body =
