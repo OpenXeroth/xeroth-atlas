@@ -870,13 +870,21 @@ export function missionBrief(m) {
   ].join("\n\n");
 }
 
-export async function missionList(env, results) {
+export async function missionList(env, results, { suggestStep = false } = {}) {
   if (!results.length) return [];
   // Resolve the whole page in two writer calls. Only the active crew count is needed here.
   const hasCrew = await first(env, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_crew'");
   const crewCount = hasCrew ? `(SELECT count(*) FROM mission_crew c JOIN desk_accounts a
       ON a.id=c.account WHERE c.mission=q.id AND a.disabled=0)` : "0";
-  const rows = await all(env, `SELECT q.body, ${crewCount} AS members,
+  // A published attempt without acceptance blocks that step on the detail page.
+  // A reported gap does not. Read only current public heads for the exact revision.
+  const attempts = suggestStep ? `(SELECT json_group_array(json_extract(v.body,'$.content.milestone.id'))
+      FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
+      JOIN heads h ON h.id=v.id AND h.revision=v.revision
+      WHERE e.target=q.id AND e.consumed=q.revision AND e.role='revision investigated'
+        AND e.type IN ('explores','answers') AND v.kind='investigation'
+        AND json_extract(v.body,'$.content.gap.reason') IS NULL)` : "NULL";
+  const rows = await all(env, `SELECT q.body, ${crewCount} AS members, ${attempts} AS attempted,
       (SELECT json_group_array(DISTINCT milestone) FROM (${completionsSQL})
        WHERE target=q.id AND consumed=q.revision) AS completed
     FROM json_each(?) item JOIN revisions q ON q.id=json_extract(item.value,'$[0]')
@@ -887,7 +895,13 @@ export async function missionList(env, results) {
     const r = results[i], q = JSON.parse(row.body);
     const completed = new Set(JSON.parse(row.completed));
     const ms = milestonesOf(q);
+    // Only suggest steps with a ready evidence route. A Lean-only step awaiting
+    // its formal statement can still be explored from the full mission page.
+    const attempted = suggestStep && new Set(JSON.parse(row.attempted));
+    const step = suggestStep && ms.find(m => m.evidence?.length && !completed.has(m.id)
+      && !attempted.has(m.id) && (m.depends_on || []).every(id => completed.has(id)));
     return {
+      ...(step ? { next_step: step.title } : {}),
       id: q.id,
       revision: q.revision,
       title: paperText(q.content.title),
