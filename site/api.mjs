@@ -116,7 +116,8 @@ export async function query(env, path, params) {
       ...(revision ? [revision] : []),
     );
     if (!r) return null;
-    const outdated = await first(
+    const record = JSON.parse(r.body);
+    const [outdated, obs, gap_resolutions, related_contributions, checked_evidence] = await Promise.all([first(
       env,
       `WITH RECURSIVE dependency(id,revision,stale) AS (
         SELECT ?,?,0
@@ -128,31 +129,32 @@ export async function query(env, path, params) {
        SELECT 1 AS affected FROM dependency WHERE stale=1 LIMIT 1`,
       r.id,
       r.revision,
-    );
-    const obs = await all(
+    ), all(
       env,
       "SELECT body FROM observations WHERE target=? AND revision=? ORDER BY seq DESC,rowid DESC LIMIT 10",
       r.id,
       r.revision,
-    );
-    return {
-      record: JSON.parse(r.body),
-      ...(JSON.parse(r.body).content.gap ? {gap_resolutions:await all(env,`SELECT v.id,v.revision,v.title,
+    ), record.content.gap ? all(env,`SELECT v.id,v.revision,v.title,
         json_extract(v.body,'$.content.gap_resolution.outcome') AS outcome FROM relations e JOIN revisions v
         ON v.id=e.id AND v.revision=e.revision WHERE e.target=? AND e.consumed=? AND e.type='requires'
-        AND json_extract(v.body,'$.content.gap_resolution.gap.id')=? ORDER BY v.seq`,r.id,r.revision,r.id)} : {}),
-      related_contributions: await all(
+        AND json_extract(v.body,'$.content.gap_resolution.gap.id')=? ORDER BY v.seq`,r.id,r.revision,r.id) : null,
+      all(
         env,
         "SELECT DISTINCT v.id,v.revision,v.title,v.kind FROM relations e JOIN heads h ON h.id=e.id AND h.revision=e.revision JOIN revisions v ON v.id=h.id AND v.revision=h.revision WHERE e.target=? AND e.consumed=? AND v.kind IN ('interpretation','investigation','review_decision','mission_link') ORDER BY v.seq DESC LIMIT 20",
         r.id,
         r.revision,
       ),
-      checked_evidence: await all(
+      all(
         env,
         "SELECT DISTINCT v.id,v.revision,v.title FROM heads h JOIN revisions v USING(id,revision) JOIN relations e ON e.id=v.id AND e.revision=v.revision WHERE e.target=? AND e.consumed=? AND v.kind='evidence' AND json_extract(v.status,'$.atlas_proof_check')='replayed' AND NOT EXISTS(SELECT 1 FROM qualified_heads q WHERE q.id=v.id AND q.revision=v.revision)",
         r.id,
         r.revision,
-      ),
+      )]);
+    return {
+      record,
+      ...(gap_resolutions ? { gap_resolutions } : {}),
+      related_contributions,
+      checked_evidence,
       status: JSON.parse(r.effective_status),
       ...(r.decision_id
         ? {
@@ -230,15 +232,24 @@ export async function query(env, path, params) {
           checkpoint: cp,
         };
     }
-    if(r?.record && (!sub || sub==="revisions" && rev)){
+    // What stands beside a record is asked for at once.
+    const whole=r?.record && (!sub || sub==="revisions" && rev), published=whole && r.recorded_publication;
+    const reviewed=published && ["investigation","review_decision","question"].includes(r.record.kind);
+    const [accepted,certificates,metadata,corrections,impacts]=await Promise.all([
+      reviewed && r.record.kind!=="review_decision" ? first(env,`SELECT body FROM revisions WHERE seq=? AND kind='review_decision'
+        AND json_extract(body,'$.content.target.id')=? AND json_extract(body,'$.content.target.revision')=?
+        AND json_extract(body,'$.content.referee_round.verdict')='accept' LIMIT 1`,
+        r.recorded_publication,r.record.id,r.record.revision) : null,
+      published ? first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'") : null,
+      published ? metadataFor(env,r.record,cp.archived) : null,
+      whole ? correctionsFor(env,r.record.id,r.record.revision,cp.archived) : null,
+      whole || r?.record && sub==="brief" ? confirmedErrorImpacts(env,r.record.id,r.record.revision,cp.archived) : null,
+    ]);
+    if(whole){
       // Display the actual review on the result as well as on the decision.
       // A later citation, another revision or a different publication cannot supply it.
-      if(r.recorded_publication && ["investigation","review_decision","question"].includes(r.record.kind)){
-        const decision=r.record.kind==="review_decision" ? r.record :
-          JSON.parse((await first(env,`SELECT body FROM revisions WHERE seq=? AND kind='review_decision'
-            AND json_extract(body,'$.content.target.id')=? AND json_extract(body,'$.content.target.revision')=?
-            AND json_extract(body,'$.content.referee_round.verdict')='accept' LIMIT 1`,
-            r.recorded_publication,r.record.id,r.record.revision))?.body || "null");
+      if(reviewed){
+        const decision=r.record.kind==="review_decision" ? r.record : JSON.parse(accepted?.body || "null");
         const round=decision?.content.referee_round;
         if(round?.assistant_pair?.length===2 && round.verdict==="accept"){
           r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
@@ -247,15 +258,15 @@ export async function query(env, path, params) {
             ...(round.senior_commitment && !round.founding_review?.owner_ruling || decision.content.reviewer?.role==="editor"?{}:{referee:decision.content.reviewer?.name})};
         }
       }
-      if(r.recorded_publication && await first(env,"SELECT 1 FROM sqlite_master WHERE name='contribution_certificates' AND type='table'"))
+      if(certificates)
         r.accepted_contribution=(await first(env,`SELECT c.contribution FROM contribution_certificates c JOIN publications p ON p.id=c.publication
           WHERE c.record=? AND c.revision=? AND p.archived=1 AND p.seq<=?`,r.record.id,r.record.revision,cp.archived))?.contribution || null;
       if(r.record.content.error_report)r.author_responses=await all(env,`SELECT v.id,v.revision,v.title
         FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision JOIN publications p ON p.seq=v.seq AND p.archived=1
         WHERE e.target=? AND e.consumed=? AND e.type='cites' AND v.seq<=?
         AND json_extract(v.body,'$.content.author_response.report.id')=? ORDER BY v.seq DESC LIMIT 30`,r.record.id,r.record.revision,cp.archived,r.record.id);
-      if(r.recorded_publication)r.metadata_corrections=await metadataFor(env,r.record,cp.archived);
-      r.scientific_corrections=await correctionsFor(env,r.record.id,r.record.revision,cp.archived);
+      if(published)r.metadata_corrections=metadata;
+      r.scientific_corrections=corrections;
       if(r.record.kind==="investigation"){
         const faults=await resultFaults(env,r.record.id,r.record.revision,cp.archived);
         if(faults.length)r.confirmed_faults=faults;
@@ -325,7 +336,7 @@ export async function query(env, path, params) {
     }
     insist(r && (!requested || r.record?.revision===requested), "Unknown public record or revision", 404);
     if(r?.record && (!sub || sub==="revisions" && rev || sub==="brief")){
-      r.confirmed_error_impacts=await confirmedErrorImpacts(env,r.record.id,r.record.revision,cp.archived);
+      r.confirmed_error_impacts=impacts || await confirmedErrorImpacts(env,r.record.id,r.record.revision,cp.archived);
       if(r.confirmed_error_impacts.results.length){
         const prev=r.support && r.support!=="no superseded premise recorded" ? r.support+". " : "";
         r.support=prev+"Check the affected passage and any reliance on it against the confirmed error report.";

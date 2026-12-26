@@ -446,6 +446,9 @@ test("an exact link opens a record as it stood, after the record and its paper h
   const gone=await aetherRecord(env,id,before);
   assert.deepEqual([gone.record.revision,gone.changed_since],[before,{revision:null,url:null}]);
   assert.match(showRecord(gone),/It is not in the collection now\./);
+  // The link opens, but the record is no evidence today: a reader and a referee are told, and new work can't rest on it.
+  assert.deepEqual(await sourceNotices(env,{opportunity:{known_results:[href]}}),["No longer in the collections of Atlas: "+href+". The link opens the record as it last stood."]);
+  await assert.rejects(sourceNotices(env,{related:[{id,revision:before}]},true),{status:422,message:/^No longer in the collections of Atlas: /});
   assert.notEqual(second,snapshot);
 });
 
@@ -484,7 +487,11 @@ test("a record keeps its revision while Atlas only sets it out differently",asyn
 test("a reported error and a table are Atlas's own records, with a source that opens and a version of their own",async()=>{
   const {env,snapshot,publish,suffix}=await fixture();
   const {record:valid}=createRequire(import.meta.url)("./.generated/validators.cjs"),{record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789");
-  const report=fields=>publish(async(m,rows,pack)=>{m.groups[0].parts=[[suffix,await pack([{key:"claims/c003",suffix,kind:"error",title:"The bound fails.",fields}]),1]];});
+  let part;
+  const report=(fields,note)=>publish(async(m,rows,pack)=>{
+    m.groups[0].parts=[[suffix,part=await pack([{key:"claims/c003",suffix,kind:"error",title:"The bound fails.",fields}]),1]];
+    if(note){m.groups[0].earlier=await pack({[suffix]:[note]});m.former=[];}
+  });
   const versions=[];
   for(const truth of ["It is false.","It is false.","It holds for n > 1."]){
     await report({headline:"The bound fails.",truth});
@@ -495,6 +502,14 @@ test("a reported error and a table are Atlas's own records, with a source that o
   }
   assert.equal(versions[0],versions[1]);
   assert.notEqual(versions[1],versions[2],"a corrected report has another version");
+  // Until 26 December 2026 such a record had another form, with this revision. A link to that form opens it, also after a correction.
+  const old="b1bd3d24cdedc56f3e31d095235953dbe8f9c2fb19240264dd63b068e017a8be",changed={revision:(await aetherRecord(env,record.id)).record.revision,url:"/papers/1234.56789?record=claims%2Fc003"};
+  const wrong=await report({headline:"The bound fails.",truth:"It is false."}),same=await aetherRecord(env,record.id,old);
+  assert.deepEqual([same.record.revision,same.same_as,same.changed_since],[old,(await aetherRecord(env,record.id)).record.revision,undefined]);
+  await report({headline:"The bound fails.",truth:"It holds for n > 1."},[part,wrong]);
+  const was=await aetherRecord(env,record.id,old);
+  assert.deepEqual([was.record.revision,was.same_as,was.changed_since],[old,undefined,changed]);
+  assert.match(was.record.content.body,/It is false\./);
   await report({headline:"The bound fails.",paper_says:"r <= B",checks:[{kind:"two_ai_sessions",detail:"Both found the gap."}],corrections:[{date:"2026-12-25",why:"The page did not say who had seen it.\n\nIt does now."}]});
   const now=await aetherRecord(env,record.id),html=showRecord(now);
   assert.match(now.record.content.body,/checks: two AI readings: Both found the gap\.\n\ncorrections: 2026-12-25: The page did not say who had seen it\./);

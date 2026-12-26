@@ -1057,6 +1057,17 @@ test("a mission lists the files Atlas serves for it, and a proposer hears about 
   assert.ok(data.source_notices.some(n=>n.includes(other) && n.includes("Atlas holds no file with it")));
 });
 
+test("a mission page asks the database for its parts at once",async()=>{
+  // The database stands in one place. Far from it a page waits for each turn, so what is asked together counts as one.
+  const {env}=await researcherSession();let turns=0,open=null;
+  const turn=()=>open??=new Promise(done=>setImmediate(()=>{turns++;open=null;done();}));
+  const slow=s=>({s,bind:(...a)=>slow(s.bind(...a)),...Object.fromEntries(["all","first","run"].map(k=>[k,async(...a)=>{await turn();return s[k](...a);}]))});
+  const DB={prepare:q=>slow(env.DB.prepare(q)),batch:async list=>{await turn();return env.DB.batch(list.map(x=>x.s));}};
+  const answer=await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),{...env,DB},ctx);
+  assert.equal(answer.status,200);
+  assert.ok(turns<=10,turns+" turns, one after another");
+});
+
 test("one rule decides a prerequisite is met: the mission page, next_milestone and get_task agree",async()=>{
   const {env,tool}=await researcherSession();
   const {query}=await import("./api.mjs"),{missionView}=await import("./missions.mjs");
