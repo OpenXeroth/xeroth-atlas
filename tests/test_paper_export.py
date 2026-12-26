@@ -1,12 +1,15 @@
 """The paper collections publish the programs, proofs and outputs behind each result."""
 
+import contextlib
 import gzip
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import sync_aether as corpus  # noqa: E402
@@ -171,6 +174,32 @@ class PaperExport(unittest.TestCase):
         }.items():
             self.assertIn(reason, rows[key]["withheld"])
             self.assertFalse({"file", "check_output"} & rows[key].keys(), key)
+
+    def test_papers_that_arxiv_does_not_send_never_hold_up_the_others(self):
+        papers = {f"2601.0000{i}v1": {"latest": f"2601.0000{i}v2"} for i in range(6)}
+        clock, asked = [0], []
+
+        def arxiv(path):
+            asked.append(path)
+            clock[0] += 60
+            raise OSError("no answer")
+
+        with (
+            mock.patch.object(corpus, "arxiv", arxiv),
+            mock.patch("time.monotonic", lambda: clock[0]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            for run in range(6):
+                before = len(asked)
+                with mock.patch("time.time", lambda: 1800 * run):
+                    corpus.compare_versions(papers, dict.fromkeys(papers, []), 100)
+                self.assertEqual(len(asked) - before, 2, "the time allowed is up")
+        self.assertEqual(set(asked), {"e-print/" + v["latest"] for v in papers.values()})
+
+    def test_a_published_object_is_asked_for_again(self):
+        answers = [OSError("reset"), OSError("reset"), io.BytesIO(gzip.compress(b'{"a": 1}'))]
+        with mock.patch.object(corpus, "urlopen", side_effect=answers), mock.patch("time.sleep"):
+            self.assertEqual(corpus.published("0" * 64), {"a": 1})
 
 
 if __name__ == "__main__":

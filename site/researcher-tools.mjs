@@ -45,7 +45,7 @@ import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
-import { earlierLines, evidenceKinds, locksTakenOff, missionView, publicSources, sourceNotices, statementLines } from "./missions.mjs";
+import { earlierLines, evidenceKinds, faultLines, locksTakenOff, missionView, publicSources, restsOnWithdrawn, sourceNotices, statementLines } from "./missions.mjs";
 import { all, canonical, demand, Failure, first, insist, sha, sql } from "./record.mjs";
 import { machineChecked, requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
@@ -107,6 +107,7 @@ const reviewHelp={
   stopped_required:"Say what stopped you, in 20 to 1,000 characters.",
   note_plain_text:"Send plain words, without web addresses, links or markup. Name a paper by its arXiv number or DOI.",
   notes_per_day:"This account has sent thirty notes in a day. Go on with the work itself.",
+  rests_on_withdrawn:"The only open steps rest on a record that Atlas has withdrawn. They are offered again when the mission has been revised. Its page on Atlas names the record.",
   both_reports_taken:"Two other chats have this submission open. Call next_review without an id for another one.",
   reviews_switched_off:"The referee has switched off reviews by assistants. They can switch them on at https://atlas.xeroth.ai/review-desk/assistants.",
   open_review_first:"Another chat has taken over this report, or it was never opened here. Call next_review first.",
@@ -279,7 +280,7 @@ async function nextMilestone(env,researcher,subject){
       if (r.person!==owner) holds.set(r.step,true);
     }
   }
-  let replication, shared;
+  let replication, shared, withdrawn;
   for(let after="",pages=0;pages<5;pages++){
     const found=await query(env,"questions",new URLSearchParams({limit:"50",...(subject?{q:subject}:{}),...(after?{after}:{})}));
     for(const r of found.results){
@@ -289,6 +290,7 @@ async function nextMilestone(env,researcher,subject){
       for(const step of m.milestones){
         const key = [m.id,m.revision,step.id].join(" ");
         if(step.state!=="open" || taken.has(key) || waiting.has(key) || stopped.has(stepName(m.id,step)))continue;
+        if(restsOnWithdrawn(m)){withdrawn=true;continue;}
         const choice = {record:m.id,revision:m.revision,milestone:step.id};
         if (!busy.has(key)) {
           if (!owner) return choice;
@@ -308,6 +310,7 @@ async function nextMilestone(env,researcher,subject){
     if(!(after=found.next))break;
   }
   if (shared || replication) return shared || replication;
+  demand(!withdrawn,"rests_on_withdrawn","milestone",null,409);
   demand(false,"no_open_milestone","milestone",null,404);
 }
 
@@ -565,7 +568,8 @@ export async function reviewPack(env,row,p,notices=null,before=false){
     lines.push("","MISSION: "+(mission?.title||p.target.id),mission?.statement||"",
       "MILESTONE "+step.id+": "+(given?.title||step.title||""),given?.task||"","",
       "COMPLETION TEST",step.pack?.body.completion_test||given?.done_when||"",
-      "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p));
+      "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p),
+      ...faultLines(mission?.milestones.find(m=>m.id===step.id),"see whether this work still has them"));
   }
   if(p.republishes && !step && !p.job)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
   if(p.error_report?.counterexample)lines.push("","THE COUNTEREXAMPLE IN LEAN ("+p.error_report.counterexample.theorem+")","This theorem says that the printed claim is false. Two proof checkers have replayed its proof, so the proof is not in question. What you have to judge is whether the Lean statement is the printed claim: the same conditions, none added and none dropped.",p.error_report.counterexample.source);

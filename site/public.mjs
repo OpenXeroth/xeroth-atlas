@@ -1,4 +1,4 @@
-import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus, couldNot } from "./evidence.mjs";
+import { evidenceKind, kindName, sourceLink, evidenceIndex, checkStatus, claimStatus, couldNot } from "./evidence.mjs";
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { changedSince, claimHtml, claimParts, newerNotice, outsideWorks, ownWords } from "./claim-record.mjs";
 import { inWordsOf } from "./formulas.mjs";
@@ -11,7 +11,7 @@ import { fieldName } from "./fields.mjs";
 // The public face of Atlas: home, papers, a paper, findings, taking part and about.
 // Every page is built from the records Atlas already keeps; nothing here is hand-written per paper.
 import { esc, link, mathText, page, richText, url } from "./views.mjs";
-import { corpus, object, paperGroups, paperRows, recordFile, sourceView } from "./aether.mjs";
+import { corpus, object, paperGroups, paperRows, recordFile, recordNow } from "./aether.mjs";
 import { proofFeed } from "./proof-returns.mjs";
 import { query } from "./api.mjs";
 import { missionList } from "./missions.mjs";
@@ -415,10 +415,6 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["quantity", "Quantity"], ["units", "Units"], ["reported_value", "Value the paper reports"], ["computed", "Value Atlas computed"],
   ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
   ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"], ["kernels", "Accepted by"], ["judge", "Run with"], ["checked_at", "Checked on"], ["answer", "Answered since"]];
-const KINDS = { "open question": "Question the authors leave open", argument: "Printed argument, checked step by step", survival: "Check after an error", recomputed: "Recomputed number", claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
-  "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
-  "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "proof checkers": "Result of two proof checkers", "check output": "Calculation output" };
-const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
 const prose = (t) => String(t || "").split(/\n{2,}/).map((p) => "<p>" + mathText(p.trim()) + "</p>").join("");
 
 // The whole text of a program or proof, its author and its licence.
@@ -468,7 +464,10 @@ export async function paperRecordPage(env, slug, sp) {
   const proofs = feed.rows.filter((t) => (t.papers || []).some((p) => p.paper === (g.paper_version || g.slug) &&
     (r.key.startsWith("results/") ? p.result === id : r.key.startsWith("claims/") && (p.claims || []).includes(id))));
   const f = paperFields(r.fields);
-  const source = !pinned && r.blob && (r.path || r.record) ? (await sourceView(g, r, snapshot)).record : null;
+  const [source, claim] = await Promise.all([
+    !pinned && r.blob && (r.path || r.record) ? recordNow(env, g, r, snapshot).then((now) => now.record) : null,
+    r.kind === "claim" ? claimRecord(env, d, key, pinned ? snapshot : null, feed) : null,
+  ]);
   const saved = root + "?record=" + url(key) + "&snapshot=" + snapshot;
   const index = evidenceIndex(rows);
   const targets = index.tests.get(key) || [];
@@ -478,7 +477,6 @@ export async function paperRecordPage(env, slug, sp) {
     "<li>" + link(recordUrl(x.key), kindName(x) + " · " + x.key.split("/").pop()) +
     (targets.includes(x) || x.check_output ? " · " + esc(checkStatus(x, null, index)[1]) : "") +
     outputLinks(index,x,y => recordUrl(y.key)) + "</li>").join("") + "</ul>" : "";
-  const claim = r.kind === "claim" ? await claimRecord(env, d, key, pinned ? snapshot : null, feed) : null;
   if (claim && sp.has("data")) return Response.json(claim, { headers: { "access-control-allow-origin": "*" } });
   const fieldRows = inWordsOf(g.shorthands, () => LABELS.filter(([k]) => f[k]).map(([k, label]) => "<dt>" + esc(label) + "</dt><dd>" +
     (k === "claim" ? f.claim.split(/([,\s]+)/).map(c =>

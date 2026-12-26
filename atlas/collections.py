@@ -39,6 +39,7 @@ def restore(upstream, disk):
     snapshot = head["snapshot"]
     seen = set()
     verified = set()
+    named = set()
     stats = {}
     with ThreadPoolExecutor(max_workers=12) as pool:
         while snapshot:
@@ -118,6 +119,11 @@ def restore(upstream, disk):
                 if name:
                     read_object(name)
                     objects.add(name)
+            # Which parts of earlier collections hold a changed record as it was. An exact link opens it from there.
+            notes = {g["earlier"] for g in [*manifest["groups"], *manifest.get("former", [])] if g.get("earlier")}
+            for states in pool.map(read_object, sorted(notes - verified)):
+                named.update(note[0] for held in states.values() for note in held)
+            objects |= notes
             if manifest.get("find"):
                 find = read_object(manifest["find"])
                 index = {manifest["find"], *find["blocks"], *find["shards"].values()}
@@ -145,6 +151,8 @@ def restore(upstream, disk):
                     locator_only=empty,
                 )
             snapshot = None if snapshot == FIRST else manifest.get("previous")
+    if named - verified:
+        raise ValueError("An earlier state of a record is missing from the collections")
     feed_bytes = upstream.get(FEED)
     feed = json.loads(feed_bytes)
     ids = [r["id"] for r in feed["rows"]]

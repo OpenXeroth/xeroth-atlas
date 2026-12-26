@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {automaticProof,blindText,codeOnly,disproofFiles,exampleFiles,readStatement,speaks} from "./lean-statement.mjs";
-import {comparatorFor,fixedTheorem,passed} from "./mission-theorem.mjs";
+import {comparatorFor,fixedTheorem,passed,images} from "./mission-theorem.mjs";
 import {checkedExample,checkedReading} from "./statement-checks.mjs";
 import {checkerReport,statements} from "./lean-statement.fixture.mjs";
 import {sha} from "./record.mjs";
@@ -106,7 +106,10 @@ test("the worked example and the blind reading are bound to the exact statement"
 
 test("a fixed statement names its theorem, its environment and an example",async()=>{
   const {theorem,source,profile,example}=statements.means.formal_challenge;
-  assert.deepEqual(await fixedTheorem(theorem,source,profile,example),statements.means.formal_challenge);
+  assert.deepEqual(await fixedTheorem(theorem,source,profile,example),{...statements.means.formal_challenge,toolchain_image:images[profile]});
+  // A new statement takes the newest environment. One that was fixed before keeps its own.
+  assert.notEqual(images[profile],statements.means.formal_challenge.toolchain_image);
+  assert.equal((await comparatorFor(statements.means.formal_challenge)).toolchain_image,statements.means.formal_challenge.toolchain_image);
   await assert.rejects(fixedTheorem("Means.other",source,profile,example),/ends with Means\.harmonic_le_arithmetic/);
   await assert.rejects(fixedTheorem("a bad name",source,profile,example),/fully qualified/);
   await assert.rejects(fixedTheorem(theorem,source,"another",example),/environment/);

@@ -1,12 +1,12 @@
 import { acceptedAnswer, acceptedWork } from "./accepted-work.mjs";
-import { artifactName, evidenceKind, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
+import { artifactName, evidenceKind, kindName, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
 import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
-import { ledger } from "./findings.mjs";
+import { CHECKS, ledger } from "./findings.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
 import { url } from "./views.mjs";
-import { insist, sha, hex, make } from "./record.mjs";
+import { canonical, insist, sha, hex, make } from "./record.mjs";
 
 const prefix = "collections/aether/";
 const headKey = prefix + "current.json";
@@ -133,7 +133,8 @@ export async function syncCorpus(req, env, path, authorize = requireGoogleJob) {
       ...(manifest.instructions ? [manifest.instructions] : []),
       ...(manifest.measured ? [manifest.measured] : []),
       ...(manifest.accepted || []),
-      ...manifest.groups.flatMap((g) => [g.links, g.needs]).filter(Boolean),
+      ...manifest.groups.flatMap((g) => [g.links, g.needs, g.earlier]).filter(Boolean),
+      ...(manifest.former || []).map((g) => g.earlier),
       ...(find ? [manifest.find, ...find.blocks, ...Object.values(find.shards)] : []),
       ...Object.values(manifest.index),
       ...manifest.groups.map((g) => g.search).filter(Boolean),
@@ -222,7 +223,7 @@ function sourceId(g, r) {
   );
 }
 function groupInfo(g) {
-  const { identity, parts, search, files, links, needs, ...info } = g;
+  const { identity, parts, search, files, links, needs, earlier, ...info } = g;
   return info;
 }
 // A program or proof has its text in a separate object. Rows in older snapshots hold the text themselves.
@@ -262,15 +263,36 @@ async function rowAt(env, g, suffix) {
   const part = g.parts.find(([end]) => end >= suffix);
   return part && (await object(env, part[1])).find((r) => r.suffix === suffix);
 }
+// The other states in which Atlas has published a record, the newest first. One that says the same as the record does now comes with true.
+const otherStates = async (env, g, suffix) => (g.earlier && (await object(env, g.earlier))[suffix]) || [];
+const stateIn = async (env, g, suffix, [part, snapshot]) =>
+  sourceView(g, (await object(env, part)).find((r) => r.suffix === suffix), snapshot);
+// A record of today's collection. It keeps the revision under which it was first published until its file or its standing changes,
+// however Atlas sets it out. The revision keeps its bytes, so how the record reads today comes beside it.
+export async function recordNow(env, g, row, snapshot, states) {
+  const first = (states || (await otherStates(env, g, row.suffix))).findLast((n) => n[2]), shown = await sourceView(g, row, snapshot);
+  if (!first) return shown;
+  const { title, body } = shown.record.content;
+  return { ...shown, record: (await stateIn(env, g, row.suffix, first)).record, today: { title, body } };
+}
+// One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since.
 export async function aetherRecord(env, id, revision, pin) {
   if (!id.startsWith(idPrefix)) return null;
-  const s = id.slice(idPrefix.length).replaceAll("-", "");
+  const s = id.slice(idPrefix.length).replaceAll("-", ""), suffix = s.slice(24);
   const cat = await catalogue(env, pin);
-  const g = cat?.m.groups.find((g) => isPaper(g) && g.identity === s.slice(0, 24));
-  if (!g) return null;
-  const r = await rowAt(env, g, s.slice(24));
-  if (!r || sourceId(g, r) !== id) return null;
-  return sourceView(g, r, cat.snapshot, revision);
+  const g = [...(cat?.m.groups || []), ...(cat?.m.former || [])].find((g) => isPaper(g) && g.identity === s.slice(0, 24));
+  if (!g || sourceId(g, { suffix }) !== id) return null;
+  const [row, states] = await Promise.all([g.parts && rowAt(env, g, suffix), otherStates(env, g, suffix)]);
+  const now = row ? await recordNow(env, g, row, cat.snapshot, states) : null;
+  if (!revision || now?.record.revision === revision) return now;
+  const shown = row && (await sourceView(g, row, cat.snapshot));
+  if (shown?.record.revision === revision) return { ...shown, same_as: now.record.revision };
+  for (const state of states) {
+    const was = await stateIn(env, g, suffix, state);
+    if (was.record.revision === revision)
+      return { ...was, ...(state[2] ? { same_as: now.record.revision } : { changed_since: now ? { revision: now.record.revision, url: "/papers/" + url(g.slug) + "?record=" + url(row.key) } : { revision: null, url: null } }) };
+  }
+  return null;
 }
 // Follow only explicit replacements within this paper and this catalogue.
 // A missing link, different paper or cycle cannot establish a current claim.
@@ -291,17 +313,22 @@ export async function replacementClaim(env,id,snapshot){
   }
   return seen.size ? item(g,row,cat.snapshot).url : null;
 }
-export async function sourceView(g, r, snapshot, revision) {
+// A field in words. A reported error lists its checks and the corrections to its report.
+const inWords = (v) => Array.isArray(v) ? v.map(inWords).join("\n") : v && typeof v === "object" ? [v.date, CHECKS[v.kind] || v.kind, v.why, v.detail].filter(Boolean).join(": ") : v;
+async function sourceView(g, r, snapshot) {
   const id = sourceId(g, r);
   const f = r.fields;
-  // A claim that a researcher read into Atlas names the record of that reading instead of a file.
-  const atlasResearch = r.source_project === "atlas", read = r.record;
+  // A claim that a researcher read into Atlas names the record of that reading instead of a file. A reported error or a table has
+  // no file either. It is Atlas's own record, and its page on Atlas is its source.
+  const atlasResearch = r.source_project === "atlas" || !r.blob, read = r.record;
+  const version = r.blob || (read ? read.revision : await sha(canonical(f)));
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
   const locator = r.path || g.slug + "/" + r.key;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite = read ? "https://atlas.xeroth.ai/records/" + encodeURIComponent(read.id) + "/revisions/" + read.revision :
+    !r.blob ? "https://atlas.xeroth.ai/papers/" + url(g.slug) + "?record=" + url(r.key) :
     "https://api.github.com/repos/OpenXeroth/" +
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
@@ -310,7 +337,7 @@ export async function sourceView(g, r, snapshot, revision) {
     Object.entries(f)
       .map(
         ([k, v]) =>
-          k.replaceAll("_", " ") + ": " + (Array.isArray(v) ? v.join("\n") : v),
+          k.replaceAll("_", " ") + ": " + inWords(v),
       )
       .join("\n\n") || locator;
   const body =
@@ -329,7 +356,7 @@ export async function sourceView(g, r, snapshot, revision) {
     sources: [
       {
         url: cite,
-        version: r.blob,
+        version,
         locator,
         correspondence: owner + " source",
       },
@@ -343,16 +370,15 @@ export async function sourceView(g, r, snapshot, revision) {
       " prose. Referenced material retains its source terms.",
     field: g.family,
     citation: locator,
-    version: r.blob,
+    version,
     provenance: {
       origin,
-      snapshot: r.blob,
+      snapshot: version,
       locator,
       tool_version: atlasResearch ? "atlas-research/1" : "aether-corpus/1",
       assistance: "Recorded by " + owner,
     },
   });
-  if (revision && revision !== record.revision) return null;
   return {
     record,
     status: {
@@ -369,6 +395,7 @@ export async function sourceView(g, r, snapshot, revision) {
     },
     observations: [],
     support: f.withdrawal || "Source record",
+    record_type: kindName(r),
     corpus_url: evidence,
     corpus_snapshot: snapshot,
   };
