@@ -571,7 +571,9 @@ export async function jobReview(env,job,given=null,obstacle=false,fetcher=fetch)
   const pack=packs[job.kind],now=given?null:await jobInputs(env,job.id,fetcher).catch(()=>null);
   const shown=given || (now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)]);
   return ["TASK "+job.id+": "+pack.title,"QUESTION: "+job.question,"",...shown,"",...await earlierRounds(env,job.id),"DONE WHEN",pack.done_when,"",
-    ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),"HOW TO TEST IT",obstacle?obstacleTest:pack.review];
+    ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),
+    ...(!obstacle && job.kind==="number"?["VERDICT DEFINITIONS",pack.answer.verdict.help,""]:[]),
+    "HOW TO TEST IT",obstacle?obstacleTest:pack.review];
 }
 export async function requested(env,paper){
   return await present(env,"paper_requests") ? first(env,"SELECT * FROM paper_requests WHERE version=? OR paper=?",paper,base(paper)) : null;

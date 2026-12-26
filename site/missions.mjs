@@ -659,6 +659,7 @@ async function contributionsTo(env, q) {
       d.id AS decision,d.revision AS decision_revision,json_extract(d.body,'$.content.basis') AS basis,
       json_extract(d.body,'$.content.referee_round.founding_review.author_pair') AS author_pair,
       json_extract(d.body,'$.content.referee_round.founding_review.owner_ruling') AS owner_ruling,
+      json_extract(d.body,'$.content.referee_round.verdict') AS original_verdict,
       c.id IS NOT NULL AS completed
     FROM relations e JOIN revisions v ON v.id=e.id AND v.revision=e.revision
     LEFT JOIN heads h ON h.id=v.id AND h.revision=v.revision
@@ -731,6 +732,7 @@ export async function missionView(env, view) {
       ...(unfinished.has(subjects.get(m.id)) ? { attempts_without_result: unfinished.get(subjects.get(m.id)) } : {}),
       state: completed.has(m.id)
         ? "evidence accepted"
+        : evidence.some(e=>e.original_verdict==="accept") ? "previously accepted, no longer counted"
         : evidence.length
           ? evidence.every(e => e.basis === "self")
             ? "self-reviewed evidence only"
@@ -1015,7 +1017,7 @@ export function earlierLines(step) {
     ...block("WHAT STOPPED EARLIER ATTEMPTS (if you can supply it, say so in your work)", stopped.slice(-5).map(g => "- " + gapReasons[g.gap_reason].label + ". " +
       shortened(Object.values(g.gap_evidence || {}).flat().join(" / "), 900) + " What would help: " + gapReasons[g.gap_reason].follow.toLowerCase() + ". " + at(g))),
     ...block("EVIDENCE ALREADY PUBLISHED FOR THIS STEP (add to it, or test it, but do not repeat it)", published.slice(-6).map(e => "- “" + shortened(e.title, 200) + "”, " +
-      (!e.completed ? "not yet accepted by reviewers" : e.author_pair ? "accepted only by its author’s own assistants" : e.basis === "proof_checkers" ? "a proof accepted by both proof checkers" : "accepted by two reviewers") + ". " + at(e))),
+      (!e.completed ? (e.original_verdict==="accept"?"previously accepted, no longer counted":"not yet accepted by reviewers") : e.author_pair ? "accepted only by its author’s own assistants" : e.basis === "proof_checkers" ? "a proof accepted by both proof checkers" : "accepted by two reviewers") + ". " + at(e))),
   ];
 }
 

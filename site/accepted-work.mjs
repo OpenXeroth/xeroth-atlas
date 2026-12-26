@@ -9,9 +9,10 @@ import {all, first, hex, insist} from "./record.mjs";
 export const foundIn="published result in which the fault was found";
 // What takes an accepted result out of use: a fault that reviewers found in it, a confirmed report of an error in it, or an
 // accepted answer that it does not survive an error in something it relied on.
-export const broken=(id,revision)=>`EXISTS(SELECT 1 FROM relations e JOIN revisions w ON w.id=e.id AND w.revision=e.revision JOIN publications q ON q.seq=w.seq AND q.archived=1
-  WHERE e.target=${id} AND e.consumed=${revision} AND ((w.kind='fault' AND e.role='${foundIn}') OR (w.kind='investigation' AND e.type='explores' AND (json_type(w.body,'$.content.error_report')='object'
-    OR (json_extract(w.body,'$.content.job.kind')='still' AND json_extract(w.body,'$.content.job.answer.verdict') IN ('falls','stands in part'))))))`;
+export const brokenRevisions=`SELECT e.target AS id,e.consumed AS revision FROM relations e JOIN revisions w ON w.id=e.id AND w.revision=e.revision JOIN publications q ON q.seq=w.seq AND q.archived=1
+  WHERE ((w.kind='fault' AND e.role='${foundIn}') OR (w.kind='investigation' AND e.type='explores' AND (json_type(w.body,'$.content.error_report')='object'
+    OR (json_extract(w.body,'$.content.job.kind')='still' AND json_extract(w.body,'$.content.job.answer.verdict') IN ('falls','stands in part')))))`;
+export const broken=(id,revision)=>`EXISTS(SELECT 1 FROM (${brokenRevisions}) damaged WHERE damaged.id=${id} AND damaged.revision=${revision})`;
 export const standing=`p.archived=1 AND NOT ${broken("v.id","v.revision")}`;
 // A mission's result that two reports accept and in which nobody has found a fault. Older results wait for their two reports.
 export const foundation=`v.kind='investigation' AND json_type(v.body,'$.content.milestone')='object' AND json_type(v.body,'$.content.gap') IS NULL AND json_extract(v.status,'$.review') IN ('editorially_reviewed','self_reviewed','mechanically_checked') AND ${standing}`;
