@@ -1,6 +1,7 @@
 """An accepted answer stands beside the results it concerns, and the list of open work follows from what is still missing."""
 
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -107,7 +108,9 @@ class AcceptedWork(unittest.TestCase):
             (root / "aether2/wanted.tsv").write_text(tables["wanted"])
             if table:
                 (root / "aether2/connections.tsv").write_text("id\tkind\tfrom\tto\thow\tplace\tseen_in\tfile\twords\tread_by\n" + table)
-            git = lambda *args: subprocess.check_output(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", *args], text=True, stderr=subprocess.DEVNULL).strip()
+            # The records are older than everything that is said of them, on whatever day the test runs.
+            day = dict(os.environ, GIT_AUTHOR_DATE="2026-12-01T00:00:00Z", GIT_COMMITTER_DATE="2026-12-01T00:00:00Z")
+            git = lambda *args: subprocess.check_output(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", *args], text=True, stderr=subprocess.DEVNULL, env=day).strip()
             git("init", "-q")
             git("add", "-A")
             git("commit", "-q", "-m", "records")
