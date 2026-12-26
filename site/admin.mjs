@@ -563,7 +563,7 @@ async function reviews(env) {
   out.push(await block("Referees appointed to fields", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Kind of work", (r) => h(r.mode)], ["Standing", (r) => h(r.standing)], ["Appointed", (r) => when(r.appointed_at)]],
     await rows(env, have, "reviewer_fields", "SELECT * FROM reviewer_fields"))));
   out.push(await block("Qualification attempts", async () => table([["Attempt", (r) => tree(r)]], await rows(env, have, "referee_qualifications", "SELECT id,account,skill,score,completed_at,receipt FROM referee_qualifications"))));
-  out.push(await block("Planted-fault checks on referees", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Expected", (r) => h(r.expected)], ["Correct", (r) => r.correct ? "yes" : "no"]],
+  out.push(await block("Planted-fault checks on referees", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Field", (r) => h(r.field)], ["Expected", (r) => h(r.expected)], ["Correct", (r) => r.correct===-1 ? "unresolved" : r.correct===1 ? "yes" : "no"]],
     await rows(env, have, "control_scores", "SELECT * FROM control_scores"))));
   out.push(await block("Faults planted by the program", async () => {
     const scored = await rows(env, have, "fault_scores", "SELECT * FROM fault_scores ORDER BY side");

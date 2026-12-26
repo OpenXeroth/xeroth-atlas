@@ -4,7 +4,9 @@ const plain=t=>typeof t==="string"?t.replace(/\s+/g," ").trim():"";
 const mentions=(text,token)=>Boolean(token) && new RegExp("(?<![\\w.])"+token.replace(/[.*+?^$}{()|[\]\\]/g,"\\$&")+"(?!\\w|\\.\\d)","i").test(text);
 function identifies(reason,fault,quote=""){
   const text=plain(reason),mark=plain(fault.mark);
-  if(!text)return false;
+  if(!text || /\b(?:font|heading|typography|italic\w*|title|formatting)\b/i.test(text))return false;
+  // A negated remedy is not a correction. Leave ambiguous descriptions unresolved.
+  if(/\b(?:never|not|no need to|cannot|\w+n['’]t)\s+(?:actually\s+|really\s+)?(?:replace|change|hard[- ]?cod\w*|stored|copied|literal|pre[- ]?computed|a (?:mistake|fault|problem)|true that|the case that|only|limited)\b/i.test(text))return false;
   if(fault.kind==="answer written into the program")
     return /\b(?:hard[- ]?cod\w*|pre[- ]?comput\w*|copied|literal|stored)\b/i.test(text) &&
       /\b(?:print\w*|return\w*|output\w*|rows|without computing|no calculation)\b/i.test(text);
