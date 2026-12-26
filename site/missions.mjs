@@ -26,7 +26,7 @@ import freedSteps from "../schemas/freed-steps-v1.json" with {type:"json"};
 // investigation that names the milestone it addresses.
 import {all, edge, external, first, fromResearchRegister, insist, demand, make, now, pin, sha, sql, words, plantAccount} from "./record.mjs";
 import { questionReview } from "./question-review.mjs";
-import { aetherRecord, replacementClaim, paperGroups } from "./aether.mjs";
+import { aetherRecord, catalogue, replacementClaim, paperGroups } from "./aether.mjs";
 import { esc, url, link, entry, page, heading, field, hidden, form, richText } from "./views.mjs";
 import { fieldAdvice, fieldOf } from "./referee-fields.mjs";
 
@@ -589,11 +589,19 @@ export async function sourceNotices(env,mission,requireAvailable=false){
   for(const p of [...(mission.related||[]),...(mission.builds_on||[]),
       ...milestones.flatMap(m=>m.links||[])])add(p,true);
   for(const p of mission.relations||[])add(p);
-  // A published mission lists the files Atlas serves for it. A proposal is told about every hash its tests name.
-  const notices=mission.milestones ? await fileNotices(env,mission) : [];
   const papers=new Set([...text.matchAll(/(?:arxiv:|arxiv\.org\/(?:abs|pdf|src)\/)(\d{4}\.\d{4,5}(?:v\d+)?)\b/gi)].map(m=>m[1]));
+  // Everything is asked for at once, and the catalogue is read once for all records.
+  const [files,cat,rows]=await Promise.all([
+    // A published mission lists the files Atlas serves for it. A proposal is told about every hash its tests name.
+    mission.milestones ? fileNotices(env,mission) : [],
+    (papers.size || pins.size) && (env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head ? catalogue(env) : null,
+    pins.size ? all(env,`SELECT item.key AS href,json_extract(r.status,'$.review') AS review
+      FROM json_each(?) item JOIN revisions r ON r.id=json_extract(item.value,'$[0]')
+        AND r.revision=json_extract(item.value,'$[1]')`,JSON.stringify(Object.fromEntries(pins))) : [],
+  ]);
+  const notices=[...files];
   if(papers.size){
-    const groups=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head ? await paperGroups(env) : [];
+    const groups=cat ? await paperGroups(env,cat) : [];
     // A program has read the versions that a task names.
     const versions=new Set(groups.map(g=>g.paper_version)),named=JSON.stringify(mission.job?.inputs||"");
     for(const paper of papers){
@@ -602,16 +610,14 @@ export async function sourceNotices(env,mission,requireAvailable=false){
     }
   }
   if(!pins.size)return notices;
-  const rows=await all(env,`SELECT item.key AS href,json_extract(r.status,'$.review') AS review
-    FROM json_each(?) item JOIN revisions r ON r.id=json_extract(item.value,'$[0]')
-      AND r.revision=json_extract(item.value,'$[1]')`,JSON.stringify(Object.fromEntries(pins)));
   const stored=new Map(rows.map(row=>[row.href,row.review]));
-  const available=(env.PUBLISHED_ARCHIVE||env.ARCHIVE)?.head;
-  // How each record stands now, also where Atlas keeps the revision that the text names.
-  const today=new Map(available ? await Promise.all([...pins].map(async([href,[id]])=>[href,await aetherRecord(env,id)])) : []);
-  for(const [href,[id,revision]] of pins){
-    const imported=today.get(href);
-    const named=imported?.record.revision===revision ? imported : available ? await aetherRecord(env,id,revision) : null;
+  // How each record stands now, and as the text names it.
+  const today=new Map(cat ? await Promise.all([...pins].map(async([href,[id,revision]])=>{
+    const now=await aetherRecord(env,id,undefined,cat);
+    return [href,[now,now?.record.revision===revision ? now : await aetherRecord(env,id,revision,cat)]];
+  })) : []);
+  for(const [href,[id]] of pins){
+    const [imported,named]=today.get(href)||[null,null];
     if(imported && named!==imported && !named?.same_as && (!stored.has(href) || support.has(href))){
       const note="Newer catalogue revision for "+href;
       insist(!requireAvailable || !support.has(href),note,409);
@@ -622,10 +628,15 @@ export async function sourceNotices(env,mission,requireAvailable=false){
       notices.push("Source revision unavailable: "+href);
       continue;
     }
+    // The link still opens the record as Atlas last published it, but nothing stands behind it today.
+    if(!imported && named){
+      notices.push("No longer in the collections of Atlas: "+href+". The link opens the record as it last stood.");
+      insist(!requireAvailable || !support.has(href),notices.at(-1)+" Use current evidence or describe the historical dispute in the text.",422);
+    }
     // What Atlas says of the record today counts. A source outside the collections has the status kept with it.
     const review=imported ? imported.status.review : stored.get(href);
     if(review==="superseded" || review==="challenged"){
-      const next=imported && review==="superseded" && await replacementClaim(env,id,imported.corpus_snapshot);
+      const next=imported && review==="superseded" && await replacementClaim(env,id,cat);
       notices.push((review==="superseded"?"Superseded":"Challenged")+" source: "+href+
         (imported?" — "+imported.support.replace(/\.$/,""):"")+(next?" · [Current claim](https://atlas.xeroth.ai"+next+")":"")+
         (mission.mission && review==="challenged" && imported && !/superseded by|has been replaced/.test(imported.support)?"."+notOffered:""));
@@ -635,14 +646,10 @@ export async function sourceNotices(env,mission,requireAvailable=false){
   return notices;
 }
 
-// The public state of one mission: its milestones with the accepted evidence
-// published against each, its crew, and how many submissions await review.
-export async function missionView(env, view) {
-  const q = view.record;
-  insist(q?.kind === "question", "Unknown mission", 404);
-  // A disposition can cite a finding without reviewing it. Only the decision
-  // on the investigation itself supplies its review basis. A completion stays
-  // addressable by its original revision even if its head later moves.
+// A disposition can cite a finding without reviewing it. Only the decision
+// on the investigation itself supplies its review basis. A completion stays
+// addressable by its original revision even if its head later moves.
+async function contributionsTo(env, q) {
   const contributions = await all(env, `
     WITH completed AS (SELECT DISTINCT target,consumed,id,revision FROM (${completionsSQL}) WHERE target=?)
     SELECT v.id,v.revision,v.title,json_extract(v.body,'$.content.milestone.id') AS milestone,
@@ -667,8 +674,11 @@ export async function missionView(env, view) {
   for (const x of contributions) {
     if (x.gap_evidence) x.gap_evidence = JSON.parse(x.gap_evidence); else delete x.gap_evidence;
   }
-  const current = contributions.filter(x => x.mission_revision === q.revision);
-  // Public totals never identify applicants, drafts or individual reviews.
+  return contributions;
+}
+
+// Public totals never identify applicants, drafts or individual reviews.
+async function waitingFor(env, q) {
   const hasRounds=await first(env,"SELECT 1 FROM sqlite_master WHERE name='referee_assignments'");
   const seats=hasRounds && await first(env,"SELECT 1 FROM sqlite_master WHERE name='referee_companions'") ?
     "(SELECT draft,revision,commitment FROM referee_assignments UNION ALL SELECT draft,revision,commitment FROM referee_companions)" : "referee_assignments";
@@ -677,9 +687,26 @@ export async function missionView(env, view) {
     WHEN (SELECT count(a.commitment) FROM ${seats} a WHERE a.draft=d.id AND a.revision=d.nonce)=2 THEN 'decision'
     WHEN EXISTS(SELECT 1 FROM referee_assignments a WHERE a.draft=d.id AND a.revision=d.nonce) THEN 'assigned'
     ELSE d.status END` : "d.status";
-  const pending = await all(env, `SELECT ${stage} AS phase, json_extract(proposal,'$.milestone.id') AS step, count(*) AS n FROM drafts d
+  return all(env, `SELECT ${stage} AS phase, json_extract(proposal,'$.milestone.id') AS step, count(*) AS n FROM drafts d
     WHERE json_extract(proposal,'$.target.id')=? AND json_extract(proposal,'$.target.revision')=?
       AND status IN ('received','screening','review','revision requested') AND owner<>? GROUP BY phase,step`, q.id,q.revision,plantAccount);
+}
+
+// The public state of one mission: its milestones with the accepted evidence
+// published against each, its crew, and how many submissions await review.
+export async function missionView(env, view) {
+  const q = view.record;
+  insist(q?.kind === "question", "Unknown mission", 404);
+  // The parts of the page don't depend on each other, so they are asked for at once.
+  const subjects = new Map(await Promise.all(milestonesOf(q).map(async m => [m.id, await stepSubject(q.id, m)])));
+  const [contributions, pending, decided, faults, stating, unfinished, statements, claim_checks, source_notices, files, sources, members] = await Promise.all([
+    contributionsTo(env, q), waitingFor(env, q),
+    view.question_review ? first(env, "SELECT json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
+      view.question_review.id, view.question_review.revision) : null,
+    missionFaults(env, q.id), statementsInTurn(env, q.id), attemptCounts(env, [...subjects.values()]), statementsOf(env, q),
+    checkList(env, q), sourceNotices(env, q.content), missionFiles(env, q.content), publicSources(env, q), crew(env, q.id),
+  ]);
+  const current = contributions.filter(x => x.mission_revision === q.revision);
   const stages = {};
   for (const x of pending) stages[x.phase]=(stages[x.phase]||0)+x.n;
   const programs=await missionPrograms(q);
@@ -687,20 +714,9 @@ export async function missionView(env, view) {
   if (programs.length && opportunity.resources?.includes('["known"][-4:]'))
     opportunity.resources=opportunity.resources.replace("Save this JSON", "Save https://atlas.xeroth.ai/api/v1/missions/"+url(q.id)+" as JSON")
       .replace('["known"][-4:]','["opportunity"]["known_results"][-4:]');
-  const decided = view.question_review
-    ? await first(
-        env,
-        "SELECT json_extract(body,'$.content.reviewer.name') AS reviewer FROM revisions WHERE id=? AND revision=?",
-        view.question_review.id,
-        view.question_review.revision,
-      )
-    : null;
   const completed = new Set(current.filter(x => x.completed).map(x => x.milestone));
-  const faults = await missionFaults(env,q.id);
   const milestones = [];
-  const stating = await statementsInTurn(env, q.id), subjects = new Map(await Promise.all(milestonesOf(q).map(async m => [m.id, await stepSubject(q.id, m)])));
-  const unfinished = await attemptCounts(env, [...subjects.values()]);
-  for (const m of milestonesOf(q, await statementsOf(env, q))) {
+  for (const m of milestonesOf(q, statements)) {
     const items = current.filter(x => x.milestone === m.id);
     const evidence = items.filter(x => !x.gap_reason && !x.completed);
     const gaps = items.filter(x => x.gap_reason);
@@ -750,12 +766,12 @@ export async function missionView(env, view) {
     origin: q.content.mission?.origin || "record",
     ...(q.content.mission?.raised_by ? { raised_by: q.content.mission.raised_by } : {}),
     opportunity,
-    claim_checks: await checkList(env,q),
-    source_notices: await sourceNotices(env,q.content),
+    claim_checks,
+    source_notices,
     programs: programs.map(({text,...file})=>file),
-    files: await missionFiles(env,q.content),
+    files,
     quotations: q.content.mission?.quotations || [],
-    sources: (await publicSources(env, q)).map(s => ({
+    sources: sources.map(s => ({
       ...s, locator: sourceLabel(s.locator), correspondence: paperText(s.correspondence),
     })),
     source_record: "/records/" + url(q.id) + "/revisions/" + q.revision,
@@ -763,7 +779,7 @@ export async function missionView(env, view) {
     milestones,
     other_contributions: current.filter(x => !x.milestone),
     earlier_contributions: contributions.filter(x => x.mission_revision !== q.revision),
-    crew: await crew(env, q.id),
+    crew: members,
     pending_submissions: pending.reduce((n,x) => n+x.n,0),
     pending_by_status: stages,
     mission_url: "https://atlas.xeroth.ai/missions/" + url(q.id),

@@ -259,76 +259,93 @@ function item(g, r, snapshot) {
       snapshot,
   };
 }
-async function rowAt(env, g, suffix) {
+// One part of the collections. A catalogue that a page has read once keeps the parts read through it, so that records of one paper share them.
+function partOf(env, hash, cat) {
+  const held = cat && (cat.parts ||= new Map());
+  if (!held?.has(hash)) {
+    const read = object(env, hash);
+    if (!held) return read;
+    held.set(hash, read);
+  }
+  return held.get(hash);
+}
+async function rowAt(env, g, suffix, cat) {
   const part = g.parts.find(([end]) => end >= suffix);
-  return part && (await object(env, part[1])).find((r) => r.suffix === suffix);
+  return part && (await partOf(env, part[1], cat)).find((r) => r.suffix === suffix);
 }
 // The other states in which Atlas has published a record, the newest first. One that says the same as the record does now comes with true.
-const otherStates = async (env, g, suffix) => (g.earlier && (await object(env, g.earlier))[suffix]) || [];
-const stateIn = async (env, g, suffix, [part, snapshot]) =>
-  sourceView(g, (await object(env, part)).find((r) => r.suffix === suffix), snapshot);
+const otherStates = async (env, g, suffix, cat) => (g.earlier && (await partOf(env, g.earlier, cat))[suffix]) || [];
+const rowIn = async (env, suffix, [part], cat) => (await partOf(env, part, cat)).find((r) => r.suffix === suffix);
 // A record of today's collection. It keeps the revision under which it was first published until its file or its standing changes,
 // however Atlas sets it out. The revision keeps its bytes, so how the record reads today comes beside it.
-export async function recordNow(env, g, row, snapshot, states) {
+export async function recordNow(env, g, row, snapshot, states, cat) {
   const first = (states || (await otherStates(env, g, row.suffix))).findLast((n) => n[2]), shown = await sourceView(g, row, snapshot);
   if (!first) return shown;
   const { title, body } = shown.record.content;
-  return { ...shown, record: (await stateIn(env, g, row.suffix, first)).record, today: { title, body } };
+  return { ...shown, record: (await sourceView(g, await rowIn(env, row.suffix, first, cat), first[1])).record, today: { title, body } };
 }
 // One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since.
+// The last argument is a snapshot, or a catalogue that the caller has read.
 export async function aetherRecord(env, id, revision, pin) {
   if (!id.startsWith(idPrefix)) return null;
   const s = id.slice(idPrefix.length).replaceAll("-", ""), suffix = s.slice(24);
-  const cat = await catalogue(env, pin);
+  const cat = pin?.m ? pin : await catalogue(env, pin);
   const g = [...(cat?.m.groups || []), ...(cat?.m.former || [])].find((g) => isPaper(g) && g.identity === s.slice(0, 24));
   if (!g || sourceId(g, { suffix }) !== id) return null;
-  const [row, states] = await Promise.all([g.parts && rowAt(env, g, suffix), otherStates(env, g, suffix)]);
-  const now = row ? await recordNow(env, g, row, cat.snapshot, states) : null;
+  const [row, states] = await Promise.all([g.parts && rowAt(env, g, suffix, cat), otherStates(env, g, suffix, cat)]);
+  const now = row ? await recordNow(env, g, row, cat.snapshot, states, cat) : null;
   if (!revision || now?.record.revision === revision) return now;
-  const shown = row && (await sourceView(g, row, cat.snapshot));
-  if (shown?.record.revision === revision) return { ...shown, same_as: now.record.revision };
+  // Until 26 December 2026 a record without a file named a file that does not exist and no version. A link to that form opens it too.
+  const form = async (r, snapshot) => {
+    for (const old of !r ? [] : r.blob ? [false] : [false, true]) {
+      const shown = await sourceView(g, r, snapshot, old);
+      if (shown.record.revision === revision) return shown;
+    }
+  };
+  const other = await form(row, cat.snapshot);
+  if (other) return { ...other, same_as: now.record.revision };
   for (const state of states) {
-    const was = await stateIn(env, g, suffix, state);
-    if (was.record.revision === revision)
+    const was = await form(await rowIn(env, suffix, state, cat), state[1]);
+    if (was)
       return { ...was, ...(state[2] ? { same_as: now.record.revision } : { changed_since: now ? { revision: now.record.revision, url: "/papers/" + url(g.slug) + "?record=" + url(row.key) } : { revision: null, url: null } }) };
   }
   return null;
 }
 // Follow only explicit replacements within this paper and this catalogue.
 // A missing link, different paper or cycle cannot establish a current claim.
-export async function replacementClaim(env,id,snapshot){
-  const cat=await catalogue(env,snapshot);
+export async function replacementClaim(env,id,pin){
+  const cat=pin?.m ? pin : await catalogue(env,pin);
   const identity=id.slice(idPrefix.length).replaceAll("-","");
   const g=cat?.m.groups.find(x=>isPaper(x) && x.identity===identity.slice(0,24));
   if(!g)return null;
-  let row=await rowAt(env,g,identity.slice(24));
+  let row=await rowAt(env,g,identity.slice(24),cat);
   const seen=new Set();
   while(row?.fields.withdrawal){
     if(seen.has(row.key))return null;
     seen.add(row.key);
     const match=/^superseded by (?:(.+)\/)?(claims\/[a-z]\d+)$/.exec(row.fields.withdrawal);
     if(!match || (match[1] && match[1]!==g.slug))return null;
-    row=await rowAt(env,g,(await sha(match[2])).slice(0,8));
+    row=await rowAt(env,g,(await sha(match[2])).slice(0,8),cat);
     if(row?.key!==match[2])return null;
   }
   return seen.size ? item(g,row,cat.snapshot).url : null;
 }
 // A field in words. A reported error lists its checks and the corrections to its report.
 const inWords = (v) => Array.isArray(v) ? v.map(inWords).join("\n") : v && typeof v === "object" ? [v.date, CHECKS[v.kind] || v.kind, v.why, v.detail].filter(Boolean).join(": ") : v;
-async function sourceView(g, r, snapshot) {
+async function sourceView(g, r, snapshot, old = false) {
   const id = sourceId(g, r);
   const f = r.fields;
   // A claim that a researcher read into Atlas names the record of that reading instead of a file. A reported error or a table has
   // no file either. It is Atlas's own record, and its page on Atlas is its source.
-  const atlasResearch = r.source_project === "atlas" || !r.blob, read = r.record;
-  const version = r.blob || (read ? read.revision : await sha(canonical(f)));
+  const atlasResearch = r.source_project === "atlas" || (!r.blob && !old), read = r.record;
+  const version = r.blob || old ? r.blob : read ? read.revision : await sha(canonical(f));
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
   const locator = r.path || g.slug + "/" + r.key;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite = read ? "https://atlas.xeroth.ai/records/" + encodeURIComponent(read.id) + "/revisions/" + read.revision :
-    !r.blob ? "https://atlas.xeroth.ai/papers/" + url(g.slug) + "?record=" + url(r.key) :
+    !r.blob && !old ? "https://atlas.xeroth.ai/papers/" + url(g.slug) + "?record=" + url(r.key) :
     "https://api.github.com/repos/OpenXeroth/" +
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
@@ -337,7 +354,7 @@ async function sourceView(g, r, snapshot) {
     Object.entries(f)
       .map(
         ([k, v]) =>
-          k.replaceAll("_", " ") + ": " + inWords(v),
+          k.replaceAll("_", " ") + ": " + (old && Array.isArray(v) ? v.join("\n") : inWords(v)),
       )
       .join("\n\n") || locator;
   const body =
@@ -401,8 +418,8 @@ async function sourceView(g, r, snapshot) {
   };
 }
 // Every paper Atlas has read, as the published corpus describes it.
-export async function paperGroups(env) {
-  const c = await catalogue(env);
+export async function paperGroups(env, cat) {
+  const c = cat || (await catalogue(env));
   return c ? c.m.groups.filter(isPaper).map(groupInfo) : [];
 }
 // One paper's group and all of its records.

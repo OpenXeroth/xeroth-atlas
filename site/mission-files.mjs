@@ -19,11 +19,9 @@ export async function missionFiles(env,mission){
 }
 // For the proposer and the referees: every hash in a completion test, and whether a reader without an account can open the file.
 export async function fileNotices(env,mission){
-  const notices=[];
-  for(const m of milestonesIn(mission))for(const h of named(m.done_when)){
+  return Promise.all(milestonesIn(mission).flatMap(m=>named(m.done_when).map(h=>[m,h])).map(async([m,h])=>{
     const file=await find(env,h);
-    notices.push(file ? "The test of "+m.id+" names the file with SHA-256 "+h+". Atlas serves it at "+file.url :
-      "The test of "+m.id+" names SHA-256 "+h+", and Atlas holds no file with it. If the work starts from that file, the mission has to say where anyone can download it. If it is something the work must produce, say so.");
-  }
-  return notices;
+    return file ? "The test of "+m.id+" names the file with SHA-256 "+h+". Atlas serves it at "+file.url :
+      "The test of "+m.id+" names SHA-256 "+h+", and Atlas holds no file with it. If the work starts from that file, the mission has to say where anyone can download it. If it is something the work must produce, say so.";
+  }));
 }
