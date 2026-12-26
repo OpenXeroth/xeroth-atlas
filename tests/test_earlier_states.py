@@ -58,9 +58,18 @@ class Notes(unittest.TestCase):
         # Once the file has changed, none of the earlier states says what the record says now.
         fourth = self.collection(third, file="g", a={"1": "Two."})
         self.assertEqual(self.states(fourth, "a", "1"), ["One (a remark).", "One. A remark.", "One, a remark."])
-        withdrawn = dict(suffix="1", title="Two.", fields={"statement": "Two.", "withdrawal": "The paper does not say this."}, blob="g", path="a1")
-        same, told = earlier_states.state({**withdrawn, "fields": {"statement": "Two."}}), earlier_states.state(withdrawn)
-        self.assertNotEqual(same[1], told[1], "a withdrawal changes what a record says")
+        says = lambda **row: earlier_states.state(dict(suffix="1", title="Two.", path="a1", **row))[1]
+        self.assertNotEqual(says(blob="g", fields={"statement": "Two."}), says(blob="g", fields={"statement": "Two.", "withdrawal": "The paper does not say this."}), "a withdrawal changes what a record says")
+
+    def test_a_corrected_report_and_a_table_with_other_values_have_changed(self):
+        for kind, before, after in (
+            ("error", {"result": "Theorem 1", "outcome": "fails", "truth": "The theorem is false."}, {"result": "Theorem 1", "outcome": "condition", "truth": "It holds for n > 1."}),
+            ("claim", {"statement": "Table 1 reports 3 values."}, {"statement": "Table 1 reports 4 values."}),
+        ):
+            # These records have no file, so the fields are all there is to go by.
+            row = dict(key="x", suffix="1", kind=kind, title="Theorem 1 is false.", fields=before)
+            self.assertEqual(earlier_states.state(row)[1], earlier_states.state({**row, "title": "Theorem 1"})[1])
+            self.assertNotEqual(earlier_states.state(row)[1], earlier_states.state({**row, "fields": after})[1], kind)
 
     def test_a_record_and_a_paper_that_are_gone_are_noted(self):
         first = self.collection(None, a={"1": "One.", "2": "Two."}, b={"1": "Other."})

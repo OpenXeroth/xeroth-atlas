@@ -16,9 +16,11 @@ STATE = ("title", "fields", "blob", "path", "source_project", "record")
 
 
 def state(row):
-    """What tells one state of a record from another, and what tells whether two of them say the same."""
-    told = [row.get(k) for k in STATE]
-    return tuple(hashlib.sha256(json.dumps(x, sort_keys=True).encode()).digest()[:16] for x in (told, [*told[2:], (row.get("fields") or {}).get("withdrawal")]))
+    """What tells one state of a record from another, and what tells whether two of them say the same. What a record with a file
+    says stands in the file, except whether it is withdrawn. A reported error or a table has no file, so all its fields count."""
+    told, fields = [row.get(k) for k in STATE], row.get("fields") or {}
+    said = [*told[2:], fields.get("withdrawal") if row.get("blob") else fields]
+    return tuple(hashlib.sha256(json.dumps(x, sort_keys=True).encode()).digest()[:16] for x in (told, said))
 
 
 def note(manifest, read, store):

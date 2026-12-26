@@ -193,13 +193,23 @@ const RECORD_KIND = { source: "Claim from a paper", statement: "Statement", defi
   evidence: "Evidence", question: "Research question", investigation: "Investigation", contribution: "Contribution", review_decision: "Review decision", fault: "Confirmed fault" };
 const BODY_LABELS = { applies: "Checks that apply", definition: "Detail", location: "Where in the paper", paper: "Paper", premises: "Premises",
   regime: "Where it applies", statement: "Statement", quote: "Quotation", note: "Note", conclusion: "Conclusion",
-  quantity: "Quantity", units: "Units", supersedes: "Replaces the earlier reading", reported_value: "Value the paper reports", computed: "Value Atlas computed" };
-// A record body written as "name: text" paragraphs is shown as labelled fields; any other body is shown as text.
-function recordBody(body) {
-  const parts = String(body || "").split(/\n{2,}/).map((x) => /^([a-z_]+): ([\s\S]*)$/.exec(x.trim()));
-  if (!parts.length || parts.some((m) => !m)) return "<p class=line>" + archiveProse(body, mathText) + "</p>";
-  return "<dl>" + parts.map(([, k, t]) => "<dt>" + esc(BODY_LABELS[k] || k.replaceAll("_", " ")) + "</dt><dd>" +
-    (k === "paper" ? link("/papers/" + url(t.trim().replace(/v\d+$/, "")), t.trim()) : k === "account" ? archiveProse(t, mathText) : mathText(t)) + "</dd>").join("") + "</dl>";
+  quantity: "Quantity", units: "Units", supersedes: "Replaces the earlier reading", reported_value: "Value the paper reports", computed: "Value Atlas computed",
+  comment: "Atlas’s comment", withdrawal: "Withdrawn", reason: "Reason", headline: "In one sentence", result: "Result", paper_says: "What the paper says", truth: "Reported finding",
+  how_shown: "How it was shown", consequences: "What depends on it", checks: "Checked by", corrections: "Corrections to this report", paper_title: "Paper title",
+  severity: "How serious", known: "Earlier reports", told: "Authors told", admitted: "Entered", claim: "Claim it tests" };
+// A record body written as "name: text" paragraphs is shown as labelled fields; any other body is shown as text. In a record of
+// a paper a name can have several words, and a paragraph without a name goes on with the field before it.
+function recordBody(body, fromPaper) {
+  const parts = [];
+  for (const x of String(body || "").split(/\n{2,}/)) {
+    const m = (fromPaper ? /^([a-z][a-z_ ]{1,40}): ([\s\S]*)$/ : /^([a-z_]+): ([\s\S]*)$/).exec(x.trim());
+    if (m) parts.push([m[1].replaceAll(" ", "_"), m[2]]);
+    else if (fromPaper && parts.length) parts.at(-1)[1] += "\n\n" + x;
+    else return "<p class=line>" + archiveProse(body, mathText) + "</p>";
+  }
+  const each = (t, gap, show) => t.split(gap).map((x) => show(x)).join("<br>");
+  return "<dl>" + parts.map(([k, t]) => "<dt>" + esc(BODY_LABELS[k] || k.replaceAll("_", " ")) + "</dt><dd>" +
+    (k === "paper" ? link("/papers/" + url(t.trim().replace(/v\d+$/, "")), t.trim()) : k === "account" ? each(t, /\n{2,}/, (x) => archiveProse(x, mathText)) : each(t, /\n+/, mathText)) + "</dd>").join("") + "</dl>";
 }
 const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewed: "Reviewed by an editor", scientifically_reviewed: "Reviewed by a referee",
   self_reviewed: "Reviewed by its author only", mechanically_checked: "Checked by machine" };
@@ -253,7 +263,7 @@ export function showRecord(v) {
     );
   }
   const r = v.record,
-    c = recordCopy(v.metadata_corrections?.length ? correctedMetadata(r.content,v.metadata_corrections) : r.content),
+    c = recordCopy({...(v.metadata_corrections?.length ? correctedMetadata(r.content,v.metadata_corrections) : r.content), ...v.today}),
     base = "/records/" + url(r.id),
     hist =
       base +
@@ -269,12 +279,12 @@ export function showRecord(v) {
   const authors = [...c.authors, ...c.contributors].filter((a) => a.role !== "Source collection");
   return (
     "<article><div class=dim>" +
-    esc((c.field ? c.field + " · " : "") + (RECORD_KIND[r.kind] || r.kind)) +
+    esc((c.field ? c.field + " · " : "") + (v.record_type || RECORD_KIND[r.kind] || r.kind)) +
     "</div>" +
     heading(c.title) +
     (v.corpus_url
       ? "<p>" +
-        link(v.corpus_url, "Read this claim on its paper's page") +
+        link(v.corpus_url, "Read it on its paper’s page") +
         "</p>"
       : "") +
     (v.changed_since ? "<p><strong>Atlas has changed this record since.</strong> " + (v.changed_since.url ? link(v.changed_since.url, "Read it as it stands now") : "It is not in the collection now.") + "</p>" : "") +
@@ -283,7 +293,8 @@ export function showRecord(v) {
     (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +
     (v.checked_after_errors ? v.checked_after_errors.map(a=>"<p><strong>"+esc({stands:"This result was checked again after an error in something it relied on. It stands.","not used":"An error was confirmed in something this result names. The result does not use it.","stands in part":"This result stands only in part.",falls:"This result does not stand."}[a.verdict])+"</strong> "+(a.what_stands?mathText(a.what_stands)+" ":"")+link("/records/"+url(a.id)+"/revisions/"+a.revision,"Read the check")+"</p>").join("") : "") +
     (v.earlier_work ? "<p><strong>Earlier work.</strong> "+(v.earlier_work.length ? v.earlier_work.map(e=>esc({known:"Known before Atlas accepted it.","known in part":"Known in part before Atlas accepted it.","not found":"A search found no earlier statement of it."}[e.verdict])+" "+link("/records/"+url(e.id)+"/revisions/"+e.revision,"Read the search of "+e.day)).join(" ") : "Nobody has searched for it yet.")+"</p>" : "") +
-    (c.fault ? "" : recordBody(c.body)) +
+    (c.fault ? "" : recordBody(c.body, r.kind === "source")) +
+    (v.today ? "<p class=dim>This is how Atlas sets the record out today. Its data keeps the form in which it was first published.</p>" : "") +
     (!c.gap && openAfter([c.milestone?.evidence_kind]) ? "<p class=dim>"+openAfter([c.milestone.evidence_kind])+"</p>" : "") +
     (pair ? '<h2>Two AI reviews under one referee</h2><p>'+
       (founding?.author_pair?"The author is responsible for both checks. Not independently reviewed. ":

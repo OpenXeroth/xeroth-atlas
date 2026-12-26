@@ -1,4 +1,4 @@
-import { artifactName, evidenceKind, sourceLink, evidenceIndex, checkStatus, claimStatus, couldNot } from "./evidence.mjs";
+import { evidenceKind, kindName, sourceLink, evidenceIndex, checkStatus, claimStatus, couldNot } from "./evidence.mjs";
 import { dispositionText, paperText, paperFields } from "./atlas-copy.mjs";
 import { changedSince, claimHtml, claimParts, newerNotice, outsideWorks, ownWords } from "./claim-record.mjs";
 import { inWordsOf } from "./formulas.mjs";
@@ -415,10 +415,6 @@ const LABELS = [["statement", "Statement"], ["location", "Where in the paper"], 
   ["quantity", "Quantity"], ["units", "Units"], ["reported_value", "Value the paper reports"], ["computed", "Value Atlas computed"],
   ["outcome", "Outcome"], ["reason", "Reason"], ["finding", "Finding"], ["supersedes", "Replaces"], ["withdrawal", "Withdrawn"],
   ["contributor", "Contributor"], ["accepted_at", "Accepted"], ["verdict", "Verdict"], ["kernels", "Accepted by"], ["judge", "Run with"], ["checked_at", "Checked on"], ["answer", "Answered since"]];
-const KINDS = { "open question": "Question the authors leave open", argument: "Printed argument, checked step by step", survival: "Check after an error", recomputed: "Recomputed number", claim: "Claim", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
-  "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
-  "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "proof checkers": "Result of two proof checkers", "check output": "Calculation output" };
-const kindName = r => r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || r.kind;
 const prose = (t) => String(t || "").split(/\n{2,}/).map((p) => "<p>" + mathText(p.trim()) + "</p>").join("");
 
 // The whole text of a program or proof, its author and its licence.

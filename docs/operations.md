@@ -130,7 +130,7 @@ It reads the reported errors from `/internal/aether/errors` and looks up the lic
 
 An exact link to a record keeps opening after the record has changed. Each paper’s `earlier` names an object that lists, for every record that a later collection changed or dropped, the parts of earlier collections that hold it as it was, the newest first, each with its collection. The manifest’s `former` holds the same for papers that are no longer listed. Each run compares its collection with the one before and adds what differs. The first run without notes behind it goes through the earlier collections back to the first collection of papers. The rebuild from the archive fails when a part that the notes name is missing.
 
-A change to the exporter can set thousands of records out differently. Where the file and the standing of a record stay the same, its note says `true`, and the site keeps the revision that the record had first. Published work that rests on it is then not marked as resting on a changed source, and work under review keeps its target.
+A change to the exporter can set thousands of records out differently. Where the file and the standing of a record stay the same, its note says `true`, and the site keeps the revision that the record had first. A reported error or a table has no file, so every change to it counts. Published work that rests on it is then not marked as resting on a changed source, and work under review keeps its target.
 
 When the format gains a part, release the site first, then the recovery job, then the exporter. The older site and the older recovery job refuse a collection with objects they do not know.
 

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { action } from "./desk.mjs";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { gzipSync } from "node:zlib";
 import { corpus, aetherRecord, filePart, replacementClaim, syncCorpus } from "./aether.mjs";
 import { paperPage } from "./public.mjs";
@@ -452,6 +453,7 @@ test("a record keeps its revision while Atlas only sets it out differently",asyn
   const {env,snapshot,publish,part,suffix}=await fixture();
   const {record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789"),id=record.id;
   const first=(await aetherRecord(env,id)).record,anew=rows=>{rows[0].title="Mean intensity";rows[0].fields={...rows[0].fields,statement:"Mean intensity",comment:"is insufficient."};return rows;};
+  assert.equal(first.revision,"dd9b27c20b61cf76f74656a1146d68a6ac6d9750be73016757d4a2440a7ed4f8","with another value here every exact link to a record of a paper would close");
   let shown;
   const second=await publish(async(m,rows,pack)=>{m.groups[0].parts=[[suffix,shown=await pack(anew(rows)),1]];});
   const other=(await aetherRecord(env,id)).record.revision;
@@ -460,6 +462,10 @@ test("a record keeps its revision while Atlas only sets it out differently",asyn
   const now=await aetherRecord(env,id);
   assert.deepEqual([now.record,now.corpus_snapshot,now.status.review,now.same_as,now.changed_since],[first,third,"superseded",undefined,undefined]);
   assert.match(now.corpus_url,new RegExp("record=claims%2Fc003&snapshot="+third));
+  // The revision keeps its bytes. A reader sees the claim and the reader's remark apart, as Atlas sets them out today.
+  assert.match(now.record.content.body,/statement: Mean intensity is insufficient\./);
+  assert.deepEqual([now.today.title,/statement: Mean intensity\n\n/.test(now.today.body),/comment: is insufficient\./.test(now.today.body)],["Mean intensity",true,true]);
+  assert.match(showRecord(now),/<h1[^>]*>Mean intensity<\/h1>[^]*This is how Atlas sets the record out today\./);
   assert.ok((await (await paperPage(env,"1234.56789",new URLSearchParams({record:"claims/c003"}))).text()).includes("&amp;revision="+first.revision),"a report names that revision");
   // The form that was published in between stays open and says which revision stands for the same record.
   const between=await aetherRecord(env,id,other);
@@ -473,6 +479,26 @@ test("a record keeps its revision while Atlas only sets it out differently",asyn
   const last=(await aetherRecord(env,id)).record.revision;
   assert.ok(![first.revision,other].includes(last));
   for(const revision of [first.revision,other])assert.equal((await aetherRecord(env,id,revision)).changed_since.revision,last);
+});
+
+test("a reported error and a table are Atlas's own records, with a source that opens and a version of their own",async()=>{
+  const {env,snapshot,publish,suffix}=await fixture();
+  const {record:valid}=createRequire(import.meta.url)("./.generated/validators.cjs"),{record}=await corpus(env,new URLSearchParams({record:"claims/c003",snapshot}),"1234.56789");
+  const report=fields=>publish(async(m,rows,pack)=>{m.groups[0].parts=[[suffix,await pack([{key:"claims/c003",suffix,kind:"error",title:"The bound fails.",fields}]),1]];});
+  const versions=[];
+  for(const truth of ["It is false.","It is false.","It holds for n > 1."]){
+    await report({headline:"The bound fails.",truth});
+    const {record:made}=await aetherRecord(env,record.id),[source]=made.content.sources;
+    assert.ok(valid(made),JSON.stringify(valid.errors));
+    assert.deepEqual([source.url,source.version,made.content.authors[0].name],["https://atlas.xeroth.ai/papers/1234.56789?record=claims%2Fc003",made.content.version,"Xeroth Atlas research"]);
+    versions.push(source.version);
+  }
+  assert.equal(versions[0],versions[1]);
+  assert.notEqual(versions[1],versions[2],"a corrected report has another version");
+  await report({headline:"The bound fails.",paper_says:"r <= B",checks:[{kind:"two_ai_sessions",detail:"Both found the gap."}],corrections:[{date:"2026-12-25",why:"The page did not say who had seen it.\n\nIt does now."}]});
+  const now=await aetherRecord(env,record.id),html=showRecord(now);
+  assert.match(now.record.content.body,/checks: two AI readings: Both found the gap\.\n\ncorrections: 2026-12-25: The page did not say who had seen it\./);
+  assert.match(html,/Papers · Reported error<\/div>[^]*<dt>What the paper says<\/dt><dd>r &lt;= B<\/dd>[^]*<dt>Corrections to this report<\/dt><dd>2026-12-25: The page did not say who had seen it\.<br>It does now\.<\/dd>/);
 });
 
 test("a collection is refused when the notes on earlier states are not in it",async()=>{

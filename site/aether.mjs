@@ -1,12 +1,12 @@
 import { acceptedAnswer, acceptedWork } from "./accepted-work.mjs";
-import { artifactName, evidenceKind, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
+import { artifactName, evidenceKind, kindName, sourceLink, outcome, evidenceIndex } from "./evidence.mjs";
 import { paperText, paperFields } from "./atlas-copy.mjs";
 import { requireGoogleJob } from "./google-job.mjs";
 import { historicalSubmission } from "./historical-submission.mjs";
-import { ledger } from "./findings.mjs";
+import { CHECKS, ledger } from "./findings.mjs";
 import { proofsForSource } from "./proof-returns.mjs";
 import { url } from "./views.mjs";
-import { insist, sha, hex, make } from "./record.mjs";
+import { canonical, insist, sha, hex, make } from "./record.mjs";
 
 const prefix = "collections/aether/";
 const headKey = prefix + "current.json";
@@ -268,10 +268,12 @@ const otherStates = async (env, g, suffix) => (g.earlier && (await object(env, g
 const stateIn = async (env, g, suffix, [part, snapshot]) =>
   sourceView(g, (await object(env, part)).find((r) => r.suffix === suffix), snapshot);
 // A record of today's collection. It keeps the revision under which it was first published until its file or its standing changes,
-// however Atlas sets it out.
+// however Atlas sets it out. The revision keeps its bytes, so how the record reads today comes beside it.
 export async function recordNow(env, g, row, snapshot, states) {
   const first = (states || (await otherStates(env, g, row.suffix))).findLast((n) => n[2]), shown = await sourceView(g, row, snapshot);
-  return first ? { ...shown, record: (await stateIn(env, g, row.suffix, first)).record } : shown;
+  if (!first) return shown;
+  const { title, body } = shown.record.content;
+  return { ...shown, record: (await stateIn(env, g, row.suffix, first)).record, today: { title, body } };
 }
 // One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since.
 export async function aetherRecord(env, id, revision, pin) {
@@ -311,17 +313,22 @@ export async function replacementClaim(env,id,snapshot){
   }
   return seen.size ? item(g,row,cat.snapshot).url : null;
 }
+// A field in words. A reported error lists its checks and the corrections to its report.
+const inWords = (v) => Array.isArray(v) ? v.map(inWords).join("\n") : v && typeof v === "object" ? [v.date, CHECKS[v.kind] || v.kind, v.why, v.detail].filter(Boolean).join(": ") : v;
 async function sourceView(g, r, snapshot) {
   const id = sourceId(g, r);
   const f = r.fields;
-  // A claim that a researcher read into Atlas names the record of that reading instead of a file.
-  const atlasResearch = r.source_project === "atlas", read = r.record;
+  // A claim that a researcher read into Atlas names the record of that reading instead of a file. A reported error or a table has
+  // no file either. It is Atlas's own record, and its page on Atlas is its source.
+  const atlasResearch = r.source_project === "atlas" || !r.blob, read = r.record;
+  const version = r.blob || (read ? read.revision : await sha(canonical(f)));
   const owner = atlasResearch ? "Xeroth Atlas research" : "Aether";
   const origin = atlasResearch ? "native_atlas" : "migrated_aether";
   const locator = r.path || g.slug + "/" + r.key;
   const evidence = "https://atlas.xeroth.ai" + item(g, r, snapshot).url;
   // Pin the Git blob, so unrelated corpus updates do not change this record's revision.
   const cite = read ? "https://atlas.xeroth.ai/records/" + encodeURIComponent(read.id) + "/revisions/" + read.revision :
+    !r.blob ? "https://atlas.xeroth.ai/papers/" + url(g.slug) + "?record=" + url(r.key) :
     "https://api.github.com/repos/OpenXeroth/" +
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
@@ -330,7 +337,7 @@ async function sourceView(g, r, snapshot) {
     Object.entries(f)
       .map(
         ([k, v]) =>
-          k.replaceAll("_", " ") + ": " + (Array.isArray(v) ? v.join("\n") : v),
+          k.replaceAll("_", " ") + ": " + inWords(v),
       )
       .join("\n\n") || locator;
   const body =
@@ -349,7 +356,7 @@ async function sourceView(g, r, snapshot) {
     sources: [
       {
         url: cite,
-        version: r.blob,
+        version,
         locator,
         correspondence: owner + " source",
       },
@@ -363,10 +370,10 @@ async function sourceView(g, r, snapshot) {
       " prose. Referenced material retains its source terms.",
     field: g.family,
     citation: locator,
-    version: r.blob,
+    version,
     provenance: {
       origin,
-      snapshot: r.blob,
+      snapshot: version,
       locator,
       tool_version: atlasResearch ? "atlas-research/1" : "aether-corpus/1",
       assistance: "Recorded by " + owner,
@@ -388,6 +395,7 @@ async function sourceView(g, r, snapshot) {
     },
     observations: [],
     support: f.withdrawal || "Source record",
+    record_type: kindName(r),
     corpus_url: evidence,
     corpus_snapshot: snapshot,
   };

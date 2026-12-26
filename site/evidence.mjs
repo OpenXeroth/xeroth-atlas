@@ -28,6 +28,11 @@ export function artifactName(r) {
   if (path.endsWith(".lean")) return "Lean source";
   return "Paper file";
 }
+const KINDS = { "open question": "Question the authors leave open", argument: "Printed argument, checked step by step", survival: "Check after an error", recomputed: "Recomputed number", claim: "Claim", error: "Reported error", proof: "Proof", calculation: "Calculation", measurement: "Measurement", gap: "Gap",
+  "paper review": "Reading report", "research report": "Formalisation report", "paper artifact": "Paper file",
+  "Captain mission": "Proof work", "Captain review": "Proof review", "blind reading": "Blind reading", "proof receipt": "Lean proof receipt", "proof checkers": "Result of two proof checkers", "check output": "Calculation output" };
+// What a reader calls one record of a paper.
+export const kindName = (r) => (r.kind === "paper artifact" ? artifactName(r) : KINDS[evidenceKind(r)] || KINDS[CHECK_OF[r.kind]] || r.kind);
 
 // How the recalculated numbers of one check compare with the printed ones. The checker accepts half a unit in the last
 // printed digit. A number within one whole unit differs by rounding, which is not a failure to reproduce it. A whole number
