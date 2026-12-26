@@ -146,6 +146,7 @@ export function markdown(r, view = {}) {
   return [
     "# " + c.title,
     "Revision " + r.revision,
+    ...(view.review_attribution?.status==="no_referee_acceptance" ? ["No referee acceptance recorded for this revision."] : []),
     c.body,
     ...(view.status?.question_disposition
       ? [

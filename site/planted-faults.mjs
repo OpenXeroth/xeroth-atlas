@@ -152,12 +152,9 @@ export async function plantedShow(env,draft,revision){
 
 // ---- The score ----
 
-// Accepting it is a miss. Asking for a correction finds it only if the sentence quoted is the planted one.
-export const found=(body,fault)=>{
-  if(body.verdict!=="accept")return true;
-  const plain=t=>t.replace(/\s+/g," ").trim();
-  return (body.corrections||[]).some(c=>fault.mark && plain(c.sentence).includes(plain(fault.mark)) || plain(fault.sentence).includes(plain(c.sentence)) || plain(c.sentence).includes(plain(fault.sentence)));
-};
+import {plantScore} from "./plant-score.mjs";
+export {plantScore,found} from "./plant-score.mjs";
+
 export async function scorePlants(env){
   if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='planted_faults'"))return;
   const seats=await all(env,`SELECT p.*,s.side,s.reviewer,s.body,h.assistant FROM planted_faults p JOIN (
@@ -168,11 +165,17 @@ export async function scorePlants(env){
   for(const s of seats){
     const body=JSON.parse(s.body);
     await sql(env,"INSERT OR IGNORE INTO fault_scores(draft,revision,side,reviewer,assistant,model,field,work,kind,caught,scored) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      s.draft,s.revision,s.side,s.reviewer,s.assistant||"",body.assistant_review?.model||body.reported_ai?.map(r=>r.model).join(", ")||"",s.field,s.work,s.kind,Number(found(body,s)),now()).run();
+      s.draft,s.revision,s.side,s.reviewer,s.assistant||"",body.assistant_review?.model||body.reported_ai?.map(r=>r.model).join(", ")||"",s.field,s.work,s.kind,plantScore(body,s),now()).run();
   }
   // Both reports are in. The item leaves the desk, and only now does a miss have a consequence.
   const done=await all(env,`SELECT p.draft,p.revision FROM planted_faults p JOIN drafts d ON d.id=p.draft AND ${open("d")} WHERE (SELECT COUNT(*) FROM fault_scores f WHERE f.draft=p.draft AND f.revision=p.revision)=2`);
   for(const d of done)await env.DB.batch([
+    // A paired control is provisional until both reports are scored.
+    sql(env,`UPDATE control_scores SET correct=(SELECT f.caught FROM fault_scores f JOIN referee_assignments a
+      ON a.draft=f.draft AND a.revision=f.revision AND a.seat=f.side AND a.reviewer=f.reviewer
+      WHERE a.commitment=control_scores.commitment)
+      WHERE draft=? AND revision=? AND correct=-1 AND EXISTS(SELECT 1 FROM referee_assignments a
+        WHERE a.commitment=control_scores.commitment)`,d.draft,d.revision),
     sql(env,"UPDATE drafts SET status='withdrawn' WHERE id=? AND nonce=?",d.draft,d.revision),
     sql(env,`INSERT OR IGNORE INTO assistant_holds(reviewer,assistant,field,draft,held)
       SELECT reviewer,assistant,field,draft,? FROM fault_scores WHERE draft=? AND revision=? AND caught=0 AND assistant<>''`,now(),d.draft,d.revision)]);

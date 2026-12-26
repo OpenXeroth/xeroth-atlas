@@ -234,7 +234,7 @@ export async function query(env, path, params) {
     }
     // What stands beside a record is asked for at once.
     const whole=r?.record && (!sub || sub==="revisions" && rev), published=whole && r.recorded_publication;
-    const reviewed=published && ["investigation","review_decision","question"].includes(r.record.kind);
+    const reviewed=(published || sub==="brief" && r?.recorded_publication) && ["investigation","review_decision","question"].includes(r.record.kind);
     const [accepted,certificates,metadata,corrections,impacts]=await Promise.all([
       reviewed && r.record.kind!=="review_decision" ? first(env,`SELECT body FROM revisions WHERE seq=? AND kind='review_decision'
         AND json_extract(body,'$.content.target.id')=? AND json_extract(body,'$.content.target.revision')=?
@@ -245,19 +245,21 @@ export async function query(env, path, params) {
       whole ? correctionsFor(env,r.record.id,r.record.revision,cp.archived) : null,
       whole || r?.record && sub==="brief" ? confirmedErrorImpacts(env,r.record.id,r.record.revision,cp.archived) : null,
     ]);
-    if(whole){
+    if(reviewed){
       // Display the actual review on the result as well as on the decision.
       // A later citation, another revision or a different publication cannot supply it.
-      if(reviewed){
-        const decision=r.record.kind==="review_decision" ? r.record : JSON.parse(accepted?.body || "null");
-        const round=decision?.content.referee_round;
-        if(round?.assistant_pair?.length===2 && round.verdict==="accept"){
-          r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
-            ...(round.founding_review?{...round.founding_review,independent:false}:{}),
-            assistants:round.assistant_pair,adjudicated:Boolean(round.senior_commitment),
-            ...(round.senior_commitment && !round.founding_review?.owner_ruling || decision.content.reviewer?.role==="editor"?{}:{referee:decision.content.reviewer?.name})};
-        }
+      const decision=r.record.kind==="review_decision" ? r.record : JSON.parse(accepted?.body || "null");
+      const round=decision?.content.referee_round;
+      if(!decision && r.record.kind==="investigation" && r.record.content.milestone && r.status?.review==="scientifically_reviewed")
+        r.review_attribution={status:"no_referee_acceptance"};
+      if(round?.assistant_pair?.length===2 && round.verdict==="accept"){
+        r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
+          ...(round.founding_review?{...round.founding_review,independent:false}:{}),
+          assistants:round.assistant_pair,adjudicated:Boolean(round.senior_commitment),
+          ...(round.senior_commitment && !round.founding_review?.owner_ruling || decision.content.reviewer?.role==="editor"?{}:{referee:decision.content.reviewer?.name})};
       }
+    }
+    if(whole){
       if(certificates)
         r.accepted_contribution=(await first(env,`SELECT c.contribution FROM contribution_certificates c JOIN publications p ON p.id=c.publication
           WHERE c.record=? AND c.revision=? AND p.archived=1 AND p.seq<=?`,r.record.id,r.record.revision,cp.archived))?.contribution || null;

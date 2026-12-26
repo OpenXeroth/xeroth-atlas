@@ -93,10 +93,11 @@ test("a referee who quotes the planted sentence has found the fault, and one who
   const env={DB:{prepare:query=>({bind:(...args)=>({run:()=>db.prepare(query).run(...args)})})}};
   db.exec("CREATE TABLE desk_accounts(id PRIMARY KEY); CREATE TABLE drafts(id PRIMARY KEY,owner,nonce,status); CREATE TABLE referee_assignments(draft,revision,seat,reviewer,assigned_at,body,commitment)");
   for(const q of controlTables)db.exec(q);
+  let owner="author";
   const seen=(expected,...bodies)=>{
     for(const t of ["control_scores","review_holds","review_controls","referee_assignments","drafts"])db.exec("DELETE FROM "+t);
-    db.exec("INSERT INTO drafts VALUES('x','author','n','review')");
-    db.prepare("INSERT INTO review_controls VALUES('author','n','Optics','monitor',?,?)").run(expected,"Planted in the limits: "+planted+" It fails at n=3.");
+    db.prepare("INSERT INTO drafts VALUES('x',?,'n','review')").run(owner);
+    db.prepare("INSERT INTO review_controls VALUES(?,'n','Optics','monitor',?,?)").run(owner,expected,"Planted in the limits: "+planted+" It fails at n=3.");
     bodies.forEach((body,i)=>db.prepare("INSERT INTO referee_assignments VALUES('x','n',?,?,'2000',?,?)").run(i,"r"+i,JSON.stringify(body),"c"+i));
     for(const s of scoreControls(env,"x","n"))s.run();
     return db.prepare("SELECT correct FROM control_scores ORDER BY reviewer").all().map(r=>r.correct);
@@ -106,5 +107,11 @@ test("a referee who quotes the planted sentence has found the fault, and one who
   assert.deepEqual(seen("reject",{verdict:"reject"},quoting(planted)),[1,1]);
   assert.deepEqual(seen("reject",{verdict:"accept"},quoting("Only n=1 is covered here.")),[0,0]);
   assert.deepEqual(seen("accept",{verdict:"accept"},quoting(planted)),[1,0],"a sound item needs no correction");
+  owner="atlas-planted";
+  db.exec("INSERT INTO desk_accounts VALUES('atlas-planted')");
+  assert.deepEqual(seen("reject",{verdict:"reject",reason:"Change the title."},quoting("A different line.")),[-1,-1]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM review_holds").get().n,0);
+  assert.deepEqual(seen("reject",{verdict:"accept"},quoting(planted)),[0,-1]);
+
   db.close();
 });

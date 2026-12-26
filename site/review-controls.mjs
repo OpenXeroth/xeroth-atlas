@@ -1,4 +1,4 @@
-import { sql } from "./record.mjs";
+import { sql, plantAccount } from "./record.mjs";
 
 // The answer to each copy with a known fault in it, kept apart from the copy (see planted-faults.mjs). Nothing in the
 // contributor form, the public record or a referee's queue says that a submission is one.
@@ -32,9 +32,10 @@ export async function prepareControls(env) {
   await env.DB.batch(controlTables.slice(3).map(q=>sql(env,q)));
 }
 
-// Whether a report judged a planted item correctly. A reviewer who quotes the planted sentence has found it, so the
-// item's evidence quotes that sentence in full.
-export const judgedControl=(report,control)=>`CASE WHEN COALESCE(json_array_length(${report}.body,'$.corrections'),0)=0 THEN json_extract(${report}.body,'$.verdict')=${control}.expected
+// Automated plants are scored against the discrepancy after sealing.
+export const judgedControl=(report,control)=>`CASE WHEN ${control}.owner='${plantAccount}' THEN
+        CASE WHEN json_extract(${report}.body,'$.verdict')='accept' AND COALESCE(json_array_length(${report}.body,'$.corrections'),0)=0 THEN 0 ELSE -1 END
+        WHEN COALESCE(json_array_length(${report}.body,'$.corrections'),0)=0 THEN json_extract(${report}.body,'$.verdict')=${control}.expected
         ELSE ${control}.expected='reject' AND EXISTS(SELECT 1 FROM json_each(${report}.body,'$.corrections') q WHERE instr(${control}.evidence,json_extract(q.value,'$.sentence'))>0) END`;
 // These statements share the transaction that seals the second report. Earlier
 // reports cannot change standing or reveal which item has a precommitted answer. A referee who misses the fault reviews
