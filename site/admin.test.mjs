@@ -128,6 +128,36 @@ test("xen1 can deliver its own state file with its key, and nothing else", async
   assert.match(reader, /reader done 1912.06116/);
 });
 
+test("the advice on a mission proposal is shown to the editor in the form the advice job stores it", async () => {
+  const {db, token} = await store();
+  const env = envFor(db);
+  const bucket = "aether-xeroth-atlas-mission-advice", put = (name, value) => env.STAGING.put("admin/feed/" + name, new TextEncoder().encode(JSON.stringify(value)));
+  const records = {
+    "proposals/0123456789abcdef/d1/n1.json": {draft: "d1", revision: "n1", status: "advice_ready", interaction: "i1", evidence: {i1: {answer: "{}", search: []}},
+      recommendation: {decision: "revise", assessment: "The operator is not defined.", inspected: "The pinned source", requests: ["Define the operator."], duplicate_of: null}},
+    "proposals/0123456789abcdef/d2/n2.json": {draft: "d2", revision: "n2", status: "requires_attention", interaction: "i2", evidence: {i2: {answer: "not JSON"}},
+      validation_error: "JSONDecodeError", validation_detail: "Expecting value"},
+  };
+  await put("gcs-index.json", {objects: Object.keys(records).map((name) => ({bucket, name, size: 1, updated: "2026-12-26T00:00:00Z"}))});
+  for (const [name, value] of Object.entries(records)) await put("gcs/" + bucket + "/" + name, value);
+  const shown = await (await get(env, "/admin/agents/atlas-mission-advice", token)).text();
+  const [first, second] = shown.split("Its working state")[1].split("Its stored files")[0].split("<tbody>")[1].split("</tr>");
+  for (const part of ["/admin/submissions/d1", "advice_ready", "revise", "The operator is not defined.", "Define the operator."]) assert.ok(first.includes(part), part);
+  for (const part of ["/admin/submissions/d2", "requires_attention", "JSONDecodeError: Expecting value", "<td>none</td>"]) assert.ok(second.includes(part), part);
+});
+
+test("the scout's page says what the scout is working on, also while it revises a returned proposal", async () => {
+  const {db, token} = await store();
+  const env = envFor(db);
+  const working = async (active) => {
+    await env.STAGING.put("admin/feed/gcs/aether-xeroth-atlas-scout/scout/current.json", new TextEncoder().encode(JSON.stringify({active, designed: {}})));
+    return (await (await get(env, "/admin/agents/atlas-hosted-scout", token)).text()).split("Working on")[1].split("Stage")[0];
+  };
+  assert.match(await working({kind: "unit", unit: "paper:2412.12095", stage: "review"}), /paper:2412\.12095/);
+  assert.match(await working({kind: "revision", owner_draft: "d1", nonce: "n1"}), /a new version of its proposal <a href="\/admin\/submissions\/d1">d1/);
+  assert.match(await working(undefined), /nothing/);
+});
+
 test("a one-time owner sign-in link, issued with the store operator key, signs the owner in once", async () => {
   const {db} = await store();
   const env = envFor(db, {STORE_ADMIN_KEY: "s".repeat(64)});
