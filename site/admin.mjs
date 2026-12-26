@@ -568,7 +568,7 @@ async function reviews(env) {
   out.push(await block("Faults planted by the program", async () => {
     const scored = await rows(env, have, "fault_scores", "SELECT * FROM fault_scores ORDER BY side");
     return table([["Submission", (r) => a("/admin/submissions/" + enc(r.draft), r.draft.slice(0, 8))], ["Copied from", (r) => r.source ? a("/admin/submissions/" + enc(r.source), r.source.slice(0, 8)) : "Atlas’s own record"], ["Kind of work", (r) => h(r.work)], ["Field", (r) => h(r.field)], ["Fault", (r) => h(r.kind) + "<br>" + text(r.sentence)],
-      ["Reports", (r) => scored.filter((s) => s.draft === r.draft && s.revision === r.revision).map((s) => h((s.assistant || "the referee") + (s.model ? ", " + s.model : "") + ": " + (s.caught ? "found it" : "accepted it"))).join("<br>") || "none yet"], ["Planted", (r) => when(r.planted)]],
+      ["Reports", (r) => scored.filter((s) => s.draft === r.draft && s.revision === r.revision).map((s) => h((s.assistant || "the referee") + (s.model ? ", " + s.model : "") + ": " + (s.caught===-1 ? "fault identification unresolved" : s.caught ? "found it" : "accepted it"))).join("<br>") || "none yet"], ["Planted", (r) => when(r.planted)]],
       await rows(env, have, "planted_faults", "SELECT * FROM planted_faults ORDER BY planted DESC"));
   }));
   out.push(await block("Assistants that have to pass the assessment again", async () => table([["Referee", (r) => who(map, r.reviewer)], ["Assistant", (r) => h(r.assistant)], ["Field", (r) => h(r.field)], ["Held", (r) => when(r.held)], ["Passed again", (r) => r.cleared ? when(r.cleared) : "not yet"]],

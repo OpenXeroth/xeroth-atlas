@@ -2163,6 +2163,14 @@ test("a lone appointed referee can publish through two separately sealed assista
     for(const label of ["Bea Referee","claude-opus-4-6","GPT-5.4"])assert.ok(html.includes(label));
     assert.doesNotMatch(html,/Reviewed by an editor/);
   }
+  // In an older record the stored status can outlive the supporting decision.
+  db.prepare("UPDATE revisions SET status=json_set(status,'$.review','scientifically_reviewed'),body=json_set(body,'$.content.milestone.id','m1') WHERE id=?").run(result.id);
+  db.prepare("UPDATE revisions SET body=json_set(body,'$.content.target.revision','older') WHERE kind='review_decision' AND json_extract(body,'$.content.target.id')=?").run(result.id);
+  const legacy=await query(env,"records/"+result.id,new URLSearchParams());
+  assert.equal(legacy.status.review,"scientifically_reviewed");
+  assert.equal(legacy.review_attribution.status,"no_referee_acceptance");
+  assert.match(showRecord(legacy),/No referee acceptance recorded for this revision/);
+  assert.doesNotMatch(showRecord(legacy),/Reviewed by a referee/);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM contribution_certificates").get().n,0);
 });
 
@@ -4775,7 +4783,7 @@ test("a planted fault looks like the work it was copied from, each report on it 
   assert.equal(plain(planted,{id:plant.draft,nonce:plant.revision}),plain(real,original),"paired like any other work, with the same opening line");
   assert.equal((await reader("next_review",{id:plant.draft})).structuredContent.code,"new_chat_needed","the chat that holds the original does not see the copy");
 
-  const seal=async(tool,text,verdict,model)=>{const r=await tool("submit_review",x.input(text,model,{verdict,reason:"Compared the finding with the note, "+verdict+"."}));assert.ok(r.structuredContent?.sealed,JSON.stringify(r));};
+  const seal=async(tool,text,verdict,model)=>{const r=await tool("submit_review",x.input(text,model,{verdict,reason:verdict==="reject"?"The text reports "+plant.mark+" but the evidence gives 0.0344.":"Compared the finding with the note."}));assert.ok(r.structuredContent?.sealed,JSON.stringify(r));};
   await seal(first,planted,"accept","claude-opus-5-6");
   await pass();
   const scores=()=>db.prepare("SELECT side,reviewer,assistant,model,field,caught FROM fault_scores ORDER BY side").all().map(r=>({...r}));
@@ -4837,10 +4845,10 @@ test("a planted fault looks like the work it was copied from, each report on it 
 });
 
 test("asking for a correction finds a planted fault only if it quotes the planted words",async()=>{
-  const {found}=await import("./planted-faults.mjs"),fault={mark:"0.0544",sentence:"The largest gap is 0.0544 at n = 7."};
-  assert.equal(found({verdict:"reject"},fault),true);
+  const {found}=await import("./planted-faults.mjs"),fault={kind:"changed number",because:"The evidence beside it gives 0.0344, and the text says 0.0544.",mark:"0.0544",sentence:"The largest gap is 0.0544 at n = 7."};
+  assert.equal(found({verdict:"reject"},fault),false);
   assert.equal(found({verdict:"accept"},fault),false);
-  assert.equal(found({verdict:"accept",corrections:[{sentence:"The largest gap is  0.0544"}]},fault),true);
+  assert.equal(found({verdict:"accept",corrections:[{sentence:"The largest gap is  0.0544",because:"The output gives 0.0344."}]},fault),true);
   assert.equal(found({verdict:"accept",corrections:[{sentence:"Seven cases were tried."}]},fault),false);
   assert.equal(found({verdict:"accept",corrections:[{sentence:"Seven cases were tried."}]},{mark:"",sentence:"The data are exchangeable."}),false);
 });
