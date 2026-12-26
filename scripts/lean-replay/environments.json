@@ -3,6 +3,7 @@
     "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-lean@sha256:e8503d381b61d44fde77700c34e683839b8c5cf2f03c7a69c6de7e57bb89076c"
   ],
   "mathlib": [
+    "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:a984ed0fe84416d93e8c4675d712cb4b82f8f283d624a50a8649696a224ceed8",
     "europe-west1-docker.pkg.dev/aether-xeroth/cloud-run-source-deploy/atlas-mathlib@sha256:5f108c87ca78d6dcb53a886749fe70eb793288826660cb7408aefb841138f5dc"
   ],
   "standard-4.36": [

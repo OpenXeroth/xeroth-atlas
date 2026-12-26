@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 import accepted_work
 import claim_record
 import connections
+import earlier_states
 import gaps
 import instructions
 import open_work
@@ -168,7 +169,7 @@ def clean(text):
 
 def exporter():
     """What produced a projection. A change to any of these files rebuilds an unchanged source revision."""
-    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, plain_tex.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, instructions.__file__, open_work.__file__)))
+    return digest(b"".join(Path(m).read_bytes() for m in (__file__, claim_record.__file__, plain_tex.__file__, connections.__file__, accepted_work.__file__, gaps.__file__, instructions.__file__, open_work.__file__, earlier_states.__file__)))
 
 
 def arxiv(path):
@@ -236,9 +237,11 @@ def compare_versions(found, claims_of, seconds):
     import time
 
     start = time.monotonic()
-    for k, v in found.items():
-        if v.get("latest", k) == k or v.get("compared") == v["latest"] or k not in claims_of:
-            continue
+    waiting = [k for k, v in found.items() if v.get("latest", k) != k and v.get("compared") != v["latest"] and k in claims_of]
+    # Each run begins with another paper, so that a few that arXiv does not send never hold up the rest.
+    first = int(time.time() // 1800) % max(1, len(waiting))
+    for k in waiting[first:] + waiting[:first]:
+        v = found[k]
         if time.monotonic() - start > seconds:
             break
         try:
@@ -950,8 +953,16 @@ def today():
 
 
 def published(key):
-    with urlopen(Request(PUBLISHED + key + ".gz", headers={"User-Agent": "Xeroth-Atlas-corpus"}), timeout=90) as res:
-        return json.loads(gzip.decompress(res.read()))
+    import time
+
+    for attempt in range(4):
+        try:
+            with urlopen(Request(PUBLISHED + key + ".gz", headers={"User-Agent": "Xeroth-Atlas-corpus"}), timeout=90) as res:
+                return json.loads(gzip.decompress(res.read()))
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(2**attempt)
 
 
 def published_errors(head):
@@ -1057,6 +1068,8 @@ def sync(root, commit, origin, headers, *, index=None):
         )
         manifest["previous"] = prior.get("snapshot")
         manifest["exporter"] = version
+        # A part that this run made is not in the archive yet.
+        earlier_states.note(manifest, lambda key: json.loads(gzip.decompress((folder / key).read_bytes())) if (folder / key).exists() else published(key), store)
         snapshot = store(manifest)
         old = set(prior.get("objects", []))
         new = sorted(p for p in folder.iterdir() if p.name not in old)
