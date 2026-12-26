@@ -348,15 +348,32 @@ export async function findingsPage(env, sp) {
     (list.length ? section.rows.map(f=>findingCard(f,held)).join("") : "<p>No matching findings in this category.</p>")+section.nav);
 }
 
+// A question can still be "available" after every milestone has evidence.
+// Keep a bounded scan on a single snapshot and apply the display limit last.
+async function featuredMissions(env) {
+  const params = new URLSearchParams({ disposition: "available", limit: "24" });
+  const open = [];
+  for (let page = 0; page < 5; page++) {
+    const result = await query(env, "questions", params);
+    for (const mission of await missionList(env, result.results, { suggestStep: true })) {
+      if (mission.disposition === "available" && mission.next_step) open.push(mission);
+      if (open.length === 4) return open;
+    }
+    if (!result.next) break;
+    params.set("after", result.next);
+    params.set("snapshot", result.snapshot);
+  }
+  return open;
+}
+
 export async function homePage(env) {
   const [groups, all, feed, missions] = await Promise.all([paperGroups(env), findings(env), proofFeed(env),
-    query(env, "questions", new URLSearchParams({ disposition: "available", limit: "4" })).then(r => missionList(env, r.results))
+    featuredMissions(env)
       .catch(() => { console.error("home: missions unreadable"); return null; })]);
   const papers = new Set(groups.map((g) => g.paper_version || g.slug));
   const proved = feed.rows.filter((t) => t.status === "Proved" && (t.papers || []).some((p) => papers.has(p.paper))).length;
   const claims = groups.reduce((n, g) => n + (g.counts?.claim || 0) - (g.withdrawn_claims || 0) - (g.values || 0), 0);
   const errors = (all || []).filter((f) => f.kind === "error");
-  const open = (missions || []).filter((m) => m.disposition === "available");
   // The most serious ones that a machine has checked, and one for each paper.
   const serious = errors.filter(machineChecked).sort((a, b) => weight(a) - weight(b) || String(b.admitted || "").localeCompare(String(a.admitted || "")))
     .filter((f, i, sorted) => sorted.findIndex((g) => slugOf(g.paper) === slugOf(f.paper)) === i).slice(0, 4);
@@ -376,9 +393,9 @@ export async function homePage(env) {
     (serious.length ? "<section><h2>Reported errors with machine checks</h2>" + serious.map((f) => findingCard(f, heldPapers(groups))).join("") + "<p>" + link("/findings", "All findings") + "</p></section>" : "") +
     "<section><h2>Open missions</h2>" +
     (missions === null ? "<p>Open missions are temporarily unavailable. Please try again shortly.</p>" :
-    !open.length ? "<p>No missions are available right now. You can still explore papers and report a concern.</p>" :
-    "<ul class=papers>" + open.map((m) => "<li>" + link(m.url, m.title) + "<p>" + esc(m.field || "") + " · " +
-      plural(m.milestones || 0, "milestone") + " · " + (m.milestones_with_evidence || 0) + " with accepted evidence</p></li>").join("") + "</ul>") + "<p>" + link("/missions", "All missions") + "</p></section>" +
+    !missions.length ? "<p>Find a paper to read or an argument to check in " + link("/tasks", "Open work") + ".</p>" :
+    "<ul class=papers>" + missions.map(m => "<li>" + link(m.url, m.title) +
+      "<p>Next step · " + esc(m.next_step) + "</p></li>").join("") + "</ul>") + "<p>" + link("/missions", "All missions") + "</p></section>" +
     "<section class=steps><h2>Take part</h2><p>Connect your assistant and say “start”. It takes one open task, does it in that chat and hands in the result for two reviews. The tasks come from missions and from the map of papers: a part of a paper to read, an argument to check, a wrong result to repair.</p><p>" +
     link("/tasks","Open work") + " · " + link("/take-part","How to contribute") + " · " + link("/assistants","Use an AI assistant") + "</p></section>");
 }
