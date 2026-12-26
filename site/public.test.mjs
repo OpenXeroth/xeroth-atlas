@@ -294,3 +294,49 @@ test("the findings are served as data, by the day they were admitted or correcte
   assert.doesNotMatch(JSON.stringify(await ask({})), /example\.edu|secret/);
   for (const q of [{ since: "yesterday" }, { limit: "0" }, { page: "1.5" }, { kind: "all" }, { serious: "wrong" }]) await assert.rejects(ask(q), { status: 400 });
 });
+
+test("home finds a usable step beyond the first page and drops it when the archive catches up", async () => {
+  const {DatabaseSync} = await import("node:sqlite");
+  const {readFileSync} = await import("node:fs");
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../migrations/public.sql", import.meta.url), "utf8"));
+  db.exec("INSERT INTO publications VALUES (1,'batch','{}',1)");
+  const e = env();
+  e.DB = {prepare: q => ({bind: (...args) => ({
+    first: () => db.prepare(q).get(...args), all: () => ({results: db.prepare(q).all(...args)})
+  })})};
+  function add(id, kind, content, status={}) {
+    db.prepare("INSERT INTO revisions VALUES (?,'r',?,?,?,?,1)").run(id,kind,id,
+      JSON.stringify({id,revision:"r",kind,content}),JSON.stringify(status));
+    db.prepare("INSERT INTO heads VALUES (?,'r')").run(id);
+  }
+  function mission(id, steps) {
+    add(id,"question",{title:id,field:"Statistics",opportunity:{},
+      mission:{milestones:steps.map(s=>({title:"Step "+s.id,evidence:["argument"],...s}))}},
+      {question_disposition:"available"});
+  }
+  function evidence(id, step, accepted) {
+    const record = id+"-"+step;
+    add(record,"investigation",{milestone:{id:step}});
+    db.prepare("INSERT INTO relations VALUES (?,'r','explores',?,'r','revision investigated')").run(record,id);
+    if (accepted) add("decision-"+record,"review_decision",{target:{id:record,revision:"r"},referee_round:{verdict:"accept"}});
+  }
+  for (let n=0;n<26;n++) {
+    mission("finished"+n,[{id:"m1"}]);
+    evidence("finished"+n,"m1",true);
+  }
+  mission("pending",[{id:"m1"},{id:"m2",depends_on:["m1"]}]);
+  evidence("pending","m1",false);
+  mission("ready",[{id:"m1"},{id:"m2",depends_on:["m1"]}]);
+  evidence("ready","m1",true);
+  const section = async () => (await (await homePage(e)).text()).split("<h2>Open missions</h2>")[1].split("</section>")[0];
+  const before = await section();
+  assert.match(before, /href="\/missions\/ready"/);
+  assert.match(before, /Step m2/);
+  assert.doesNotMatch(before,/finished|pending/);
+  evidence("ready","m2",true);
+  const after = await section();
+  assert.doesNotMatch(after,/finished|pending|ready/);
+  assert.match(after,/href="\/tasks"/);
+  db.close();
+});
