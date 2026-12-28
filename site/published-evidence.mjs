@@ -22,7 +22,7 @@ const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
 // offered again when no other answer counts there. An answer that has just been accepted counts once it is archived.
 const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d ON d.id=o.draft WHERE o.record=r.id AND o.revision=r.revision
   AND NOT (d.status IS 'withdrawn' AND d.feedback IS '${turnedAway}' AND NOT EXISTS(SELECT 1 FROM publications u WHERE u.archived=0)
-    AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.consumed=e.consumed AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
+    AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
 
 export async function offerPublishedEvidence(env,prepared){
@@ -69,9 +69,12 @@ export async function offerPublishedEvidence(env,prepared){
     ORDER BY r.seq,r.id LIMIT 1`);
   if(weak)return offer(env,weak,weak.step ? milestonesOf(JSON.parse(weak.question)).find(m=>m.id===weak.step) : null,prepared);
 }
-// The text of a submission in the form of a record.
+// The text of a submission in the form of a record, and what its author named beside it: earlier results, a verified passage
+// and a numerical check.
 const asRecord=p=>({title:p.title,body:p.body,method:p.method,limits:p.limits,next_inference:p.next_inference,milestone:p.milestone,artifacts:p.artifacts||[],
   provenance:{assistance:p.assistance},sources:[{url:p.source,locator:p.locator}]});
+const namedBeside=p=>({builds_on:(p.builds_on||[]).map(x=>x.id).join("\n"),source_passage:p.source_passage ? JSON.stringify(p.source_passage) : "",
+  ...Object.fromEntries(Object.entries(p.numerical_input||{}).map(([k,v])=>["numeric_"+k,v]))});
 async function offer(env,row,step,prepared){
   const keep=(draft,problem)=>sql(env,"INSERT INTO offered_evidence VALUES(?,?,?,?,?,?,?) ON CONFLICT(record,revision) DO UPDATE SET draft=excluded.draft,problem=excluded.problem,offered=excluded.offered WHERE offered_evidence.draft IS ?",row.id,row.revision,row.mission,row.step,draft,problem,now(),row.again);
   try{
@@ -95,7 +98,7 @@ async function offer(env,row,step,prepared){
     const kind=c.milestone?.evidence_kind,assistance=c.provenance.assistance;
     const {fields,files:held}=await prepared(env,c.job ? {mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task:c.job.id,inputs_sha256:c.job.inputs_sha256,answer:c.job.answer}),...(learned?{learned}:{}),assistance,...files} : {target:row.mission,revision:row.mission_revision,
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
-      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...files},a,c.job ? {again:c.job} : false);
+      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...(passed?namedBeside(was):{}),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
     fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row)),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();
@@ -113,7 +116,7 @@ async function offer(env,row,step,prepared){
 const earlier={
   unread:{pack:"This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.",
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
-  passed:{pack:"This result is already on the public record. The text below passed two reviews before, and its acceptance was not published. Hold it to the same test as new work.",
+  passed:{pack:"This result is already on the public record. The text below was accepted in review before, and its acceptance was not published. Hold it to the same test as new work.",
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
   error:{pack:"This result was accepted before, in this version or an earlier one. An error in it, or in something it relied on, was confirmed later, and the text below may still contain it. Hold it to the same test as new work.",
     reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."},
