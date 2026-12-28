@@ -35,6 +35,8 @@ export const reviewJoin = ` LEFT JOIN revisions qr ON r.kind='question' AND qr.r
   ORDER BY d.seq DESC LIMIT 1) `;
 const recorded = "coalesce(json_extract(qr.status,'$.question_disposition'),json_extract(r.status,'$.question_disposition'))";
 const outcome = `${recorded} IN ('answered','narrowed','already_known')`;
+// Whether somebody has recorded an answer, whatever its evidence is worth.
+export const answerRecorded = `coalesce(${outcome},0)`;
 // An answer stands once referees accept the decision itself, or the finding it rests on. Until then it is a proposal,
 // whoever recorded it. An author's own assistants cannot settle a question. The stored decision is never changed.
 const independent = (decision) => `coalesce(json_extract(${decision}.body,'$.content.referee_round.founding_review.author_pair'),0)=0`;

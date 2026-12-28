@@ -1032,6 +1032,20 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   assert.match(listed,/Fault confirmed/);
 });
 
+test("a fault in one step of a finished mission ends the answer read from its steps and leaves what an editor recorded",async()=>{
+  const {db,disposition,pass,decide}=await answeredSession(),{weakTable}=await import("./instructions.mjs");
+  db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
+  for(let step=0;step<2;step++){await pass();await decide("accept");}
+  const decisions=()=>db.prepare("SELECT rowid,status FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition') IS NOT NULL").all();
+  db.prepare("UPDATE revisions SET status=json_set(status,'$.question_disposition','being_investigated') WHERE rowid=?").run(decisions()[0].rowid);
+  assert.equal(await disposition(),"answer_proposed");
+  db.exec(weakTable);db.exec("INSERT INTO weak_instructions VALUES('holds by direct substitution','review','Reviewers passed a step without its condition.','2026-12-26')");
+  await pass();
+  await decide("reject",{reason:"The condition does not hold for n=2."},/later found weak/);
+  assert.equal(await disposition(),"being_investigated");
+  assert.equal(decisions().length,1,"nobody's decision is written over");
+});
+
 test("a recovered writer goes on where the original stopped with published results and confirmed faults",async()=>{
   const {env,db,claude,codex,pack,input,pass}=await answeredSession();
   await pass();

@@ -5,7 +5,7 @@ import {foundIn} from "./accepted-work.mjs";
 import {allowedText} from "./import-publication.mjs";
 import {all,edge,first,make,now,pin,sha,sql} from "./record.mjs";
 import {publish} from "./publication.mjs";
-import {dispositionSQL,questionReview,reviewJoin} from "./question-review.mjs";
+import {answerRecorded,dispositionSQL,questionReview,reviewJoin} from "./question-review.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS confirmed_faults(
   draft TEXT NOT NULL, revision TEXT NOT NULL, publication TEXT, note TEXT, PRIMARY KEY(draft,revision))`;
@@ -90,11 +90,12 @@ const returnedProposal=(p,found,nonce,authorPair)=>make("fault","urn:xeroth-atla
   field:p.field,licensing:"CC-BY-4.0",
   fault:{submission:nonce,proposal:true,...(authorPair?{author_pair:true}:{}),reports:found.map(r=>({commitment:r.commitment,...who(r)}))},
 });
-// The evidence was already published, and an answer may rest on it. The question opens again, and the earlier decision stays in its history.
+// The evidence was already published, and a recorded answer may rest on it. The question opens again, and the earlier decision stays in
+// its history. An answer that Atlas only reads from the accepted steps ends by itself, and what an editor recorded stays.
 async function reopened(env,question,fault,found){
-  const now=await first(env,`SELECT qr.revision AS decision,${dispositionSQL} AS disposition FROM revisions r JOIN heads USING(id,revision) ${reviewJoin} WHERE r.id=? AND r.revision=?`,
+  const now=await first(env,`SELECT qr.revision AS decision,${dispositionSQL} AS disposition,${answerRecorded} AS recorded FROM revisions r JOIN heads USING(id,revision) ${reviewJoin} WHERE r.id=? AND r.revision=?`,
     Number.MAX_SAFE_INTEGER,question.id,question.revision);
-  if(now?.disposition!=="answer_proposed" || !now.decision)return [];
+  if(now?.disposition!=="answer_proposed" || !now.recorded || !now.decision)return [];
   return [await questionReview(env,question,{id:"atlas:sealed-review",credit:"Atlas review desk"},{disposition:"available",previous:now.decision,
     reason:"Two reports found a fault in the evidence behind the proposed answer. The reports are in “"+fault.content.title+"”, record "+fault.id+".",
     basis:found[0].basis,disclosure:"Recorded automatically from two sealed reports."})];
