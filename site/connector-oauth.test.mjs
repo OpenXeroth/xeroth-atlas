@@ -1076,6 +1076,31 @@ test("a published result about a source on its own goes through the same review"
   assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status IN ('received','screening','review')").get().n,0,"it is not offered twice");
 });
 
+test("a new result about a public source is reviewed like other work, the founder's own included",async()=>{
+  const {env,db,claude,codex,phase}=await foundingSession(),{processScienceDecisions}=await import("./desk.mjs");
+  db.exec("DELETE FROM drafts");
+  await phase("on");
+  for(const [account,name] of ["Alice Researcher","Bea Referee"].entries()){
+    const owner=()=>signedIn(env,0,"ab"[account]).then(cookie=>new Request(origin,{headers:{cookie}}));
+    const study={mode:"investigation",target:"new",field:"Mathematics: ocean waves",title:"The measured current halves the error of a pressure gauge",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
+      evidence:"https://doi.org/10.4121/534d00ae-4355-49f4-91a9-74057548"+account+"cb5",locator:"Version 1, frame 2",limits:"One frame.",next:"A second frame.",assistance:"An AI assistant ran the comparison.",
+      author_models:"Claude Opus 5.6",effort:"high",attachment1_purpose:"calculation",attachment1_text:"print(0.130)"};
+    const {data:{preview}}=await action(await owner(),env,"preview",study,ctx),{data:{id}}=await action(await owner(),env,"submit",{...study,preview,attest:"yes"},ctx);
+    for(const [tool,models] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"gpt-5.4"]]){
+      const packet=(await tool("next_review",{id})).content[0].text;
+      assert.match(packet,/COMPLETION TEST\nThe finding holds as stated for the exact source version it names/,name);
+      const sealed=await tool("submit_review",verdict({id,revision:db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce},{pack_sha256:undefined,models,review_digest:/review_digest ([0-9a-f]{64})/.exec(packet)[1]}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await processScienceDecisions(env,ctx);
+    const draft=db.prepare("SELECT status,feedback,publication FROM drafts WHERE id=?").get(id);
+    assert.equal(draft.status,"accepted",draft.feedback);
+    const [result,decision]=["investigation","review_decision"].map(kind=>JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind=? AND seq=(SELECT seq FROM publications WHERE id=?)").get(kind,draft.publication).body).content);
+    assert.deepEqual([result.title,result.authors[0].name,result.artifacts.map(a=>a.purpose)],[study.title,name,["calculation"]]);
+    assert.equal(Boolean(decision.referee_round.founding_review?.author_pair),name==="Bea Referee","the public record says when the author's own assistants reviewed it");
+  }
+});
+
 test("the author's assistant answers a split on a published result about a source",async()=>{
   const {env,db,bea,claude,codex,phase}=await foundingSession();
   const {make,edge}=await import("./record.mjs"),{publish}=await import("./publication.mjs"),{processScienceDecisions}=await import("./desk.mjs");
@@ -3844,6 +3869,9 @@ test("an assistant proposes a mission and reports an error through the website's
   const unfit=(await tool("contribute",{kind:"correction",...pin})).structuredContent;
   assert.deepEqual([unfit.code,/starts from a confirmed error report/.test(unfit.message)],["kind_unavailable_for_record",true]);
 
+  // A result that names a mission and no step of it would reach no referee.
+  const loose=(await tool("contribute",{kind:"result",...pin})).structuredContent;
+  assert.deepEqual([loose.code,/Evidence for a mission goes in with submit/.test(loose.message)],["kind_unavailable_for_record",true]);
   // A field study starts from the public data it used. It is a result of its own, not a claim taken from a paper.
   const own=(await tool("contribute",{kind:"result"})).structuredContent;
   assert.equal(own.record,"new");
@@ -3857,6 +3885,16 @@ test("an assistant proposes a mission and reports an error through the website's
   const kept=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(measured.structuredContent.submission_id).proposal);
   assert.deepEqual([kept.mode,kept.new_source,kept.field,kept.source],["investigation",true,study.field,study.evidence]);
   assert.ok(!["source_claim","error_report","measurement","milestone","claim_check"].some(k=>kept[k]));
+  // After a return the same call takes the corrected fields.
+  const submission_id=measured.structuredContent.submission_id;
+  env.db.prepare("UPDATE drafts SET status='revision requested' WHERE id=?").run(submission_id);
+  const again=(await tool("contribute",{kind:"result",submission_id})).structuredContent;
+  assert.ok(again.fields?.some(f=>f.name==="revision_response"),JSON.stringify(again));
+  const corrected=await tool("contribute",{kind:"result",submission_id,...who,fields:{...study,finding:"The error falls from 0.253 to 0.130 in 12 of 12 weeks.",revision_response:"The weeks are now counted."}});
+  assert.ok(!corrected.isError,JSON.stringify(corrected));
+  assert.equal(corrected.structuredContent.submission_id,submission_id);
+  const after=env.db.prepare("SELECT status,proposal FROM drafts WHERE id=?").get(submission_id);
+  assert.deepEqual([after.status,/12 of 12 weeks/.test(after.proposal)],["received",true]);
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{
