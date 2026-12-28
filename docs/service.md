@@ -40,7 +40,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.5 | Finished tasks given out again among the open ones | Built, not used |
 | 5.5 | Challenging or repeating an accepted result, and examining accepted results at random | Built, not used |
 | 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Built, not used |
-| 5.6 | Instructions tested against known failures before release | Partly. A text that loses the rule against a known failure is refused. No model has been run on the known cases yet |
+| 5.6 | Instructions tested against known failures before release | Partly. A text that loses the rule against a known failure is refused. On 28 December 2026 Claude Opus 5.6 and GPT-6.3 Astra went through the known cases, and [the rates](https://atlas.xeroth.ai/readers) are public. No text has been released on the strength of such a run yet |
 | 6 | Reporting an error with a written argument, a calculation or a counterexample checked in Lean, and having it reviewed | Built, not used |
 | 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
 | 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
