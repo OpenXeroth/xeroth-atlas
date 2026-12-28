@@ -23,12 +23,13 @@ const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   WHERE prior.owner=candidate.owner AND prior.status='accepted' AND prior.id<>candidate.id
   AND json_extract(prior.proposal,'$.mode')='mission'
   AND substr(json_extract(question.body,'$.content.created_at'),1,7)=strftime('%Y-%m','now')`;
-// The author of a later answer is told what taken says.
+// The author of a later answer is told what taken says. Published evidence that was turned away with it can be offered again.
+export const turnedAway="This answer passed. Another answer to this milestone was accepted first, so this one is not published.";
 const rules = founding => [
   {condition:"json_extract(candidate.proposal,'$.gap') IS NOT NULL AND EXISTS ("+priorGap+")",message:"This item already has a confirmed gap",
     taken:"This report passed. Another report of a gap in this item was accepted first, so this one is not published."},
   {condition:"EXISTS ("+completed+")", message:"This mission milestone already has an accepted completion",
-    taken:"This answer passed. Another answer to this milestone was accepted first, so this one is not published."},
+    taken:turnedAway},
   // The limit is on certificates. Missions the owner publishes during the founding phase carry none.
   {condition:"json_extract(candidate.proposal,'$.mode')='mission' AND ("+publishedThisMonth+")>=5"+
       (founding ? " AND candidate.owner NOT IN "+founder : ""),

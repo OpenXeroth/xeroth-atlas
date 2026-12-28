@@ -958,6 +958,26 @@ test("evidence published without referees is reviewed one step at a time, and on
   assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status='withdrawn'").get().n,0);
 });
 
+test("published evidence that passed and was turned away by an uncounted acceptance is offered again, and one its author withdrew is not",async()=>{
+  const {db,base,open,pass,decide}=await answeredSession(),{turnedAway}=await import("./mission-award-limits.mjs");
+  await pass();
+  const [offered]=open();
+  // Until December 2026 the submission behind the evidence held the step, although no referee had read it.
+  db.prepare("UPDATE drafts SET status='withdrawn',feedback=? WHERE id=?").run(turnedAway,offered.id);
+  await pass();await pass();
+  const [again,...others]=open();
+  assert.equal(others.length,0);
+  assert.deepEqual(again.proposal.republishes,{id:base.id,revision:base.revision,type:"explores",earlier:"passed",again:offered.id});
+  await decide("accept",{},/Two referees accepted it before, and a fault of Atlas kept their decision from being published/);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
+  await pass();
+  const [next]=open();
+  assert.equal(next.proposal.milestone.id,"m2");
+  db.prepare("UPDATE drafts SET status='withdrawn' WHERE id=?").run(next.id);
+  await pass();
+  assert.equal(open().length,0);
+});
+
 test("a fault in published evidence reopens the question and keeps the earlier decision readable",async()=>{
   const {env,db,base,disposition,open,pass,decide,archived}=await answeredSession();
   await pass();
