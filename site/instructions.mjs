@@ -109,7 +109,7 @@ export const weakFor=async(env,id,revision)=>await first(env,"SELECT 1 FROM sqli
 // ---- The pages and the data ----
 
 const day=d=>new Date(d+"T00:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
-const result=t=>esc(t.model)+": found "+t.found+" of "+t.faults+" known faults"+(t.sound?" and returned "+(t.sound-t.passed)+" of "+t.sound+" sound pieces":"")+" ("+esc(day(t.date))+")";
+const result=t=>esc(t.model)+(t.effort && t.effort!=="default" ? " ("+esc(t.effort)+")" : "")+": found "+t.found+" of "+t.faults+" known faults"+(t.sound?" and returned "+(t.sound-t.passed)+" of "+t.sound+" sound pieces":"")+" ("+esc(day(t.date))+")";
 // What a reader of the first figures has to know. It goes with them wherever they are shown.
 export const noteOn=tests=>tests.some(t=>t.date==="2026-12-28") ? "The set was corrected on 28 December 2026, after the first replies to it had been read. Seven pieces were taken out: the replies had shown that six called sound had a fault of their own, and the seventh was built on one of the six. Three pieces were given a passage that they lacked, and one lost a claim that had nothing to do with it. Two correct answers had been scored as wrong, and the scoring was changed. The figures of that day come from the corrected set, so they are likely to flatter the models." : "";
 const caution=tests=>noteOn(tests)?"<p>The set was corrected on 28 December 2026 after the first replies to it had been read, so the figures of that day are likely to flatter the models. "+link("/readers","What was changed")+".</p>":"";
