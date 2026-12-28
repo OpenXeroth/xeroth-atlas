@@ -27,7 +27,7 @@ test("the public answer has counts and job names, and no private text",async()=>
   const env={STAGING:{get:async k=>files.get(k)||null},DB:{prepare:q=>({bind:(...a)=>({first:()=>db.prepare(q).get(...a),all:()=>({results:db.prepare(q).all(...a)})})})}};
   assert.deepEqual(await serviceHealth(env,now),{ok:true,checked_at:"2026-12-24T20:00:00.000Z",jobs_collected_at:"2026-12-24T19:00:00.000Z",paused:[],problems:[]});
   // An agent at its limit runs on time and does nothing. One that is switched off on purpose is named and is no fault.
-  files.set("admin/feed/spend.json",{text:async()=>JSON.stringify({agents:{"atlas-merlin":{spent:25.01,limit:25},"atlas-mission-advice":{spent:3,limit:25},"atlas-author-mail":{spent:0,limit:0}}})});
+  files.set("admin/feed/spend.json",{text:async()=>JSON.stringify({agents:{"atlas-merlin":{spent:25.01,limit:25},"atlas-mission-advice":{spent:3,limit:25},"atlas-author-mail":{spent:5,limit:5}}})});
   const runs=files.get("admin/feed/runs.json");
   files.set("admin/feed/runs.json",{...runs,text:async()=>JSON.stringify({jobs:[...JSON.parse(await runs.text()).jobs,{name:"atlas-author-mail",schedule:"30 9 * * *",paused:true}]})});
   const stopped=await serviceHealth(env,now);
