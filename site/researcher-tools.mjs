@@ -1,7 +1,7 @@
 import {attemptLines,noteLimits,reportAttempt,stepName,stepSubject,stoppedHere,taskSubject} from "./attempts.mjs";
 import {formalTargets,linked,statementReport,statementsOf} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
-import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField} from "./founding-review.mjs";
+import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField,plainResult} from "./founding-review.mjs";
 import {ownerTools} from "./owner-tools.mjs";
 import {missionInputs} from "./mission-revision.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
@@ -15,7 +15,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {appName,onHold,workingAssistant,pauseSide,lane,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {appName,onHold,workingAssistant,pauseSide,lane,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,holder,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
@@ -43,6 +43,7 @@ import { claimStatuses } from "./certificate-claim.mjs";
 import { myCertificates, reviewMode } from "./contribution-certificates.mjs";
 import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
+import { earlierVersion } from "./published-evidence.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
 import { earlierLines, evidenceKinds, faultLines, locksTakenOff, missionView, publicSources, restsOnWithdrawn, sourceNotices, statementLines } from "./missions.mjs";
@@ -505,7 +506,7 @@ async function appointedReferee(env,researcher){
 // These task types ask the referee for more than a verdict and a reason. Their pack ends with the
 // fields of the website form, and submit_review takes the answers in fields.
 const needsFields=p=>extraKinds.some(k=>k!=="job" && p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge));
-const sealable=p=>extraKinds.some(k=>p[k]) || Boolean(p.republishes && !p.milestone) || (
+const sealable=p=>extraKinds.some(k=>p[k]) || plainResult(p) || (
   p.milestone ? Boolean(p.milestone.pack?.body?.completion_test?.trim()) :
   missionTask(p)===24 && p.opportunity?.review_criteria?.trim() &&
     p.opportunity.prior_work_search?.sources?.length && p.opportunity.prior_work_search.queries?.length &&
@@ -530,7 +531,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
   if(p.republishes)lines.push(p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
-    "This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
+    earlierVersion(p.republishes).pack);
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
   if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,await plantedShow(env,row.id,row.nonce),Boolean(p.gap)));
@@ -571,7 +572,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
       "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p),
       ...faultLines(mission?.milestones.find(m=>m.id===step.id),"see whether this work still has them"));
   }
-  if(p.republishes && !step && !p.job)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
+  if(plainResult(p))lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
   if(p.error_report?.counterexample)lines.push("","THE COUNTEREXAMPLE IN LEAN ("+p.error_report.counterexample.theorem+")","This theorem says that the printed claim is false. Two proof checkers have replayed its proof, so the proof is not in question. What you have to judge is whether the Lean statement is the printed claim: the same conditions, none added and none dropped.",p.error_report.counterexample.source);
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
@@ -606,7 +607,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
   return lines.join("\n");
 }
 const unchecked=p=>!machineChecked(p) && Boolean(p.artifacts?.some(a=>a.purpose==="proof"));
-const pairable=p=>Boolean(p.milestone || p.republishes || missionTask(p)===24 || extraKinds.some(k=>p[k]));
+const pairable=p=>Boolean(p.milestone || plainResult(p) || missionTask(p)===24 || extraKinds.some(k=>p[k]));
 // The same fields as the website form for this exact submission. Fixed values pin the evidence
 // the assistant has just read, and their digest must come back with the answers.
 async function reviewForm(env,referee,row){
@@ -739,20 +740,26 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const sourceLink=missionTask(proposal)===24 && !proposal.original_proposal && !proposal.new_source
     ? "\n\nOpen the pinned source with get_record using id "+proposal.target.id+" and revision "+proposal.target.revision+"."
     : "";
+  // Atlas names the versions of the day when it offers published evidence again, so the reviewer is told which they are.
+  const rests=proposal.republishes && proposal.builds_on?.length ? "\n\nEARLIER RESULTS IT BUILDS ON (the versions of the day it was offered)\n"+
+    proposal.builds_on.map(x=>x.id+" · revision "+x.revision).join("\n") : "";
   const related=await companions(env,row.id,proposal);
   const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
     related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
   if(row.paired && !row.reserved)await reservePair(env,researcher,row,packet);
+  if(fixed && await sha(packet)!==fixed)await renewPair(env,researcher,row,fixed,packet);
+  // A chat that cannot be given the text of the pair takes no side, so that it does not keep the pair from going on.
+  if(row.paired)demand((await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet===await sha(packet),"review_evidence_changed","revision",null,409);
   if(row.paired)await takeSide(env,researcher,row.id,row.nonce);
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   const numbered="This chat is "+chat.id+". Send it as conversation with every call to Atlas.\n";
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
     return numbered+(row.from_here?"The work was submitted from this account. This is not independent review, and Atlas will say so.\n":"")+
-      "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+warnings+context+recheck+constraints;
+      "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+rests+warnings+context+recheck+constraints;
   }
   demand(!pairedOnly && !row.paired,"paired_review_unavailable","paired_only",null,409);
-  return numbered+(id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+warnings+context+recheck+constraints+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
+  return numbered+(id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+rests+warnings+context+recheck+constraints+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
 }
 
 

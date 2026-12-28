@@ -48,8 +48,8 @@ test("a dependent milestone consumes the archived acceptance for each exact prer
   }
   const first={milestone:"m1",id:"first",revision:"rev-first"},second={milestone:"m2",id:"second",revision:"rev-second"};
   assert.deepEqual(await milestoneDependencies(env,unlocked,"m3"),[first]);
-  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",["m1","m2"]),[first,second]);
-  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",["m2"]),[first,second]);
+  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",[first,second]),[first,second]);
+  assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",[second]),[first,second]);
   assert.deepEqual(await milestoneDependencies(env,unlocked,"m3",["m1","elsewhere"]),[first]);
   db.close();
 });

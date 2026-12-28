@@ -211,7 +211,7 @@ function recordBody(body, fromPaper) {
   return "<dl>" + parts.map(([k, t]) => "<dt>" + esc(BODY_LABELS[k] || k.replaceAll("_", " ")) + "</dt><dd>" +
     (k === "paper" ? link("/papers/" + url(t.trim().replace(/v\d+$/, "")), t.trim()) : k === "account" ? each(t, /\n{2,}/, (x) => archiveProse(x, mathText)) : each(t, /\n+/, mathText)) + "</dd>").join("") + "</dl>";
 }
-const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewed: "Reviewed by an editor", scientifically_reviewed: "Reviewed by a referee",
+const REVIEW = { unreviewed: "Not yet reviewed by a person", editorially_reviewed: "Reviewed before publication", scientifically_reviewed: "Reviewed by a referee",
   self_reviewed: "Reviewed by its author only", mechanically_checked: "Checked by machine" };
 const PROOF_CHECK = { not_requested: "No Lean proof was asked for", replayed: "Lean proof rechecked by Atlas", failed: "Lean proof failed when Atlas rechecked it" };
 const MATCH = { not_reviewed: "Not yet compared with the paper", reviewed: "Compared with the paper", matches: "Matches the paper", differs: "Differs from the paper" };

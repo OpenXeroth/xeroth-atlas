@@ -877,24 +877,24 @@ async function answeredSession(){
   // The base case came with a Lean file of its own, as four published results did.
   const lean=new TextEncoder().encode("theorem base : 1 = 1 := rfl\n"),leanSha=await sha(lean);
   env.ARCHIVE={head:async()=>null,get:async key=>key.endsWith(leanSha)?{arrayBuffer:async()=>lean.buffer}:null};
-  const evidence=(step,kind,title)=>make("investigation","urn:xeroth-atlas:investigation:"+uuid(),{created_at:"2026-11-29T10:00:00Z",title,body:title+" holds by direct substitution.",
+  const evidence=(step,kind,title,...earlier)=>make("investigation","urn:xeroth-atlas:investigation:"+uuid(),{created_at:"2026-11-29T10:00:00Z",title,body:title+" holds by direct substitution.",
     authors:[{name:"Alice Researcher",role:"investigation"}],contributors:[],sources:[{url:"https://example.org/paper",version:"Section 2",locator:"Section 2",correspondence:"as submitted"}],
-    relations:[edge(question,"explores","revision investigated")],artifacts:kind==="lean_proof"?[{purpose:"proof",media_type:"text/plain",bytes:lean.length,sha256:leanSha,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+leanSha.slice(0,2)+"/"+leanSha}]:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
+    relations:[edge(question,"explores","revision investigated"),...earlier.map(r=>edge(r,"requires","earlier result this evidence builds on"))],artifacts:kind==="lean_proof"?[{purpose:"proof",media_type:"text/plain",bytes:lean.length,sha256:leanSha,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+leanSha.slice(0,2)+"/"+leanSha}]:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
     field:"Mathematics",licensing:"CC-BY-4.0",supersedes:[],method:"Substitute and compare.",outcome:title,limits:"Only what is stated.",next_inference:"Go on to the next step.",milestone:{id:step,evidence_kind:kind}});
   // An editor's account in the same name does not leave Atlas unsure whose work it is.
   db.exec("INSERT INTO desk_accounts VALUES('editor','Alice Researcher','editor','ke',0)");
-  const base=await evidence("m1","lean_proof","The base case"),general=await evidence("m2","argument","The general case");
+  const base=await evidence("m1","lean_proof","The base case"),general=await evidence("m2","argument","The general case",base);
   const answer=await questionReview(env,question,{id:"checker",credit:"Atlas mission checker"},{disposition:"answered",previous:"",reason:"All cases are covered.",basis:"second_model"},general);
   await publish(env,[base,general].map(r=>({r,base:null,status})).concat(answer),[],"a".repeat(64));
   const archived=()=>db.exec("UPDATE publications SET archived=1");archived();
   const disposition=async()=>(await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams())).status.question_disposition;
   const open=()=>db.prepare("SELECT id,owner,proposal FROM drafts WHERE status IN ('received','screening','review')").all().map(d=>({...d,proposal:JSON.parse(d.proposal)}));
   const pass=async()=>{await processScienceDecisions(env,ctx);archived();};
-  const decide=async(verdict,change={})=>{
+  const decide=async(verdict,change={},told=/This result is already on the public record, and no referee has accepted it/)=>{
     const chats=[[await session.claude.fresh(),"claude-opus-4-6"],[await session.codex.fresh(),"GPT-5.4"]];
     for(const [tool,model] of chats){
       const text=await session.pack(tool);
-      assert.match(text,/This result is already on the public record, and no referee has accepted it/);
+      assert.match(text,told);
       const sealed=await tool("submit_review",session.input(text,model,{verdict,...change}));
       assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
     }
@@ -921,6 +921,7 @@ test("evidence published without referees is reviewed one step at a time, and on
   const [second]=open();
   assert.equal(second.proposal.milestone.id,"m2");
   assert.deepEqual(second.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:head.revision}]);
+  assert.deepEqual(second.proposal.builds_on,[{id:base.id,revision:head.revision}],"the record names it, and the offer names its version of today");
   await decide("accept");
   assert.equal(await disposition(),"answered");
   assert.equal(open().length,0);
@@ -936,6 +937,146 @@ test("evidence published without referees is reviewed one step at a time, and on
   const html=await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx)).text();
   assert.match(html,/previously accepted, no longer counted/);
 
+  // The step with the error is offered again, with the numerical check that its author had added. Its earlier version does not
+  // hold the step against the new one.
+  const numbers={method:"fisher-exact/v1",counts:"3 1\n1 3",reported:"<0.05",rule:"greater",expected:"incompatible"};
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.numerical_input',json(?)) WHERE id=?").run(JSON.stringify(numbers),first.id);
+  await pass();
+  const [again,...others]=open();
+  assert.equal(others.length,0);
+  assert.deepEqual(again.proposal.numerical_input,numbers);
+  assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores",earlier:"error",found:[{id:"fault1",revision:"f1"}]}]);
+  await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error in it, or in something it relied on, was confirmed later, .* Open what was confirmed with get_record: fault1 revision f1\./);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
+  const versions=()=>db.prepare("SELECT revision,body FROM revisions WHERE id=? ORDER BY seq").all(base.id),mended=JSON.parse(versions().at(-1).body);
+  assert.equal(versions().length,3);
+  assert.deepEqual(mended.content.supersedes,[{id:base.id,revision:head.revision,reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."}]);
+  // The step that relied on it is read again on the new version, and then the mission counts both.
+  await pass();
+  const [next]=open();
+  assert.equal(next.proposal.milestone.id,"m2");
+  assert.deepEqual(next.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:mended.revision}]);
+  await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error was then confirmed in an earlier step that it relies on/);
+  const whole=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  assert.deepEqual(whole.milestones.slice(0,2).map(m=>m.state),["evidence accepted","evidence accepted"]);
+  assert.equal(open().length,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status='withdrawn'").get().n,0);
+});
+
+test("a new version of an accepted step replaces the old one, and work already under review keeps the version it was signed with",async()=>{
+  const {env,db,base,open,pass,decide,archived}=await answeredSession(),{milestoneDependencies}=await import("./milestone-dependencies.mjs");
+  await pass();await decide("accept");await pass();
+  const [second]=open(),[held]=second.proposal.milestone.prerequisites;
+  assert.equal(second.proposal.milestone.id,"m2");
+  // While the second step is with its reviewers, a corrected version of the first is accepted.
+  const rows=db.prepare("SELECT * FROM revisions WHERE seq=(SELECT seq FROM revisions WHERE id=? AND revision=?)").all(base.id,held.revision),newer="b".repeat(64),decision="urn:xeroth-atlas:review_decision:newer";
+  const seq=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n;
+  db.prepare("INSERT INTO publications(seq,id,payload,archived) VALUES(?,'newer',?,1)").run(seq,JSON.stringify({parent:db.prepare("SELECT id FROM publications ORDER BY seq DESC LIMIT 1").get().id,changes:[{id:base.id,base:held.revision}]}));
+  for(const r of rows.filter(r=>["investigation","review_decision"].includes(r.kind))){
+    const body=JSON.parse(r.body),result=r.kind==="investigation";
+    if(result)body.revision=newer;else body.content.target.revision=newer;
+    db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)").run(result?r.id:decision,result?newer:r.revision,r.kind,r.title,JSON.stringify(body),r.status,seq);
+  }
+  db.prepare("INSERT INTO relations SELECT id,?,type,target,consumed,role FROM relations WHERE id=? AND revision=?").run(newer,base.id,held.revision);
+  db.prepare("UPDATE heads SET revision=? WHERE id=?").run(newer,base.id);
+  const row=db.prepare("SELECT body FROM revisions WHERE id=? AND kind='question'").get(missionId),mission=JSON.parse(row.body);
+  assert.deepEqual(await milestoneDependencies(env,mission,"m2"),[{milestone:"m1",id:base.id,revision:newer}],"new work rests on the newer version");
+  assert.deepEqual(await milestoneDependencies(env,mission,"m2",[held]),[held]);
+  await decide("accept");
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(second.id).status,"accepted");
+  const states=async()=>(await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json()).milestones.slice(0,2).map(m=>[m.state,m.accepted_evidence.map(e=>e.revision)]);
+  assert.deepEqual((await states()).map(([state])=>state),["evidence accepted","evidence accepted"]);
+  assert.deepEqual((await states())[0][1],[newer]);
+  // An error in the new version leaves the step open. The version it replaced does not come back, and what rests on that version stands.
+  const last=db.prepare("SELECT max(seq) AS n FROM publications").get().n;
+  db.prepare("INSERT INTO revisions VALUES('fault','f1','fault','Fault','{}','{}',?)").run(last);
+  db.prepare("INSERT INTO relations VALUES('fault','f1','explores',?,?,'published result in which the fault was found')").run(base.id,newer);
+  archived();
+  assert.deepEqual((await states()).map(([state])=>state),["previously accepted, no longer counted","evidence accepted"]);
+  await assert.rejects(milestoneDependencies(env,mission,"m2"),{status:409});
+  assert.deepEqual(await milestoneDependencies(env,mission,"m2",[held]),[held]);
+});
+
+test("a review of an earlier decision on a question says nothing about a later one",async()=>{
+  const {db,disposition}=await answeredSession();
+  const row=db.prepare("SELECT rowid,* FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition')='answered'").get();
+  assert.equal(await disposition(),"answer_proposed");
+  // The proposal of the mission had been accepted by two reviewers. That decision is the first revision of the same record.
+  const body=JSON.parse(row.body);body.content.referee_round={verdict:"accept"};
+  for(const state of ["available","answered"]){
+    db.prepare("INSERT INTO publications SELECT max(seq)+1,?,json_object('parent',(SELECT id FROM publications ORDER BY seq DESC LIMIT 1),'request',?,'changes',json(?)),1 FROM publications").run(state,state,JSON.stringify([{id:row.id,base:db.prepare("SELECT revision FROM heads WHERE id=?").get(row.id).revision}]));
+    db.prepare("INSERT INTO revisions SELECT ?,?,kind,title,?,json_set(status,'$.question_disposition',?),(SELECT max(seq) FROM publications) FROM revisions WHERE rowid=?").run(row.id,"reviewed "+state,JSON.stringify(body),state,row.rowid);
+    db.prepare("UPDATE heads SET revision=? WHERE id=?").run("reviewed "+state,row.id);
+  }
+  assert.equal(await disposition(),"answer_proposed","neither is in force for this wording");
+  const force=name=>db.prepare("INSERT INTO relations SELECT id,?,type,target,consumed,role FROM relations WHERE id=? AND revision=?").run(name,row.id,row.revision);
+  force("reviewed answered");
+  assert.equal(await disposition(),"answered");
+});
+
+test("evidence whose earlier step falls while reviewers read it ends there, and the earlier step is offered again first",async()=>{
+  const {db,base,open,pass,decide,archived}=await answeredSession();
+  await pass();await decide("accept");await pass();
+  const [second]=open(),[held]=second.proposal.milestone.prerequisites;
+  db.prepare("INSERT INTO revisions VALUES('fault','f1','fault','Fault','{}','{}',(SELECT max(seq) FROM publications WHERE archived=1))").run();
+  db.prepare("INSERT INTO relations VALUES('fault','f1','explores',?,?,'published result in which the fault was found')").run(base.id,held.revision);
+  await decide("accept");
+  const row=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(second.id);
+  assert.equal(row.status,"withdrawn");
+  assert.match(row.feedback,/^This answer passed\. An error was confirmed meanwhile in an earlier step/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0);
+  await pass();archived();
+  assert.deepEqual(open().map(d=>[d.proposal.milestone.id,d.proposal.republishes.earlier]),[["m1","error"]]);
+  await decide("accept",{},/An error in it, or in something it relied on, was confirmed later/);await pass();
+  assert.deepEqual(open().map(d=>[d.proposal.milestone.id,d.proposal.republishes.again]),[["m2",second.id]]);
+});
+
+test("published evidence that passed and was turned away by an uncounted acceptance is offered again, and one its author withdrew is not",async()=>{
+  const {db,base,general,open,pass,decide}=await answeredSession(),{turnedAway}=await import("./mission-award-limits.mjs"),{weakTable}=await import("./instructions.mjs");
+  await pass();
+  const [offered]=open();
+  // Until December 2026 the submission behind the evidence held the step, although no referee had read it. Its author had corrected this one.
+  const numbers={method:"fisher-exact/v1",counts:"3 1\n1 3",reported:"<0.05",rule:"greater",expected:"incompatible"},earlier=[{id:general.id,revision:general.revision}];
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.method','Substitute, compare and state the scope.','$.builds_on',json(?),'$.numerical_input',json(?)) WHERE id=?").run(JSON.stringify(earlier),JSON.stringify(numbers),offered.id);
+  db.prepare("UPDATE drafts SET status='withdrawn',feedback=? WHERE id=?").run(turnedAway,offered.id);
+  // Nothing is offered before the last publication is archived, or while another answer counts for the step, be it on an earlier
+  // revision of the mission. That holds as well for a result whose instructions turned out to be weak.
+  db.exec(weakTable);db.exec("INSERT INTO weak_instructions VALUES('holds by direct substitution','review','Reviewers passed a step without its condition.','2026-12-26')");
+  const seq=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n,row=(id,kind,content)=>db.prepare("INSERT INTO revisions VALUES(?,'r',?,'Rival',?,'{}',?)").run(id,kind,JSON.stringify({content}),seq);
+  const {revision}=db.prepare("SELECT revision FROM heads WHERE id=?").get(missionId),changes=JSON.stringify([{id:missionId,base:revision}]);
+  db.prepare("INSERT INTO publications SELECT ?,'rival publication',json_object('parent',id,'request','rival','changes',json(?)),0 FROM publications ORDER BY seq DESC LIMIT 1").run(seq,changes);
+  await pass();
+  const quiet=[open().length];
+  row("rival","investigation",{milestone:{id:"m1"}});row("rival decision","review_decision",{target:{id:"rival",revision:"r"},referee_round:{verdict:"accept"}});
+  db.prepare("INSERT INTO revisions SELECT id,'earlier',kind,title,body,status,? FROM revisions WHERE id=?").run(seq,missionId);
+  db.prepare("INSERT INTO relations SELECT 'rival','r',type,target,'earlier',role FROM relations WHERE id=? AND role='revision investigated'").run(base.id);
+  await pass();await pass();
+  quiet.push(open().length);
+  db.exec("DELETE FROM weak_instructions");
+  assert.deepEqual(quiet,[0,0]);
+  for(const table of ["relations","revisions"])db.exec("DELETE FROM "+table+" WHERE id LIKE 'rival%'");
+  // Two passes at the same time offer it once.
+  await Promise.all([pass(),pass()]);
+  const [again,...others]=open();
+  assert.equal(others.length,0);
+  assert.deepEqual(again.proposal.republishes,{id:base.id,revision:base.revision,type:"explores",earlier:"passed",again:offered.id});
+  assert.deepEqual([again.proposal.method,again.proposal.builds_on,again.proposal.numerical_input],["Substitute, compare and state the scope.",earlier,numbers]);
+  assert.deepEqual(again.proposal.artifacts.map(a=>a.purpose),["proof","checker_receipt"]);
+  // The earlier result gets a new version while the review is open. The evidence keeps the one that its reviewers saw.
+  const at=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n;
+  db.prepare("INSERT INTO publications SELECT ?,'later version',json_object('parent',id,'request','later','changes',json(?)),1 FROM publications ORDER BY seq DESC LIMIT 1").run(at,JSON.stringify([{id:general.id,base:general.revision}]));
+  db.prepare("INSERT INTO revisions SELECT id,'later',kind,title,json_set(body,'$.revision','later'),status,? FROM revisions WHERE id=? AND revision=?").run(at,general.id,general.revision);
+  db.prepare("INSERT INTO relations SELECT id,'later',type,target,consumed,role FROM relations WHERE id=? AND revision=?").run(general.id,general.revision);
+  db.prepare("UPDATE heads SET revision='later' WHERE id=?").run(general.id);
+  await decide("accept",{},/The text below was accepted in review before, and its acceptance was not published/);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
+  assert.equal(db.prepare("SELECT consumed FROM relations e JOIN heads h USING(id,revision) WHERE id=? AND target=? AND type='requires'").get(base.id,general.id).consumed,general.revision);
+  await pass();
+  const [next]=open();
+  assert.equal(next.proposal.milestone.id,"m2");
+  db.prepare("UPDATE drafts SET status='withdrawn' WHERE id=?").run(next.id);
+  await pass();
+  assert.equal(open().length,0);
 });
 
 test("a fault in published evidence reopens the question and keeps the earlier decision readable",async()=>{
@@ -957,6 +1098,20 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   const listed=/Completed reviews<\/h2>([^]*?)<\/ul>/.exec(await (await worker.fetch(new Request(origin+"/contributors/"+encodeURIComponent("Bea Referee")),env,ctx)).text())[1];
   assert.equal(listed.split("<li>").length-1,1,listed);
   assert.match(listed,/Fault confirmed/);
+});
+
+test("a fault in one step of a finished mission ends the answer read from its steps and leaves what an editor recorded",async()=>{
+  const {db,disposition,pass,decide}=await answeredSession(),{weakTable}=await import("./instructions.mjs");
+  db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
+  for(let step=0;step<2;step++){await pass();await decide("accept");}
+  const decisions=()=>db.prepare("SELECT rowid,status FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition') IS NOT NULL").all();
+  db.prepare("UPDATE revisions SET status=json_set(status,'$.question_disposition','being_investigated') WHERE rowid=?").run(decisions()[0].rowid);
+  assert.equal(await disposition(),"answer_proposed");
+  db.exec(weakTable);db.exec("INSERT INTO weak_instructions VALUES('holds by direct substitution','review','Reviewers passed a step without its condition.','2026-12-26')");
+  await pass();
+  await decide("reject",{reason:"The condition does not hold for n=2."},/later found weak/);
+  assert.equal(await disposition(),"being_investigated");
+  assert.equal(decisions().length,1,"nobody's decision is written over");
 });
 
 test("a recovered writer goes on where the original stopped with published results and confirmed faults",async()=>{
@@ -1003,6 +1158,31 @@ test("a published result about a source on its own goes through the same review"
   assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status IN ('received','screening','review')").get().n,0,"it is not offered twice");
 });
 
+test("a new result about a public source is reviewed like other work, the founder's own included",async()=>{
+  const {env,db,claude,codex,phase}=await foundingSession(),{processScienceDecisions}=await import("./desk.mjs");
+  db.exec("DELETE FROM drafts");
+  await phase("on");
+  for(const [account,name] of ["Alice Researcher","Bea Referee"].entries()){
+    const owner=()=>signedIn(env,0,"ab"[account]).then(cookie=>new Request(origin,{headers:{cookie}}));
+    const study={mode:"investigation",target:"new",field:"Mathematics: ocean waves",title:"The measured current halves the error of a pressure gauge",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
+      evidence:"https://doi.org/10.4121/534d00ae-4355-49f4-91a9-74057548"+account+"cb5",locator:"Version 1, frame 2",limits:"One frame.",next:"A second frame.",assistance:"An AI assistant ran the comparison.",
+      author_models:"Claude Opus 5.6",effort:"high",attachment1_purpose:"calculation",attachment1_text:"print(0.130)"};
+    const {data:{preview}}=await action(await owner(),env,"preview",study,ctx),{data:{id}}=await action(await owner(),env,"submit",{...study,preview,attest:"yes"},ctx);
+    for(const [tool,models] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"gpt-5.4"]]){
+      const packet=(await tool("next_review",{id})).content[0].text;
+      assert.match(packet,/COMPLETION TEST\nThe finding holds as stated for the exact source version it names/,name);
+      const sealed=await tool("submit_review",verdict({id,revision:db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id).nonce},{pack_sha256:undefined,models,review_digest:/review_digest ([0-9a-f]{64})/.exec(packet)[1]}));
+      assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
+    }
+    await processScienceDecisions(env,ctx);
+    const draft=db.prepare("SELECT status,feedback,publication FROM drafts WHERE id=?").get(id);
+    assert.equal(draft.status,"accepted",draft.feedback);
+    const [result,decision]=["investigation","review_decision"].map(kind=>JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind=? AND seq=(SELECT seq FROM publications WHERE id=?)").get(kind,draft.publication).body).content);
+    assert.deepEqual([result.title,result.authors[0].name,result.artifacts.map(a=>a.purpose)],[study.title,name,["calculation"]]);
+    assert.equal(Boolean(decision.referee_round.founding_review?.author_pair),name==="Bea Referee","the public record says when the author's own assistants reviewed it");
+  }
+});
+
 test("the author's assistant answers a split on a published result about a source",async()=>{
   const {env,db,bea,claude,codex,phase}=await foundingSession();
   const {make,edge}=await import("./record.mjs"),{publish}=await import("./publication.mjs"),{processScienceDecisions}=await import("./desk.mjs");
@@ -1016,11 +1196,34 @@ test("the author's assistant answers a split on a published result about a sourc
   await publish(env,[source,result].map(r=>({r,base:null,status})),[],"b".repeat(64));
   await phase("on");
   const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  // It came from an account that its author no longer uses. The offer comes from the one in use, also after referees had
+  // returned an offer to the old one.
+  db.exec("INSERT INTO desk_accounts VALUES('early','Bea Referee','contributor','ke',0)");
+  db.exec("INSERT INTO drafts(id,owner,contact,nonce,proposal,status,publication) SELECT 'first','early','','n','{}','accepted',id FROM publications ORDER BY seq DESC LIMIT 1");
+  const numbers={method:"fisher-exact/v1",counts:"3 1\n1 3",reported:"<0.05",rule:"greater",expected:"incompatible"};
+  db.prepare("UPDATE drafts SET proposal=? WHERE id='first'").run(JSON.stringify({numerical_input:numbers}));
+  const row=()=>db.prepare("SELECT id,owner,nonce,status,proposal FROM drafts ORDER BY rowid DESC LIMIT 1").get();
   await pass();await pass();
-  const row=()=>db.prepare("SELECT id,nonce,status,proposal FROM drafts").get();
+  const {id:returned,owner}=row();
+  assert.equal(owner,"b");
+  db.prepare("UPDATE drafts SET owner='early',status='revision requested' WHERE id=?").run(returned);
+  db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='b'");
+  await pass();
+  assert.equal(row().id,returned,"a closed account gets no offer");
+  db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='b'");
+  await pass();await pass();
+  assert.deepEqual([row().owner,row().status,JSON.parse(row().proposal).republishes],["b","received",{id:result.id,revision:result.revision,type:"explores",earlier:"returned",again:returned}]);
+  // The author's numerical check, which earlier offers left out, comes back. One that the author has since taken out does not.
+  assert.deepEqual(JSON.parse(row().proposal).numerical_input,numbers);
+  const changed=row().id;
+  db.prepare("INSERT INTO draft_versions(draft,nonce,proposal) SELECT id,nonce,proposal FROM drafts WHERE id=?").run(returned);
+  db.prepare("UPDATE drafts SET owner='early',status='revision requested',proposal=json_remove(proposal,'$.numerical_input') WHERE id=?").run(changed);
+  await pass();await pass();
+  assert.deepEqual([JSON.parse(row().proposal).republishes.again,JSON.parse(row().proposal).numerical_input],[changed,undefined]);
   for(const [tool,said] of [[await claude.fresh(),"accept"],[await codex.fresh(),"reject"]]){
     await tool("review");
     const packet=(await tool("next_review",{id:row().id})).content[0].text;
+    assert.match(packet,/Referees read the text below before and returned it to its author with objections/);
     const sealed=await tool("submit_review",verdict({id:row().id,revision:row().nonce},{pack_sha256:undefined,verdict:said,review_digest:/review_digest ([0-9a-f]{64})/.exec(packet)[1]}));
     assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
   }
@@ -1358,6 +1561,28 @@ test("a mission proposal goes from proposal through two referees' submit_review 
   assert.ok(listed,"the mission appears in the public list");
   const open=await (await assistantFor(env,"a"))("get_task",{record:listed.id,revision:listed.revision,milestone:"m1"});
   assert.ok(!open.isError && /MILESTONE m1: Base case/.test(open.content[0].text),"m1 is open to work");
+});
+
+test("two acceptances publish a mission proposal without an editor, and the decision names no person",async()=>{
+  const {env,id,bea,cal}=await proposalSession(),{processScienceDecisions}=await import("./desk.mjs");
+  for(const referee of [bea,cal])assert.ok((await referee("submit_review",proposalVerdict(pinOf((await referee("next_review")).content[0].text)))).structuredContent?.sealed);
+  await processScienceDecisions(env,ctx);
+  const draft=env.db.prepare("SELECT status,feedback,publication FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+  const row=kind=>JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind=? AND seq=(SELECT seq FROM publications WHERE id=?)").get(kind,draft.publication).body).content;
+  assert.deepEqual([row("question").title,row("review_decision").conclusion,row("review_decision").reviewer],[proposalForm.title,"available",{name:"Atlas review desk",role:"records the sealed verdict"}]);
+  await processScienceDecisions(env,ctx);
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='question'").get().n,2,"it is published once");
+});
+
+test("a published mission that misquotes its source says beside its text what the source prints",async()=>{
+  const {env}=await answeredSession(),{notes:[x]}=JSON.parse(readFileSync(new URL("../schemas/quotation-notes-v1.json",import.meta.url),"utf8"));
+  const body=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body);
+  env.db.prepare("INSERT INTO revisions VALUES(?,?,'question','Quoted',?,'{}',1)").run(x.mission,x.revision,JSON.stringify({...body,id:x.mission,revision:x.revision,content:{sources:[],relations:[],...body.content}}));
+  env.db.prepare("INSERT INTO heads VALUES(?,?)").run(x.mission,x.revision);
+  const page=async id=>(await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(id)),env,ctx)).text());
+  assert.match(await page(x.mission),/The paper prints “Multiplying S by B replaces g_S by B g_S”/);
+  assert.doesNotMatch(await page(missionId),/The paper prints/);
 });
 
 test("a mission that began from a question of the map says so, and the question names the mission",async t=>{
@@ -2306,6 +2531,30 @@ test("a changed packet cannot be quietly delivered to the second assistant",asyn
   assert.match((await claude("next_review",{paired_only:true})).content[0].text,/One of two reports/);
   db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title','changed') WHERE id=?").run(id);
   assert.equal((await codex("next_review")).structuredContent.code,"review_evidence_changed");
+});
+
+test("a pair whose text has changed goes on with today's text while no report is sealed and nobody else is reading",async()=>{
+  for(const [name,model] of [["claude","claude-opus-4-6"],["codex","GPT-5.4"]]){
+    const session=await pairedSession(),{db,id,claude,input}=session,chat=session[name];
+    const change=title=>{db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title',?) WHERE id=?").run(title,id);db.exec("UPDATE seat_conversations SET taken='2000'");};
+    const before=(await claude("next_review",{paired_only:true})).content[0].text;
+    change("A title of today");
+    // While somebody may still be reading the old text the pair waits, and a chat that is turned away keeps no side of it.
+    const sides=()=>db.prepare("SELECT COUNT(*) n FROM seat_conversations").get().n,held=sides();
+    db.exec("UPDATE seat_conversations SET taken=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+    const turned=await chat.fresh();await turned("review");
+    assert.equal((await turned("next_review")).structuredContent.code,"review_evidence_changed");
+    assert.equal(sides(),held);
+    db.exec("UPDATE seat_conversations SET taken='2000'");
+    const now=(await chat("next_review")).content[0].text;
+    assert.match(now,/One of two reports[^]*A title of today/);
+    assert.equal((await claude("submit_review",input(before,"claude-opus-4-6"))).structuredContent.code,"review_digest_required","a report on the old text is refused");
+    assert.ok((await chat("submit_review",input(now,model))).structuredContent.sealed);
+    // The second report has to rest on the text of the first.
+    change("A title of tomorrow");
+    const later=await claude.fresh();await later("review");
+    assert.equal((await later("next_review")).structuredContent.code,"review_evidence_changed");
+  }
 });
 
 test("software reports are private, idempotent, owner scoped and available to a draft connection",async()=>{
@@ -3757,9 +4006,13 @@ test("an assistant proposes a mission and reports an error through the website's
   const unfit=(await tool("contribute",{kind:"correction",...pin})).structuredContent;
   assert.deepEqual([unfit.code,/starts from a confirmed error report/.test(unfit.message)],["kind_unavailable_for_record",true]);
 
+  // A result that names a mission and no step of it would reach no referee.
+  const loose=(await tool("contribute",{kind:"result",...pin})).structuredContent;
+  assert.deepEqual([loose.code,/Evidence for a mission goes in with submit/.test(loose.message)],["kind_unavailable_for_record",true]);
   // A field study starts from the public data it used. It is a result of its own, not a claim taken from a paper.
   const own=(await tool("contribute",{kind:"result"})).structuredContent;
   assert.equal(own.record,"new");
+  assert.equal((await tool("contribute",{kind:"result",record:own.record})).structuredContent.record,"new","the same call takes the record it was told");
   assert.match(own.fields.find(f=>f.name==="field").label,/(?:Referees cover|A referee can qualify in) Statistics; /,"a result without a referee's field would wait for ever");
   assert.ok(!own.fields.some(f=>/^(claim|error|reading|measurement|milestone)/.test(f.name)),JSON.stringify(own.fields.map(f=>f.name)));
   const study={field:"Signals, optics and imaging: ocean waves",title:"A current correction halves a pressure gauge's error",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
@@ -3770,6 +4023,16 @@ test("an assistant proposes a mission and reports an error through the website's
   const kept=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(measured.structuredContent.submission_id).proposal);
   assert.deepEqual([kept.mode,kept.new_source,kept.field,kept.source],["investigation",true,study.field,study.evidence]);
   assert.ok(!["source_claim","error_report","measurement","milestone","claim_check"].some(k=>kept[k]));
+  // After a return the same call takes the corrected fields.
+  const submission_id=measured.structuredContent.submission_id;
+  env.db.prepare("UPDATE drafts SET status='revision requested' WHERE id=?").run(submission_id);
+  const again=(await tool("contribute",{kind:"result",submission_id})).structuredContent;
+  assert.ok(again.fields?.some(f=>f.name==="revision_response"),JSON.stringify(again));
+  const corrected=await tool("contribute",{kind:"result",submission_id,...who,fields:{...study,finding:"The error falls from 0.253 to 0.130 in 12 of 12 weeks.",revision_response:"The weeks are now counted."}});
+  assert.ok(!corrected.isError,JSON.stringify(corrected));
+  assert.equal(corrected.structuredContent.submission_id,submission_id);
+  const after=env.db.prepare("SELECT status,proposal FROM drafts WHERE id=?").get(submission_id);
+  assert.deepEqual([after.status,/12 of 12 weeks/.test(after.proposal)],["received",true]);
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{
@@ -4087,6 +4350,24 @@ test("a mission whose evidence only its author's assistants accepted says who st
   await x.decide("accept");await x.pass();await x.decide("accept");await x.pass();
   assert.equal(x.open().length,0,"nothing is left to review");
   assert.equal(await x.disposition(),"answer_proposed");
+  // The same steps under a mission that nobody has decided on: its answer follows from them, and ends when one stops counting.
+  const {query}=await import("./api.mjs"),status=async()=>(await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams())).status;
+  const listed=async d=>(await query(env,"questions",new URLSearchParams({disposition:d}))).results.map(r=>r.id);
+  const decisions=db.prepare("SELECT rowid,status FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition') IS NOT NULL").all();
+  const set=value=>decisions.forEach(d=>db.prepare("UPDATE revisions SET status=json_set(status,'$.question_disposition',?) WHERE rowid=?").run(value,d.rowid));
+  set("available");assert.equal((await status()).question_disposition,"available","the third step has no evidence yet");
+  db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
+  for(const undecided of ["available","being_investigated"]){
+    set(undecided);
+    assert.deepEqual([(await status()).question_disposition,(await status()).proposed_disposition],["answer_proposed","answered"]);
+    assert.deepEqual([await listed("answer_proposed"),await listed(undecided)],[[missionId],[]]);
+  }
+  set("parked");assert.equal((await status()).question_disposition,"parked","what an editor has set aside stays so");
+  set("available");
+  db.exec("UPDATE publications SET archived=0 WHERE seq=(SELECT MAX(seq) FROM publications)");
+  assert.equal((await status()).question_disposition,"available","one step without accepted evidence leaves the question open");
+  db.exec("UPDATE publications SET archived=1");
+  decisions.forEach(d=>db.prepare("UPDATE revisions SET status=? WHERE rowid=?").run(d.status,d.rowid));
   const html=await page();
   assert.match(html,/Only its author’s own assistants have reviewed the evidence\. It stands once a referee other than the author accepts it/);
   assert.doesNotMatch(html,/waiting for referees/);
@@ -5000,7 +5281,16 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   assert.equal((await markWeak(env,{set:"argument",version:before.version,because:"Steps passed that no case had tested."})).reviewed_again,1);
   assert.equal((await weakFor(env,id,head)).because,"Steps passed that no case had tested.");
   await pass();
-  await judge(of("SELECT d.id FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1").id,"accept");
+  const latest=()=>of("SELECT d.id,d.owner,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1"),task=JSON.parse(latest().proposal).job.id;
+  // An offer that went back to an account nobody uses any more comes again with its task.
+  db.exec("INSERT INTO desk_accounts VALUES('early','Bea Referee','contributor','ke',0)");
+  db.prepare("UPDATE drafts SET owner='early',status='revision requested' WHERE id=?").run(latest().id);
+  // A public name says whose work it is only while the founder was alone.
+  const kept=latest().id;await pass();assert.equal(latest().id,kept,"somebody else of the same name keeps their work");
+  db.exec("UPDATE revisions SET body=json_set(body,'$.content.created_at','2026-12-01T00:00:00Z') WHERE kind='investigation'");
+  await pass();
+  assert.deepEqual([latest().owner,JSON.parse(latest().proposal).job?.id],["b",task]);
+  await judge(latest().id,"accept");
   const last=db.prepare("SELECT revision FROM heads WHERE id=?").get(id).revision,body=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,last).body).content;
   assert.notEqual(last,head);
   assert.equal(body.job.instructions,before.sha256,"it was made under the earlier version, and says so");

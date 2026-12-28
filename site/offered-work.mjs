@@ -12,8 +12,8 @@ import {all, canonical, first, now, sha, sql} from "./record.mjs";
 const table=`CREATE TABLE IF NOT EXISTS offered_records(job TEXT NOT NULL,kind TEXT NOT NULL,round INTEGER NOT NULL,draft TEXT,problem TEXT,offered TEXT NOT NULL,PRIMARY KEY(job,round))`;
 // How many of each kind wait at once, and how often a pair may disagree before the disagreement itself stands.
 const waiting={error:8,link:2,claim:2},rounds=3;
-// How many of each kind a day offers for the first time. Somebody who reviews until nothing waits is then done for the day.
-const eachDay={error:24,link:8,claim:4};
+// How many connections and claims a day offers for the first time. Every reported error has to be judged, so those have no daily number.
+const eachDay={error:Infinity,link:8,claim:4};
 async function next(env,kind,manifest,open){
   // A pair that disagreed is followed by another one.
   const again=await first(env,`SELECT o.job,o.round+1 AS round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE o.kind=? AND d.status='withdrawn' AND ${splitOn("d")} AND o.round<?

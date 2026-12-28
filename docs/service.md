@@ -20,7 +20,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 3 | A program compares each quotation with its source | Running for mission proposals. Built, not used for tasks from the map, at full length and for papers that arXiv holds only as a PDF. Built, not used for every other submission: a program looks for its words in quotation marks in the arXiv versions that it names, and tells the author and the reviewers what it found |
 | 3 | Checking a paper's argument, apart from proving its theorem | Built, not used |
 | 3 | Fixing a Lean statement, a blind reading of it, an automatic attempt at the proof, a disproof | Built, not used. A mission step gets its statement as a piece of work of its own, and opens for proofs when that is accepted. No statement has been sent in yet |
-| 3 | Two separate proof checkers | Partly. All Lean handed in to Atlas goes to both. A [public workflow](https://github.com/OpenXeroth/xeroth-atlas/actions/workflows/rebuild.yml) gives them the proofs recorded with papers, and each proof says whether both have accepted it |
+| 3 | Two separate proof checkers | Partly. All Lean handed in to Atlas goes to both. The [public rebuild command](operations.md#rebuild-the-record-without-xeroth) lets anyone repeat both checks on recorded paper proofs, and each proof says whether both have accepted it |
 | 3 | Atlas reruns submitted programs with no network access | Running |
 | 3 | Reviewers change an input and record what happened | Running |
 | 3 | Comparison with measurement, and experiments lodged before they run | Built, not used |
@@ -40,7 +40,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.5 | Finished tasks given out again among the open ones | Built, not used |
 | 5.5 | Challenging or repeating an accepted result, and examining accepted results at random | Built, not used |
 | 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Built, not used |
-| 5.6 | Instructions tested against known failures before release | Partly. A text that loses the rule against a known failure is refused. No model has been run on the known cases yet |
+| 5.6 | Instructions tested against known failures before release | Partly. A text that loses the rule against a known failure is refused. On 28 December 2026 Claude Opus 5.6 and GPT-6.3 Astra went through the known cases, and [the rates](https://atlas.xeroth.ai/readers) are public. No text has been released on the strength of such a run yet |
 | 6 | Reporting an error with a written argument, a calculation or a counterexample checked in Lean, and having it reviewed | Built, not used |
 | 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
 | 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
@@ -168,7 +168,7 @@ A paper is split into parts of about 24,000 characters. A program lists every nu
 
 ## What Atlas's own reader recorded
 
-Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A program offers it to reviewers, behind the work that people send in. A day offers at most 24 reported errors, 8 connections between results and 4 claims drawn at random, so a reviewer can finish. These records stand under the founder's account and are left out of his own list of work. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
+Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A program offers it to reviewers, behind the work that people send in. Reported errors come first, the most serious of them first, until every one has been judged. A day also offers at most 8 connections between results and 4 claims drawn at random. These records stand under the founder's account and are left out of his own list of work. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
 
 ## Report an error, or challenge a result
 

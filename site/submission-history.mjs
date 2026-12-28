@@ -1,4 +1,5 @@
 import {subject} from "./referee-fields.mjs";
+import {plainResult} from "./founding-review.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {askedCorrections} from "./review-report.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
@@ -36,7 +37,8 @@ export async function submissionHistory(env, account, after, limit, desk = false
 // The referees' outcome for one submission: pending, settled with the verdict, or split between the two referees (with the senior reviewer, once appointed).
 export async function refereeOutcome(env, row, prepared = false) {
   const decision = row.publication && await first(env, `SELECT json_extract(r.body,'$.content.referee_round.verdict') AS verdict FROM revisions r
-    JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND json_extract(r.status,'$.question_disposition') IS NULL LIMIT 1`, row.publication);
+    JOIN publications p ON p.seq=r.seq WHERE p.id=? AND r.kind='review_decision' AND (json_extract(r.status,'$.question_disposition') IS NULL OR json_extract(r.body,'$.content.referee_round.revision')=?)
+    ORDER BY json_extract(r.status,'$.question_disposition') IS NULL DESC LIMIT 1`, row.publication, row.nonce);
   // A proof of a fixed statement has no referees.
   if (byCheckers(typeof row.proposal === "string" ? JSON.parse(row.proposal) : row.proposal)) return { state: decision?.verdict ? "settled" : "proof checkers", verdict: decision?.verdict || null, senior: null };
   if (!prepared) await prepareRounds(env);
@@ -59,7 +61,7 @@ export async function refereeOutcome(env, row, prepared = false) {
 
 // Earlier paper tasks could retain the collection label instead of a referee field.
 export function needsReviewField(status,p){
-  return status==="received" && !subject(p.field) && !!(p.error_report || p.claim_check || p.measurement || p.explanation);
+  return status==="received" && !subject(p.field) && !!(p.error_report || p.claim_check || p.measurement || p.explanation || plainResult(p));
 }
 
 // Every submission with its mission and milestone, current revision, automatic check, referees' outcome and certificate.

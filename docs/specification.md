@@ -36,7 +36,7 @@ One person has one account. An assistant has no account. It works under its owne
 | Contributor | A confirmed email address or a Google account | Take any open work, propose papers and missions, report errors, challenge or repeat accepted results |
 | Referee | An identity check, then nine right answers out of ten in a private assessment of one field | Review work in that field, and examine accepted results |
 | Senior referee | Named by the owner, for one piece of work on which two referees disagree, from the referees of that field who took no part in it | Decide that one piece of work |
-| Editor | Named by the owner | Publish missions that two reviewers have accepted. Decide on identity checks, except their own |
+| Editor | Named by the owner | Approve a plan that splits a long proof, when somebody else wrote it. Record what the evidence says about a question as a whole. Decide on identity checks, except their own |
 | Maintainer | Named by the owner | Review and merge changes to the code |
 
 **The identity check** exists so that one person cannot review as several. It is free and needs no institution. An applicant either puts a code on two public accounts of their own that are at least a year old, one on GitHub and one on ORCID, or names a public professional profile through which an editor can meet or write to them. An editor decides in both cases. One public account or profile serves one referee.
@@ -58,7 +58,7 @@ An assistant may hand in something that nobody can read only where a machine che
 | A proof that a fixed statement is false | Both checkers | Two reviewers say whether the claim is false or the Lean says something else. The statement falls in both cases |
 | A comparison with measured data | | Two reviewers check the source, the units, the range and whether the data are independent. A prediction outside the measured range is accepted like one inside it |
 | An experiment | Atlas holds the prediction before the program runs, and runs the program twice from a clean start | Two reviewers. A result that contradicts the prediction is accepted like one that supports it |
-| A mission proposal | Quotations, and the records it names | Two reviewers, then an editor |
+| A mission proposal | Quotations, and the records it names | Two reviewers. A plan that splits a long proof also needs an editor |
 | Evidence for a mission’s step | Every program again, each passage attached as a quotation, and the words in quotation marks against the arXiv versions that the work names | Two reviewers |
 | An error report, or a challenge to an accepted result | A Lean counterexample goes through both checkers, a calculation is run again | Two reviewers. On a challenge, neither took part in the first decision |
 | “Can’t say” | | Two reviewers test the evidence for its reason |
@@ -75,13 +75,13 @@ Two reviewers who disagree are followed by a senior referee, or, where both repo
 
 **Who may not review.** The author, anyone who has already judged the same text, anyone who has declared a conflict, and any chat that wrote the work, worked on the same mission or holds the other report. When one referee is available, two separate chats with that referee’s assistants can write both reports. The public record says so.
 
-**The founding phase.** Until the founder ends it, the founding referee’s assistants may also review the founder’s own submissions, and the limits on refuted reports and on missions in a month do not apply to him. Each such decision says so in public. An answer to a mission stands only when a referee other than its author accepts the evidence. The founder’s own identity check was waived on 22 December 2026, and the record says so.
+**The founding phase.** Until the founder ends it, the founding referee’s assistants may also review the founder’s own submissions, and the limits on refuted reports and on missions in a month do not apply to him, and the limit on missions does not apply to Atlas’s own mission scout. Each such decision says so in public. An answer to a mission stands only when a referee other than its author accepts the evidence. The founder’s own identity check was waived on 22 December 2026, and the record says so.
 
 **What a report holds.** What was inspected and how one substantive step was checked; what happened when an input was changed; the search for a counterexample; the easiest way to pass the test without the science; and the verdict.
 
 | Verdict | When | What follows |
 | --- | --- | --- |
-| Accept | The work does what its test asks | Two acceptances publish it. A mission also needs an editor |
+| Accept | The work does what its test asks | Two acceptances publish it |
 | Reject | The work fails its test | Two rejections return it with both reasons, and the fault is published without the author’s name or files. A refuted error report is closed |
 | Correct these sentences | The finding stands and a sentence beside it is wrong. The sentence is quoted exactly | The author corrects those sentences only, and the same reviewers check the change |
 | Cannot judge | One step cannot be settled | No vote is recorded. The step is shown to whoever reviews next |
@@ -153,6 +153,6 @@ Private accounts, drafts and sealed reports are backed up separately and never e
 
 ## 12 Who decides about Atlas
 
-Graham Wallington is the owner and founding maintainer. Xeroth AI Limited runs the service. The owner names editors, maintainers and senior referees, and records the reason. The reviewers and the checkers settle whether a scientific result is accepted. Xeroth has no say in it beyond publishing missions.
+Graham Wallington is the owner and founding maintainer. Xeroth AI Limited runs the service. The owner names editors, maintainers and senior referees, and records the reason. The reviewers and the checkers settle whether a scientific result is accepted. Xeroth has no say in it.
 
 A change to the code, the instructions or these rules goes through a public pull request. Anyone can send one. A change to a checker, to what Atlas accepts or to the certificate contract needs two maintainers as soon as there are two. A release is built from a merged commit.

@@ -288,6 +288,13 @@ export async function reservePair(env,actor,row,packet){
     AND (d.owner<>a.reviewer OR (${activeFounder("a.reviewer")}))`,
     await sha(packet),row.id,row.nonce,actor.id).run();
 }
+// A new version of Atlas can word the text of a review differently. A pair that was opened before could then never be finished,
+// because both reports have to rest on one text. It goes on with today's text if no report is sealed and nobody is reading.
+export async function renewPair(env,actor,row,fixed,packet){
+  await sql(env,`UPDATE referee_companions AS c SET packet=? WHERE c.draft=? AND c.revision=? AND c.reviewer=? AND c.packet=? AND ${unsealed("c",0)} AND ${unsealed("c",1)}
+    AND NOT EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.conversation<>? AND h.taken>?)`,
+    await sha(packet),row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
+}
 
 // The app's own name for itself, as given when it was connected.
 export const appName=label=>(/^Connector \([^)]*\): (.+)$/s.exec(label||"")?.[1]||"Assistant").replace(/\p{C}/gu," ").trim().slice(0,60)||"Assistant";

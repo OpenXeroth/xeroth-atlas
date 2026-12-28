@@ -158,37 +158,20 @@ def run(base, state, key, _publisher, anchor_id=None, related=None):
         x for x in request("/api/v1/desk/queue", key=editor)["results"] if x["id"] == draft["id"]
     )
     assert early["assessment"] is None and early["round"]["reports"] == []
-    second_report = {**report, "reason": "Second disposable referee report."}
-    second = act("assess", second_report, key=assigned[1])
+    page = request("/review-desk/submissions/" + draft["id"], key=assigned[0], raw=True).decode()
+    assert report["reason"] in page and "Your assessment is final for this revision." in page
+    page = request("/review-desk/submissions/" + draft["id"], key=assigned[1], raw=True).decode()
+    assert report["reason"] not in page
+    # The second acceptance publishes the mission. No editor decides.
+    second = act("assess", {**report, "reason": "Second disposable referee report."}, key=assigned[1])
     assert second["assessment"] != receipts[0]["assessment"]
-    for key, own, hidden in [(assigned[0], report, second_report), (assigned[1], second_report, report)]:
-        page = request("/review-desk/submissions/" + draft["id"], key=key, raw=True).decode()
-        assert own["reason"] in page and hidden["reason"] not in page
-        assert "Your assessment is final for this revision." in page
-
-    assessed = act(
-        "assess",
-        {
-            "draft": draft["id"],
-            "proposal_sha": item["nonce"],
-            "basis": "operator",
-            "reason": "Well posed; milestones have completion tests.",
-            "inspected": "Proposal and anchor record.",
-        },
-        key=editor,
-    )
-    accepted = act(
-        "decide",
-        {
-            "draft": draft["id"],
-            "proposal_sha": item["nonce"],
-            "assessment": assessed["assessment"],
-            "decision": "accepted",
-            "reason": "Published as a mission.",
-        },
-        key=editor,
-    )
-    mission_id = accepted["record"]["id"]
+    for _ in range(100):
+        listed = [x for x in request("/api/v1/missions?disposition=available")["results"] if x["title"] == proposal["title"]]
+        if listed:
+            break
+        time.sleep(0.1)
+    assert len(listed) == 1 and mine()["status"] == "accepted", mine()["feedback"]
+    mission_id = listed[0]["id"]
     m = request("/api/v1/missions/" + quote(mission_id, safe=""))
     decision = request(
         "/api/v1/records/"

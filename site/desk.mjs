@@ -1,4 +1,4 @@
-import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
+import {foundership,founderActive,foundingRuling,plainResult} from "./founding-review.mjs";
 import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
@@ -8,7 +8,7 @@ import {publicJob} from "./job-form.mjs";
 import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
-import {offerPublishedEvidence} from "./published-evidence.mjs";
+import {buildsOnRole,earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -50,7 +50,7 @@ import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {needsComparison,priorQualification,provedBefore} from "./statement-checks.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { gapPack, milestonePack } from "./milestone-pack.mjs";
-import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
+import { checkMissionAwardLimits, restsOnError } from "./mission-award-limits.mjs";
 import {modelReport,stamp} from "./ai-disclosure.mjs";
 import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
@@ -415,6 +415,8 @@ export async function prepared(env, d, a, recorded=false) {
     fields.artifacts=files.map(f=>f.meta);
   }
   if (judged) fields.proof_review_version = 1;
+  // The record of a source can carry a label that names no subject. Its referees are drawn by the subject that the author gives.
+  if (target.kind==="source" && !subject(fields.field) && (plainResult(fields) || subject(d.field))) fields.field=words(subject(d.field),"research field",120,"field");
   return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {
@@ -1151,7 +1153,7 @@ async function acceptProof(env,draft,ctx){
   const step=milestonesOf(t,await statementsOf(env,t)).find(m=>m.id===f.milestone.id),fixed=step?.formal_challenge;
   insist(fixed && fixed.sha256===f.milestone.pack.body.fixed_theorem.sha256,"The statement that this proof belongs to no longer stands",409);
   await checkMissionAwardLimits(env,draft,f);
-  const prerequisites=await milestoneDependencies(env,t,step.id),qualification=await priorQualification(env,f);
+  const prerequisites=await milestoneDependencies(env,t,step.id,f.milestone.prerequisites || []),qualification=await priorQualification(env,f);
   insist(canonical(prerequisites)===canonical(f.milestone.prerequisites||[]),"The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
   insist(qualification,"The statement has no record of its tests and its two reviews",409);
   const round={revision:draft.nonce,verdict:"accept",commitments:[],decided_by:"proof_checkers",kernel_replay:receipt,prior_proof_qualification:qualification,
@@ -1439,10 +1441,14 @@ async function writeDecision(env,draft,d,actor,ctx){
   }
   const time = now(),
     id = () => crypto.randomUUID();
-  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,(f.milestone.prerequisites || []).map(p=>p.milestone)) : [];
+  // Published evidence that Atlas offered ends here when an earlier step of it has fallen. The earlier step is then offered first.
+  const ended=f.republishes && {taken:restsOnError};
+  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,f.milestone.prerequisites || []).catch(e=>{if(ended && e.code==="prerequisite_unmet")e.taken=restsOnError;throw e;}) : [];
   insist(canonical(prerequisites)===canonical(f.milestone?.prerequisites || []),
-    "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
-  const earlier = await earlierResults(env, f.builds_on, resolveTarget);
+    "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409,ended || undefined);
+  // Published evidence that Atlas offers has no author at hand who could name a later version of an earlier result. It keeps the
+  // version that its reviewers saw.
+  const earlier = await earlierResults(env, f.builds_on, (...named) => resolveTarget(...named, Boolean(f.republishes)));
   const decided = { ...status, review: reviewLabel(reviewed.basis) };
   const c = {
     created_at: time,
@@ -1472,7 +1478,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
       ...earlier.records.filter(r=>!prerequisites.some(p=>p.id===r.id && p.revision===r.revision)).map((r) =>
-        edge(r, "requires", "earlier result this evidence builds on"),
+        edge(r, "requires", buildsOnRole),
       ),
     ],
     artifacts: [],
@@ -1493,7 +1499,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : "Two reports accept this evidence. The earlier revision was published before referees had read it."}]} : {}),
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,

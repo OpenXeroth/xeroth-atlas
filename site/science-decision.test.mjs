@@ -18,11 +18,14 @@ test("scientific reviews settle after agreement or a senior decision, with durab
  const results=[];
  const settle=()=>settleScienceDecisions(env,async(d,v)=>{results.push([d.id,v]);});
  for(const name of ["agree","split","training","withdraw"])draft(name);
- draft("mission",{mode:"mission"});db.prepare("INSERT INTO review_controls VALUES('owner','training')").run();
- for(const id of ["agree","split","training","withdraw","mission"])seal(id,"a","accept");
+ draft("mission",{mode:"mission"});draft("plan",{mode:"mission",proof_plan:{}});db.prepare("INSERT INTO review_controls VALUES('owner','training')").run();
+ for(const id of ["agree","split","training","withdraw","mission","plan"])seal(id,"a","accept");
  assert.equal(queued(),0);
- for(const id of ["agree","training","withdraw","mission"])seal(id,"b","accept");
- seal("split","b","reject");assert.equal(queued(),2);
+ for(const id of ["agree","training","withdraw","mission","plan"])seal(id,"b","accept");
+ seal("split","b","reject");
+ // Two acceptances settle a mission proposal. A proof plan waits for an editor.
+ assert.deepEqual(db.prepare("SELECT draft FROM pending_science_decisions ORDER BY draft").all().map(r=>r.draft),["agree","mission","withdraw"]);
+ db.exec("DELETE FROM pending_science_decisions WHERE draft='mission';UPDATE drafts SET status='accepted' WHERE id='mission'");
  db.prepare("UPDATE drafts SET status='withdrawn' WHERE id='withdraw'").run();
  await settleScienceDecisions(env,async()=>{throw new Error("storage interrupted");});
  assert.equal(queued(),1);
@@ -41,6 +44,13 @@ test("scientific reviews settle after agreement or a senior decision, with durab
  const state=id=>({...db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id)});
  assert.deepEqual([state("late"),state("waits")],[{status:"withdrawn",feedback:"Another answer was first."},{status:"review",feedback:"Sealed reviews received. Refused"}]);
  assert.deepEqual(db.prepare("SELECT draft,attempts FROM pending_science_decisions").all().map(r=>({...r})),[{draft:"waits",attempts:1}]);
+ // The version that is live left proposals with two acceptances waiting for an editor. The new one takes them up, and nothing else twice.
+ db.exec("DELETE FROM pending_science_decisions");
+ for(const id of ["held","one"])draft(id,{mode:"mission"});
+ for(const t of ["referee_assignments","referee_companions","senior_reviews"])db.exec("DROP TRIGGER science_decision_v11_"+t+";CREATE TRIGGER science_decision_v9_"+t+" AFTER UPDATE ON "+t+" BEGIN SELECT 1; END");
+ seal("held","a","accept");seal("held","b","accept");seal("one","a","accept");
+ await enableScienceDecisions(env);
+ assert.deepEqual(db.prepare("SELECT draft,verdict FROM pending_science_decisions WHERE verdict='accept'").all().map(r=>({...r})),[{draft:"held",verdict:"accept"}]);
  db.close();
 });
 

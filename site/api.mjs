@@ -11,7 +11,7 @@ import { exportedTheorem } from "./exported-submissions.mjs";
 import {confirmedErrorImpacts} from "./error-impact.mjs";
 import {correctionsFor} from "./scientific-correction.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
-import { reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
+import { answers } from "./question-review.mjs";
 import { currentLibrary, hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
 import { portable, browse } from "./portable.mjs";
@@ -108,10 +108,11 @@ export async function query(env, path, params) {
     400,
   );
   const current = async (id, revision) => {
+    const known = await answers(env);
     const r = await first(
       env,
-      `SELECT r.*, ${statusSQL} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
-      cp.publication,
+      `SELECT r.*, ${known.status} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${known.join} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
+      ...known.args(cp.publication),
       id,
       ...(revision ? [revision] : []),
     );
@@ -256,7 +257,7 @@ export async function query(env, path, params) {
         r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
           ...(round.founding_review?{...round.founding_review,independent:false}:{}),
           assistants:round.assistant_pair,adjudicated:Boolean(round.senior_commitment),
-          ...(round.senior_commitment && !round.founding_review?.owner_ruling || decision.content.reviewer?.role==="editor"?{}:{referee:decision.content.reviewer?.name})};
+          ...(round.senior_commitment && !round.founding_review?.owner_ruling || ["editor","records the sealed verdict"].includes(decision.content.reviewer?.role)?{}:{referee:decision.content.reviewer?.name})};
       }
     }
     if(whole){
@@ -569,7 +570,8 @@ export async function query(env, path, params) {
   );
   const q = (params.get("q") || "").trim();
   insist(q.length <= 120, "Search too long", 400);
-  const args = [snap, snap, params.get("after") || ""],
+  const known = await answers(env);
+  const args = [snap, ...known.args(snap), params.get("after") || ""],
     where = ["r.id>?"];
   // Every word has to appear somewhere in the title, the text or the subject, in any order. The broad subject counts
   // too, so "optics" finds a mission filed under interferometry.
@@ -585,7 +587,7 @@ export async function query(env, path, params) {
     kind: "r.kind",
     field: "json_extract(r.body,'$.content.field')",
     environment: "json_extract(r.body,'$.content.formal.environment.mathlib')",
-    disposition: dispositionSQL,
+    disposition: known.disposition,
     opportunity:
       "json_extract(r.body,'$.content.opportunity.opportunity_class')",
     review: "json_extract(r.status,'$.review')",
@@ -635,7 +637,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,json_extract(r.body,'$.content.created_at') AS created_at,${statusSQL} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,json_extract(r.body,'$.content.created_at') AS created_at,${known.status} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${known.join} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,
