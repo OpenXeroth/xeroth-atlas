@@ -98,7 +98,7 @@ async function offer(env,row,step,prepared){
     const kind=c.milestone?.evidence_kind,assistance=c.provenance.assistance;
     const {fields,files:held}=await prepared(env,c.job ? {mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task:c.job.id,inputs_sha256:c.job.inputs_sha256,answer:c.job.answer}),...(learned?{learned}:{}),assistance,...files} : {target:row.mission,revision:row.mission_revision,
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
-      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...(passed?namedBeside(was):{}),...files},a,c.job ? {again:c.job} : false);
+      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...(was?namedBeside(was):{}),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
     fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row)),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();

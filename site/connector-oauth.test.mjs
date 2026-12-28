@@ -936,10 +936,14 @@ test("evidence published without referees is reviewed one step at a time, and on
   const html=await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx)).text();
   assert.match(html,/previously accepted, no longer counted/);
 
-  // The step with the error is offered again. Its earlier version does not hold the step against the new one.
+  // The step with the error is offered again, with the numerical check that its author had added. Its earlier version does not
+  // hold the step against the new one.
+  const numbers={method:"fisher-exact/v1",counts:"3 1\n1 3",reported:"<0.05",rule:"greater",expected:"incompatible"};
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.numerical_input',json(?)) WHERE id=?").run(JSON.stringify(numbers),first.id);
   await pass();
   const [again,...others]=open();
   assert.equal(others.length,0);
+  assert.deepEqual(again.proposal.numerical_input,numbers);
   assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores",earlier:"error",found:[{id:"fault1",revision:"f1"}]}]);
   await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error in it, or in something it relied on, was confirmed later, .* Open what was confirmed with get_record: fault1 revision f1\./);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
