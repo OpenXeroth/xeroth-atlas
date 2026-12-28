@@ -108,11 +108,11 @@ export async function query(env, path, params) {
     400,
   );
   const current = async (id, revision) => {
-    const known = await answers(env);
+    const known = await answers(env, cp.publication);
     const r = await first(
       env,
       `SELECT r.*, ${known.status} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${known.join} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
-      ...known.args(cp.publication),
+      ...known.args,
       id,
       ...(revision ? [revision] : []),
     );
@@ -570,8 +570,8 @@ export async function query(env, path, params) {
   );
   const q = (params.get("q") || "").trim();
   insist(q.length <= 120, "Search too long", 400);
-  const known = await answers(env);
-  const args = [snap, ...known.args(snap), params.get("after") || ""],
+  const known = await answers(env, snap);
+  const args = [snap, ...known.args, params.get("after") || ""],
     where = ["r.id>?"];
   // Every word has to appear somewhere in the title, the text or the subject, in any order. The broad subject counts
   // too, so "optics" finds a mission filed under interferometry.

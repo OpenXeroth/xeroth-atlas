@@ -855,6 +855,45 @@ test("the question decision stays distinct from referee evidence in records, bri
   assert.equal((await list({disposition:"answer_proposed"})).length,0);
 });
 
+test("only the evidence at the requested snapshot can change a mission's answer",async()=>{
+  const {env,tool}=await researcherSession(),db=env.db,{query}=await import("./api.mjs");
+  db.exec("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]','$.content.mission.milestones[1]') WHERE kind='question'");
+  const state=async snapshot=>(await query(env,"questions",new URLSearchParams({snapshot}))).results[0].status.question_disposition;
+  const target={id:missionId,revision:missionRevision};
+  const insert=(id,revision,kind,content,status,seq)=>db.prepare("INSERT INTO revisions VALUES(?,?,?,'Example',?,?,?)")
+    .run(id,revision,kind,JSON.stringify({content}),JSON.stringify(status),seq);
+  const link=(id,revision,type,to,version,role)=>db.prepare("INSERT INTO relations VALUES(?,?,?,?,?,?)").run(id,revision,type,to,version,role);
+  const publish=seq=>db.prepare("INSERT INTO publications VALUES(?,?,?,1)").run(seq,"p"+seq,JSON.stringify({parent:"p"+(seq-1)}));
+  function accept(seq,revision){
+    publish(seq);
+    insert("work",revision,"investigation",{milestone:{id:"m1"}},{},seq);
+    link("work",revision,"answers",missionId,missionRevision,"revision investigated");
+    insert("review",revision,"review_decision",{target:{id:"work",revision},referee_round:{verdict:"accept"}},{},seq);
+  }
+  accept(2,"first");
+  assert.equal(await state(2),"answer_proposed");
+  assert.equal(await state(1),"available");
+  assert.equal((await tool("find_missions",{snapshot:"1",disposition:"available"})).structuredContent.results[0].id,missionId);
+  publish(3);
+  insert("decision","d","review_decision",{target},{question_disposition:"answered"},3);
+  link("decision","d","interprets",missionId,missionRevision,"question disposition");
+  link("decision","d","requires","work","first","evidence");
+  const reviewPair=db.prepare("UPDATE revisions SET body=json_set(body,'$.content.referee_round.founding_review.author_pair',?) WHERE id='review'");
+  reviewPair.run(1);
+  assert.equal(await state(3),"answer_proposed");
+  reviewPair.run(0);
+  assert.equal(await state(3),"answered");
+  accept(4,"replacement");
+  assert.equal(await state(4),"answer_proposed");
+  assert.equal(await state(3),"answered");
+  publish(5);
+  insert("fault","f","fault",{},{},5);
+  link("fault","f","explores","work","replacement","published result in which the fault was found");
+  assert.equal(await state(2),"answer_proposed");
+  assert.equal(await state(3),"answered");
+  assert.equal(await state(5),"answer_proposed");
+});
+
 // The same Atlas on a database recovered from the private copy of its writer.
 async function recoveredFrom(env){
   const {localStorage,localWriter}=await import("./writer.fixture.mjs"),blank=new DatabaseSync(":memory:"),bucket=localStorage();
@@ -903,7 +942,7 @@ async function answeredSession(){
   return {...session,base,general,disposition,open,pass,decide,archived};
 }
 
-test("evidence published without referees is reviewed one step at a time, and only then does the answer stand",async()=>{
+test("evidence published without referees is reviewed one step at a time, without transferring acceptance to the earlier revision",async()=>{
   const {env,db,base,general,disposition,open,pass,decide}=await answeredSession();
   assert.equal(await disposition(),"answer_proposed");
   await pass();await pass();
@@ -923,7 +962,10 @@ test("evidence published without referees is reviewed one step at a time, and on
   assert.deepEqual(second.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:head.revision}]);
   assert.deepEqual(second.proposal.builds_on,[{id:base.id,revision:head.revision}],"the record names it, and the offer names its version of today");
   await decide("accept");
-  assert.equal(await disposition(),"answered");
+  const support=db.prepare("SELECT consumed FROM relations WHERE type='requires' AND target=?").get(general.id);
+  assert.equal(support.consumed,general.revision);
+  assert.notEqual(db.prepare("SELECT revision FROM heads WHERE id=?").get(general.id).revision,support.consumed);
+  assert.equal(await disposition(),"answer_proposed");
   assert.equal(open().length,0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM offered_evidence WHERE problem IS NOT NULL").get().n,0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM revisions WHERE id=?").get(general.id).n,2);
