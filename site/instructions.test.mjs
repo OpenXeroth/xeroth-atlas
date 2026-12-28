@@ -71,7 +71,7 @@ test("the site says how often each model misses a fault, and gives planted fault
   assert.ok(shown.includes("claude-opus-5-6 · high"),shown.slice(0,400));
   assert.match(shown,/<td>1 of 20<td>1 of 18/);
   assert.match(shown,/Fewer than ten such reports are in/);
-  assert.match(await (await instructionsPage(env,"claim")).text(),/claude-opus-5-6: found 19 of 20 known faults and returned 1 of 18 sound pieces/);
+  assert.match(await (await instructionsPage(env,"claim")).text(),/claude-opus-5-6 \(high\): found 19 of 20 known faults and returned 1 of 18 sound pieces/);
   assert.equal((await readers(env)).note,undefined);
   const corrected={...env,ARCHIVE:published({},{},put=>({measured:put(tests.map(t=>({...t,date:"2026-12-28"})))})).ARCHIVE};
   assert.match((await readers(corrected)).note,/corrected on 28 December 2026.*flatter the models/);

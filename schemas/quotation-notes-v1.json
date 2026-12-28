@@ -5,6 +5,11 @@
       "mission": "urn:xeroth-atlas:question:2c5a3ab4-03f8-886e-a84a-0d420e8ce447",
       "revision": "e9713c74e7fe1dc63880c8e0691263da47a344939c8271526c1927b76b7a7d19",
       "note": "This mission quotes Proposition 6 of arXiv 2610.10299v1 as “Multiplying S by B replaces the gain”. The paper prints “Multiplying S by B replaces g_S by B g_S”. The meaning is the same."
+    },
+    {
+      "mission": "urn:xeroth-atlas:question:4f224a34-b033-8784-a468-a9006b9ef10f",
+      "revision": "ea1b42fdb4cf3b4034b80ea86f9996e9faae8f8c2175551a5928eb73228fb527",
+      "note": "This mission quotes Ma and Yang, arXiv 2102.03297, as “independent vectors with i.i.d. entries”. The paper prints “independent random vectors with i.i.d. entries”. The meaning is the same."
     }
   ]
 }
