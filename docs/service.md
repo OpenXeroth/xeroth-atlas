@@ -58,7 +58,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 9 | Every proof, program and output behind a published number | Running. For calculations accepted before the whole output was kept, the record holds the SHA-256 of what Atlas's own run printed |
 | 9 | Running a calculation, a proof or the check of the quotations again on your own machine, with no account | Running. [How to do it](outside-copy.md) |
 | 9 | A complete copy outside Xeroth's accounts | Built, not used. It needs an account at an archive such as Zenodo |
-| 10 | Published rates of missed faults and false alarms | Built. [How often readers are wrong](https://atlas.xeroth.ai/readers) has no figures yet |
+| 10 | Published rates of missed faults and false alarms | Built. [How often readers are wrong](https://atlas.xeroth.ai/readers) shows how two models did on the known cases. It has no figures on planted faults or repeated tasks yet |
 | 11 | The seven tests | None has been run |
 
 `GET /api/v1/health` says whether any scheduled job or review step has stopped.
