@@ -11,7 +11,7 @@ import {ruleSets} from "./rule-sets.mjs";
 const kinds={
   mission_proposal:{title:"Propose a mission",page:"/missions/propose",path:"mission-"},
   // A test, calculation or measurement of one's own about a public source, such as a field study. It names no task type.
-  result:{title:"Report a result of your own about a public source",own:/^$/},
+  result:{title:"Report a result of your own about a public source",own:/^$/,only:/^urn:xeroth-atlas:source:/,needs:"a public source. Leave record out for one that Atlas does not hold yet. Evidence for a mission goes in with submit, as the answer to one of its steps"},
   source_claim:{title:"Record one claim from a paper",task:"1",own:/^claim_(conditions|definitions|units|regime|pack_sha256)$/},
   claim_check:{title:"Check one public claim",task:"claim_check",own:/^claim_(number|outcome|field)$/},
   reading_gap:{title:"Record a reading gap",task:"2",own:/^reading_/},
@@ -56,7 +56,7 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   demand(response.ok,"form_unavailable","record",null,response.status===404?404:409);
   const at=html.indexOf('action="/actions/'+(k.path||"")+'preview"');
   // The page offers a kind only where the record supports it.
-  const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
+  const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')) && !(k.only && record && !k.only.test(record)),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
   insist(offered,explanation,409,{code:"kind_unavailable_for_record",field:"kind",limit:null,explanation});
   const {pins,fields}=formFields(html.slice(at,html.indexOf("</form>",at)));
   const belongs=n=>!outside.test(n) && !/^attachment\d_/.test(n) && (k.page || shared.test(n) || k.own.test(n));

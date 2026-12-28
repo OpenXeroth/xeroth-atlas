@@ -61,8 +61,13 @@ export async function foundership(env,draft,account){
 
 export const extraKinds=["claim_check","reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
   "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port","job"];
-// A published result that is none of the kinds of contribution with acceptance rules of their own.
-export const plainSQL=r=>["milestone","gap",...extraKinds].map(k=>`json_type(${r}.body,'$.content.${k}') IS NULL`).join(" AND ");
+// A result about a source on its own, such as a field study, that is none of the kinds of contribution with acceptance rules of
+// their own. What answers a question is not among them, because an editor also says what it does to the question.
+const ownRules=["milestone","gap",...extraKinds],plainAt=(body,at)=>ownRules.map(k=>`json_type(${body},'${at}.${k}') IS NULL`).join(" AND ");
+export const plainSQL=r=>plainAt(r+".body","$.content");
+const aboutSource="urn:xeroth-atlas:source:";
+export const plainDraft=d=>`(json_extract(${d}.proposal,'$.mode')='investigation' AND (json_extract(${d}.proposal,'$.new_source')=1 OR json_extract(${d}.proposal,'$.target.id') LIKE '${aboutSource}%') AND ${plainAt(d+".proposal","$")})`;
+export const plainResult=p=>p.mode==="investigation" && Boolean(p.new_source || p.target?.id.startsWith(aboutSource)) && !ownRules.some(k=>p[k]);
 // Published work that Atlas can put through the ordinary review again as it stands.
 export const reviewedAgainSQL=r=>`(json_type(${r}.body,'$.content.gap') IS NULL AND (json_type(${r}.body,'$.content.milestone') IS 'object' OR json_type(${r}.body,'$.content.job') IS 'object' OR ${plainSQL(r)}))`;
 
@@ -72,7 +77,7 @@ export async function foundDraw(env,draft){
   await sql(env,`INSERT INTO referee_draw_input(draft,revision,owner,field,mode,members,picks,previous_seat)
     SELECT d.id,d.nonce,d.owner,${phaseField},'human',json_array(d.owner),json_array(d.owner),NULL
     FROM drafts d WHERE ${delegated("d.owner")} AND (? IS NULL OR d.id=?) AND d.status IN ('received','screening','review') AND NOT ${byCheckersSQL("d")}
-    AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission' OR json_type(d.proposal,'$.republishes')='object'
+    AND (json_type(d.proposal,'$.milestone')='object' OR json_extract(d.proposal,'$.mode')='mission' OR ${plainDraft("d")}
       OR ${extraKinds.map(k=>"json_type(d.proposal,'$."+k+"')='object'").join(" OR ")})
     AND ${activeFounder("d.owner")}
     AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce)

@@ -1,7 +1,7 @@
 import {attemptLines,noteLimits,reportAttempt,stepName,stepSubject,stoppedHere,taskSubject} from "./attempts.mjs";
 import {formalTargets,linked,statementReport,statementsOf} from "./formal-statement.mjs";
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
-import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField} from "./founding-review.mjs";
+import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField,plainResult} from "./founding-review.mjs";
 import {ownerTools} from "./owner-tools.mjs";
 import {missionInputs} from "./mission-revision.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
@@ -505,7 +505,7 @@ async function appointedReferee(env,researcher){
 // These task types ask the referee for more than a verdict and a reason. Their pack ends with the
 // fields of the website form, and submit_review takes the answers in fields.
 const needsFields=p=>extraKinds.some(k=>k!=="job" && p[k]) || Boolean(p.milestones?.some(m=>m.formal_challenge));
-const sealable=p=>extraKinds.some(k=>p[k]) || Boolean(p.republishes && !p.milestone) || (
+const sealable=p=>extraKinds.some(k=>p[k]) || plainResult(p) || (
   p.milestone ? Boolean(p.milestone.pack?.body?.completion_test?.trim()) :
   missionTask(p)===24 && p.opportunity?.review_criteria?.trim() &&
     p.opportunity.prior_work_search?.sources?.length && p.opportunity.prior_work_search.queries?.length &&
@@ -571,7 +571,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
       "","EVIDENCE KIND: "+step.evidence_kind,step.pack?.body.instructions||"",fixedTerms(p),
       ...faultLines(mission?.milestones.find(m=>m.id===step.id),"see whether this work still has them"));
   }
-  if(p.republishes && !step && !p.job)lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
+  if(plainResult(p))lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
   if(p.error_report?.counterexample)lines.push("","THE COUNTEREXAMPLE IN LEAN ("+p.error_report.counterexample.theorem+")","This theorem says that the printed claim is false. Two proof checkers have replayed its proof, so the proof is not in question. What you have to judge is whether the Lean statement is the printed claim: the same conditions, none added and none dropped.",p.error_report.counterexample.source);
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
@@ -606,7 +606,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
   return lines.join("\n");
 }
 const unchecked=p=>!machineChecked(p) && Boolean(p.artifacts?.some(a=>a.purpose==="proof"));
-const pairable=p=>Boolean(p.milestone || p.republishes || missionTask(p)===24 || extraKinds.some(k=>p[k]));
+const pairable=p=>Boolean(p.milestone || plainResult(p) || missionTask(p)===24 || extraKinds.some(k=>p[k]));
 // The same fields as the website form for this exact submission. Fixed values pin the evidence
 // the assistant has just read, and their digest must come back with the answers.
 async function reviewForm(env,referee,row){
