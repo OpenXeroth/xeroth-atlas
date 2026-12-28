@@ -749,17 +749,17 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[]){
     related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
   if(row.paired && !row.reserved)await reservePair(env,researcher,row,packet);
   if(fixed && await sha(packet)!==fixed)await renewPair(env,researcher,row,fixed,packet);
-  // A chat that cannot be given the text of the pair takes no side, so that it does not keep the pair from going on.
-  if(row.paired)demand((await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet===await sha(packet),"review_evidence_changed","revision",null,409);
+  // The other report may rest on an earlier text. A chat that cannot be given that text takes no side, or it would keep the next one
+  // out. A chat that named no review goes on to the next.
+  const passOver=()=>{demand(id==null || id==="","review_evidence_changed","revision",null,409);return nextReview(env,researcher,id,pairedOnly,[...changed,row.id]);};
+  if(row.paired && (await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet!==await sha(packet))return passOver();
   if(row.paired)await takeSide(env,researcher,row.id,row.nonce);
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   const numbered="This chat is "+chat.id+". Send it as conversation with every call to Atlas.\n";
   if(side){
     if(side.packet!==await sha(packet)){
-      // The other report rests on an earlier text. This chat gives its side up, or it would count as a reader and keep the next one out.
       await leave(env,row,side).run();
-      demand(id==null || id==="","review_evidence_changed","revision",null,409);
-      return nextReview(env,researcher,id,pairedOnly,[...changed,row.id]);
+      return passOver();
     }
     return numbered+(row.from_here?"The work was submitted from this account. This is not independent review, and Atlas will say so.\n":"")+
       "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+rests+warnings+context+recheck+constraints;

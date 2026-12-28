@@ -29,8 +29,10 @@ const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d 
     AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
 
+// A step waits until every earlier step that it relies on counts, and while a fault that was just confirmed may not be archived yet.
 async function waits(env,row,step){
   if(!step?.depends_on?.length)return false;
+  if(await first(env,"SELECT 1 FROM publications WHERE archived=0 LIMIT 1"))return true;
   const done=new Set((await all(env,`SELECT DISTINCT milestone FROM (${completionsSQL}) WHERE target=? AND consumed=?`,row.mission,row.mission_revision)).map(r=>r.milestone));
   return step.depends_on.some(id=>!done.has(id));
 }
@@ -77,7 +79,6 @@ export async function offerPublishedEvidence(env,prepared){
     ORDER BY r.seq,r.id`);
   for(const weak of weakened){
     const step=weak.step ? milestonesOf(JSON.parse(weak.question)).find(m=>m.id===weak.step) : null;
-    // A step waits until every earlier step that it relies on counts again.
     if(await waits(env,weak,step))continue;
     return offer(env,weak,step,prepared);
   }

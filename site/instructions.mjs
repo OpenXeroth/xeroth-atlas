@@ -110,13 +110,16 @@ export const weakFor=async(env,id,revision)=>await first(env,"SELECT 1 FROM sqli
 
 const day=d=>new Date(d+"T00:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
 const result=t=>esc(t.model)+": found "+t.found+" of "+t.faults+" known faults"+(t.sound?" and returned "+(t.sound-t.passed)+" of "+t.sound+" sound pieces":"")+" ("+esc(day(t.date))+")";
+// What a reader of the first figures has to know. It goes with them wherever they are shown.
+export const noteOn=tests=>tests.some(t=>t.date==="2026-12-28") ? "The set was corrected on 28 December 2026, after the first replies to it had been read. Seven pieces were taken out: the replies had shown that six called sound had a fault of their own, and the seventh was built on one of the six. Three pieces were given a passage that they lacked, and one lost a claim that had nothing to do with it. Two correct answers had been scored as wrong, and the scoring was changed. The figures of that day come from the corrected set, so they are likely to flatter the models." : "";
+const caution=tests=>noteOn(tests)?"<p>The set was corrected on 28 December 2026 after the first replies to it had been read, so the figures of that day are likely to flatter the models. "+link("/readers","What was changed")+".</p>":"";
 const testedShort=s=>{const t=s.tests.filter(t=>t.sha256===s.versions.at(-1).sha256);return t.length ? t.map(result).join("<br>") : "Not yet";};
 export async function instructionsPage(env,id){
   const list=await sets(env);
   if(!id){
     const groups=[...new Set(list.map(s=>s.group))];
     return page("Instructions",heading("Instructions")+"<p class=lead>These are the texts that Atlas gives an assistant for each kind of work, word for word. Results name the version they were made under, from 25 December 2026 on and earlier where it was written down.</p>"+
-      groups.map(g=>"<h2>"+esc(g)+"</h2><div class=desk-scroll><table class='desk-table open'><thead><tr><th>Work<th>Version<th>Since<th>Tested on known faults</tr></thead><tbody>"+list.filter(s=>s.group===g).map(s=>{const v=s.versions.at(-1);return "<tr><td>"+link("/instructions/"+url(s.id),s.title)+"<td>"+v.version+"<td class=nowrap>"+esc(day(v.date))+"<td>"+testedShort(s)+"</tr>";}).join("")+"</tbody></table></div>").join("")+
+      groups.map(g=>"<h2>"+esc(g)+"</h2><div class=desk-scroll><table class='desk-table open'><thead><tr><th>Work<th>Version<th>Since<th>Tested on known faults</tr></thead><tbody>"+list.filter(s=>s.group===g).map(s=>{const v=s.versions.at(-1);return "<tr><td>"+link("/instructions/"+url(s.id),s.title)+"<td>"+v.version+"<td class=nowrap>"+esc(day(v.date))+"<td>"+testedShort(s)+"</tr>";}).join("")+"</tbody></table></div>").join("")+caution(list.flatMap(s=>s.tests))+
       "<p>"+link("/readers","How often readers are wrong")+" · "+link("/api/v1/instructions","These texts as data")+"</p>");
   }
   const s=list.find(s=>s.id===id);
@@ -130,14 +133,15 @@ export async function instructionsPage(env,id){
       "<br><span class=dim>SHA-256 "+esc(x.sha256)+"</span></li>");
   }
   return page(s.title,"<p class=dim>"+link("/instructions","Instructions")+" · "+esc(s.group)+"</p>"+heading(s.title)+"<p class=lead>Version "+v.version+", "+esc(day(v.date))+".</p><pre class=task>"+esc(s.text())+"</pre>"+
-    "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>Version "+(s.versions.find(x=>x.sha256===t.sha256)?.version||"?")+", "+result(t)+"</li>").join("")+"</ul>":"<p>This text has not been tested yet.</p>")+
+    "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>Version "+(s.versions.find(x=>x.sha256===t.sha256)?.version||"?")+", "+result(t)+"</li>").join("")+"</ul>"+caution(s.tests):"<p>This text has not been tested yet.</p>")+
     "<h2>Versions</h2><ul>"+rows.join("")+"</ul>"+(s.folders?"<p class=dim>Atlas has taken its own machine’s folder names out of this copy. The SHA-256 is that of the full text.</p>":""));
 }
 export async function instructionsApi(env,id){
   const weak=await weakRows(env),shown=s=>({id:s.id,group:s.group,title:s.title,versions:s.versions.map(({weak:marked,commits,...v})=>({...v,...(marked||weak.has(v.sha256)?{weak:(marked||weak.get(v.sha256)).because}:{})})),tests:s.tests});
   const list=await sets(env);
-  if(!id)return {instructions:list.map(s=>({...shown(s),text:s.text()}))};
+  if(!id){const note=noteOn(list.flatMap(s=>s.tests));return {...(note?{note}:{}),instructions:list.map(s=>({...shown(s),text:s.text()}))};}
   const s=list.find(s=>s.id===id);
   insist(s,"Atlas has no instructions with this name",404);
-  return {...shown(s),text:s.text()};
+  const note=noteOn(s.tests);
+  return {...shown(s),...(note?{note}:{}),text:s.text()};
 }
