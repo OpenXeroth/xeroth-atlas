@@ -259,7 +259,7 @@ test("review publishes work on a migrated record and on a new source with portab
     const page = await corpus(env, new URLSearchParams(), "1234.56789");
     const existing = (await aetherRecord(env, page.results[0].id)).record;
     for (const target of [
-      { target: existing.id, revision: existing.revision },
+      { target: existing.id, revision: existing.revision, field: "Physics" },
       { target: "new", field: "Optics" },
     ]) {
       const d = {

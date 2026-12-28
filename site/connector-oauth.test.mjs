@@ -2462,6 +2462,13 @@ test("a pair whose text has changed goes on with today's text while no report is
     const change=title=>{db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title',?) WHERE id=?").run(title,id);db.exec("UPDATE seat_conversations SET taken='2000'");};
     const before=(await claude("next_review",{paired_only:true})).content[0].text;
     change("A title of today");
+    // While somebody may still be reading the old text the pair waits, and a chat that is turned away keeps no side of it.
+    const sides=()=>db.prepare("SELECT COUNT(*) n FROM seat_conversations").get().n,held=sides();
+    db.exec("UPDATE seat_conversations SET taken=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+    const turned=await chat.fresh();await turned("review");
+    assert.equal((await turned("next_review")).structuredContent.code,"review_evidence_changed");
+    assert.equal(sides(),held);
+    db.exec("UPDATE seat_conversations SET taken='2000'");
     const now=(await chat("next_review")).content[0].text;
     assert.match(now,/One of two reports[^]*A title of today/);
     assert.equal((await claude("submit_review",input(before,"claude-opus-4-6"))).structuredContent.code,"review_digest_required","a report on the old text is refused");
@@ -3928,6 +3935,7 @@ test("an assistant proposes a mission and reports an error through the website's
   // A field study starts from the public data it used. It is a result of its own, not a claim taken from a paper.
   const own=(await tool("contribute",{kind:"result"})).structuredContent;
   assert.equal(own.record,"new");
+  assert.equal((await tool("contribute",{kind:"result",record:own.record})).structuredContent.record,"new","the same call takes the record it was told");
   assert.match(own.fields.find(f=>f.name==="field").label,/(?:Referees cover|A referee can qualify in) Statistics; /,"a result without a referee's field would wait for ever");
   assert.ok(!own.fields.some(f=>/^(claim|error|reading|measurement|milestone)/.test(f.name)),JSON.stringify(own.fields.map(f=>f.name)));
   const study={field:"Signals, optics and imaging: ocean waves",title:"A current correction halves a pressure gauge's error",finding:"The error falls from 0.253 to 0.130.",method:"Compared with the surface tracked by sound.",
@@ -5200,6 +5208,9 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   // An offer that went back to an account nobody uses any more comes again with its task.
   db.exec("INSERT INTO desk_accounts VALUES('early','Bea Referee','contributor','ke',0)");
   db.prepare("UPDATE drafts SET owner='early',status='revision requested' WHERE id=?").run(latest().id);
+  // A public name says whose work it is only while the founder was alone.
+  const kept=latest().id;await pass();assert.equal(latest().id,kept,"somebody else of the same name keeps their work");
+  db.exec("UPDATE revisions SET body=json_set(body,'$.content.created_at','2026-12-01T00:00:00Z') WHERE kind='investigation'");
   await pass();
   assert.deepEqual([latest().owner,JSON.parse(latest().proposal).job?.id],["b",task]);
   await judge(latest().id,"accept");

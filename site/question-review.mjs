@@ -56,7 +56,7 @@ const complete = `(r.kind='question' AND coalesce(${recorded},'candidate') IN ('
 export const dispositionSQL = `CASE WHEN ${complete} OR ${outcome} AND NOT (${refereed}) THEN 'answer_proposed' ELSE ${recorded} END`;
 export const statusSQL = `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 AND NOT ${complete} THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${dispositionSQL},
   '$.novelty',CASE WHEN json_extract(qr.status,'$.question_disposition')='already_known' THEN 'known_result' ELSE json_extract(r.status,'$.novelty') END),
-  CASE WHEN ${dispositionSQL}='answer_proposed' THEN json_object('proposed_disposition',CASE WHEN ${outcome} THEN ${recorded} ELSE 'answered' END) ELSE '{}' END) END`;
+  CASE WHEN ${dispositionSQL}='answer_proposed' THEN CASE WHEN ${outcome} THEN json_object('proposed_disposition',${recorded}) ELSE json_object('proposed_disposition','answered','proposed_from','accepted_steps') END ELSE '{}' END) END`;
 
 export async function questionReview(
   env,

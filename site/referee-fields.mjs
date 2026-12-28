@@ -81,9 +81,9 @@ export const draftField = broadSQL(`CASE json_extract(d.proposal,'$.target.id') 
   (SELECT json_extract(v.body,'$.content.field') FROM revisions v WHERE v.id=json_extract(d.proposal,'$.target.id')
     AND v.revision=json_extract(d.proposal,'$.target.revision'))) END`);
 
-// Claims imported from papers carry the label of their collection. It names no subject, so no
-// referee can be drawn for it. Work on such a record states its own field.
-export const subject = label => typeof label === "string" && label.trim().toLowerCase() === "papers" ? "" : label;
+// Claims imported from papers carry the label of their collection, and a source that a result cited first carries that of all
+// such sources. Neither names a subject, so no referee can be drawn for it. Work on such a record states its own field.
+export const subject = label => typeof label === "string" && ["papers", "source references"].includes(label.trim().toLowerCase()) ? "" : label;
 export const subjectField = (name, label, old) =>
   '<label>' + esc(label) + '<input name="' + name + '" list="' + name + '-choices" value="' + esc(subject(old) || "") + '"></label><datalist id="' + name + '-choices">' +
   broadFields.map(f => '<option value="' + esc(f) + '"></option>').join("") + '</datalist>';

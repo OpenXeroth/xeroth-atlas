@@ -56,7 +56,7 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   demand(response.ok,"form_unavailable","record",null,response.status===404?404:409);
   const at=html.indexOf('action="/actions/'+(k.path||"")+'preview"');
   // The page offers a kind only where the record supports it.
-  const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')) && !(k.only && record && !k.only.test(record)),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
+  const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')) && !(k.only && record && record!=="new" && !k.only.test(record)),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
   insist(offered,explanation,409,{code:"kind_unavailable_for_record",field:"kind",limit:null,explanation});
   const {pins,fields}=formFields(html.slice(at,html.indexOf("</form>",at)));
   const belongs=n=>!outside.test(n) && !/^attachment\d_/.test(n) && (k.page || shared.test(n) || k.own.test(n));

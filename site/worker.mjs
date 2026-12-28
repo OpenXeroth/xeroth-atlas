@@ -1035,7 +1035,7 @@ async function site(req, env, ctx, viaConnector = false) {
               outcomes.map(x=>'<option value="'+x+'"'+(old.claim_check?.outcome===x?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select></label>' : "")+
             hidden("target", r?.id || "new") +
             (r
-              ? hidden("revision", r.revision)
+              ? hidden("revision", r.revision) + (r.kind === "source" && !checking && !subject(r.content.field) ? subjectField("field", "Research field", old.field) : "")
               : field("field", "Research field. " + fieldAdvice(await coveredFields(env)), false, old.field || "")) +
             "<label>Contribution type<select name=mode><option value=investigation>Investigation</option><option value=correction"+(old.mode==="correction"?" selected":"")+">Correction</option></select></label>" +
             (r?.kind === "question"

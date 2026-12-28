@@ -740,21 +740,26 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const sourceLink=missionTask(proposal)===24 && !proposal.original_proposal && !proposal.new_source
     ? "\n\nOpen the pinned source with get_record using id "+proposal.target.id+" and revision "+proposal.target.revision+"."
     : "";
+  // Atlas names the versions of the day when it offers published evidence again, so the reviewer is told which they are.
+  const rests=proposal.republishes && proposal.builds_on?.length ? "\n\nEARLIER RESULTS IT BUILDS ON (the versions of the day it was offered)\n"+
+    proposal.builds_on.map(x=>x.id+" · revision "+x.revision).join("\n") : "";
   const related=await companions(env,row.id,proposal);
   const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
     related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
   if(row.paired && !row.reserved)await reservePair(env,researcher,row,packet);
   if(fixed && await sha(packet)!==fixed)await renewPair(env,researcher,row,fixed,packet);
+  // A chat that cannot be given the text of the pair takes no side, so that it does not keep the pair from going on.
+  if(row.paired)demand((await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet===await sha(packet),"review_evidence_changed","revision",null,409);
   if(row.paired)await takeSide(env,researcher,row.id,row.nonce);
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   const numbered="This chat is "+chat.id+". Send it as conversation with every call to Atlas.\n";
   if(side){
     demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
     return numbered+(row.from_here?"The work was submitted from this account. This is not independent review, and Atlas will say so.\n":"")+
-      "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+warnings+context+recheck+constraints;
+      "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+rests+warnings+context+recheck+constraints;
   }
   demand(!pairedOnly && !row.paired,"paired_review_unavailable","paired_only",null,409);
-  return numbered+(id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+warnings+context+recheck+constraints+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
+  return numbered+(id==null || id==="" ? "YOUR OPEN ASSIGNMENTS (call next_review with an id to open another):\n"+listing.map(x=>"- "+x.id+" · "+x.kind+" · "+x.title).join("\n")+"\n\n" : "")+packet+sourceLink+rests+warnings+context+recheck+constraints+(row.senior || needsFields(proposal) ? "\n"+await fieldsText(env,referee,row,row.senior) : "");
 }
 
 

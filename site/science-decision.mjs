@@ -47,7 +47,7 @@ export async function enableScienceDecisions(env){
     WHERE d.status IN ('received','screening','review') AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=d.owner AND c.revision=d.nonce)
     GROUP BY d.id,d.nonce HAVING COUNT(p.commitment)=2 AND
       (COUNT(DISTINCT json_extract(p.body,'$.verdict'))=1 OR json_extract(s.body,'$.verdict') IN ('accept','reject'))
-      AND (${upgrading?missionProposal("d"):settledByReviewers("d")} OR (json_extract(d.proposal,'$.mode') IN ('mission','investigation','correction')
+      AND (${upgrading?`(${missionProposal("d")} OR ${plainDraft("d")})`:settledByReviewers("d")} OR (json_extract(d.proposal,'$.mode') IN ('mission','investigation','correction')
         AND SUM(json_extract(p.body,'$.verdict')='reject') +
           CASE WHEN json_extract(s.body,'$.verdict')='reject' THEN 1 ELSE 0 END >= 2))`;
   await env.DB.batch([sql(env,companions),sql(env,pending),sql(env,revisionTable)]);

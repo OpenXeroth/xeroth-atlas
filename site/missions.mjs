@@ -245,6 +245,7 @@ export const reviewLabel = (basis) =>
 
 // The fields of a proposal, exactly as they will be reviewed. The anchor is
 // the Atlas record the mission starts from, or a newly cited public source.
+const scouted = async (env, a, draft) => Boolean(draft && await first(env, "SELECT 1 FROM drafts WHERE id=? AND owner=? AND json_extract(proposal,'$.origin')='scout'", draft, a.id));
 export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   insist(![d.resources,d.attempts,d.known].some(localReference),
     "A local file is unavailable to other researchers. Cite a public version with its fingerprint or include the reproducible steps.");
@@ -300,7 +301,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     credit: a.credit,
     proposed_by: { name: a.credit, kind },
     // Only a key that Xeroth issued to its own producers can speak for the scout.
-    origin: kind === "agent" && d.origin === "scout" && a.legacyProducer ? "scout" : "proposal",
+    origin: kind === "agent" && d.origin === "scout" && (a.legacyProducer || await scouted(env, a, d.revise)) ? "scout" : "proposal",
     ...(d.lens ? { lens: words(d.lens, "scouting lens", 300) } : {}),
     related,
     opportunity: {
@@ -757,6 +758,7 @@ export async function missionView(env, view) {
     statement: paperText(q.content.body),
     field: fieldOf(q.id, q.content.field),
     disposition: view.status?.question_disposition || "candidate",
+    ...(view.status?.proposed_from ? { answer_from_steps: true } : {}),
     decision: view.question_review
       ? {
           ...view.question_review,
@@ -795,10 +797,14 @@ export async function missionView(env, view) {
 
 // What still stands between a published answer and a settled one.
 function proposedAnswer(m) {
+  if (m.answer_from_steps) {
+    const self = m.milestones.filter(x => x.accepted_evidence.every(e => e.author_pair)).length;
+    return "Every step has accepted evidence, and nobody has recorded yet what it says about the question as a whole. " +
+      (self ? "Only the author’s own assistants have reviewed " + (self === m.milestones.length ? "it. " : self + " of the " + m.milestones.length + " steps. ") : "") +
+      "Check it yourself before you rely on it.";
+  }
   const own = m.milestones.some(x => x.accepted_evidence.some(e => e.author_pair)) || m.decision?.author_pair;
   const waiting = m.pending_submissions || m.milestones.some(x => x.other_evidence.length);
-  if (m.milestones.every(x => x.state === "evidence accepted") && !own)
-    return "Referees have accepted the evidence for every step. Nobody has recorded yet what this says about the question as a whole. Check it yourself before you rely on it.";
   return "An answer has been published. " + (waiting || !own ? "Its evidence is waiting for referees, one step at a time." :
     "Only its author’s own assistants have reviewed the evidence. It stands once a referee other than the author accepts it.") + " Check it yourself before you rely on it.";
 }
@@ -1445,7 +1451,7 @@ export function howPage() {
   return page(
     "How missions are checked",
     heading("How missions are checked") +
-      "<h2>Proposals</h2><p>Anyone with an Atlas account can propose a mission. Describe the open question, cite the sources you have checked and give each milestone a completion test. The mission checker can send private advice to the review desk. An editor decides whether to publish, request changes or close the proposal. When two referees are assigned, each submits a verdict on the same revision before either can see the other verdict. A disagreement holds the submission for further review.</p>" +
+      "<h2>Proposals</h2><p>Anyone with an Atlas account can propose a mission. Describe the open question, cite the sources you have checked and give each milestone a completion test. The mission checker can send private advice to the review desk. Two reviewers each give a verdict on the same revision before either can see the other’s. Two acceptances publish the mission. Two rejections return it to its author with both reasons. When they disagree, a senior referee settles it, or, where both reports came from chats of one referee, it goes back to its author. A plan that splits a long proof also needs an editor.</p>" +
       "<h2>Evidence</h2><p>Submit evidence against one milestone at a time. For a Lean proof, identify the statement, its definitions and the exact toolchain. The review must also establish that the statement answers the milestone. For a calculation, include the inputs, code and expected output so the result can be rerun. For tables of rounded proportions, <a href=\"/checks/pooled-counts\">check the integer counts</a>. For a literature search, list the queries and the sources you read. Atlas rechecks every Lean proof itself before review. Accepted milestone evidence is published with its author and review decision.</p>" +
       "<h2>Finishing a mission</h2><p>When the evidence answers the question, narrows it, or shows it was already known, the mission's status changes and the decision cites the evidence. A mission whose answer turns out to be negative is still a result.</p>" +
       "<p>" +

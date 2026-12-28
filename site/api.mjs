@@ -256,7 +256,7 @@ export async function query(env, path, params) {
         r.review_attribution={status:round.founding_review?"founding_review":"paired_assistants",decision:pin(decision),
           ...(round.founding_review?{...round.founding_review,independent:false}:{}),
           assistants:round.assistant_pair,adjudicated:Boolean(round.senior_commitment),
-          ...(round.senior_commitment && !round.founding_review?.owner_ruling || decision.content.reviewer?.role==="editor"?{}:{referee:decision.content.reviewer?.name})};
+          ...(round.senior_commitment && !round.founding_review?.owner_ruling || ["editor","records the sealed verdict"].includes(decision.content.reviewer?.role)?{}:{referee:decision.content.reviewer?.name})};
       }
     }
     if(whole){

@@ -1,4 +1,4 @@
-import {foundership,founderActive,foundingRuling} from "./founding-review.mjs";
+import {foundership,founderActive,foundingRuling,plainResult} from "./founding-review.mjs";
 import {sourceNotices} from "./missions.mjs";
 import {checkClaim} from "./claim-check.mjs";
 import {disputedRevision,returnClock,returnDecision,revisionTable} from "./revision-loop.mjs";
@@ -415,6 +415,8 @@ export async function prepared(env, d, a, recorded=false) {
     fields.artifacts=files.map(f=>f.meta);
   }
   if (judged) fields.proof_review_version = 1;
+  // The record of a source can carry a label that names no subject. Its referees are drawn by the subject that the author gives.
+  if (plainResult(fields) && !subject(fields.field)) fields.field=words(subject(d.field),"research field",120,"field");
   return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {

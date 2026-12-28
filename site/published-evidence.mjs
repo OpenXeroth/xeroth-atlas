@@ -21,8 +21,10 @@ const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
 // A revision is offered once. One that passed its reviews and was turned away because another answer held the step is
 // offered again when no other answer counts there. An answer that has just been accepted counts once it is archived.
 // One that referees returned to an account which its owner no longer uses is offered again from the account that is in use.
+// Until this day everyone with an account was the founder, so a public name says whose work it was. Later it says nothing.
+const foundersOnly="2026-12-22";
 const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d ON d.id=o.draft WHERE o.record=r.id AND o.revision=r.revision
-  AND NOT (d.status IS 'revision requested' AND EXISTS(SELECT 1 FROM desk_accounts x JOIN desk_accounts f ON f.credit=x.credit AND f.id<>x.id AND f.disabled=0 AND f.role='contributor' WHERE x.id=d.owner AND f.id=${founder}))
+  AND NOT (d.status IS 'revision requested' AND json_extract(r.body,'$.content.created_at')<'${foundersOnly}' AND EXISTS(SELECT 1 FROM desk_accounts x JOIN desk_accounts f ON f.credit=x.credit AND f.id<>x.id AND f.disabled=0 AND f.role='contributor' WHERE x.id=d.owner AND f.id=${founder}))
   AND NOT (d.status IS 'withdrawn' AND d.feedback IS '${turnedAway}' AND NOT EXISTS(SELECT 1 FROM publications u WHERE u.archived=0)
     AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
@@ -76,6 +78,7 @@ export const buildsOnRole="earlier result this evidence builds on";
 // and a numerical check. The record keeps the earlier results as well, and earlier offers did not pass them on.
 const asRecord=p=>({title:p.title,body:p.body,method:p.method,limits:p.limits,next_inference:p.next_inference,milestone:p.milestone,job:p.job,artifacts:p.artifacts||[],
   provenance:{assistance:p.assistance},sources:[{url:p.source,locator:p.locator}]});
+const leftOut=p=>Object.fromEntries(["source_passage","numerical_input"].filter(k=>p[k]).map(k=>[k,p[k]]));
 const namedBeside=(p,record)=>({builds_on:(p.builds_on || record.relations.filter(e=>e.role===buildsOnRole)).map(x=>x.id).join("\n"),source_passage:p.source_passage ? JSON.stringify(p.source_passage) : "",
   ...Object.fromEntries(Object.entries(p.numerical_input||{}).map(([k,v])=>["numeric_"+k,v]))});
 async function offer(env,row,step,prepared){
@@ -84,13 +87,15 @@ async function offer(env,row,step,prepared){
     // An earlier offer may have been a corrected version. Its text and files come from that submission.
     const before=row.again ? await first(env,"SELECT owner,proposal,status FROM drafts WHERE id=?",row.again) : null;
     const sent=before || await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
-    const was=sent && JSON.parse(sent.proposal),record=JSON.parse(row.body).content,c=before ? asRecord(was) : record;
+    const original=before && await first(env,"SELECT proposal FROM drafts WHERE publication=?",row.publication);
+    // Offers made before 28 December left out the passage and the numerical check that the author had given.
+    const was=sent && {...(original ? leftOut(JSON.parse(original.proposal)) : {}),...JSON.parse(sent.proposal)},record=JSON.parse(row.body).content,c=before ? asRecord(was) : record;
     await preparePhase(env);
     // The founder may hold more than one account in the same name. The one appointed as a referee is theirs to contribute from.
-    const named=await all(env,`SELECT id,id=${founder} AS founding FROM desk_accounts WHERE credit=? AND disabled=0 AND role='contributor'
+    const holders=await all(env,`SELECT id,id=${founder} AS founding FROM desk_accounts WHERE credit=? AND disabled=0 AND role='contributor'
       ORDER BY id=${founder} DESC LIMIT 2`,record.authors[0]?.name);
-    insist(sent || named.length===1 || named[0]?.founding,"No single account holds this contributor's name");
-    const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",named[0]?.founding || !sent ? named[0].id : sent.owner);
+    insist(sent || holders.length===1 || holders[0]?.founding,"No single account holds this contributor's name");
+    const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",!sent || holders[0]?.founding && record.created_at<foundersOnly ? holders[0].id : sent.owner);
     const {learned,finding}=splitResult(c.body),files={};
     for(const [i,x] of c.artifacts.filter(x=>attachmentLimits.purposes.includes(x.purpose)).entries()){
       const stored=before || await env.ARCHIVE.get("objects/sha256/"+x.sha256.slice(0,2)+"/"+x.sha256);
@@ -101,7 +106,7 @@ async function offer(env,row,step,prepared){
     const kind=c.milestone?.evidence_kind,assistance=c.provenance.assistance;
     const {fields,files:held}=await prepared(env,c.job ? {mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task:c.job.id,inputs_sha256:c.job.inputs_sha256,answer:c.job.answer}),...(learned?{learned}:{}),assistance,...files} : {target:row.mission,revision:row.mission_revision,
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
-      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...namedBeside(was||{},record),...files},a,c.job ? {again:c.job} : false);
+      evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,field:record.field,...namedBeside(was||{},record),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
     fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row,before?.status)),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();
