@@ -1081,11 +1081,21 @@ test("the author's assistant answers a split on a published result about a sourc
   await publish(env,[source,result].map(r=>({r,base:null,status})),[],"b".repeat(64));
   await phase("on");
   const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
+  // It came from an account that its author no longer uses. The offer comes from the one in use, also after referees had
+  // returned an offer to the old one.
+  db.exec("INSERT INTO desk_accounts VALUES('early','Bea Referee','contributor','ke',0)");
+  db.exec("INSERT INTO drafts(id,owner,contact,nonce,proposal,status,publication) SELECT 'first','early','','n','{}','accepted',id FROM publications ORDER BY seq DESC LIMIT 1");
+  const row=()=>db.prepare("SELECT id,owner,nonce,status,proposal FROM drafts ORDER BY rowid DESC LIMIT 1").get();
   await pass();await pass();
-  const row=()=>db.prepare("SELECT id,nonce,status,proposal FROM drafts").get();
+  const {id:returned,owner}=row();
+  assert.equal(owner,"b");
+  db.prepare("UPDATE drafts SET owner='early',status='revision requested' WHERE id=?").run(returned);
+  await pass();await pass();
+  assert.deepEqual([row().owner,row().status,JSON.parse(row().proposal).republishes],["b","received",{id:result.id,revision:result.revision,type:"explores",again:returned}]);
   for(const [tool,said] of [[await claude.fresh(),"accept"],[await codex.fresh(),"reject"]]){
     await tool("review");
     const packet=(await tool("next_review",{id:row().id})).content[0].text;
+    assert.match(packet,/no referee has accepted it/);
     const sealed=await tool("submit_review",verdict({id:row().id,revision:row().nonce},{pack_sha256:undefined,verdict:said,review_digest:/review_digest ([0-9a-f]{64})/.exec(packet)[1]}));
     assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
   }
@@ -5065,7 +5075,13 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   assert.equal((await markWeak(env,{set:"argument",version:before.version,because:"Steps passed that no case had tested."})).reviewed_again,1);
   assert.equal((await weakFor(env,id,head)).because,"Steps passed that no case had tested.");
   await pass();
-  await judge(of("SELECT d.id FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1").id,"accept");
+  const latest=()=>of("SELECT d.id,d.owner,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1"),task=JSON.parse(latest().proposal).job.id;
+  // An offer that went back to an account nobody uses any more comes again with its task.
+  db.exec("INSERT INTO desk_accounts VALUES('early','Bea Referee','contributor','ke',0)");
+  db.prepare("UPDATE drafts SET owner='early',status='revision requested' WHERE id=?").run(latest().id);
+  await pass();
+  assert.deepEqual([latest().owner,JSON.parse(latest().proposal).job?.id],["b",task]);
+  await judge(latest().id,"accept");
   const last=db.prepare("SELECT revision FROM heads WHERE id=?").get(id).revision,body=JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,last).body).content;
   assert.notEqual(last,head);
   assert.equal(body.job.instructions,before.sha256,"it was made under the earlier version, and says so");

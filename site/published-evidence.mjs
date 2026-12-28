@@ -20,7 +20,9 @@ const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
   draft TEXT, problem TEXT, offered TEXT NOT NULL, PRIMARY KEY(record,revision))`;
 // A revision is offered once. One that passed its reviews and was turned away because another answer held the step is
 // offered again when no other answer counts there. An answer that has just been accepted counts once it is archived.
+// One that referees returned to an account which its owner no longer uses is offered again from the account that is in use.
 const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d ON d.id=o.draft WHERE o.record=r.id AND o.revision=r.revision
+  AND NOT (d.status IS 'revision requested' AND EXISTS(SELECT 1 FROM desk_accounts x JOIN desk_accounts f ON f.credit=x.credit AND f.id<>x.id WHERE x.id=d.owner AND f.id=${founder}))
   AND NOT (d.status IS 'withdrawn' AND d.feedback IS '${turnedAway}' AND NOT EXISTS(SELECT 1 FROM publications u WHERE u.archived=0)
     AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
@@ -71,36 +73,36 @@ export async function offerPublishedEvidence(env,prepared){
 }
 // The text of a submission in the form of a record, and what its author named beside it: earlier results, a verified passage
 // and a numerical check.
-const asRecord=p=>({title:p.title,body:p.body,method:p.method,limits:p.limits,next_inference:p.next_inference,milestone:p.milestone,artifacts:p.artifacts||[],
+const asRecord=p=>({title:p.title,body:p.body,method:p.method,limits:p.limits,next_inference:p.next_inference,milestone:p.milestone,job:p.job,artifacts:p.artifacts||[],
   provenance:{assistance:p.assistance},sources:[{url:p.source,locator:p.locator}]});
 const namedBeside=p=>({builds_on:(p.builds_on||[]).map(x=>x.id).join("\n"),source_passage:p.source_passage ? JSON.stringify(p.source_passage) : "",
   ...Object.fromEntries(Object.entries(p.numerical_input||{}).map(([k,v])=>["numeric_"+k,v]))});
 async function offer(env,row,step,prepared){
   const keep=(draft,problem)=>sql(env,"INSERT INTO offered_evidence VALUES(?,?,?,?,?,?,?) ON CONFLICT(record,revision) DO UPDATE SET draft=excluded.draft,problem=excluded.problem,offered=excluded.offered WHERE offered_evidence.draft IS ?",row.id,row.revision,row.mission,row.step,draft,problem,now(),row.again);
   try{
-    // What passed before may have been a corrected version. Its text and files come from the submission that was turned away.
-    const passed=row.again ? await first(env,"SELECT owner,proposal FROM drafts WHERE id=?",row.again) : null;
-    const sent=passed || await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
-    const was=sent && JSON.parse(sent.proposal),c=passed ? asRecord(was) : JSON.parse(row.body).content;
+    // An earlier offer may have been a corrected version. Its text and files come from that submission.
+    const before=row.again ? await first(env,"SELECT owner,proposal,status FROM drafts WHERE id=?",row.again) : null;
+    const sent=before || await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
+    const was=sent && JSON.parse(sent.proposal),record=JSON.parse(row.body).content,c=before ? asRecord(was) : record;
     await preparePhase(env);
     // The founder may hold more than one account in the same name. The one appointed as a referee is theirs to contribute from.
-    const named=sent ? [] : await all(env,`SELECT id,id=${founder} AS founding FROM desk_accounts WHERE credit=? AND disabled=0 AND role='contributor'
-      ORDER BY id=${founder} DESC LIMIT 2`,c.authors[0]?.name);
+    const named=await all(env,`SELECT id,id=${founder} AS founding FROM desk_accounts WHERE credit=? AND disabled=0 AND role='contributor'
+      ORDER BY id=${founder} DESC LIMIT 2`,record.authors[0]?.name);
     insist(sent || named.length===1 || named[0]?.founding,"No single account holds this contributor's name");
-    const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",sent?.owner || named[0].id);
+    const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",named[0]?.founding || !sent ? named[0].id : sent.owner);
     const {learned,finding}=splitResult(c.body),files={};
     for(const [i,x] of c.artifacts.filter(x=>attachmentLimits.purposes.includes(x.purpose)).entries()){
-      const stored=passed || await env.ARCHIVE.get("objects/sha256/"+x.sha256.slice(0,2)+"/"+x.sha256);
+      const stored=before || await env.ARCHIVE.get("objects/sha256/"+x.sha256.slice(0,2)+"/"+x.sha256);
       insist(stored,"An archived file did not open",503);
       files["attachment"+(i+1)+"_purpose"]=x.purpose;
-      files["attachment"+(i+1)+"_text"]=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(passed ? await stagedAttachment(env,passed.owner,x) : await stored.arrayBuffer());
+      files["attachment"+(i+1)+"_text"]=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(before ? await stagedAttachment(env,before.owner,x) : await stored.arrayBuffer());
     }
     const kind=c.milestone?.evidence_kind,assistance=c.provenance.assistance;
     const {fields,files:held}=await prepared(env,c.job ? {mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task:c.job.id,inputs_sha256:c.job.inputs_sha256,answer:c.job.answer}),...(learned?{learned}:{}),assistance,...files} : {target:row.mission,revision:row.mission_revision,
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...(was?namedBeside(was):{}),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
-    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row)),...(row.again?{again:row.again}:{})};
+    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row,before?.status==="withdrawn")),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();
     await stage(env,a.id,held);
     await env.DB.batch([sql(env,"INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')",id,a.id,await sha(canonical(fields)),canonical(fields)),keep(id,null)]);
@@ -127,10 +129,10 @@ export function earlierVersion({earlier:kind="unread",found=[]}){
   const {pack,reason}=earlier[kind];
   return {pack:pack+(found.length ? " Open what was confirmed with get_record: "+found.map(f=>f.id+" revision "+f.revision).join(", ")+"." : ""),reason};
 }
-async function whatBecameOf(env,{id,revision,again}){
+async function whatBecameOf(env,{id,revision},passed){
   if(!await first(env,`SELECT 1 FROM revisions r JOIN revisions v ON v.seq=r.seq AND v.kind='review_decision' WHERE r.id=? AND r.revision=?
     AND json_extract(v.body,'$.content.target.id')=r.id AND json_extract(v.body,'$.content.target.revision')=r.revision
-    AND json_extract(v.body,'$.content.referee_round.verdict')='accept'`,id,revision))return again ? {earlier:"passed"} : {};
+    AND json_extract(v.body,'$.content.referee_round.verdict')='accept'`,id,revision))return passed ? {earlier:"passed"} : {};
   const found=await all(env,brokenBy,id,revision);
   return found.length ? {earlier:"error",found:found.map(f=>({id:f.id,revision:f.revision}))} : {earlier:"dependent"};
 }
