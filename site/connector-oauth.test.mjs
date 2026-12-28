@@ -1166,6 +1166,8 @@ test("the author's assistant answers a split on a published result about a sourc
   // returned an offer to the old one.
   db.exec("INSERT INTO desk_accounts VALUES('early','Bea Referee','contributor','ke',0)");
   db.exec("INSERT INTO drafts(id,owner,contact,nonce,proposal,status,publication) SELECT 'first','early','','n','{}','accepted',id FROM publications ORDER BY seq DESC LIMIT 1");
+  const numbers={method:"fisher-exact/v1",counts:"3 1\n1 3",reported:"<0.05",rule:"greater",expected:"incompatible"};
+  db.prepare("UPDATE drafts SET proposal=? WHERE id='first'").run(JSON.stringify({numerical_input:numbers}));
   const row=()=>db.prepare("SELECT id,owner,nonce,status,proposal FROM drafts ORDER BY rowid DESC LIMIT 1").get();
   await pass();await pass();
   const {id:returned,owner}=row();
@@ -1177,6 +1179,13 @@ test("the author's assistant answers a split on a published result about a sourc
   db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='b'");
   await pass();await pass();
   assert.deepEqual([row().owner,row().status,JSON.parse(row().proposal).republishes],["b","received",{id:result.id,revision:result.revision,type:"explores",earlier:"returned",again:returned}]);
+  // The author's numerical check, which earlier offers left out, comes back. One that the author has since taken out does not.
+  assert.deepEqual(JSON.parse(row().proposal).numerical_input,numbers);
+  const changed=row().id;
+  db.prepare("INSERT INTO draft_versions(draft,nonce,proposal) SELECT id,nonce,proposal FROM drafts WHERE id=?").run(returned);
+  db.prepare("UPDATE drafts SET owner='early',status='revision requested',proposal=json_remove(proposal,'$.numerical_input') WHERE id=?").run(changed);
+  await pass();await pass();
+  assert.deepEqual([JSON.parse(row().proposal).republishes.again,JSON.parse(row().proposal).numerical_input],[changed,undefined]);
   for(const [tool,said] of [[await claude.fresh(),"accept"],[await codex.fresh(),"reject"]]){
     await tool("review");
     const packet=(await tool("next_review",{id:row().id})).content[0].text;

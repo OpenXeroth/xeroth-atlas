@@ -1,5 +1,5 @@
 import {first, insist, sql} from "./record.mjs";
-import {fallen,replaced} from "./completions.mjs";
+import {fallen,outdated} from "./completions.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {founder,preparePhase} from "./founding-review.mjs";
 
@@ -14,7 +14,7 @@ const earlierItem = `SELECT 1 FROM drafts prior WHERE prior.status='accepted'
 const counts=`EXISTS (SELECT 1 FROM publications done JOIN revisions result ON result.seq=done.seq AND result.kind='investigation'
     JOIN revisions decision ON decision.seq=done.seq AND decision.kind='review_decision'
   WHERE done.id=prior.publication AND json_extract(decision.body,'$.content.target.id')=result.id AND json_extract(decision.body,'$.content.target.revision')=result.revision
-    AND json_extract(decision.body,'$.content.referee_round.verdict')='accept' AND NOT ${fallen("result.id","result.revision")} AND NOT ${replaced("result")}
+    AND json_extract(decision.body,'$.content.referee_round.verdict')='accept' AND NOT ${fallen("result.id","result.revision")} AND NOT ${outdated("result.id","result.revision")}
     AND result.id IS NOT json_extract(candidate.proposal,'$.republishes.id'))`;
 const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL AND "+counts;
 const priorGap=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NOT NULL";

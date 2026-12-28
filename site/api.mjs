@@ -11,7 +11,7 @@ import { exportedTheorem } from "./exported-submissions.mjs";
 import {confirmedErrorImpacts} from "./error-impact.mjs";
 import {correctionsFor} from "./scientific-correction.mjs";
 import { linkedReturn } from "./proof-returns.mjs";
-import { finishedMissions, reviewJoin, statusSQL, dispositionSQL } from "./question-review.mjs";
+import { answers } from "./question-review.mjs";
 import { currentLibrary, hostedReference } from "./reference.mjs";
 import { catalogueControl } from "./record.mjs";
 import { portable, browse } from "./portable.mjs";
@@ -108,10 +108,10 @@ export async function query(env, path, params) {
     400,
   );
   const current = async (id, revision) => {
-    const finished = await finishedMissions(env);
+    const known = await answers(env);
     const r = await first(
       env,
-      `SELECT r.*, ${statusSQL(finished)} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${reviewJoin} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
+      `SELECT r.*, ${known.status} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${known.join} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
       cp.publication,
       id,
       ...(revision ? [revision] : []),
@@ -582,12 +582,12 @@ export async function query(env, path, params) {
       coalesce(${subjectLabel},'')||' '||coalesce(${broadSQL(subjectLabel)},'')),?)>0`);
     args.push(term);
   }
-  const finished = await finishedMissions(env);
+  const known = await answers(env);
   const filters = {
     kind: "r.kind",
     field: "json_extract(r.body,'$.content.field')",
     environment: "json_extract(r.body,'$.content.formal.environment.mathlib')",
-    disposition: dispositionSQL(finished),
+    disposition: known.disposition,
     opportunity:
       "json_extract(r.body,'$.content.opportunity.opportunity_class')",
     review: "json_extract(r.status,'$.review')",
@@ -637,7 +637,7 @@ export async function query(env, path, params) {
   }
   const rows = await all(
     env,
-    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,json_extract(r.body,'$.content.created_at') AS created_at,${statusSQL(finished)} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${reviewJoin} WHERE ` +
+    `WITH h AS (SELECT id,max(seq) AS seq FROM revisions WHERE seq<=? GROUP BY id) SELECT r.id,r.revision,r.kind,r.title,json_extract(r.body,'$.content.created_at') AS created_at,${known.status} AS status,qr.revision AS question_review_revision,${decisionSQL} FROM revisions r JOIN h USING(id,seq) ${known.join} WHERE ` +
       where.join(" AND ") +
       " ORDER BY r.id LIMIT ?",
     ...args,
