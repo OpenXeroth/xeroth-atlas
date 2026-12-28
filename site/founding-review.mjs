@@ -62,12 +62,13 @@ export async function foundership(env,draft,account){
 export const extraKinds=["claim_check","reading_gap","source_claim","gap_resolution","proof_plan","prior_work","replication","measurement","author_response","metadata_correction",
   "scientific_correction","scientific_challenge","error_report","explanation","target_disproof","formal_statement","printed_number","calculator","proof_port","job"];
 // A result about a source on its own, such as a field study, that is none of the kinds of contribution with acceptance rules of
-// their own. What answers a question is not among them, because an editor also says what it does to the question.
+// their own. A new one that answers a question is not among them, because an editor also says what it does to the question.
+// A published one that Atlas offers for review again is.
 const ownRules=["milestone","gap",...extraKinds],plainAt=(body,at)=>ownRules.map(k=>`json_type(${body},'${at}.${k}') IS NULL`).join(" AND ");
 export const plainSQL=r=>plainAt(r+".body","$.content");
 const aboutSource="urn:xeroth-atlas:source:";
-export const plainDraft=d=>`(json_extract(${d}.proposal,'$.mode')='investigation' AND (json_extract(${d}.proposal,'$.new_source')=1 OR json_extract(${d}.proposal,'$.target.id') LIKE '${aboutSource}%') AND ${plainAt(d+".proposal","$")})`;
-export const plainResult=p=>p.mode==="investigation" && Boolean(p.new_source || p.target?.id.startsWith(aboutSource)) && !ownRules.some(k=>p[k]);
+export const plainDraft=d=>`(json_extract(${d}.proposal,'$.mode')='investigation' AND (json_extract(${d}.proposal,'$.new_source')=1 OR json_extract(${d}.proposal,'$.target.id') LIKE '${aboutSource}%' OR json_type(${d}.proposal,'$.republishes')='object') AND ${plainAt(d+".proposal","$")})`;
+export const plainResult=p=>p.mode==="investigation" && Boolean(p.new_source || p.target?.id.startsWith(aboutSource) || p.republishes) && !ownRules.some(k=>p[k]);
 // Published work that Atlas can put through the ordinary review again as it stands.
 export const reviewedAgainSQL=r=>`(json_type(${r}.body,'$.content.gap') IS NULL AND (json_type(${r}.body,'$.content.milestone') IS 'object' OR json_type(${r}.body,'$.content.job') IS 'object' OR ${plainSQL(r)}))`;
 

@@ -168,7 +168,7 @@ A paper is split into parts of about 24,000 characters. A program lists every nu
 
 ## What Atlas's own reader recorded
 
-Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A program offers it to reviewers, behind the work that people send in. A day offers at most 24 reported errors, 8 connections between results and 4 claims drawn at random, so a reviewer can finish. These records stand under the founder's account and are left out of his own list of work. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
+Xeroth's private reader read the first papers. Its work goes through the same review as everyone else's. A program offers it to reviewers, behind the work that people send in. Reported errors come first, the most serious of them first, until every one has been judged. A day also offers at most 8 connections between results and 4 claims drawn at random. These records stand under the founder's account and are left out of his own list of work. Two reports decide each one. If they disagree, two other reviewers read it with both reasons, up to three pairs in all.
 
 ## Report an error, or challenge a result
 

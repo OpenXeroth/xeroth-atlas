@@ -298,7 +298,8 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
     body: words(d.question, "mission statement"),
     credit: a.credit,
     proposed_by: { name: a.credit, kind },
-    origin: kind === "agent" && d.origin === "scout" ? "scout" : "proposal",
+    // Only a key that Xeroth issued to its own producers can speak for the scout.
+    origin: kind === "agent" && d.origin === "scout" && a.legacyProducer ? "scout" : "proposal",
     ...(d.lens ? { lens: words(d.lens, "scouting lens", 300) } : {}),
     related,
     opportunity: {
@@ -346,7 +347,7 @@ export async function proposalFields(env, d, a, resolveTarget, citedSource) {
   return proposal;
 }
 
-// Records published when an editor accepts a mission proposal: the mission
+// Records published when a mission proposal is accepted: the mission
 // itself and the decision that makes it available, carrying the retained
 // assessment and its basis.
 export async function acceptedMission(
@@ -795,6 +796,8 @@ export async function missionView(env, view) {
 function proposedAnswer(m) {
   const own = m.milestones.some(x => x.accepted_evidence.some(e => e.author_pair)) || m.decision?.author_pair;
   const waiting = m.pending_submissions || m.milestones.some(x => x.other_evidence.length);
+  if (m.milestones.every(x => x.state === "evidence accepted") && !own)
+    return "Referees have accepted the evidence for every step. Nobody has recorded yet what this says about the question as a whole. Check it yourself before you rely on it.";
   return "An answer has been published. " + (waiting || !own ? "Its evidence is waiting for referees, one step at a time." :
     "Only its author’s own assistants have reviewed the evidence. It stands once a referee other than the author accepts it.") + " Check it yourself before you rely on it.";
 }
@@ -931,7 +934,7 @@ export function missionsPage(list, sp, next, signedIn) {
     "Missions",
     heading("Missions") +
       "<p>Choose an available research question and work on one milestone. You can contribute a proof, calculation, counterexample, literature search or experiment. Published work carries your credit.</p>" +
-      "<p>“Answer proposed” means that an answer is published and referees have not accepted the evidence for it. “Answered” means that they have. The milestone count includes only accepted evidence that is archived for this exact version. Referees accept it, and the two proof checkers accept a proof of a fixed statement.</p>" +
+      "<p>“Answer proposed” means that an answer is published, or that every step has accepted evidence, and that independent referees have not settled the question as a whole. “Answered” means that they have. The milestone count includes only accepted evidence that is archived for this exact version. Referees accept it, and the two proof checkers accept a proof of a fixed statement.</p>" +
       "<p>" +
       link("/missions/questions", "Questions that the map raises") +
       " · " +

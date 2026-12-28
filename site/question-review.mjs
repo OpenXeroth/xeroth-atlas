@@ -43,10 +43,18 @@ const refereed = `coalesce(json_extract(qr.body,'$.content.referee_round.verdict
     JOIN revisions ruling ON ruling.seq=done.seq AND ruling.kind='review_decision' AND json_extract(ruling.body,'$.content.target.id')=done.id
       AND ${independent("ruling")}
   WHERE json_extract(x.value,'$.type')='requires' AND done.target=r.id AND done.consumed=r.revision)`;
-export const dispositionSQL = `CASE WHEN ${outcome} AND NOT (${refereed}) THEN 'answer_proposed' ELSE ${recorded} END`;
-export const statusSQL = `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${dispositionSQL},
+// A mission whose every step has accepted evidence has an answer, although nobody has recorded one. It is read from the steps
+// each time, so it ends by itself when a step stops counting. What an editor has set aside stays as it is.
+const steps = `json_each(CASE WHEN json_type(r.body,'$.content.mission.milestones')='array' THEN json_extract(r.body,'$.content.mission.milestones')
+  WHEN json_type(r.body,'$.content.opportunity')='object' THEN '[{"id":"m1"},{"id":"m2"}]' ELSE '[]' END)`; // Missions from before there were lists have these two.
+const complete = `(r.kind='question' AND coalesce(${recorded},'candidate') IN ('available','being_investigated','candidate')
+  AND EXISTS(SELECT 1 FROM ${steps}) AND NOT EXISTS(
+    SELECT 1 FROM ${steps} step WHERE json_extract(step.value,'$.id') NOT IN (
+      SELECT done.milestone FROM (${completionsSQL}) done WHERE done.target=r.id AND done.consumed=r.revision AND done.milestone IS NOT NULL)))`;
+export const dispositionSQL = `CASE WHEN ${complete} OR ${outcome} AND NOT (${refereed}) THEN 'answer_proposed' ELSE ${recorded} END`;
+export const statusSQL = `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 AND NOT ${complete} THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${dispositionSQL},
   '$.novelty',CASE WHEN json_extract(qr.status,'$.question_disposition')='already_known' THEN 'known_result' ELSE json_extract(r.status,'$.novelty') END),
-  CASE WHEN ${dispositionSQL}='answer_proposed' THEN json_object('proposed_disposition',${recorded}) ELSE '{}' END) END`;
+  CASE WHEN ${dispositionSQL}='answer_proposed' THEN json_object('proposed_disposition',CASE WHEN ${outcome} THEN ${recorded} ELSE 'answered' END) ELSE '{}' END) END`;
 
 export async function questionReview(
   env,
@@ -96,7 +104,7 @@ export async function questionReview(
     created_at: now(),
     title: "Question review: " + question.content.title,
     body: reason,
-    authors: [{ name: actor.credit, role: "editor" }],
+    authors: [{ name: actor.credit, role: actor.role || "editor" }],
     contributors: (fields.reviewers || []).map(name => ({ name, role: "assessment" })),
     field: question.content.field,
     sources: result?.content.sources || question.content.sources,
@@ -126,7 +134,7 @@ export async function questionReview(
     },
     target: pin(question),
     ...(round ? {referee_round: round} : {}),
-    reviewer: { name: actor.credit, role: "editor" },
+    reviewer: { name: actor.credit, role: actor.role || "editor" },
     basis: fields.basis || "operator",
     inspected: inspected ? [inspected] : [],
     conclusion: fields.disposition,

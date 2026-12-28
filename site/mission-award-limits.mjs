@@ -30,9 +30,9 @@ const rules = founding => [
     taken:"This report passed. Another report of a gap in this item was accepted first, so this one is not published."},
   {condition:"EXISTS ("+completed+")", message:"This mission milestone already has an accepted completion",
     taken:turnedAway},
-  // The limit is on certificates. Missions the owner publishes during the founding phase carry none.
+  // The limit is on certificates. Missions that the owner or Atlas's own scout publishes during the founding phase carry none.
   {condition:"json_extract(candidate.proposal,'$.mode')='mission' AND ("+publishedThisMonth+")>=5"+
-      (founding ? " AND candidate.owner NOT IN "+founder : ""),
+      (founding ? " AND candidate.owner NOT IN "+founder+" AND NOT (json_extract(candidate.proposal,'$.origin') IS 'scout' AND EXISTS "+founder+")" : ""),
     message:"This account has five published missions this UTC month"}
 ];
 

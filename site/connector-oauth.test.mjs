@@ -1472,6 +1472,18 @@ test("a mission proposal goes from proposal through two referees' submit_review 
   assert.ok(!open.isError && /MILESTONE m1: Base case/.test(open.content[0].text),"m1 is open to work");
 });
 
+test("two acceptances publish a mission proposal without an editor, and the decision names no person",async()=>{
+  const {env,id,bea,cal}=await proposalSession(),{processScienceDecisions}=await import("./desk.mjs");
+  for(const referee of [bea,cal])assert.ok((await referee("submit_review",proposalVerdict(pinOf((await referee("next_review")).content[0].text)))).structuredContent?.sealed);
+  await processScienceDecisions(env,ctx);
+  const draft=env.db.prepare("SELECT status,feedback,publication FROM drafts WHERE id=?").get(id);
+  assert.equal(draft.status,"accepted",draft.feedback);
+  const row=kind=>JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind=? AND seq=(SELECT seq FROM publications WHERE id=?)").get(kind,draft.publication).body).content;
+  assert.deepEqual([row("question").title,row("review_decision").conclusion,row("review_decision").reviewer],[proposalForm.title,"available",{name:"Atlas review desk",role:"records the sealed verdict"}]);
+  await processScienceDecisions(env,ctx);
+  assert.equal(env.db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='question'").get().n,2,"it is published once");
+});
+
 test("a mission that began from a question of the map says so, and the question names the mission",async t=>{
   const {env}=await proposalSession(),held=published(),id="stands:M-1";
   env.db.prepare("DELETE FROM drafts").run();
@@ -4229,6 +4241,24 @@ test("a mission whose evidence only its author's assistants accepted says who st
   await x.decide("accept");await x.pass();await x.decide("accept");await x.pass();
   assert.equal(x.open().length,0,"nothing is left to review");
   assert.equal(await x.disposition(),"answer_proposed");
+  // The same steps under a mission that nobody has decided on: its answer follows from them, and ends when one stops counting.
+  const {query}=await import("./api.mjs"),status=async()=>(await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams())).status;
+  const listed=async d=>(await query(env,"questions",new URLSearchParams({disposition:d}))).results.map(r=>r.id);
+  const decisions=db.prepare("SELECT rowid,status FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition') IS NOT NULL").all();
+  const set=value=>decisions.forEach(d=>db.prepare("UPDATE revisions SET status=json_set(status,'$.question_disposition',?) WHERE rowid=?").run(value,d.rowid));
+  set("available");assert.equal((await status()).question_disposition,"available","the third step has no evidence yet");
+  db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
+  for(const undecided of ["available","being_investigated"]){
+    set(undecided);
+    assert.deepEqual([(await status()).question_disposition,(await status()).proposed_disposition],["answer_proposed","answered"]);
+    assert.deepEqual([await listed("answer_proposed"),await listed(undecided)],[[missionId],[]]);
+  }
+  set("parked");assert.equal((await status()).question_disposition,"parked","what an editor has set aside stays so");
+  set("available");
+  db.exec("UPDATE publications SET archived=0 WHERE seq=(SELECT MAX(seq) FROM publications)");
+  assert.equal((await status()).question_disposition,"available","one step without accepted evidence leaves the question open");
+  db.exec("UPDATE publications SET archived=1");
+  decisions.forEach(d=>db.prepare("UPDATE revisions SET status=? WHERE rowid=?").run(d.status,d.rowid));
   const html=await page();
   assert.match(html,/Only its author’s own assistants have reviewed the evidence\. It stands once a referee other than the author accepts it/);
   assert.doesNotMatch(html,/waiting for referees/);
