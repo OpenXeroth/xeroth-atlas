@@ -97,7 +97,7 @@ const openDraft=row=>`EXISTS(SELECT 1 FROM drafts d WHERE d.id=${row}.draft AND 
 // Whether this chat still owes a report. A chat that does not say which it is counts as one that does, while its connection holds an open side.
 export const midReview=async(env,a)=>!!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'") &&
   !!await first(env,`SELECT 1 FROM seat_conversations s WHERE ${a.chat?"s.conversation=?":"s.connection=?"} AND ${openDraft("s")} AND ${unsealed("s","s.side")}`,a.chat?.id||a.agentKey);
-const leave=(env,draft,side)=>sql(env,`DELETE FROM seat_conversations AS s WHERE s.draft=? AND s.revision=? AND s.conversation=? AND ${unsealed("s","s.side")}`,
+export const leave=(env,draft,side)=>sql(env,`DELETE FROM seat_conversations AS s WHERE s.draft=? AND s.revision=? AND s.conversation=? AND ${unsealed("s","s.side")}`,
   draft.id,draft.nonce,side.conversation);
 export async function pauseSide(env,draft,a,side,reason,models){
   const id=crypto.randomUUID();
@@ -291,12 +291,9 @@ export async function reservePair(env,actor,row,packet){
 // A new version of Atlas can word the text of a review differently. A pair that was opened before could then never be finished,
 // because both reports have to rest on one text. It goes on with today's text if no report is sealed and nobody else is reading.
 export async function renewPair(env,actor,row,fixed,packet){
-  const today=await sha(packet);
-  if(today===fixed)return true;
   await sql(env,`UPDATE referee_companions AS c SET packet=? WHERE c.draft=? AND c.revision=? AND c.reviewer=? AND c.packet=? AND ${unsealed("c",0)} AND ${unsealed("c",1)}
     AND NOT EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.conversation<>? AND h.taken>?)`,
-    today,row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
-  return !!await first(env,"SELECT 1 FROM referee_companions WHERE draft=? AND revision=? AND packet=?",row.id,row.nonce,today);
+    await sha(packet),row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
 }
 
 // The app's own name for itself, as given when it was connected.

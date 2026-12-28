@@ -15,7 +15,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {appName,onHold,workingAssistant,pauseSide,lane,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {appName,onHold,workingAssistant,pauseSide,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,holder,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
@@ -108,7 +108,7 @@ const reviewHelp={
   note_plain_text:"Send plain words, without web addresses, links or markup. Name a paper by its arXiv number or DOI.",
   notes_per_day:"This account has sent thirty notes in a day. Go on with the work itself.",
   rests_on_withdrawn:"The only open steps rest on a record that Atlas has withdrawn. They are offered again when the mission has been revised. Its page on Atlas names the record.",
-  review_evidence_changed:"The text of this review has changed since it was opened. Call next_review with its id to get today's text. If that is refused as well, another chat is still writing on the earlier text or has sealed its report. Take another review and come back to this one two hours later.",
+  review_evidence_changed:"The text of this review has changed since it was opened. If you have just sent a report, call next_review with the same id for the text as it is now. If next_review was refused, another chat is still writing on the earlier text or has sealed its report. Take another review. While no report is sealed, this one goes on with the new text two hours after that chat was last active.",
   both_reports_taken:"Two other chats have this submission open. Call next_review without an id for another one.",
   reviews_switched_off:"The referee has switched off reviews by assistants. They can switch them on at https://atlas.xeroth.ai/review-desk/assistants.",
   open_review_first:"Another chat has taken over this report, or it was never opened here. Call next_review first.",
@@ -667,7 +667,7 @@ async function reviewWaiting(env,researcher,recorded=false){
     return false;
   }
 }
-async function nextReview(env,researcher,id,pairedOnly=false){
+async function nextReview(env,researcher,id,pairedOnly=false,changed=[]){
   const referee=await appointedReferee(env,researcher);
   await drawRounds(env);
   const chat=await reviewer(env,researcher);
@@ -684,7 +684,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const open=[];
   let paused=false,waiting=false,taken=false,wrote=false,aside=false,onhold=false;
   const asked=r=>!id || id===r.id;
-  for(const r of rows){
+  for(const r of rows.filter(r=>!changed.includes(r.id))){
     const state=r.reserved && states.get(r.id);
     if(state==="done")continue;
     if(state==="aside"){aside||=asked(r);continue;}
@@ -718,7 +718,7 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   demand(!taken || (!id && open.length),"both_reports_taken","id",null,409);
   demand(!wrote || (!id && open.length),"new_chat_needed","conversation",null,409);
   const listing=open.map(r=>{const p=r.view;return {id:r.id,title:p.title,kind:(r.senior?"senior ruling on ":"")+(missionTask(p)===24?"mission proposal":extraKinds.find(k=>p[k])?.replaceAll("_"," ")||p.milestone?.evidence_kind||"submission")};});
-  if(id==null || id==="")demand(open.length,"no_review_waiting","assignment",null,404);
+  if(id==null || id==="")demand(open.length,changed.length?"review_evidence_changed":"no_review_waiting","assignment",null,changed.length?409:404);
   const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
   demand(row,"assignment_unknown","id",null,404);
   // A live catalogue warning can change between seals. Keep the exact cited
@@ -744,17 +744,17 @@ async function nextReview(env,researcher,id,pairedOnly=false){
   const context=related.length?"\n\nRELATED SUBMISSIONS (same contributor and milestone, separately reviewed, context only)\n"+
     related.map(x=>x.kind+" · "+x.id+" · revision "+x.revision).join("\n"):"";
   if(row.paired && !row.reserved)await reservePair(env,researcher,row,packet);
-  if(fixed && !await renewPair(env,researcher,row,fixed,packet)){
-    // Refused before the chat takes a side, or each refused chat would count as a reader and keep the next one out.
-    const next=open[open.indexOf(row)+1];
-    demand(!id && next,"review_evidence_changed","revision",null,409);
-    return nextReview(env,researcher,next.id,pairedOnly);
-  }
+  if(fixed && await sha(packet)!==fixed)await renewPair(env,researcher,row,fixed,packet);
   if(row.paired)await takeSide(env,researcher,row.id,row.nonce);
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   const numbered="This chat is "+chat.id+". Send it as conversation with every call to Atlas.\n";
   if(side){
-    demand(side.packet===await sha(packet),"review_evidence_changed","revision",null,409);
+    if(side.packet!==await sha(packet)){
+      // The other report rests on an earlier text. This chat gives its side up, or it would count as a reader and keep the next one out.
+      await leave(env,row,side).run();
+      demand(id==null || id==="","review_evidence_changed","revision",null,409);
+      return nextReview(env,researcher,id,pairedOnly,[...changed,row.id]);
+    }
     return numbered+(row.from_here?"The work was submitted from this account. This is not independent review, and Atlas will say so.\n":"")+
       "One of two reports, each from its own chat. Review independently. Send review_digest "+side.packet+" with submit_review. Give your exact model version and reasoning effort. Do not ask for the other report.\n\n"+packet+sourceLink+warnings+context+recheck+constraints;
   }
