@@ -2420,6 +2420,23 @@ test("a changed packet cannot be quietly delivered to the second assistant",asyn
   assert.equal((await codex("next_review")).structuredContent.code,"review_evidence_changed");
 });
 
+test("a pair whose text has changed goes on with today's text while no report is sealed and nobody else is reading",async()=>{
+  for(const [name,model] of [["claude","claude-opus-4-6"],["codex","GPT-5.4"]]){
+    const session=await pairedSession(),{db,id,claude,input}=session,chat=session[name];
+    const change=title=>{db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title',?) WHERE id=?").run(title,id);db.exec("UPDATE seat_conversations SET taken='2000'");};
+    const before=(await claude("next_review",{paired_only:true})).content[0].text;
+    change("A title of today");
+    const now=(await chat("next_review")).content[0].text;
+    assert.match(now,/One of two reports[^]*A title of today/);
+    assert.equal((await claude("submit_review",input(before,"claude-opus-4-6"))).structuredContent.code,"review_digest_required","a report on the old text is refused");
+    assert.ok((await chat("submit_review",input(now,model))).structuredContent.sealed);
+    // The second report has to rest on the text of the first.
+    change("A title of tomorrow");
+    const later=await claude.fresh();await later("review");
+    assert.equal((await later("next_review")).structuredContent.code,"review_evidence_changed");
+  }
+});
+
 test("software reports are private, idempotent, owner scoped and available to a draft connection",async()=>{
   const {env,bea}=await refereeSession();
   const tool=await assistantFor(env,"a",{});
