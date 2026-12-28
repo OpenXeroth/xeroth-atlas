@@ -940,8 +940,8 @@ test("evidence published without referees is reviewed one step at a time, and on
   await pass();
   const [again,...others]=open();
   assert.equal(others.length,0);
-  assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores",earlier:"error"}]);
-  await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error in it, or in something it relied on, was confirmed later/);
+  assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores",earlier:"error",found:[{id:"fault1",revision:"f1"}]}]);
+  await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error in it, or in something it relied on, was confirmed later, .* Open what was confirmed with get_record: fault1 revision f1\./);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
   const versions=()=>db.prepare("SELECT revision,body FROM revisions WHERE id=? ORDER BY seq").all(base.id),mended=JSON.parse(versions().at(-1).body);
   assert.equal(versions().length,3);
@@ -959,21 +959,37 @@ test("evidence published without referees is reviewed one step at a time, and on
 });
 
 test("published evidence that passed and was turned away by an uncounted acceptance is offered again, and one its author withdrew is not",async()=>{
-  const {db,base,open,pass,decide}=await answeredSession(),{turnedAway}=await import("./mission-award-limits.mjs");
+  const {db,base,open,pass,decide}=await answeredSession(),{turnedAway}=await import("./mission-award-limits.mjs"),{weakTable}=await import("./instructions.mjs");
   await pass();
   const [offered]=open();
-  // Until December 2026 the submission behind the evidence held the step, although no referee had read it.
+  // Until December 2026 the submission behind the evidence held the step, although no referee had read it. Its author had corrected this one.
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.method','Substitute, compare and state the scope.') WHERE id=?").run(offered.id);
   db.prepare("UPDATE drafts SET status='withdrawn',feedback=? WHERE id=?").run(turnedAway,offered.id);
+  // Nothing is offered while another answer counts for the step, or before the last publication is archived. That holds as well
+  // for a result whose instructions turned out to be weak.
+  db.exec(weakTable);db.exec("INSERT INTO weak_instructions VALUES('holds by direct substitution','review','Reviewers passed a step without its condition.','2026-12-26')");
+  const seq=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n,row=(id,kind,content)=>db.prepare("INSERT INTO revisions VALUES(?,'r',?,'Rival',?,'{}',?)").run(id,kind,JSON.stringify({content}),seq);
+  db.prepare("INSERT INTO publications SELECT ?,'rival publication',json_object('parent',id,'request','rival'),0 FROM publications ORDER BY seq DESC LIMIT 1").run(seq);
+  await pass();
+  const quiet=[open().length];
+  row("rival","investigation",{milestone:{id:"m1"}});row("rival decision","review_decision",{target:{id:"rival",revision:"r"},referee_round:{verdict:"accept"}});
+  db.prepare("INSERT INTO relations SELECT 'rival','r',type,target,consumed,role FROM relations WHERE id=? AND role='revision investigated'").run(base.id);
   await pass();await pass();
+  quiet.push(open().filter(d=>d.proposal.milestone.id==="m1").length);
+  db.exec("DELETE FROM weak_instructions");
+  assert.deepEqual(quiet,[0,0]);
+  for(const table of ["relations","revisions"])db.exec("DELETE FROM "+table+" WHERE id LIKE 'rival%'");
+  // The second step was offered on the rival answer, and its author withdrew it.
+  assert.deepEqual(open().map(d=>d.proposal.milestone.id),["m2"]);
+  db.exec("UPDATE drafts SET status='withdrawn' WHERE status='received'");
+  // Two passes at the same time offer it once.
+  await Promise.all([pass(),pass()]);
   const [again,...others]=open();
   assert.equal(others.length,0);
   assert.deepEqual(again.proposal.republishes,{id:base.id,revision:base.revision,type:"explores",earlier:"passed",again:offered.id});
-  await decide("accept",{},/Two referees accepted it before, and a fault of Atlas kept their decision from being published/);
+  assert.equal(again.proposal.method,"Substitute, compare and state the scope.");
+  await decide("accept",{},/The text below passed two reviews before, and its acceptance was not published/);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
-  await pass();
-  const [next]=open();
-  assert.equal(next.proposal.milestone.id,"m2");
-  db.prepare("UPDATE drafts SET status='withdrawn' WHERE id=?").run(next.id);
   await pass();
   assert.equal(open().length,0);
 });

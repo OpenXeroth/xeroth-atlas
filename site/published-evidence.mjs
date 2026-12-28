@@ -7,11 +7,11 @@ import {completionsSQL} from "./completions.mjs";
 import {milestonesOf} from "./missions.mjs";
 import {splitResult} from "./open-question.mjs";
 import {attachmentLimits} from "./assisted-milestone.mjs";
-import {stage} from "./attachments.mjs";
+import {stage,stagedAttachment} from "./attachments.mjs";
 import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {weakSQL,weakTable} from "./instructions.mjs";
-import {broken} from "./accepted-work.mjs";
+import {brokenBy} from "./accepted-work.mjs";
 import {turnedAway} from "./mission-award-limits.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
 
@@ -19,9 +19,10 @@ const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
   record TEXT NOT NULL, revision TEXT NOT NULL, mission TEXT NOT NULL, milestone TEXT NOT NULL,
   draft TEXT, problem TEXT, offered TEXT NOT NULL, PRIMARY KEY(record,revision))`;
 // A revision is offered once. One that passed its reviews and was turned away because another answer held the step is
-// offered again when nothing holds the step any more.
+// offered again when no other answer counts there. An answer that has just been accepted counts once it is archived.
 const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d ON d.id=o.draft WHERE o.record=r.id AND o.revision=r.revision
-  AND NOT (d.status IS 'withdrawn' AND d.feedback IS '${turnedAway}'))`;
+  AND NOT (d.status IS 'withdrawn' AND d.feedback IS '${turnedAway}' AND NOT EXISTS(SELECT 1 FROM publications u WHERE u.archived=0)
+    AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.consumed=e.consumed AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
 
 export async function offerPublishedEvidence(env,prepared){
@@ -55,40 +56,47 @@ export async function offerPublishedEvidence(env,prepared){
     ORDER BY r.seq,r.id LIMIT 1`);
   if(alone)return offer(env,alone,null,prepared);
   await sql(env,weakTable).run();
+  // A step that does not count has been dealt with above, when its turn came.
   const weak=await first(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,q.body AS question
     FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w.sha256")}
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
       LEFT JOIN revisions q ON q.id=e.target AND q.revision=e.consumed AND q.kind='question'
     WHERE ${reviewedAgainSQL("r")}
+      AND (json_type(r.body,'$.content.milestone') IS NULL OR EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.id=r.id AND c.revision=r.revision))
       AND NOT ${offeredBefore}
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone=COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AND d.status IN ('received','screening','review'))
     ORDER BY r.seq,r.id LIMIT 1`);
   if(weak)return offer(env,weak,weak.step ? milestonesOf(JSON.parse(weak.question)).find(m=>m.id===weak.step) : null,prepared);
 }
+// The text of a submission in the form of a record.
+const asRecord=p=>({title:p.title,body:p.body,method:p.method,limits:p.limits,next_inference:p.next_inference,milestone:p.milestone,artifacts:p.artifacts||[],
+  provenance:{assistance:p.assistance},sources:[{url:p.source,locator:p.locator}]});
 async function offer(env,row,step,prepared){
-  const keep=(draft,problem)=>sql(env,"INSERT INTO offered_evidence VALUES(?,?,?,?,?,?,?) ON CONFLICT(record,revision) DO UPDATE SET draft=excluded.draft,problem=excluded.problem,offered=excluded.offered",row.id,row.revision,row.mission,row.step,draft,problem,now());
+  const keep=(draft,problem)=>sql(env,"INSERT INTO offered_evidence VALUES(?,?,?,?,?,?,?) ON CONFLICT(record,revision) DO UPDATE SET draft=excluded.draft,problem=excluded.problem,offered=excluded.offered WHERE offered_evidence.draft IS ?",row.id,row.revision,row.mission,row.step,draft,problem,now(),row.again);
   try{
-    const c=JSON.parse(row.body).content;
-    const sent=await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
+    // What passed before may have been a corrected version. Its text and files come from the submission that was turned away.
+    const passed=row.again ? await first(env,"SELECT owner,proposal FROM drafts WHERE id=?",row.again) : null;
+    const sent=passed || await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
+    const was=sent && JSON.parse(sent.proposal),c=passed ? asRecord(was) : JSON.parse(row.body).content;
     await preparePhase(env);
     // The founder may hold more than one account in the same name. The one appointed as a referee is theirs to contribute from.
     const named=sent ? [] : await all(env,`SELECT id,id=${founder} AS founding FROM desk_accounts WHERE credit=? AND disabled=0 AND role='contributor'
       ORDER BY id=${founder} DESC LIMIT 2`,c.authors[0]?.name);
     insist(sent || named.length===1 || named[0]?.founding,"No single account holds this contributor's name");
-    const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",sent?.owner || named[0].id),was=sent && JSON.parse(sent.proposal);
+    const a=await first(env,"SELECT id,credit,role FROM desk_accounts WHERE id=?",sent?.owner || named[0].id);
     const {learned,finding}=splitResult(c.body),files={};
     for(const [i,x] of c.artifacts.filter(x=>attachmentLimits.purposes.includes(x.purpose)).entries()){
-      const stored=await env.ARCHIVE.get("objects/sha256/"+x.sha256.slice(0,2)+"/"+x.sha256);
+      const stored=passed || await env.ARCHIVE.get("objects/sha256/"+x.sha256.slice(0,2)+"/"+x.sha256);
       insist(stored,"An archived file did not open",503);
       files["attachment"+(i+1)+"_purpose"]=x.purpose;
-      files["attachment"+(i+1)+"_text"]=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await stored.arrayBuffer());
+      files["attachment"+(i+1)+"_text"]=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(passed ? await stagedAttachment(env,passed.owner,x) : await stored.arrayBuffer());
     }
     const kind=c.milestone?.evidence_kind,assistance=c.provenance.assistance;
     const {fields,files:held}=await prepared(env,c.job ? {mode:"investigation",task_type:"50",target:"new",job:JSON.stringify({task:c.job.id,inputs_sha256:c.job.inputs_sha256,answer:c.job.answer}),...(learned?{learned}:{}),assistance,...files} : {target:row.mission,revision:row.mission_revision,
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...files},a,c.job ? {again:c.job} : false);
-    for(const k of ["reported_ai","author_models"])if(was?.[k])fields[k]=was[k];
+    for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
     fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row)),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();
     await stage(env,a.id,held);
@@ -105,17 +113,21 @@ async function offer(env,row,step,prepared){
 const earlier={
   unread:{pack:"This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.",
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
-  passed:{pack:"This result is already on the public record. Two referees accepted it before, and a fault of Atlas kept their decision from being published. Hold it to the same test as new work.",
+  passed:{pack:"This result is already on the public record. The text below passed two reviews before, and its acceptance was not published. Hold it to the same test as new work.",
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
   error:{pack:"This result was accepted before, in this version or an earlier one. An error in it, or in something it relied on, was confirmed later, and the text below may still contain it. Hold it to the same test as new work.",
     reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."},
   dependent:{pack:"This result was accepted before, in this version or an earlier one. An error was then confirmed in an earlier step that it relies on. Hold it to the same test as new work.",
     reason:"Two new reports accept this evidence. The earlier revision had been accepted, and an error was then confirmed in an earlier step that it relies on."},
 };
-export const earlierVersion=republishes=>earlier[republishes.earlier || "unread"];
+export function earlierVersion({earlier:kind="unread",found=[]}){
+  const {pack,reason}=earlier[kind];
+  return {pack:pack+(found.length ? " Open what was confirmed with get_record: "+found.map(f=>f.id+" revision "+f.revision).join(", ")+"." : ""),reason};
+}
 async function whatBecameOf(env,{id,revision,again}){
   if(!await first(env,`SELECT 1 FROM revisions r JOIN revisions v ON v.seq=r.seq AND v.kind='review_decision' WHERE r.id=? AND r.revision=?
     AND json_extract(v.body,'$.content.target.id')=r.id AND json_extract(v.body,'$.content.target.revision')=r.revision
     AND json_extract(v.body,'$.content.referee_round.verdict')='accept'`,id,revision))return again ? {earlier:"passed"} : {};
-  return {earlier:(await first(env,`SELECT ${broken("?","?")} AS yes`,id,revision)).yes ? "error" : "dependent"};
+  const found=await all(env,brokenBy,id,revision);
+  return found.length ? {earlier:"error",found:found.map(f=>({id:f.id,revision:f.revision}))} : {earlier:"dependent"};
 }
