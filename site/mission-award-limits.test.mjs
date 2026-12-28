@@ -6,7 +6,8 @@ import {waiverMethod} from "./referee-eligibility.mjs";
 
 function desk(){
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY, proposal TEXT, owner TEXT, status TEXT, publication TEXT); CREATE TABLE publications(id TEXT,seq INTEGER); CREATE TABLE revisions(seq INTEGER,kind TEXT,body TEXT)");
+  db.exec("CREATE TABLE drafts(id TEXT PRIMARY KEY, proposal TEXT, owner TEXT, status TEXT, publication TEXT); CREATE TABLE publications(id TEXT,seq INTEGER); CREATE TABLE revisions(seq INTEGER,kind TEXT,body TEXT,id TEXT,revision TEXT); CREATE TABLE relations(id TEXT,revision TEXT,type TEXT,target TEXT,consumed TEXT,role TEXT)");
+  db.exec("ALTER TABLE publications ADD COLUMN archived INTEGER DEFAULT 1");
   const env={DB:{batch:async rows=>rows.map(r=>r.run()),prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),run:()=>db.prepare(query).run(...args)};}};}}};
   const add=(id,proposal,status="received",publication=null)=>db.prepare("INSERT INTO drafts VALUES(?,?,'account',?,?)").run(id,JSON.stringify(proposal),status,publication);
   const accept=id=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(id);
@@ -32,8 +33,8 @@ test("racing completions and a sixth mission roll back, historic rows and UTC bo
   for(let i=0;i<6;i++){
     const pub="p"+i;
     const date=i===0?"1999-01-01":new Date().toISOString();
-    db.prepare("INSERT INTO publications VALUES(?,?)").run(pub,i);
-    db.prepare("INSERT INTO revisions VALUES(?,'question',?)").run(i,JSON.stringify({content:{created_at:date}}));
+    db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run(pub,i);
+    db.prepare("INSERT INTO revisions(seq,kind,body) VALUES(?,'question',?)").run(i,JSON.stringify({content:{created_at:date}}));
     if(i<5)add("past"+i,proposal,"accepted",pub);
   }
   add("fifth",proposal,"received","p5");add("sixth",proposal);
@@ -54,8 +55,8 @@ test("the owner's founding phase lifts the monthly limit for the owner alone, an
   env.NATIVE_ORIGIN="https://atlas.xeroth.ai";
   const proposal={mode:"mission"},now=JSON.stringify({content:{created_at:new Date().toISOString()}});
   for(let i=0;i<5;i++){
-    db.prepare("INSERT INTO publications VALUES(?,?)").run("p"+i,i);
-    db.prepare("INSERT INTO revisions VALUES(?,'question',?)").run(i,now);
+    db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run("p"+i,i);
+    db.prepare("INSERT INTO revisions(seq,kind,body) VALUES(?,'question',?)").run(i,now);
     add("past"+i,proposal,"accepted","p"+i);
   }
   add("sixth",proposal);add("seventh",proposal);
@@ -81,5 +82,28 @@ test("the owner's founding phase lifts the monthly limit for the owner alone, an
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger'").get().n,1);
   db.exec("UPDATE drafts SET owner='another'");
   assert.throws(()=>accept("seventh"),/five published missions/);
+  db.close();
+});
+
+test("an accepted result gives way to its own new version, and to anyone's answer once an error in it is confirmed",async()=>{
+  const {db,env,add,accept}=desk(),step={target:{id:"mission"},milestone:{id:"m1"}},taken={status:409,taken:/^This answer passed\. Another answer/};
+  const result=(seq,id,revision,kind="investigation",body={})=>db.prepare("INSERT INTO revisions(seq,kind,body,id,revision) VALUES(?,?,?,?,?)").run(seq,kind,JSON.stringify({content:body}),id,revision);
+  db.exec("INSERT INTO publications(id,seq) VALUES('p1',1),('p2',2)");
+  result(1,"result","first");
+  add("first",step,"accepted","p1");
+  add("new version",{...step,republishes:{id:"result",revision:"first",type:"explores"}});
+  add("version of another",{...step,republishes:{id:"elsewhere",revision:"r",type:"explores"}});
+  add("rival",step);
+  await checkMissionAwardLimits(env,{id:"new version"},step);
+  for(const id of ["version of another","rival"]){
+    await assert.rejects(checkMissionAwardLimits(env,{id},step),taken);
+    assert.throws(()=>accept(id),/already has an accepted completion/);
+  }
+  result(2,"report","e","investigation",{error_report:{verdict:"wrong"}});
+  db.exec("INSERT INTO relations VALUES('report','e','explores','result','first','revision investigated')");
+  await checkMissionAwardLimits(env,{id:"rival"},step);
+  accept("rival");
+  // Now an answer that stands holds the step again.
+  await assert.rejects(checkMissionAwardLimits(env,{id:"new version"},step),taken);
   db.close();
 });

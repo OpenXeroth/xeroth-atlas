@@ -8,7 +8,7 @@ import {publicJob} from "./job-form.mjs";
 import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
-import {offerPublishedEvidence} from "./published-evidence.mjs";
+import {earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -1493,7 +1493,7 @@ async function writeDecision(env,draft,d,actor,ctx){
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : "Two reports accept this evidence. The earlier revision was published before referees had read it."}]} : {}),
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : (await earlierVersion(env,f.republishes)).reason}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,

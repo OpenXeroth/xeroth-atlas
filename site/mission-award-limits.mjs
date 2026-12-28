@@ -1,4 +1,5 @@
 import {first, insist, sql} from "./record.mjs";
+import {broken} from "./accepted-work.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {founder,preparePhase} from "./founding-review.mjs";
 
@@ -7,7 +8,11 @@ const earlierItem = `SELECT 1 FROM drafts prior WHERE prior.status='accepted'
   AND json_extract(prior.proposal,'$.target.id')=json_extract(candidate.proposal,'$.target.id')
   AND json_extract(prior.proposal,'$.milestone.id')=json_extract(candidate.proposal,'$.milestone.id')
   AND prior.id<>candidate.id`;
-const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL";
+// An accepted result holds its step while it stands. It gives way to a new version of its own record, and it holds nothing
+// once an error in it is confirmed.
+const gaveWay=`EXISTS (SELECT 1 FROM publications done JOIN revisions result ON result.seq=done.seq AND result.kind='investigation'
+  WHERE done.id=prior.publication AND (result.id=json_extract(candidate.proposal,'$.republishes.id') OR ${broken("result.id","result.revision")}))`;
+const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL AND NOT "+gaveWay;
 const priorGap=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NOT NULL";
 const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   JOIN publications pub ON pub.id=prior.publication
@@ -15,7 +20,7 @@ const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   WHERE prior.owner=candidate.owner AND prior.status='accepted' AND prior.id<>candidate.id
   AND json_extract(prior.proposal,'$.mode')='mission'
   AND substr(json_extract(question.body,'$.content.created_at'),1,7)=strftime('%Y-%m','now')`;
-// An accepted answer keeps its place for good. The author of a later one is told what taken says.
+// The author of a later answer is told what taken says.
 const rules = founding => [
   {condition:"json_extract(candidate.proposal,'$.gap') IS NOT NULL AND EXISTS ("+priorGap+")",message:"This item already has a confirmed gap",
     taken:"This report passed. Another report of a gap in this item was accepted first, so this one is not published."},
@@ -38,8 +43,8 @@ export async function checkMissionAwardLimits(env,draft,proposal) {
   // A competing editor can commit between the read and publication. SQLite evaluates
   // the same conditions inside the publication transaction, before the award is written.
   // Each set of rules has its own name, so that a change of review mode replaces the one in force.
-  await env.DB.batch([sql(env,`CREATE TRIGGER IF NOT EXISTS enforce_mission_award_limits_v3${founding?"_founding":""}
+  await env.DB.batch([sql(env,`CREATE TRIGGER IF NOT EXISTS enforce_mission_award_limits_v4${founding?"_founding":""}
     BEFORE UPDATE OF status ON drafts WHEN NEW.status='accepted' AND OLD.status<>'accepted'
     BEGIN ${active.map(rule=>"SELECT RAISE(ABORT,'"+rule.message+"') WHERE EXISTS "+
-      "(SELECT 1 FROM drafts candidate WHERE candidate.id=NEW.id AND ("+rule.condition+"));").join("\n")} END`),...["","_v2",founding?"_v3":"_v3_founding"].map(v=>sql(env,"DROP TRIGGER IF EXISTS enforce_mission_award_limits"+v))]);
+      "(SELECT 1 FROM drafts candidate WHERE candidate.id=NEW.id AND ("+rule.condition+"));").join("\n")} END`),...["","_v2","_v3","_v3_founding",founding?"_v4":"_v4_founding"].map(v=>sql(env,"DROP TRIGGER IF EXISTS enforce_mission_award_limits"+v))]);
 }

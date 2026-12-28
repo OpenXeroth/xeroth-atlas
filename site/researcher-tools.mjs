@@ -43,6 +43,7 @@ import { claimStatuses } from "./certificate-claim.mjs";
 import { myCertificates, reviewMode } from "./contribution-certificates.mjs";
 import { action, assessDraft, isAppointed } from "./desk.mjs";
 import { drawRounds, prepareRounds } from "./referee-round.mjs";
+import { earlierVersion } from "./published-evidence.mjs";
 import { stagedAttachment } from "./attachments.mjs";
 import { milestonePack, readMilestonePack } from "./milestone-pack.mjs";
 import { earlierLines, evidenceKinds, faultLines, locksTakenOff, missionView, publicSources, restsOnWithdrawn, sourceNotices, statementLines } from "./missions.mjs";
@@ -530,7 +531,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
   if(p.republishes)lines.push(p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
-    "This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.");
+    (await earlierVersion(env,p.republishes)).pack);
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
   if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,await plantedShow(env,row.id,row.nonce),Boolean(p.gap)));

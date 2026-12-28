@@ -890,11 +890,11 @@ async function answeredSession(){
   const disposition=async()=>(await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams())).status.question_disposition;
   const open=()=>db.prepare("SELECT id,owner,proposal FROM drafts WHERE status IN ('received','screening','review')").all().map(d=>({...d,proposal:JSON.parse(d.proposal)}));
   const pass=async()=>{await processScienceDecisions(env,ctx);archived();};
-  const decide=async(verdict,change={})=>{
+  const decide=async(verdict,change={},told=/This result is already on the public record, and no referee has accepted it/)=>{
     const chats=[[await session.claude.fresh(),"claude-opus-4-6"],[await session.codex.fresh(),"GPT-5.4"]];
     for(const [tool,model] of chats){
       const text=await session.pack(tool);
-      assert.match(text,/This result is already on the public record, and no referee has accepted it/);
+      assert.match(text,told);
       const sealed=await tool("submit_review",session.input(text,model,{verdict,...change}));
       assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
     }
@@ -936,6 +936,26 @@ test("evidence published without referees is reviewed one step at a time, and on
   const html=await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(missionId)),env,ctx)).text();
   assert.match(html,/previously accepted, no longer counted/);
 
+  // The step with the error is offered again. Its earlier version does not hold the step against the new one.
+  await pass();
+  const [again,...others]=open();
+  assert.equal(others.length,0);
+  assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores"}]);
+  await decide("accept",{},/An earlier version of this result was accepted, and an error in it was confirmed later/);
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
+  const versions=()=>db.prepare("SELECT revision,body FROM revisions WHERE id=? ORDER BY seq").all(base.id),mended=JSON.parse(versions().at(-1).body);
+  assert.equal(versions().length,3);
+  assert.deepEqual(mended.content.supersedes,[{id:base.id,revision:head.revision,reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it was confirmed later."}]);
+  // The step that relied on it is read again on the new version, and then the mission counts both.
+  await pass();
+  const [next]=open();
+  assert.equal(next.proposal.milestone.id,"m2");
+  assert.deepEqual(next.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:mended.revision}]);
+  await decide("accept",{},/This result was accepted before\. An error was then confirmed in an earlier step that it relies on/);
+  const whole=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
+  assert.deepEqual(whole.milestones.slice(0,2).map(m=>m.state),["evidence accepted","evidence accepted"]);
+  assert.equal(open().length,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status='withdrawn'").get().n,0);
 });
 
 test("a fault in published evidence reopens the question and keeps the earlier decision readable",async()=>{
