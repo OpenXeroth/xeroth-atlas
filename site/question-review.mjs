@@ -1,4 +1,5 @@
 import {
+  all,
   canonical,
   edge,
   first,
@@ -35,8 +36,6 @@ export const reviewJoin = ` LEFT JOIN revisions qr ON r.kind='question' AND qr.r
   ORDER BY d.seq DESC LIMIT 1) `;
 const recorded = "coalesce(json_extract(qr.status,'$.question_disposition'),json_extract(r.status,'$.question_disposition'))";
 const outcome = `${recorded} IN ('answered','narrowed','already_known')`;
-// Whether somebody has recorded an answer, whatever its evidence is worth.
-export const answerRecorded = `coalesce(${outcome},0)`;
 // An answer stands once referees accept the decision itself, or the finding it rests on. Until then it is a proposal,
 // whoever recorded it. An author's own assistants cannot settle a question. The stored decision is never changed.
 const independent = (decision) => `coalesce(json_extract(${decision}.body,'$.content.referee_round.founding_review.author_pair'),0)=0`;
@@ -46,17 +45,28 @@ const refereed = `coalesce(json_extract(qr.body,'$.content.referee_round.verdict
       AND ${independent("ruling")}
   WHERE json_extract(x.value,'$.type')='requires' AND done.target=r.id AND done.consumed=r.revision)`;
 // A mission whose every step has accepted evidence has an answer, although nobody has recorded one. It is read from the steps
-// each time, so it ends by itself when a step stops counting. What an editor has set aside stays as it is.
-const steps = `json_each(CASE WHEN json_type(r.body,'$.content.mission.milestones')='array' THEN json_extract(r.body,'$.content.mission.milestones')
-  WHEN json_type(r.body,'$.content.opportunity')='object' THEN '[{"id":"m1"},{"id":"m2"}]' ELSE '[]' END)`; // Missions from before there were lists have these two.
-const complete = `(r.kind='question' AND coalesce(${recorded},'candidate') IN ('available','being_investigated','candidate')
-  AND EXISTS(SELECT 1 FROM ${steps}) AND NOT EXISTS(
-    SELECT 1 FROM ${steps} step WHERE json_extract(step.value,'$.id') NOT IN (
-      SELECT done.milestone FROM (${completionsSQL}) done WHERE done.target=r.id AND done.consumed=r.revision AND done.milestone IS NOT NULL)))`;
-export const dispositionSQL = `CASE WHEN ${complete} OR ${outcome} AND NOT (${refereed}) THEN 'answer_proposed' ELSE ${recorded} END`;
-export const statusSQL = `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 AND NOT ${complete} THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${dispositionSQL},
+// each time, so it ends by itself when a step stops counting. What an editor has set aside stays as it is. The list is worked out
+// first and written into the query, because the site's database refuses a query that nests all of this.
+export async function finishedMissions(env) {
+  const steps = new Map();
+  for (const x of await all(env, `SELECT DISTINCT target,consumed,milestone FROM (${completionsSQL}) WHERE milestone IS NOT NULL`)) {
+    const key = x.target + " " + x.consumed;
+    steps.set(key, (steps.get(key) || new Set()).add(x.milestone));
+  }
+  if (!steps.size) return [];
+  // Missions from before there were lists of steps have two.
+  const rows = await all(env, `SELECT r.id||' '||r.revision AS key,json_extract(r.body,'$.content.mission.milestones') AS list FROM json_each(?) x
+    JOIN revisions r ON r.id=json_extract(x.value,'$[0]') AND r.revision=json_extract(x.value,'$[1]') AND r.kind='question'`,
+    JSON.stringify([...steps.keys()].map(key => key.split(" "))));
+  return rows.filter(r => (r.list ? JSON.parse(r.list).map(m => m.id) : ["m1", "m2"]).every(id => steps.get(r.key).has(id))).map(r => r.key);
+}
+const complete = (finished) => finished.length ? `(r.id||' '||r.revision IN (${finished.map(key => "'" + key.replaceAll("'", "''") + "'").join(",")})
+  AND coalesce(${recorded},'candidate') IN ('available','being_investigated','candidate'))` : "0";
+export const dispositionSQL = (finished) => `CASE WHEN ${complete(finished)} OR ${outcome} AND NOT (${refereed}) THEN 'answer_proposed' ELSE ${recorded} END`;
+export const statusSQL = (finished) => `CASE WHEN ${complete(finished)} THEN json_set(r.status,'$.question_disposition','answer_proposed','$.proposed_disposition','answered','$.proposed_from','accepted_steps')
+  WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${dispositionSQL([])},
   '$.novelty',CASE WHEN json_extract(qr.status,'$.question_disposition')='already_known' THEN 'known_result' ELSE json_extract(r.status,'$.novelty') END),
-  CASE WHEN ${dispositionSQL}='answer_proposed' THEN CASE WHEN ${outcome} THEN json_object('proposed_disposition',${recorded}) ELSE json_object('proposed_disposition','answered','proposed_from','accepted_steps') END ELSE '{}' END) END`;
+  CASE WHEN ${dispositionSQL([])}='answer_proposed' THEN json_object('proposed_disposition',${recorded}) ELSE '{}' END) END`;
 
 export async function questionReview(
   env,

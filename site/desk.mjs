@@ -416,7 +416,7 @@ export async function prepared(env, d, a, recorded=false) {
   }
   if (judged) fields.proof_review_version = 1;
   // The record of a source can carry a label that names no subject. Its referees are drawn by the subject that the author gives.
-  if (plainResult(fields) && !subject(fields.field)) fields.field=words(subject(d.field),"research field",120,"field");
+  if (target.kind==="source" && !subject(fields.field) && (plainResult(fields) || subject(d.field))) fields.field=words(subject(d.field),"research field",120,"field");
   return { target, fields, files };
 }
 export async function action(req, env, path, d, ctx) {

@@ -87,8 +87,9 @@ async function offer(env,row,step,prepared){
     // An earlier offer may have been a corrected version. Its text and files come from that submission.
     const before=row.again ? await first(env,"SELECT owner,proposal,status FROM drafts WHERE id=?",row.again) : null;
     const sent=before || await first(env,"SELECT owner,proposal FROM drafts WHERE publication=?",row.publication);
-    const original=before && await first(env,"SELECT proposal FROM drafts WHERE publication=?",row.publication);
-    // Offers made before 28 December left out the passage and the numerical check that the author had given.
+    const original=before && await first(env,"SELECT proposal FROM drafts WHERE publication=? AND NOT EXISTS(SELECT 1 FROM draft_versions v WHERE v.draft=?)",row.publication,row.again);
+    // Offers made before 28 December left out the passage and the numerical check that the author had given. What an author has
+    // changed since is the author's word.
     const was=sent && {...(original ? leftOut(JSON.parse(original.proposal)) : {}),...JSON.parse(sent.proposal)},record=JSON.parse(row.body).content,c=before ? asRecord(was) : record;
     await preparePhase(env);
     // The founder may hold more than one account in the same name. The one appointed as a referee is theirs to contribute from.

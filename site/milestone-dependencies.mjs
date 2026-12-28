@@ -3,11 +3,10 @@ import { milestonesOf } from "./missions.mjs";
 import { completionsSQL } from "./completions.mjs";
 export { completionsSQL };
 
-// The first result that was accepted for the step, in its newest accepted version.
 export async function milestoneCompletion(env,mission,id) {
   return first(env,`SELECT id,revision FROM (${completionsSQL})
       WHERE target=? AND consumed=? AND milestone=?
-      ORDER BY MIN(seq) OVER (PARTITION BY id),id,seq DESC LIMIT 1`,mission.id,mission.revision,id);
+      ORDER BY seq,id LIMIT 1`,mission.id,mission.revision,id);
 }
 
 // Resolve each declared prerequisite against the public-format archive, including
