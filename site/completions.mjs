@@ -8,18 +8,21 @@ import {brokenRevisions} from "./accepted-work.mjs";
 // last step of every division of it.
 // Follow only prerequisites used to certify this result. Ordinary references have their own
 // survival reviews. UNION deduplicates diamonds and terminates even on cyclic records.
+const impaired=`WITH RECURSIVE impaired(id,revision) AS (
+      ${brokenRevisions}
+      UNION
+      SELECT dep.id,dep.revision FROM relations dep JOIN impaired b ON dep.target=b.id AND dep.consumed=b.revision
+      WHERE dep.type='requires' AND dep.role GLOB 'accepted completion of prerequisite ?*'
+    )`;
+// An accepted result no longer counts once an error is confirmed in it or in an earlier step that certifies it.
+export const fallen=(id,revision)=>`EXISTS(${impaired} SELECT 1 FROM impaired b WHERE b.id=${id} AND b.revision=${revision})`;
 const supported=`NOT EXISTS(SELECT 1 FROM impaired b WHERE b.id=r.id AND b.revision=r.revision)`;
 const plan="$.content.completed_proof_plan",divided=(target,milestone,also="")=>`SELECT json_extract(c.body,'${plan}.${target}.id'),json_extract(c.body,'${plan}.${target}.revision'),r.id,r.revision,c.seq,${milestone}
       FROM revisions c JOIN publications p ON p.seq=c.seq AND p.archived=1
       JOIN revisions q ON q.id=json_extract(c.body,'${plan}.plan.id') AND q.revision=json_extract(c.body,'${plan}.plan.revision')
       JOIN revisions r ON r.id=json_extract(c.body,'${plan}.root.id') AND r.revision=json_extract(c.body,'${plan}.root.revision')
       WHERE c.kind='investigation' AND json_type(c.body,'${plan}')='object' ${also} AND ${supported}`;
-export const completionsSQL = `WITH RECURSIVE impaired(id,revision) AS (
-      ${brokenRevisions}
-      UNION
-      SELECT dep.id,dep.revision FROM relations dep JOIN impaired b ON dep.target=b.id AND dep.consumed=b.revision
-      WHERE dep.type='requires' AND dep.role GLOB 'accepted completion of prerequisite ?*'
-    ) SELECT e.target,e.consumed,r.id,r.revision,r.seq,
+export const completionsSQL = `${impaired} SELECT e.target,e.consumed,r.id,r.revision,r.seq,
         json_extract(r.body,'$.content.milestone.id') AS milestone
       FROM relations e
       JOIN revisions r ON r.id=e.id AND r.revision=e.revision AND r.kind='investigation'

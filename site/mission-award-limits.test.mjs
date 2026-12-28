@@ -85,25 +85,37 @@ test("the owner's founding phase lifts the monthly limit for the owner alone, an
   db.close();
 });
 
-test("an accepted result gives way to its own new version, and to anyone's answer once an error in it is confirmed",async()=>{
-  const {db,env,add,accept}=desk(),step={target:{id:"mission"},milestone:{id:"m1"}},taken={status:409,taken:/^This answer passed\. Another answer/};
-  const result=(seq,id,revision,kind="investigation",body={})=>db.prepare("INSERT INTO revisions(seq,kind,body,id,revision) VALUES(?,?,?,?,?)").run(seq,kind,JSON.stringify({content:body}),id,revision);
-  db.exec("INSERT INTO publications(id,seq) VALUES('p1',1),('p2',2)");
-  result(1,"result","first");
-  add("first",step,"accepted","p1");
+test("an accepted result gives way to its own new version, and to anyone's answer once it no longer counts",async()=>{
+  const {db,env,add,accept}=desk(),step={target:{id:"mission"},milestone:{id:"m2"}},taken={status:409,taken:/^This answer passed\. Another answer/};
+  let seq=0;
+  const put=(id,revision,kind,content)=>db.prepare("INSERT INTO revisions(seq,kind,body,id,revision) VALUES(?,?,?,?,?)").run(seq,kind,JSON.stringify({content}),id,revision);
+  // One publication holds a result and the decision on it. A proof can also carry the record of the plan it completed.
+  const publish=(publication,id,revision,also)=>{seq++;db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run(publication,seq);put(id,revision,"investigation",{});
+    put("decision of "+publication,"d","review_decision",{target:{id,revision}});if(also)put(also,"p","investigation",{});};
+  const rests=(id,revision,on,exact)=>db.prepare("INSERT INTO relations VALUES(?,?,'requires',?,?,'accepted completion of prerequisite m1')").run(id,revision,on,exact);
+  const wrong=(id,revision)=>{seq++;db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run("report "+seq,seq);put("report "+seq,"e","investigation",{error_report:{verdict:"wrong"}});
+    db.prepare("INSERT INTO relations VALUES(?,'e','explores',?,?,'revision investigated')").run("report "+seq,id,revision);};
+  const held=async id=>{await assert.rejects(checkMissionAwardLimits(env,{id},step),taken);assert.throws(()=>accept(id),/already has an accepted completion/);};
+  publish("p1","base","first");publish("p2","result","first","plan");rests("result","first","base","first");
+  add("first",step,"accepted","p2");
   add("new version",{...step,republishes:{id:"result",revision:"first",type:"explores"}});
   add("version of another",{...step,republishes:{id:"elsewhere",revision:"r",type:"explores"}});
-  add("rival",step);
+  for(const id of ["rival","second rival"])add(id,step);
   await checkMissionAwardLimits(env,{id:"new version"},step);
-  for(const id of ["version of another","rival"]){
-    await assert.rejects(checkMissionAwardLimits(env,{id},step),taken);
-    assert.throws(()=>accept(id),/already has an accepted completion/);
-  }
-  result(2,"report","e","investigation",{error_report:{verdict:"wrong"}});
-  db.exec("INSERT INTO relations VALUES('report','e','explores','result','first','revision investigated')");
+  await held("version of another");await held("rival");
+  // An error in the record of the plan is not an error in the result.
+  wrong("plan","p");
+  await held("rival");
+  // An error in the earlier step takes the result out of the count, and with it the hold on this step.
+  wrong("base","first");
+  await checkMissionAwardLimits(env,{id:"rival"},step);
+  publish("p3","base","second");publish("p4","result","second");rests("result","second","base","second");
+  accept("new version");db.exec("UPDATE drafts SET publication='p4' WHERE id='new version'");
+  await held("rival");
+  // So does an error in the result itself. Its first version, which rested on the wrong step, does not hold the step again.
+  wrong("result","second");
   await checkMissionAwardLimits(env,{id:"rival"},step);
   accept("rival");
-  // Now an answer that stands holds the step again.
-  await assert.rejects(checkMissionAwardLimits(env,{id:"new version"},step),taken);
+  await held("second rival");
   db.close();
 });

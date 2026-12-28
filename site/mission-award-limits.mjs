@@ -1,5 +1,5 @@
 import {first, insist, sql} from "./record.mjs";
-import {broken} from "./accepted-work.mjs";
+import {fallen} from "./completions.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {founder,preparePhase} from "./founding-review.mjs";
 
@@ -8,10 +8,11 @@ const earlierItem = `SELECT 1 FROM drafts prior WHERE prior.status='accepted'
   AND json_extract(prior.proposal,'$.target.id')=json_extract(candidate.proposal,'$.target.id')
   AND json_extract(prior.proposal,'$.milestone.id')=json_extract(candidate.proposal,'$.milestone.id')
   AND prior.id<>candidate.id`;
-// An accepted result holds its step while it stands. It gives way to a new version of its own record, and it holds nothing
-// once an error in it is confirmed.
-const gaveWay=`EXISTS (SELECT 1 FROM publications done JOIN revisions result ON result.seq=done.seq AND result.kind='investigation'
-  WHERE done.id=prior.publication AND (result.id=json_extract(candidate.proposal,'$.republishes.id') OR ${broken("result.id","result.revision")}))`;
+// An accepted result holds its step while it counts. It gives way to a new version of its own record, and to any answer once
+// an error is confirmed in it or in an earlier step that certifies it.
+const result=k=>`json_extract(decision.body,'$.content.target.${k}')`;
+const gaveWay=`EXISTS (SELECT 1 FROM publications done JOIN revisions decision ON decision.seq=done.seq AND decision.kind='review_decision'
+  WHERE done.id=prior.publication AND (${result("id")}=json_extract(candidate.proposal,'$.republishes.id') OR ${fallen(result("id"),result("revision"))}))`;
 const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL AND NOT "+gaveWay;
 const priorGap=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NOT NULL";
 const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior

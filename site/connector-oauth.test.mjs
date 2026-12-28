@@ -940,12 +940,12 @@ test("evidence published without referees is reviewed one step at a time, and on
   await pass();
   const [again,...others]=open();
   assert.equal(others.length,0);
-  assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores"}]);
-  await decide("accept",{},/An earlier version of this result was accepted, and an error in it was confirmed later/);
+  assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores",earlier:"error"}]);
+  await decide("accept",{},/An earlier version of this result was accepted\. An error in it, or in something it relied on, was confirmed later/);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
   const versions=()=>db.prepare("SELECT revision,body FROM revisions WHERE id=? ORDER BY seq").all(base.id),mended=JSON.parse(versions().at(-1).body);
   assert.equal(versions().length,3);
-  assert.deepEqual(mended.content.supersedes,[{id:base.id,revision:head.revision,reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it was confirmed later."}]);
+  assert.deepEqual(mended.content.supersedes,[{id:base.id,revision:head.revision,reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."}]);
   // The step that relied on it is read again on the new version, and then the mission counts both.
   await pass();
   const [next]=open();

@@ -11,7 +11,7 @@ import {stage} from "./attachments.mjs";
 import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {weakSQL,weakTable} from "./instructions.mjs";
-import {brokenRevisions} from "./accepted-work.mjs";
+import {broken} from "./accepted-work.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
@@ -83,7 +83,7 @@ async function offer(env,row,step,prepared){
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models"])if(was?.[k])fields[k]=was[k];
-    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:{})};
+    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row))};
     const id=crypto.randomUUID();
     await stage(env,a.id,held);
     await env.DB.batch([sql(env,"INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')",id,a.id,await sha(canonical(fields)),canonical(fields)),keep(id,null)]);
@@ -94,18 +94,20 @@ async function offer(env,row,step,prepared){
   }
 }
 
-// What became of the version that a new one replaces. The referees are told, and the record keeps it as the reason.
+// What became of the version that a new one replaces. The referees are told, and the record keeps it as the reason. It is
+// settled when the review is offered, because both reports are written on one text.
 const earlier={
   unread:{pack:"This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.",
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
-  error:{pack:"An earlier version of this result was accepted, and an error in it was confirmed later. Hold this version to the same test as new work.",
-    reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it was confirmed later."},
+  error:{pack:"An earlier version of this result was accepted. An error in it, or in something it relied on, was confirmed later. Hold this version to the same test as new work.",
+    reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."},
   dependent:{pack:"This result was accepted before. An error was then confirmed in an earlier step that it relies on. Hold it to the same test as new work.",
     reason:"Two new reports accept this evidence. The earlier revision had been accepted, and an error was then confirmed in an earlier step that it relies on."},
 };
-export async function earlierVersion(env,{id,revision}){
+export const earlierVersion=republishes=>earlier[republishes.earlier || "unread"];
+async function whatBecameOf(env,{id,revision}){
   if(!await first(env,`SELECT 1 FROM revisions r JOIN revisions v ON v.seq=r.seq AND v.kind='review_decision' WHERE r.id=? AND r.revision=?
     AND json_extract(v.body,'$.content.target.id')=r.id AND json_extract(v.body,'$.content.target.revision')=r.revision
-    AND json_extract(v.body,'$.content.referee_round.verdict')='accept'`,id,revision))return earlier.unread;
-  return await first(env,`SELECT 1 FROM (${brokenRevisions}) b WHERE b.id=? AND b.revision=?`,id,revision) ? earlier.error : earlier.dependent;
+    AND json_extract(v.body,'$.content.referee_round.verdict')='accept'`,id,revision))return {};
+  return {earlier:(await first(env,`SELECT ${broken("?","?")} AS yes`,id,revision)).yes ? "error" : "dependent"};
 }
