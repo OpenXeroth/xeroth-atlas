@@ -29,6 +29,11 @@ const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d 
     AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
 
+async function waits(env,row,step){
+  if(!step?.depends_on?.length)return false;
+  const done=new Set((await all(env,`SELECT DISTINCT milestone FROM (${completionsSQL}) WHERE target=? AND consumed=?`,row.mission,row.mission_revision)).map(r=>r.milestone));
+  return step.depends_on.some(id=>!done.has(id));
+}
 export async function offerPublishedEvidence(env,prepared){
   if(reviewMode(env)!=="human")return;
   await sql(env,table).run();
@@ -44,8 +49,7 @@ export async function offerPublishedEvidence(env,prepared){
     ORDER BY r.seq,r.id`);
   for(const row of waiting){
     const step=milestonesOf(JSON.parse(row.question)).find(m=>m.id===row.step);
-    const done=new Set((await all(env,`SELECT DISTINCT milestone FROM (${completionsSQL}) WHERE target=? AND consumed=?`,row.mission,row.mission_revision)).map(r=>r.milestone));
-    if(!step?.evidence.length || (step.depends_on||[]).some(id=>!done.has(id)))continue;
+    if(!step?.evidence.length || await waits(env,row,step))continue;
     // One at a time. The next pass offers the next one.
     return offer(env,row,step,prepared);
   }
@@ -61,7 +65,7 @@ export async function offerPublishedEvidence(env,prepared){
   if(alone)return offer(env,alone,null,prepared);
   await sql(env,weakTable).run();
   // A step that does not count has been dealt with above, when its turn came.
-  const weak=await first(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,q.body AS question
+  const weakened=await all(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,q.body AS question
     FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w.sha256")}
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
@@ -70,8 +74,13 @@ export async function offerPublishedEvidence(env,prepared){
       AND (json_type(r.body,'$.content.milestone') IS NULL OR EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.id=r.id AND c.revision=r.revision))
       AND NOT ${offeredBefore}
       AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone=COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AND d.status IN ('received','screening','review'))
-    ORDER BY r.seq,r.id LIMIT 1`);
-  if(weak)return offer(env,weak,weak.step ? milestonesOf(JSON.parse(weak.question)).find(m=>m.id===weak.step) : null,prepared);
+    ORDER BY r.seq,r.id`);
+  for(const weak of weakened){
+    const step=weak.step ? milestonesOf(JSON.parse(weak.question)).find(m=>m.id===weak.step) : null;
+    // A step waits until every earlier step that it relies on counts again.
+    if(await waits(env,weak,step))continue;
+    return offer(env,weak,step,prepared);
+  }
 }
 export const buildsOnRole="earlier result this evidence builds on";
 // The text of a submission in the form of a record, and what its author named beside it: earlier results, a verified passage
