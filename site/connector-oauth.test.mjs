@@ -1484,6 +1484,16 @@ test("two acceptances publish a mission proposal without an editor, and the deci
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM revisions WHERE kind='question'").get().n,2,"it is published once");
 });
 
+test("a published mission that misquotes its source says beside its text what the source prints",async()=>{
+  const {env}=await answeredSession(),{notes:[x]}=JSON.parse(readFileSync(new URL("../schemas/quotation-notes-v1.json",import.meta.url),"utf8"));
+  const body=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body);
+  env.db.prepare("INSERT INTO revisions VALUES(?,?,'question','Quoted',?,'{}',1)").run(x.mission,x.revision,JSON.stringify({...body,id:x.mission,revision:x.revision,content:{sources:[],relations:[],...body.content}}));
+  env.db.prepare("INSERT INTO heads VALUES(?,?)").run(x.mission,x.revision);
+  const page=async id=>(await (await worker.fetch(new Request(origin+"/missions/"+encodeURIComponent(id)),env,ctx)).text());
+  assert.match(await page(x.mission),/The paper prints “Multiplying S by B replaces g_S by B g_S”/);
+  assert.doesNotMatch(await page(missionId),/The paper prints/);
+});
+
 test("a mission that began from a question of the map says so, and the question names the mission",async t=>{
   const {env}=await proposalSession(),held=published(),id="stands:M-1";
   env.db.prepare("DELETE FROM drafts").run();

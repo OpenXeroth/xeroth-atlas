@@ -17,6 +17,7 @@ import { sourceFidelity } from "./statement-checks.mjs";
 import { statementsInTurn, statementsOf } from "./formal-statement.mjs";
 import { fixedTheorem } from "./mission-theorem.mjs";
 import freedSteps from "../schemas/freed-steps-v1.json" with {type:"json"};
+import quotationNotes from "../schemas/quotation-notes-v1.json" with {type:"json"};
 // Atlas missions. A mission is a published research question (record kind
 // "question") with milestones. Anyone signed in can propose one; the proposal
 // waits in the review queue until a reviewer, normally the Atlas mission
@@ -770,7 +771,7 @@ export async function missionView(env, view) {
     ...(q.content.mission?.raised_by ? { raised_by: q.content.mission.raised_by } : {}),
     opportunity,
     claim_checks,
-    source_notices,
+    source_notices: [...quotationNotes.notes.filter(x => x.mission === q.id && x.revision === q.revision).map(x => x.note), ...source_notices],
     programs: programs.map(({text,...file})=>file),
     files,
     quotations: q.content.mission?.quotations || [],
