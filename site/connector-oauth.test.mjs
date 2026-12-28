@@ -941,7 +941,7 @@ test("evidence published without referees is reviewed one step at a time, and on
   const [again,...others]=open();
   assert.equal(others.length,0);
   assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes],["m1",{id:base.id,revision:head.revision,type:"explores",earlier:"error"}]);
-  await decide("accept",{},/An earlier version of this result was accepted\. An error in it, or in something it relied on, was confirmed later/);
+  await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error in it, or in something it relied on, was confirmed later/);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
   const versions=()=>db.prepare("SELECT revision,body FROM revisions WHERE id=? ORDER BY seq").all(base.id),mended=JSON.parse(versions().at(-1).body);
   assert.equal(versions().length,3);
@@ -951,7 +951,7 @@ test("evidence published without referees is reviewed one step at a time, and on
   const [next]=open();
   assert.equal(next.proposal.milestone.id,"m2");
   assert.deepEqual(next.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:mended.revision}]);
-  await decide("accept",{},/This result was accepted before\. An error was then confirmed in an earlier step that it relies on/);
+  await decide("accept",{},/This result was accepted before, in this version or an earlier one\. An error was then confirmed in an earlier step that it relies on/);
   const whole=await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json();
   assert.deepEqual(whole.milestones.slice(0,2).map(m=>m.state),["evidence accepted","evidence accepted"]);
   assert.equal(open().length,0);

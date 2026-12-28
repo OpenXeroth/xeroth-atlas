@@ -10,16 +10,21 @@ function desk(){
   db.exec("ALTER TABLE publications ADD COLUMN archived INTEGER DEFAULT 1");
   const env={DB:{batch:async rows=>rows.map(r=>r.run()),prepare(query){return {bind(...args){return {first:()=>db.prepare(query).get(...args),run:()=>db.prepare(query).run(...args)};}};}}};
   const add=(id,proposal,status="received",publication=null)=>db.prepare("INSERT INTO drafts VALUES(?,?,'account',?,?)").run(id,JSON.stringify(proposal),status,publication);
-  const accept=id=>db.prepare("UPDATE drafts SET status='accepted' WHERE id=?").run(id);
-  return {db,env,add,accept};
+  const accept=(id,publication=null)=>db.prepare("UPDATE drafts SET status='accepted',publication=COALESCE(?,publication) WHERE id=?").run(publication,id);
+  // One publication holds a result and the decision on it, and sometimes other records and decisions.
+  let seq=100;
+  const put=(id,revision,kind,content)=>db.prepare("INSERT INTO revisions(seq,kind,body,id,revision) VALUES(?,?,?,?,?)").run(seq,kind,JSON.stringify({content}),id,revision);
+  const publish=(publication,id,revision,verdict="accept")=>{seq++;db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run(publication,seq);put(id,revision,"investigation",{});
+    put("decision of "+publication,"d","review_decision",{target:{id,revision},...(verdict?{referee_round:{verdict}}:{})});};
+  return {db,env,add,accept,put,publish};
 }
 
 test("racing completions and a sixth mission roll back, historic rows and UTC boundaries count",async()=>{
-  const {db,env,add,accept}=desk();
+  const {db,env,add,accept,publish}=desk();
   const milestone={target:{id:"mission"},milestone:{id:"m1"}};
   add("a",milestone);add("b",milestone);
   for(const id of ["a","b"])await checkMissionAwardLimits(env,{id},milestone);
-  accept("a");
+  publish("answer a","result","first");accept("a","answer a");
   assert.throws(()=>accept("b"),/already has an accepted completion/);
   await assert.rejects(checkMissionAwardLimits(env,{id:"b"},milestone),{status:409,taken:/^This answer passed\. Another answer to this milestone was accepted first/});
   const gapItem={target:{id:"other"},milestone:{id:"m1"}};
@@ -86,36 +91,38 @@ test("the owner's founding phase lifts the monthly limit for the owner alone, an
 });
 
 test("an accepted result gives way to its own new version, and to anyone's answer once it no longer counts",async()=>{
-  const {db,env,add,accept}=desk(),step={target:{id:"mission"},milestone:{id:"m2"}},taken={status:409,taken:/^This answer passed\. Another answer/};
-  let seq=0;
-  const put=(id,revision,kind,content)=>db.prepare("INSERT INTO revisions(seq,kind,body,id,revision) VALUES(?,?,?,?,?)").run(seq,kind,JSON.stringify({content}),id,revision);
-  // One publication holds a result and the decision on it. A proof can also carry the record of the plan it completed.
-  const publish=(publication,id,revision,also)=>{seq++;db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run(publication,seq);put(id,revision,"investigation",{});
-    put("decision of "+publication,"d","review_decision",{target:{id,revision}});if(also)put(also,"p","investigation",{});};
+  const {db,env,add,accept,put,publish}=desk(),step={target:{id:"mission"},milestone:{id:"m2"}},taken={status:409,taken:/^This answer passed\. Another answer/};
   const rests=(id,revision,on,exact)=>db.prepare("INSERT INTO relations VALUES(?,?,'requires',?,?,'accepted completion of prerequisite m1')").run(id,revision,on,exact);
-  const wrong=(id,revision)=>{seq++;db.prepare("INSERT INTO publications(id,seq) VALUES(?,?)").run("report "+seq,seq);put("report "+seq,"e","investigation",{error_report:{verdict:"wrong"}});
-    db.prepare("INSERT INTO relations VALUES(?,'e','explores',?,?,'revision investigated')").run("report "+seq,id,revision);};
-  const held=async id=>{await assert.rejects(checkMissionAwardLimits(env,{id},step),taken);assert.throws(()=>accept(id),/already has an accepted completion/);};
-  publish("p1","base","first");publish("p2","result","first","plan");rests("result","first","base","first");
+  const wrong=(id,revision)=>{const report="report on "+id+" "+revision;publish("publication of the "+report,report,"e");db.prepare("UPDATE revisions SET body=? WHERE id=?").run(JSON.stringify({content:{error_report:{verdict:"wrong"}}}),report);
+    db.prepare("INSERT INTO relations VALUES(?,'e','explores',?,?,'revision investigated')").run(report,id,revision);};
+  const free=id=>checkMissionAwardLimits(env,{id},step);
+  const held=async id=>{await assert.rejects(free(id),taken);assert.throws(()=>accept(id),/already has an accepted completion/);};
+  for(const id of ["rival","second rival"])add(id,step);
+  // What was published before referees read it holds nothing.
+  publish("p0","unread","first",null);add("unread",step,"accepted","p0");
+  await free("rival");
+  publish("p1","base","first");
+  publish("p2","result","first");rests("result","first","base","first");
+  put("plan","p","investigation",{});put("decision on the question","d","review_decision",{target:{id:"mission",revision:"m"}});
   add("first",step,"accepted","p2");
   add("new version",{...step,republishes:{id:"result",revision:"first",type:"explores"}});
   add("version of another",{...step,republishes:{id:"elsewhere",revision:"r",type:"explores"}});
-  for(const id of ["rival","second rival"])add(id,step);
-  await checkMissionAwardLimits(env,{id:"new version"},step);
+  await free("new version");
   await held("version of another");await held("rival");
-  // An error in the record of the plan is not an error in the result.
-  wrong("plan","p");
+  // An error in the record of a completed plan, or in the text of the mission, is not an error in the result.
+  wrong("plan","p");wrong("mission","m");
   await held("rival");
   // An error in the earlier step takes the result out of the count, and with it the hold on this step.
   wrong("base","first");
-  await checkMissionAwardLimits(env,{id:"rival"},step);
-  publish("p3","base","second");publish("p4","result","second");rests("result","second","base","second");
-  accept("new version");db.exec("UPDATE drafts SET publication='p4' WHERE id='new version'");
+  await free("rival");
+  publish("p3","base","second");
+  publish("p4","result","second");rests("result","second","base","second");
+  accept("new version","p4");
   await held("rival");
   // So does an error in the result itself. Its first version, which rested on the wrong step, does not hold the step again.
   wrong("result","second");
-  await checkMissionAwardLimits(env,{id:"rival"},step);
-  accept("rival");
+  await free("rival");
+  publish("p5","answer of a rival","first");accept("rival","p5");
   await held("second rival");
   db.close();
 });

@@ -8,12 +8,14 @@ const earlierItem = `SELECT 1 FROM drafts prior WHERE prior.status='accepted'
   AND json_extract(prior.proposal,'$.target.id')=json_extract(candidate.proposal,'$.target.id')
   AND json_extract(prior.proposal,'$.milestone.id')=json_extract(candidate.proposal,'$.milestone.id')
   AND prior.id<>candidate.id`;
-// An accepted result holds its step while it counts. It gives way to a new version of its own record, and to any answer once
-// an error is confirmed in it or in an earlier step that certifies it.
-const result=k=>`json_extract(decision.body,'$.content.target.${k}')`;
-const gaveWay=`EXISTS (SELECT 1 FROM publications done JOIN revisions decision ON decision.seq=done.seq AND decision.kind='review_decision'
-  WHERE done.id=prior.publication AND (${result("id")}=json_extract(candidate.proposal,'$.republishes.id') OR ${fallen(result("id"),result("revision"))}))`;
-const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL AND NOT "+gaveWay;
+// An accepted result holds its step while it counts, by the rule in completions.mjs: referees accepted it, and no error is
+// confirmed in it or in an earlier step that certifies it. It gives way to a new version of its own record.
+const counts=`EXISTS (SELECT 1 FROM publications done JOIN revisions result ON result.seq=done.seq AND result.kind='investigation'
+    JOIN revisions decision ON decision.seq=done.seq AND decision.kind='review_decision'
+  WHERE done.id=prior.publication AND json_extract(decision.body,'$.content.target.id')=result.id AND json_extract(decision.body,'$.content.target.revision')=result.revision
+    AND json_extract(decision.body,'$.content.referee_round.verdict')='accept' AND NOT ${fallen("result.id","result.revision")}
+    AND result.id IS NOT json_extract(candidate.proposal,'$.republishes.id'))`;
+const completed=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NULL AND "+counts;
 const priorGap=earlierItem+" AND json_extract(prior.proposal,'$.gap') IS NOT NULL";
 const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   JOIN publications pub ON pub.id=prior.publication

@@ -99,9 +99,9 @@ async function offer(env,row,step,prepared){
 const earlier={
   unread:{pack:"This result is already on the public record, and no referee has accepted it. Hold it to the same test as new work.",
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
-  error:{pack:"An earlier version of this result was accepted. An error in it, or in something it relied on, was confirmed later. Hold this version to the same test as new work.",
+  error:{pack:"This result was accepted before, in this version or an earlier one. An error in it, or in something it relied on, was confirmed later, and the text below may still contain it. Hold it to the same test as new work.",
     reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."},
-  dependent:{pack:"This result was accepted before. An error was then confirmed in an earlier step that it relies on. Hold it to the same test as new work.",
+  dependent:{pack:"This result was accepted before, in this version or an earlier one. An error was then confirmed in an earlier step that it relies on. Hold it to the same test as new work.",
     reason:"Two new reports accept this evidence. The earlier revision had been accepted, and an error was then confirmed in an earlier step that it relies on."},
 };
 export const earlierVersion=republishes=>earlier[republishes.earlier || "unread"];
