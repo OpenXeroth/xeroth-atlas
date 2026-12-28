@@ -8,7 +8,7 @@ import {publicJob} from "./job-form.mjs";
 import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
-import {earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
+import {buildsOnRole,earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
 import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
@@ -1442,7 +1442,9 @@ async function writeDecision(env,draft,d,actor,ctx){
   const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,(f.milestone.prerequisites || []).map(p=>p.milestone)) : [];
   insist(canonical(prerequisites)===canonical(f.milestone?.prerequisites || []),
     "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
-  const earlier = await earlierResults(env, f.builds_on, resolveTarget);
+  // Published evidence that Atlas offers has no author at hand who could name a later version of an earlier result. It keeps the
+  // version that its reviewers saw.
+  const earlier = await earlierResults(env, f.builds_on, (...named) => resolveTarget(...named, Boolean(f.republishes)));
   const decided = { ...status, review: reviewLabel(reviewed.basis) };
   const c = {
     created_at: time,
@@ -1472,7 +1474,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       ...(f.scientific_correction ? [{...f.scientific_correction.original,type:"corrects",role:"corrected statement beside the unaltered original"}] : []),
       ...prerequisites.map(r=>edge(r,"requires","accepted completion of prerequisite "+r.milestone)),
       ...earlier.records.filter(r=>!prerequisites.some(p=>p.id===r.id && p.revision===r.revision)).map((r) =>
-        edge(r, "requires", "earlier result this evidence builds on"),
+        edge(r, "requires", buildsOnRole),
       ),
     ],
     artifacts: [],

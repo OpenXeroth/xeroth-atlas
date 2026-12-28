@@ -877,13 +877,13 @@ async function answeredSession(){
   // The base case came with a Lean file of its own, as four published results did.
   const lean=new TextEncoder().encode("theorem base : 1 = 1 := rfl\n"),leanSha=await sha(lean);
   env.ARCHIVE={head:async()=>null,get:async key=>key.endsWith(leanSha)?{arrayBuffer:async()=>lean.buffer}:null};
-  const evidence=(step,kind,title)=>make("investigation","urn:xeroth-atlas:investigation:"+uuid(),{created_at:"2026-11-29T10:00:00Z",title,body:title+" holds by direct substitution.",
+  const evidence=(step,kind,title,...earlier)=>make("investigation","urn:xeroth-atlas:investigation:"+uuid(),{created_at:"2026-11-29T10:00:00Z",title,body:title+" holds by direct substitution.",
     authors:[{name:"Alice Researcher",role:"investigation"}],contributors:[],sources:[{url:"https://example.org/paper",version:"Section 2",locator:"Section 2",correspondence:"as submitted"}],
-    relations:[edge(question,"explores","revision investigated")],artifacts:kind==="lean_proof"?[{purpose:"proof",media_type:"text/plain",bytes:lean.length,sha256:leanSha,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+leanSha.slice(0,2)+"/"+leanSha}]:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
+    relations:[edge(question,"explores","revision investigated"),...earlier.map(r=>edge(r,"requires","earlier result this evidence builds on"))],artifacts:kind==="lean_proof"?[{purpose:"proof",media_type:"text/plain",bytes:lean.length,sha256:leanSha,license:"Apache-2.0",url:"https://archive.atlas.xeroth.ai/objects/sha256/"+leanSha.slice(0,2)+"/"+leanSha}]:[],provenance:{origin:"native_atlas",snapshot:"x",locator:"Reviewed browser submission",tool_version:"xeroth-atlas/0.1",assistance:"An AI assistant helped."},
     field:"Mathematics",licensing:"CC-BY-4.0",supersedes:[],method:"Substitute and compare.",outcome:title,limits:"Only what is stated.",next_inference:"Go on to the next step.",milestone:{id:step,evidence_kind:kind}});
   // An editor's account in the same name does not leave Atlas unsure whose work it is.
   db.exec("INSERT INTO desk_accounts VALUES('editor','Alice Researcher','editor','ke',0)");
-  const base=await evidence("m1","lean_proof","The base case"),general=await evidence("m2","argument","The general case");
+  const base=await evidence("m1","lean_proof","The base case"),general=await evidence("m2","argument","The general case",base);
   const answer=await questionReview(env,question,{id:"checker",credit:"Atlas mission checker"},{disposition:"answered",previous:"",reason:"All cases are covered.",basis:"second_model"},general);
   await publish(env,[base,general].map(r=>({r,base:null,status})).concat(answer),[],"a".repeat(64));
   const archived=()=>db.exec("UPDATE publications SET archived=1");archived();
@@ -921,6 +921,7 @@ test("evidence published without referees is reviewed one step at a time, and on
   const [second]=open();
   assert.equal(second.proposal.milestone.id,"m2");
   assert.deepEqual(second.proposal.milestone.prerequisites,[{milestone:"m1",id:base.id,revision:head.revision}]);
+  assert.deepEqual(second.proposal.builds_on,[{id:base.id,revision:head.revision}],"the record names it, and the offer names its version of today");
   await decide("accept");
   assert.equal(await disposition(),"answered");
   assert.equal(open().length,0);
@@ -993,8 +994,15 @@ test("published evidence that passed and was turned away by an uncounted accepta
   assert.deepEqual(again.proposal.republishes,{id:base.id,revision:base.revision,type:"explores",earlier:"passed",again:offered.id});
   assert.deepEqual([again.proposal.method,again.proposal.builds_on,again.proposal.numerical_input],["Substitute, compare and state the scope.",earlier,numbers]);
   assert.deepEqual(again.proposal.artifacts.map(a=>a.purpose),["proof","checker_receipt"]);
+  // The earlier result gets a new version while the review is open. The evidence keeps the one that its reviewers saw.
+  const at=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n;
+  db.prepare("INSERT INTO publications SELECT ?,'later version',json_object('parent',id,'request','later','changes',json(?)),1 FROM publications ORDER BY seq DESC LIMIT 1").run(at,JSON.stringify([{id:general.id,base:general.revision}]));
+  db.prepare("INSERT INTO revisions SELECT id,'later',kind,title,json_set(body,'$.revision','later'),status,? FROM revisions WHERE id=? AND revision=?").run(at,general.id,general.revision);
+  db.prepare("INSERT INTO relations SELECT id,'later',type,target,consumed,role FROM relations WHERE id=? AND revision=?").run(general.id,general.revision);
+  db.prepare("UPDATE heads SET revision='later' WHERE id=?").run(general.id);
   await decide("accept",{},/The text below was accepted in review before, and its acceptance was not published/);
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(again.id).status,"accepted");
+  assert.equal(db.prepare("SELECT consumed FROM relations e JOIN heads h USING(id,revision) WHERE id=? AND target=? AND type='requires'").get(base.id,general.id).consumed,general.revision);
   await pass();
   const [next]=open();
   assert.equal(next.proposal.milestone.id,"m2");
@@ -1090,12 +1098,16 @@ test("the author's assistant answers a split on a published result about a sourc
   const {id:returned,owner}=row();
   assert.equal(owner,"b");
   db.prepare("UPDATE drafts SET owner='early',status='revision requested' WHERE id=?").run(returned);
+  db.exec("UPDATE desk_accounts SET disabled=1 WHERE id='b'");
+  await pass();
+  assert.equal(row().id,returned,"a closed account gets no offer");
+  db.exec("UPDATE desk_accounts SET disabled=0 WHERE id='b'");
   await pass();await pass();
-  assert.deepEqual([row().owner,row().status,JSON.parse(row().proposal).republishes],["b","received",{id:result.id,revision:result.revision,type:"explores",again:returned}]);
+  assert.deepEqual([row().owner,row().status,JSON.parse(row().proposal).republishes],["b","received",{id:result.id,revision:result.revision,type:"explores",earlier:"returned",again:returned}]);
   for(const [tool,said] of [[await claude.fresh(),"accept"],[await codex.fresh(),"reject"]]){
     await tool("review");
     const packet=(await tool("next_review",{id:row().id})).content[0].text;
-    assert.match(packet,/no referee has accepted it/);
+    assert.match(packet,/Referees read the text below before and returned it to its author with objections/);
     const sealed=await tool("submit_review",verdict({id:row().id,revision:row().nonce},{pack_sha256:undefined,verdict:said,review_digest:/review_digest ([0-9a-f]{64})/.exec(packet)[1]}));
     assert.ok(sealed.structuredContent?.sealed,JSON.stringify(sealed));
   }
