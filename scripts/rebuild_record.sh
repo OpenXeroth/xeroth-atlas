@@ -10,7 +10,7 @@ fi
 waiting=(--waiting)
 if [[ $# == 2 ]]; then waiting=(); fi
 mkdir -- "$1"
-dest=$(cd -- "$1" && pwd -P)
+case $1 in /*) dest=$1 ;; *) dest=$PWD/$1 ;; esac
 cd -- "$(dirname -- "$0")/.."
 python=(uv run --locked python)
 "${python[@]}" scripts/verify_archive.py --directory "$dest/copy" | tee "$dest/record.json"
