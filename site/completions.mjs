@@ -16,13 +16,23 @@ const impaired=`WITH RECURSIVE impaired(id,revision) AS (
     )`;
 // An accepted result no longer counts once an error is confirmed in it or in an earlier step that certifies it.
 export const fallen=(id,revision)=>`EXISTS(${impaired} SELECT 1 FROM impaired b WHERE b.id=${id} AND b.revision=${revision})`;
+// A later version of the same record that referees accepted for the same step takes the place of this one. An error confirmed in the
+// later version leaves the step open: the earlier version does not come back.
+export const replaced=r=>`EXISTS(SELECT 1 FROM revisions later JOIN publications shown ON shown.seq=later.seq AND shown.archived=1
+      JOIN revisions ruling ON ruling.seq=later.seq AND ruling.kind='review_decision'
+      WHERE later.id=${r}.id AND later.seq>${r}.seq AND later.kind='investigation' AND json_type(later.body,'$.content.gap') IS NULL
+        AND json_extract(later.body,'$.content.milestone.id') IS json_extract(${r}.body,'$.content.milestone.id')
+        AND json_extract(ruling.body,'$.content.target.id')=later.id AND json_extract(ruling.body,'$.content.target.revision')=later.revision
+        AND json_extract(ruling.body,'$.content.referee_round.verdict')='accept'
+        AND EXISTS(SELECT 1 FROM relations a JOIN relations b ON b.target=a.target AND b.consumed=a.consumed AND b.role=a.role
+          WHERE a.id=${r}.id AND a.revision=${r}.revision AND a.role='revision investigated' AND b.id=later.id AND b.revision=later.revision))`;
 const supported=`NOT EXISTS(SELECT 1 FROM impaired b WHERE b.id=r.id AND b.revision=r.revision)`;
 const plan="$.content.completed_proof_plan",divided=(target,milestone,also="")=>`SELECT json_extract(c.body,'${plan}.${target}.id'),json_extract(c.body,'${plan}.${target}.revision'),r.id,r.revision,c.seq,${milestone}
       FROM revisions c JOIN publications p ON p.seq=c.seq AND p.archived=1
       JOIN revisions q ON q.id=json_extract(c.body,'${plan}.plan.id') AND q.revision=json_extract(c.body,'${plan}.plan.revision')
       JOIN revisions r ON r.id=json_extract(c.body,'${plan}.root.id') AND r.revision=json_extract(c.body,'${plan}.root.revision')
       WHERE c.kind='investigation' AND json_type(c.body,'${plan}')='object' ${also} AND ${supported}`;
-export const completionsSQL = `${impaired} SELECT e.target,e.consumed,r.id,r.revision,r.seq,
+const completions = only => `${impaired} SELECT e.target,e.consumed,r.id,r.revision,r.seq,
         json_extract(r.body,'$.content.milestone.id') AS milestone
       FROM relations e
       JOIN revisions r ON r.id=e.id AND r.revision=e.revision AND r.kind='investigation'
@@ -31,6 +41,9 @@ export const completionsSQL = `${impaired} SELECT e.target,e.consumed,r.id,r.rev
       WHERE e.type IN ('explores','answers') AND e.role='revision investigated'
         AND json_type(r.body,'$.content.gap') IS NULL
         AND json_extract(v.body,'$.content.target.id')=r.id AND json_extract(v.body,'$.content.target.revision')=r.revision
-        AND json_extract(v.body,'$.content.referee_round.verdict')='accept' AND ${supported}
+        AND json_extract(v.body,'$.content.referee_round.verdict')='accept' AND ${supported} ${only}
       UNION ALL ${divided("target","json_extract(q.body,'$.content.mission.proof_plan.target_milestone')")}
       UNION ALL ${divided("plan",`json_extract(c.body,'${plan}.root_milestone')`,`AND json_extract(c.body,'${plan}.basis')='original_target'`)}`;
+export const completionsSQL = completions("AND NOT "+replaced("r"));
+// Work that was signed while an earlier version stood may still rest on that version, as long as no error is confirmed in it.
+export const everyCompletionSQL = completions("");

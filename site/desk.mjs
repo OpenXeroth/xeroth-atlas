@@ -1153,7 +1153,7 @@ async function acceptProof(env,draft,ctx){
   const step=milestonesOf(t,await statementsOf(env,t)).find(m=>m.id===f.milestone.id),fixed=step?.formal_challenge;
   insist(fixed && fixed.sha256===f.milestone.pack.body.fixed_theorem.sha256,"The statement that this proof belongs to no longer stands",409);
   await checkMissionAwardLimits(env,draft,f);
-  const prerequisites=await milestoneDependencies(env,t,step.id),qualification=await priorQualification(env,f);
+  const prerequisites=await milestoneDependencies(env,t,step.id,f.milestone.prerequisites || []),qualification=await priorQualification(env,f);
   insist(canonical(prerequisites)===canonical(f.milestone.prerequisites||[]),"The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
   insist(qualification,"The statement has no record of its tests and its two reviews",409);
   const round={revision:draft.nonce,verdict:"accept",commitments:[],decided_by:"proof_checkers",kernel_replay:receipt,prior_proof_qualification:qualification,
@@ -1441,7 +1441,7 @@ async function writeDecision(env,draft,d,actor,ctx){
   }
   const time = now(),
     id = () => crypto.randomUUID();
-  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,(f.milestone.prerequisites || []).map(p=>p.milestone)) : [];
+  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,f.milestone.prerequisites || []) : [];
   insist(canonical(prerequisites)===canonical(f.milestone?.prerequisites || []),
     "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
   // Published evidence that Atlas offers has no author at hand who could name a later version of an earlier result. It keeps the

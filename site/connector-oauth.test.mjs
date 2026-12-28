@@ -963,6 +963,40 @@ test("evidence published without referees is reviewed one step at a time, and on
   assert.equal(db.prepare("SELECT COUNT(*) n FROM drafts WHERE status='withdrawn'").get().n,0);
 });
 
+test("a new version of an accepted step replaces the old one, and work already under review keeps the version it was signed with",async()=>{
+  const {env,db,base,open,pass,decide,archived}=await answeredSession(),{milestoneDependencies}=await import("./milestone-dependencies.mjs");
+  await pass();await decide("accept");await pass();
+  const [second]=open(),[held]=second.proposal.milestone.prerequisites;
+  assert.equal(second.proposal.milestone.id,"m2");
+  // While the second step is with its reviewers, a corrected version of the first is accepted.
+  const rows=db.prepare("SELECT * FROM revisions WHERE seq=(SELECT seq FROM revisions WHERE id=? AND revision=?)").all(base.id,held.revision),newer="b".repeat(64),decision="urn:xeroth-atlas:review_decision:newer";
+  const seq=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n;
+  db.prepare("INSERT INTO publications(seq,id,payload,archived) VALUES(?,'newer',?,1)").run(seq,JSON.stringify({parent:db.prepare("SELECT id FROM publications ORDER BY seq DESC LIMIT 1").get().id,changes:[{id:base.id,base:held.revision}]}));
+  for(const r of rows.filter(r=>["investigation","review_decision"].includes(r.kind))){
+    const body=JSON.parse(r.body),result=r.kind==="investigation";
+    if(result)body.revision=newer;else body.content.target.revision=newer;
+    db.prepare("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)").run(result?r.id:decision,result?newer:r.revision,r.kind,r.title,JSON.stringify(body),r.status,seq);
+  }
+  db.prepare("INSERT INTO relations SELECT id,?,type,target,consumed,role FROM relations WHERE id=? AND revision=?").run(newer,base.id,held.revision);
+  db.prepare("UPDATE heads SET revision=? WHERE id=?").run(newer,base.id);
+  const row=db.prepare("SELECT body FROM revisions WHERE id=? AND kind='question'").get(missionId),mission=JSON.parse(row.body);
+  assert.deepEqual(await milestoneDependencies(env,mission,"m2"),[{milestone:"m1",id:base.id,revision:newer}],"new work rests on the newer version");
+  assert.deepEqual(await milestoneDependencies(env,mission,"m2",[held]),[held]);
+  await decide("accept");
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(second.id).status,"accepted");
+  const states=async()=>(await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json()).milestones.slice(0,2).map(m=>[m.state,m.accepted_evidence.map(e=>e.revision)]);
+  assert.deepEqual((await states()).map(([state])=>state),["evidence accepted","evidence accepted"]);
+  assert.deepEqual((await states())[0][1],[newer]);
+  // An error in the new version leaves the step open. The version it replaced does not come back, and what rests on that version stands.
+  const last=db.prepare("SELECT max(seq) AS n FROM publications").get().n;
+  db.prepare("INSERT INTO revisions VALUES('fault','f1','fault','Fault','{}','{}',?)").run(last);
+  db.prepare("INSERT INTO relations VALUES('fault','f1','explores',?,?,'published result in which the fault was found')").run(base.id,newer);
+  archived();
+  assert.deepEqual((await states()).map(([state])=>state),["previously accepted, no longer counted","evidence accepted"]);
+  await assert.rejects(milestoneDependencies(env,mission,"m2"),{status:409});
+  assert.deepEqual(await milestoneDependencies(env,mission,"m2",[held]),[held]);
+});
+
 test("published evidence that passed and was turned away by an uncounted acceptance is offered again, and one its author withdrew is not",async()=>{
   const {db,base,general,open,pass,decide}=await answeredSession(),{turnedAway}=await import("./mission-award-limits.mjs"),{weakTable}=await import("./instructions.mjs");
   await pass();

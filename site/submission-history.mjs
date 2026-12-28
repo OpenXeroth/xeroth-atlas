@@ -1,4 +1,5 @@
 import {subject} from "./referee-fields.mjs";
+import {plainResult} from "./founding-review.mjs";
 import {reviewSeats} from "./paired-review.mjs";
 import {askedCorrections} from "./review-report.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
@@ -60,7 +61,7 @@ export async function refereeOutcome(env, row, prepared = false) {
 
 // Earlier paper tasks could retain the collection label instead of a referee field.
 export function needsReviewField(status,p){
-  return status==="received" && !subject(p.field) && !!(p.error_report || p.claim_check || p.measurement || p.explanation);
+  return status==="received" && !subject(p.field) && !!(p.error_report || p.claim_check || p.measurement || p.explanation || plainResult(p));
 }
 
 // Every submission with its mission and milestone, current revision, automatic check, referees' outcome and certificate.
