@@ -45,7 +45,7 @@ Each command ends with a status that a program can read:
 
 `rerun proofs` takes every proof that is recorded with a paper, one after another, and can take a day. `--part 2/20` takes one part of twenty, so that several computers can share them.
 
-GitHub can do all of this on its own machines, without charge. Copy the [repository](https://github.com/OpenXeroth/xeroth-atlas) to your account, open Actions, choose **Rebuild the record without Xeroth** and run it. It uses no secret and nothing of Xeroth’s but the public files. Atlas runs it every week, and [the results are public](https://github.com/OpenXeroth/xeroth-atlas/actions/workflows/rebuild.yml).
+To run these checks together against a fresh online copy, run `scripts/rebuild_record.sh ./record-check` from the repository root with uv and Docker installed. Use a new directory each time. Append `--every-proof` to include paper proofs already accepted by both checkers. To check the specific version you downloaded, use the individual commands above with that copy.
 
 ## Run the website
 
