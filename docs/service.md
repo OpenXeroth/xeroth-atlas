@@ -13,7 +13,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 2.1 | An error, where the proof fails and the corrected statement, attached to the claim | Partly. Every reported error stands with its claims and says how the two were matched. Where the proof fails and the corrected statement are written out for one theorem so far |
 | 2.2 | Separate results, no score, old versions kept | Running |
 | 2.3 | Connections inside one paper | Partly. Shown both ways on each claim, with the passage where a program found one. Readers named the use in 99 of 322 papers. In the others a program found the references and nobody has read them |
-| 2.3 | Connections between papers | Partly. A program found every place where one held paper cites another. Readers have named the use in some of them. No reviewer has judged one |
+| 2.3 | Connections between papers | Partly. A program found every place where one held paper cites another. Readers have named the use in some of them. Reviewers have begun to judge those |
 | 2.3 | An error shown on every claim that rests on the result | Running. It follows the uses that a reader named, and references in the claim's own proof |
 | 2.4 | Anyone can propose a paper | Built, not used. An assistant asks with `add_paper`. The queue puts first what the most held papers cite |
 | 3 | Reading a paper with your own assistant | Built, not used. Every paper on Atlas today was read by Xeroth's private reader |
@@ -42,7 +42,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Built, not used |
 | 5.6 | Instructions tested against known failures before release | Partly. A text that loses the rule against a known failure is refused. On 28 December 2026 Claude Opus 5.6 and GPT-6.3 Astra went through the known cases, and [the rates](https://atlas.xeroth.ai/readers) are public. No text has been released on the strength of such a run yet |
 | 6 | Reporting an error with a written argument, a calculation or a counterexample checked in Lean, and having it reviewed | Built, not used |
-| 6 | The errors found by Xeroth's own reader go through the same review | Built, not used |
+| 6 | The errors found by Xeroth's own reader go through the same review | Running. Two sealed reports on each, the most serious first. Most are still waiting |
 | 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
 | 6 | Telling the authors, asking them about a passage with two readings, and showing their reply beside the claim | Built, and switched off |
 | 7.1 | The map raises the questions | Built, not used. [All five kinds](https://atlas.xeroth.ai/missions/questions) are listed with what Atlas holds on each. No mission has come from one yet |
@@ -58,7 +58,7 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 9 | Every proof, program and output behind a published number | Running. For calculations accepted before the whole output was kept, the record holds the SHA-256 of what Atlas's own run printed |
 | 9 | Running a calculation, a proof or the check of the quotations again on your own machine, with no account | Running. [How to do it](outside-copy.md) |
 | 9 | A complete copy outside Xeroth's accounts | Built, not used. It needs an account at an archive such as Zenodo |
-| 10 | Published rates of missed faults and false alarms | Built. [How often readers are wrong](https://atlas.xeroth.ai/readers) shows how two models did on the known cases. It has no figures on planted faults or repeated tasks yet |
+| 10 | Published rates of missed faults and false alarms | Built. [How often readers are wrong](https://atlas.xeroth.ai/readers) shows how each model tested did on the known cases. It has no figures on planted faults or repeated tasks yet |
 | 11 | The seven tests | None has been run |
 
 `GET /api/v1/health` says whether any scheduled job or review step has stopped.
