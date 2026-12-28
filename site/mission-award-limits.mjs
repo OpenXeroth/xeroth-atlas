@@ -26,6 +26,7 @@ const publishedThisMonth = `SELECT COUNT(DISTINCT prior.id) FROM drafts prior
   AND substr(json_extract(question.body,'$.content.created_at'),1,7)=strftime('%Y-%m','now')`;
 // The author of a later answer is told what taken says. Published evidence that was turned away with it can be offered again.
 export const turnedAway="This answer passed. Another answer to this milestone was accepted first, so this one is not published.";
+export const restsOnError="This answer passed. An error was confirmed meanwhile in an earlier step that it relies on, so it is not published. It is reviewed again when that step has a new accepted result.";
 const rules = founding => [
   {condition:"json_extract(candidate.proposal,'$.gap') IS NOT NULL AND EXISTS ("+priorGap+")",message:"This item already has a confirmed gap",
     taken:"This report passed. Another report of a gap in this item was accepted first, so this one is not published."},

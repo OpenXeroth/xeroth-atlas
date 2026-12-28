@@ -12,20 +12,20 @@ import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.
 import {reviewMode} from "./contribution-certificates.mjs";
 import {weakSQL,weakTable} from "./instructions.mjs";
 import {brokenBy} from "./accepted-work.mjs";
-import {turnedAway} from "./mission-award-limits.mjs";
+import {restsOnError,turnedAway} from "./mission-award-limits.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
 
 const table=`CREATE TABLE IF NOT EXISTS offered_evidence(
   record TEXT NOT NULL, revision TEXT NOT NULL, mission TEXT NOT NULL, milestone TEXT NOT NULL,
   draft TEXT, problem TEXT, offered TEXT NOT NULL, PRIMARY KEY(record,revision))`;
 // A revision is offered once. One that passed its reviews and was turned away because another answer held the step is
-// offered again when no other answer counts there. An answer that has just been accepted counts once it is archived.
+// offered again when no other answer counts there. So is one whose earlier step fell while it was under review. An answer that has just been accepted counts once it is archived.
 // One that referees returned to an account which its owner no longer uses is offered again from the account that is in use.
 // Until this day everyone with an account was the founder, so a public name says whose work it was. Later it says nothing.
 const foundersOnly="2026-12-22";
 const offeredBefore=`EXISTS(SELECT 1 FROM offered_evidence o LEFT JOIN drafts d ON d.id=o.draft WHERE o.record=r.id AND o.revision=r.revision
   AND NOT (d.status IS 'revision requested' AND json_extract(r.body,'$.content.created_at')<'${foundersOnly}' AND EXISTS(SELECT 1 FROM desk_accounts x JOIN desk_accounts f ON f.credit=x.credit AND f.id<>x.id AND f.disabled=0 AND f.role='contributor' WHERE x.id=d.owner AND f.id=${founder}))
-  AND NOT (d.status IS 'withdrawn' AND d.feedback IS '${turnedAway}' AND NOT EXISTS(SELECT 1 FROM publications u WHERE u.archived=0)
+  AND NOT (d.status IS 'withdrawn' AND d.feedback IN ('${turnedAway}','${restsOnError}') AND NOT EXISTS(SELECT 1 FROM publications u WHERE u.archived=0)
     AND NOT EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.target=e.target AND c.milestone=json_extract(r.body,'$.content.milestone.id') AND c.id<>r.id)))`;
 const lastOffer="(SELECT o.draft FROM offered_evidence o WHERE o.record=r.id AND o.revision=r.revision) AS again";
 

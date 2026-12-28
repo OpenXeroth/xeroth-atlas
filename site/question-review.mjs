@@ -31,13 +31,15 @@ const outcome = `${recorded} IN ('answered','narrowed','already_known')`;
 // An answer stands once referees accept the decision itself, or the finding it rests on. Until then it is a proposal,
 // whoever recorded it. An author's own assistants cannot settle a question. The stored decision is never changed.
 const independent = (decision) => `coalesce(json_extract(${decision}.body,'$.content.referee_round.founding_review.author_pair'),0)=0`;
-const refereedDecisions = `SELECT d.id FROM revisions d WHERE d.kind='review_decision' AND json_extract(d.status,'$.question_disposition') IS NOT NULL
+const answered = "d.kind='review_decision' AND json_extract(d.status,'$.question_disposition') IN ('answered','narrowed','already_known')";
+// Every decision on one wording of a question is a revision of one record, so each is named with its revision.
+const refereedDecisions = `SELECT d.id||' '||d.revision AS decision FROM revisions d WHERE ${answered}
     AND json_extract(d.body,'$.content.referee_round.verdict')='accept' AND ${independent("d")}
-  UNION SELECT d.id FROM (${completionsSQL}) done
+  UNION SELECT d.id||' '||d.revision FROM (${completionsSQL}) done
     JOIN revisions ruling ON ruling.seq=done.seq AND ruling.kind='review_decision' AND json_extract(ruling.body,'$.content.target.id')=done.id
       AND ${independent("ruling")}
     JOIN relations e ON e.target=done.id AND e.type='requires'
-    JOIN revisions d ON d.id=e.id AND d.revision=e.revision AND d.kind='review_decision' AND json_extract(d.status,'$.question_disposition') IS NOT NULL
+    JOIN revisions d ON d.id=e.id AND d.revision=e.revision AND ${answered}
       AND json_extract(d.body,'$.content.target.id')=done.target AND json_extract(d.body,'$.content.target.revision')=done.consumed`;
 // The missions whose every step has accepted evidence. Those from before there were lists of steps have two.
 async function finishedMissions(env) {
@@ -51,14 +53,13 @@ async function finishedMissions(env) {
     JOIN revisions r ON r.id=json_extract(x.value,'$[0]') AND r.revision=json_extract(x.value,'$[1]') AND r.kind='question'`, JSON.stringify([...steps.keys()]));
   return rows.filter(r => (r.list ? JSON.parse(r.list).map(m => m.id) : ["m1", "m2"]).every(id => steps.get(r.key).has(id))).map(r => r.name);
 }
-const list = (names) => "'" + JSON.stringify(names).replaceAll("'", "''") + "'";
 
 // What is known of the answer to each question r, as the parts of a query. A disposition belongs to the exact wording that was
 // reviewed. A later editorial decision can change the work board without changing that wording.
 // A mission whose every step has accepted evidence has an answer, although nobody has recorded one. It is read from the steps
 // each time, so it ends by itself when a step stops counting. What an editor has set aside stays as it is.
 // Which decisions were refereed and which missions are finished is worked out first, because the site's database refuses a query
-// that nests all of this.
+// that nests all of this. args(snapshot) are the values for the question marks in the join.
 export async function answers(env) {
   const [settled, finished] = await Promise.all([all(env, refereedDecisions), finishedMissions(env)]);
   const complete = `(finished.mission IS NOT NULL AND coalesce(${recorded},'candidate') IN ('available','being_investigated','candidate'))`;
@@ -71,8 +72,9 @@ export async function answers(env) {
   AND d.kind='review_decision' AND json_extract(d.body,'$.content.target.id')=r.id
   AND json_extract(d.status,'$.question_disposition') IS NOT NULL AND d.seq<=?
   ORDER BY d.seq DESC LIMIT 1)
-  LEFT JOIN (SELECT value AS decision FROM json_each(${list(settled.map(d => d.id))})) settled ON settled.decision=qr.id
-  LEFT JOIN (SELECT value AS mission FROM json_each(${list(finished)})) finished ON r.kind='question' AND finished.mission=r.id||' '||r.revision `,
+  LEFT JOIN (SELECT value AS decision FROM json_each(?)) settled ON settled.decision=qr.id||' '||qr.revision
+  LEFT JOIN (SELECT value AS mission FROM json_each(?)) finished ON r.kind='question' AND finished.mission=r.id||' '||r.revision `,
+    args: (snapshot) => [snapshot, JSON.stringify(settled.map(d => d.decision)), JSON.stringify(finished)],
     disposition,
     unrefereed,
     status: `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 AND NOT ${complete} THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${disposition},

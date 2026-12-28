@@ -50,7 +50,7 @@ import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {needsComparison,priorQualification,provedBefore} from "./statement-checks.mjs";
 import { passageEvidence } from "./source-passage.mjs";
 import { gapPack, milestonePack } from "./milestone-pack.mjs";
-import { checkMissionAwardLimits } from "./mission-award-limits.mjs";
+import { checkMissionAwardLimits, restsOnError } from "./mission-award-limits.mjs";
 import {modelReport,stamp} from "./ai-disclosure.mjs";
 import { declaredModels, independentReview } from "./review-independence.mjs";
 import { numericalEvidence } from "./numerical-evidence.mjs";
@@ -1441,9 +1441,11 @@ async function writeDecision(env,draft,d,actor,ctx){
   }
   const time = now(),
     id = () => crypto.randomUUID();
-  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,f.milestone.prerequisites || []) : [];
+  // Published evidence that Atlas offered ends here when an earlier step of it has fallen. The earlier step is then offered first.
+  const ended=f.republishes && {taken:restsOnError};
+  const prerequisites=f.milestone && !f.gap ? await milestoneDependencies(env,t,f.milestone.id,f.milestone.prerequisites || []).catch(e=>{if(ended && e.code==="prerequisite_unmet")e.taken=restsOnError;throw e;}) : [];
   insist(canonical(prerequisites)===canonical(f.milestone?.prerequisites || []),
-    "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409);
+    "The prerequisite evidence must be included in the signed preview. Submit the milestone for a fresh review.",409,ended || undefined);
   // Published evidence that Atlas offers has no author at hand who could name a later version of an earlier result. It keeps the
   // version that its reviewers saw.
   const earlier = await earlierResults(env, f.builds_on, (...named) => resolveTarget(...named, Boolean(f.republishes)));

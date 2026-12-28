@@ -112,7 +112,7 @@ export async function query(env, path, params) {
     const r = await first(
       env,
       `SELECT r.*, ${known.status} AS effective_status,qr.id AS decision_id,qr.revision AS decision_revision,json_extract(qr.body,'$.content.reasons') AS decision_reason, ${decisionSQL} FROM revisions r ${revision ? "" : "JOIN heads USING(id,revision)"} ${known.join} WHERE r.id=? ${revision ? "AND r.revision=?" : ""}`,
-      cp.publication,
+      ...known.args(cp.publication),
       id,
       ...(revision ? [revision] : []),
     );
@@ -570,7 +570,8 @@ export async function query(env, path, params) {
   );
   const q = (params.get("q") || "").trim();
   insist(q.length <= 120, "Search too long", 400);
-  const args = [snap, snap, params.get("after") || ""],
+  const known = await answers(env);
+  const args = [snap, ...known.args(snap), params.get("after") || ""],
     where = ["r.id>?"];
   // Every word has to appear somewhere in the title, the text or the subject, in any order. The broad subject counts
   // too, so "optics" finds a mission filed under interferometry.
@@ -582,7 +583,6 @@ export async function query(env, path, params) {
       coalesce(${subjectLabel},'')||' '||coalesce(${broadSQL(subjectLabel)},'')),?)>0`);
     args.push(term);
   }
-  const known = await answers(env);
   const filters = {
     kind: "r.kind",
     field: "json_extract(r.body,'$.content.field')",

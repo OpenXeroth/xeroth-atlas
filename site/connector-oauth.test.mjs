@@ -997,6 +997,40 @@ test("a new version of an accepted step replaces the old one, and work already u
   assert.deepEqual(await milestoneDependencies(env,mission,"m2",[held]),[held]);
 });
 
+test("a review of an earlier decision on a question says nothing about a later one",async()=>{
+  const {db,disposition}=await answeredSession();
+  const row=db.prepare("SELECT rowid,* FROM revisions WHERE kind='review_decision' AND json_extract(status,'$.question_disposition')='answered'").get();
+  assert.equal(await disposition(),"answer_proposed");
+  // The proposal of the mission had been accepted by two reviewers. That decision is the first revision of the same record.
+  const body=JSON.parse(row.body);body.content.referee_round={verdict:"accept"};
+  for(const state of ["available","answered"]){
+    db.prepare("INSERT INTO publications SELECT max(seq)+1,?,json_object('parent',(SELECT id FROM publications ORDER BY seq DESC LIMIT 1),'request',?,'changes',json(?)),1 FROM publications").run(state,state,JSON.stringify([{id:row.id,base:db.prepare("SELECT revision FROM heads WHERE id=?").get(row.id).revision}]));
+    db.prepare("INSERT INTO revisions SELECT ?,?,kind,title,?,json_set(status,'$.question_disposition',?),(SELECT max(seq) FROM publications) FROM revisions WHERE rowid=?").run(row.id,"reviewed "+state,JSON.stringify(body),state,row.rowid);
+    db.prepare("UPDATE heads SET revision=? WHERE id=?").run("reviewed "+state,row.id);
+  }
+  assert.equal(await disposition(),"answer_proposed","neither is in force for this wording");
+  const force=name=>db.prepare("INSERT INTO relations SELECT id,?,type,target,consumed,role FROM relations WHERE id=? AND revision=?").run(name,row.id,row.revision);
+  force("reviewed answered");
+  assert.equal(await disposition(),"answered");
+});
+
+test("evidence whose earlier step falls while reviewers read it ends there, and the earlier step is offered again first",async()=>{
+  const {db,base,open,pass,decide,archived}=await answeredSession();
+  await pass();await decide("accept");await pass();
+  const [second]=open(),[held]=second.proposal.milestone.prerequisites;
+  db.prepare("INSERT INTO revisions VALUES('fault','f1','fault','Fault','{}','{}',(SELECT max(seq) FROM publications WHERE archived=1))").run();
+  db.prepare("INSERT INTO relations VALUES('fault','f1','explores',?,?,'published result in which the fault was found')").run(base.id,held.revision);
+  await decide("accept");
+  const row=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(second.id);
+  assert.equal(row.status,"withdrawn");
+  assert.match(row.feedback,/^This answer passed\. An error was confirmed meanwhile in an earlier step/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_science_decisions").get().n,0);
+  await pass();archived();
+  assert.deepEqual(open().map(d=>[d.proposal.milestone.id,d.proposal.republishes.earlier]),[["m1","error"]]);
+  await decide("accept",{},/An error in it, or in something it relied on, was confirmed later/);await pass();
+  assert.deepEqual(open().map(d=>[d.proposal.milestone.id,d.proposal.republishes.again]),[["m2",second.id]]);
+});
+
 test("published evidence that passed and was turned away by an uncounted acceptance is offered again, and one its author withdrew is not",async()=>{
   const {db,base,general,open,pass,decide}=await answeredSession(),{turnedAway}=await import("./mission-award-limits.mjs"),{weakTable}=await import("./instructions.mjs");
   await pass();
