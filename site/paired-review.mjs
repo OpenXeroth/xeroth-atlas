@@ -289,11 +289,14 @@ export async function reservePair(env,actor,row,packet){
     await sha(packet),row.id,row.nonce,actor.id).run();
 }
 // A new version of Atlas can word the text of a review differently. A pair that was opened before could then never be finished,
-// because both reports have to rest on one text. It goes on with today's text if no report is sealed and nobody is reading.
+// because both reports have to rest on one text. It goes on with today's text if no report is sealed and nobody else is reading.
 export async function renewPair(env,actor,row,fixed,packet){
+  const today=await sha(packet);
+  if(today===fixed)return true;
   await sql(env,`UPDATE referee_companions AS c SET packet=? WHERE c.draft=? AND c.revision=? AND c.reviewer=? AND c.packet=? AND ${unsealed("c",0)} AND ${unsealed("c",1)}
     AND NOT EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.conversation<>? AND h.taken>?)`,
-    await sha(packet),row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
+    today,row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
+  return !!await first(env,"SELECT 1 FROM referee_companions WHERE draft=? AND revision=? AND packet=?",row.id,row.nonce,today);
 }
 
 // The app's own name for itself, as given when it was connected.

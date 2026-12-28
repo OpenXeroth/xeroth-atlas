@@ -2325,6 +2325,21 @@ test("a pair whose text has changed goes on with today's text while no report is
   }
 });
 
+test("a chat that is refused a changed text is given another review and does not keep the next chat out",async()=>{
+  const {db,id,claude,codex,author}=await pairedSession();
+  assert.match((await claude("next_review",{id})).content[0].text,/One of two reports/);
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.title','A title of today') WHERE id=?").run(id);
+  assert.match((await codex("next_review",{id})).content[0].text,/has changed since it was opened/);
+  assert.deepEqual(db.prepare("SELECT side FROM seat_conversations WHERE draft=?").all(id).map(x=>x.side),[0],"only the first chat has it open");
+  const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  const pack_sha256=/pack_sha256: ([a-f0-9]{64})/.exec((await author("get_task",pin)).content[0].text)[1];
+  const other=(await author("submit",{...work(pin),pack_sha256,title:"Another answer"})).structuredContent.submission_id;
+  assert.match((await codex("next_review")).content[0].text,new RegExp("One of two reports[^]*"+other));
+  db.exec("UPDATE seat_conversations SET taken='2000' WHERE side=0 AND draft='"+id+"'");
+  const later=await codex.fresh();await later("review");
+  assert.match((await later("next_review",{id})).content[0].text,/One of two reports[^]*A title of today/);
+});
+
 test("software reports are private, idempotent, owner scoped and available to a draft connection",async()=>{
   const {env,bea}=await refereeSession();
   const tool=await assistantFor(env,"a",{});
