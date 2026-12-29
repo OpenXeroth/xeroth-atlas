@@ -142,14 +142,22 @@ def error(answer, paper_title, **fields):
     return entry(answer, pin(answer), answer["job"]["paper"], paper_title, spoken(answer["job"]["result"]), **fields)
 
 
-def reported(reports, claim_of, title_of):
-    """The errors in papers that reviewers confirmed on the ordinary form: (error, claim ids, the id of the report it corrects)."""
+def stands(quote, fields):
+    """Whether the disputed words still stand in a record, as its page sets them out."""
+    return any(line(quote) in line(text) for text in ("\n\n".join(f"{k.replace('_', ' ')}: {v}" for k, v in fields.items() if isinstance(v, str)), *map(str, fields.values())))
+
+
+def reported(reports, claim_of, version_of, title_of):
+    """The errors in papers that reviewers confirmed on the ordinary form: (error, claim ids)."""
     for r in reports:
-        claim = claim_of(r["paper"] + "/" + r["key"])
-        if claim:
-            result, version = label(claim.get("location", "")) or spoken(r["key"].split("/")[1]), claim["paper"]
-            yield entry(r, r["record"], version, title_of(version), result, severity="proof gap only" if r["effect"] == "proof" else "result", outcome="" if r["effect"] == "proof" else r["effect"],
-                        headline=r["title"], paper_says=f"Atlas’s record of the paper, at the disputed words: “{r['quote']}”", truth=r["finding"], how_shown=r["argument"]), [r["key"].split("/")[1]], r.get("replaces")
+        version, claim = version_of(r["paper"]), claim_of(r["paper"] + "/" + r["key"])
+        if r.get("fallen") or not version:
+            continue
+        # A record that has other words now, under the same number, is not the one that the reviewers judged.
+        own = r["key"].split("/")[1]
+        tied = [own] if claim and (claim["id"] != own or stands(r["quote"], claim)) else []
+        yield entry(r, r["record"], version, title_of(version), label(r["place"]) or cut(r["place"], 80), severity="proof gap only" if r["effect"] == "proof" else "result", outcome="" if r["effect"] == "proof" else r["effect"],
+                    headline=r["title"], paper_says=f"Atlas’s record of the paper, at the disputed words: “{r['quote']}”", truth=r["finding"], how_shown=r["argument"]), tied
 
 
 def found_wrong(answers, title_of):
@@ -209,7 +217,7 @@ def examined(rows, slug, accepted):
             row["examined"] = dict(record=pin(a), day=a["day"], **({"own": True} if a.get("own") else {}))
     for r in accepted["refuted"]:
         kind, paper, *rest = r["job"].split(":")
-        if kind == "claim" and claim_record.paper_slug(paper) == slug and (row := rows.get("claims/" + rest[0])) and not row["fields"].get("withdrawal"):
+        if kind == "claim" and claim_record.paper_slug(paper) == slug and (row := rows.get("claims/" + rest[0])) and not row["fields"].get("withdrawal") and ("quote" not in r or stands(r["quote"], row["fields"])):
             row["misread"] = dict(record=r["record"], day=r["day"], reasons=r["reasons"], **({"own": True} if r.get("own") else {}))
 
 
@@ -218,46 +226,53 @@ def ruled(accepted):
     return {a["job"]["id"].split(":")[-1]: dict(record=pin(a), own=bool(a.get("own"))) for a in done(accepted["answers"], "link")} | dict.fromkeys(found_false(accepted, "link"))
 
 
-def apply_reviews(errors, accepted, title_of, claim_of):
+def apply_reviews(errors, accepted, title_of, claim_of, version_of):
     """The reported errors as the reviews leave them.
 
     Returns the list the site shows, the reviews by error id, the claims each reviewed error concerns and the worked
     parts that an accepted answer gave. A refuted report stays on its paper, and leaves the list."""
     answers, refuted = accepted["answers"], found_false(accepted, "error")
-
-    def wrong(e, r):
-        by = "The author’s own assistants" if r.get("own") else "Two reviewers"
-        return {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": f"{by} found that this report is wrong. " + r["reasons"][0]}
-
     disputed = {job.split(":", 1)[1] for job, _ in accepted["disputed"] if job.startswith("error:")}
     confirmed = {a["job"]["inputs"]["error"]["id"]: a for a in done(answers, "error")}
     out, tied, worked = [], {}, {}
+
+    def outvoted(e, r):
+        """Whether two independent reviewers confirmed what only the assistants of one person took back."""
+        return bool(r.get("own")) and e.get("review") == "confirmed"
+
+    def judged(e):
+        """An error as a dispute of it leaves it. One that somebody sent on the form counts while the disputed words stand, after a confirmation too."""
+        r = refuted.get(e["id"])
+        if not r or outvoted(e, r) or ("quote" in r and not stands(r["quote"], {k: e[k] for k in claim_record.ERROR if e.get(k)})) or ("quote" not in r and e["id"] in confirmed):
+            return e
+        by = "Two assistants of the person who disputed this report found it wrong, and nobody else has reviewed the dispute. " if r.get("own") else "Two reviewers found that this report is wrong. "
+        return {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": by + r["reasons"][0]}
+
     for e in errors:
         a = confirmed.get(e["id"])
-        if refuted.get(e["id"], {}).get("reported"):
-            # Somebody disputed the report, and reviewers agreed. That counts after an earlier confirmation too.
-            e = wrong(e, refuted[e["id"]])
-        elif a:
+        if a:
             e = {**e, "review": "own" if a.get("own") else "confirmed", "record": pin(a), "checks": [*e.get("checks", []), check(a)]}
             tied[e["id"]] = names(a["job"])
-        elif e["id"] in refuted:
-            e = wrong(e, refuted[e["id"]])
         elif e["id"] in disputed:
             e = {**e, "review": "disputed"}
-        out.append(dict(e))
+        out.append(dict(judged(e)))
     for e, claims, detail in found_wrong(answers, title_of):
-        out.append(wrong(e, refuted[e["id"]]) if e["id"] in refuted else e)
+        out.append(judged(e))
         tied[e["id"]], worked[e["id"]] = claims, detail
-    corrected = {}
-    for e, claims, old in reported(accepted.get("reports", []), claim_of, title_of):
-        out.append(wrong(e, refuted[e["id"]]) if e["id"] in refuted else e)
+    sent = accepted.get("reports", [])
+    for e, claims in reported(sent, claim_of, version_of, title_of):
+        out.append(judged(e))
         tied[e["id"]] = claims
-        if old and e["id"] not in refuted:
-            corrected[old] = e
-    for e in out:
-        if e["id"] in corrected and not e.get("withdrawal"):
-            new = corrected[e["id"]]
-            e.update(day=new["admitted"], withdrawal=f"A corrected report, {new['id']}, has taken its place: {new['headline']}")
+    # A report takes the place of the one it corrects, and of all that this one had replaced, also when it has fallen itself.
+    before, listed = {"J-" + r["record"]["revision"][:10]: r.get("replaces") for r in sent}, {e["id"]: e for e in out}
+    for new in reversed(out):
+        old, seen = not new.get("withdrawal") and before.get(new["id"]), {new["id"]}
+        while old and old not in seen:
+            seen.add(old)
+            e = listed.get(old)
+            if e and not e.get("withdrawal") and not outvoted(e, {"own": new["review"] == "own"}):
+                e.update(day=new["admitted"], withdrawal=f"A corrected report, {new['id']}, has taken its place: {new['headline']}")
+            old = before.get(old)
     for e in out:
         letter = accepted["letters"].get(e["id"])
         if letter:

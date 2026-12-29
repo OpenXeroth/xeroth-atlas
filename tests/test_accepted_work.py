@@ -253,35 +253,64 @@ class AcceptedWork(unittest.TestCase):
         rows = self.project([kept], refuted=[wrong(f"claim:{A}v1:c001")])[0][A]
         self.assertEqual((rows["claims/c001"]["misread"]["reasons"], rows["claims/c002"]["examined"]["record"]["revision"], "misread" in rows["claims/c002"]), (["The paper says n > 1."], "b" * 64, False))
 
+    def sent(self, letter="a", **more):
+        """An accepted report on the first claim of A, as the site hands it over."""
+        return dict(paper=A, key="claims/c001", about="paper", effect="condition", place="Theorem 1", title="Theorem 1 needs n > 1", finding="For n = 1 it fails.", quote="statement: It holds.", argument="Put n = 1.",
+                    day="2026-12-30", record=dict(id="urn:xeroth-atlas:investigation:" + letter, revision=letter * 64)) | more
+
+    def dispute(self, target, quote, **more):
+        return dict(job=target, record=dict(id="urn:xeroth-atlas:investigation:d", revision="d" * 64), day="2026-12-31", quote=quote, reasons=["Section 2 states the condition."]) | more
+
     def test_an_error_that_a_researcher_reported_joins_its_paper_and_replaces_the_report_it_corrects(self):
-        old = [dict(error(1, A, "Theorem 1"), records=["claims/c001"])]
-        new = dict(paper=A, key="claims/c001", about="paper", effect="condition", replaces="M-1", title="Theorem 1 needs n > 1", finding="For n = 1 it fails.", quote="It holds.", argument="Put n = 1.",
-                   day="2026-12-30", record=dict(id="urn:xeroth-atlas:investigation:1", revision="a" * 64))
+        old, a, new = [dict(error(1, A, "Theorem 1"), records=["claims/c001"])], "J-" + "a" * 10, self.sent(replaces="M-1")
         rows, _, jobs, findings, *_ = self.project(errors=old, reports=[new])
-        made = findings["J-" + "a" * 10]
+        made = findings[a]
         self.assertEqual((made["result"], made["review"], made["outcome"], made["truth"], made["record"]), ("Theorem 1", "confirmed", "condition", "For n = 1 it fails.", new["record"]))
-        self.assertEqual([x["key"] for x in rows[A]["claims/c001"]["errors"]], ["errors/J-" + "a" * 10])
-        self.assertIn("J-" + "a" * 10, findings["M-1"]["withdrawal"])
+        self.assertEqual([x["key"] for x in rows[A]["claims/c001"]["errors"]], ["errors/" + a])
+        self.assertIn(a, findings["M-1"]["withdrawal"])
         self.assertNotIn("M-1", str(jobs["error"]))
         # When reviewers later find the new report wrong, the one it replaced stands again.
-        dispute = dict(job="error:J-" + "a" * 10, record=dict(id="urn:xeroth-atlas:investigation:2", revision="b" * 64), day="2026-12-31", reported=True, reasons=["The paper assumes n > 1."])
-        findings = self.project(errors=old, reports=[new], refuted=[dispute])[3]
-        self.assertIn("The paper assumes n > 1.", findings["J-" + "a" * 10]["withdrawal"])
+        findings = self.project(errors=old, reports=[new], refuted=[self.dispute("error:" + a, "For n = 1 it fails.")])[3]
+        self.assertIn("Section 2 states the condition.", findings[a]["withdrawal"])
         self.assertNotIn("withdrawal", findings["M-1"])
-        proof = {**new, "effect": "proof", "own": True}
-        del proof["replaces"]
-        made = self.project(errors=old, reports=[proof])[3]["J-" + "a" * 10]
+        proof = self.sent(effect="proof", own=True)
+        made = self.project(errors=old, reports=[proof])[3][a]
         self.assertEqual((made["severity"], made["outcome"], made["review"]), ("proof gap only", "", "own"))
-        self.assertNotIn("J-" + "a" * 10, self.project(reports=[{**new, "key": "claims/c099"}])[3], "a claim that Atlas no longer holds")
 
-    def test_a_dispute_that_reviewers_accept_counts_after_an_earlier_confirmation(self):
-        reported = [dict(error(1, A, "Theorem 1"), records=["claims/c001"])]
+    def test_a_report_that_replaced_a_fallen_one_keeps_the_first_report_withdrawn(self):
+        old = [dict(error(1, A, "Theorem 1"), records=["claims/c001"])]
+        first, second = self.sent("a", replaces="M-1"), self.sent("b", replaces="J-" + "a" * 10)
+        for reports, refuted in (([{**first, "fallen": True}, second], []), ([first, second], [self.dispute("error:J-" + "a" * 10, "For n = 1 it fails.")]), ([first, second], [])):
+            findings = self.project(errors=old, reports=reports, refuted=refuted)[3]
+            self.assertIn("J-" + "b" * 10, findings["M-1"]["withdrawal"])
+            self.assertNotIn("withdrawal", findings["J-" + "b" * 10])
+            self.assertTrue(reports[0].get("fallen") and "J-" + "a" * 10 not in findings or findings["J-" + "a" * 10]["withdrawal"])
+
+    def test_a_report_is_tied_only_to_the_words_that_its_reviewers_judged(self):
+        a = "J-" + "a" * 10
+        read_again = {**self.PAPERS, A: [claim(1, "Lemma 9", "Something else."), *self.PAPERS[A][1:]]}
+        rows, _, _, findings, *_ = self.project(papers=read_again, reports=[self.sent()])
+        self.assertEqual((findings[a]["result"], rows[A]["errors/" + a]["claims"]), ("Theorem 1", []))
+        replaced = {**self.PAPERS, A: [claim(1, "Theorem 1", withdrawal=f"superseded by {A}/claims/c004"), *self.PAPERS[A][1:], claim(4, "Theorem 1", "It holds for large n.")]}
+        self.assertEqual([c["key"] for c in self.project(papers=replaced, reports=[self.sent()])[0][A]["errors/" + a]["claims"]], ["claims/c004"])
+        self.assertNotIn(a, self.project(reports=[self.sent(paper="2999.00001")])[3], "a paper that Atlas does not hold")
+
+    def test_a_dispute_counts_after_a_confirmation_and_only_against_the_words_it_disputes(self):
+        reported = [dict(error(1, A, "Theorem 1", truth="It needs n > 1."), records=["claims/c001"])]
         confirm = answer("error", A + "v1", revision="c", result="Theorem 1", inputs=dict(claims=named("c001"), error=dict(id="M-1", paper=A + "v1", result="Theorem 1")))
-        dispute = dict(job="error:M-1", record=dict(id="urn:xeroth-atlas:investigation:2", revision="b" * 64), day="2026-12-31", reported=True, reasons=["Section 2 states the condition."])
-        found = self.project([confirm], errors=reported, refuted=[dispute])[3]["M-1"]
+        after = lambda refuted, answers=(confirm,), errors=reported, **more: self.project(answers, errors=errors, refuted=[refuted], **more)[3]["M-1"]
+        found = after(self.dispute("error:M-1", "It needs n > 1."))
         self.assertEqual((found["review"], found["withdrawal"]), ("refuted", "Two reviewers found that this report is wrong. Section 2 states the condition."))
-        found = self.project([confirm], errors=reported, refuted=[{k: v for k, v in dispute.items() if k != "reported"}])[3]["M-1"]
-        self.assertEqual(found["review"], "confirmed")
+        corrected = [{**reported[0], "truth": "It needs n > 2."}]
+        self.assertEqual(after(self.dispute("error:M-1", "It needs n > 1."), errors=corrected)["review"], "confirmed", "the wording it disputes is gone")
+        # The assistants of one person do not take back what two independent reviewers confirmed.
+        self.assertEqual(after(self.dispute("error:M-1", "It needs n > 1.", own=True))["review"], "confirmed")
+        self.assertIn("nobody else has reviewed the dispute", after(self.dispute("error:M-1", "It needs n > 1.", own=True), answers=())["withdrawal"])
+        self.assertNotIn("withdrawal", self.project([confirm], errors=reported, reports=[self.sent(own=True, replaces="M-1")])[3]["M-1"])
+        found = after({k: v for k, v in self.dispute("error:M-1", "").items() if k != "quote"})
+        self.assertEqual(found["review"], "confirmed", "a fault found in an offered copy does not undo a later confirmation")
+        wrong = lambda quote: self.project(refuted=[self.dispute(f"claim:{A}:c001", quote)])[0][A]["claims/c001"].get("misread")
+        self.assertEqual((wrong("It holds.")["reasons"], wrong("It held.")), (["Section 2 states the condition."], None))
 
     def test_a_confirmed_error_is_followed_outside_atlas(self):
         reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]

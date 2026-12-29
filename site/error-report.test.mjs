@@ -52,7 +52,7 @@ test("Only distinct independently refuted reports close the right to report",asy
 
 test("A report on a claim of a paper says who is wrong, what follows and which report it corrects",async()=>{
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE publications(id TEXT PRIMARY KEY)");
+  db.exec("CREATE TABLE publications(id TEXT PRIMARY KEY,seq INTEGER,archived INTEGER);CREATE TABLE revisions(id TEXT,revision TEXT,kind TEXT,seq INTEGER,body TEXT,status TEXT);CREATE TABLE relations(id TEXT,revision TEXT,type TEXT,target TEXT,consumed TEXT,role TEXT)");
   const found=[{id:"M-0123456789",kind:"error",paper:"2611.16182v1"},{id:"M-1111111111",kind:"error",paper:"2611.16182v1",withdrawal:"Atlas was wrong."},{id:"M-2222222222",kind:"error",paper:"2502.10546v1"}];
   const text=o=>({text:async()=>JSON.stringify(o),json:async()=>o}),empty=async()=>null;
   const env={DB:{prepare:query=>({bind:(...args)=>({run:()=>db.prepare(query).run(...args),first:()=>db.prepare(query).get(...args)})})},
@@ -71,6 +71,8 @@ test("A report on a claim of a paper says who is wrong, what follows and which r
   assert.deepEqual(await kept({error_about:"atlas"}),{about:"atlas",effect:undefined,replaces:undefined});
   assert.deepEqual(await kept({error_about:"paper",error_effect:"condition",error_replaces:" M-0123456789 "}),{about:"paper",effect:"condition",replaces:"M-0123456789"});
   for(const id of ["M-1111111111","M-2222222222","M-3333333333"])await assert.rejects(send({error_about:"paper",error_effect:"slip",error_replaces:id}),/now reports in this paper/);
+  db.prepare("INSERT INTO publications VALUES('p',1,1)").run();db.prepare("INSERT INTO revisions VALUES('r','1','investigation',1,?,'{}')").run(JSON.stringify({content:{error_report:{replaces:"M-0123456789"}}}));
+  await assert.rejects(send({error_about:"paper",error_effect:"slip",error_replaces:"M-0123456789"}),/has replaced this one already/);
   assert.deepEqual(await kept({},record("2611.16182/errors/M-0123456789")),{about:"atlas",effect:undefined,replaces:undefined});
   assert.match(acceptedReport({about:"paper",effect:"slip",replaces:"M-0123456789"}),/contains a slip\. It takes the place of M-0123456789/);
   assert.equal(acceptedReport({}),null);

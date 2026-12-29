@@ -5023,21 +5023,29 @@ test("an error reported on a paper's claim, and a report that Atlas got wrong, r
     assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted",JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all()));
   };
   await accept(claim,{title:"The bound needs D > 0",finding:"For D = 0 the regret exceeds B.",error_quote:"at most B + D",error_statement:"The bound holds for D = 0.",error_about:"paper",error_effect:"condition",error_replaces:"M-0123456789"});
-  assert.match(read[0],/WHAT FOLLOWS IF IT IS ACCEPTED\nThe paper’s page lists this error[^]*leaves out a condition that it needs\. It takes the place of M-0123456789/);
+  assert.match(read[0],/IF YOU ACCEPT THIS REPORT: The paper’s page lists this error[^]*leaves out a condition that it needs\. It takes the place of M-0123456789[^]*THE REPORT IT WOULD REPLACE: M-0123456789, Theorem 4\.2: A wrong index\. It starts at zero\. Accept only/);
   let work_=await acceptedWork(env);
   const {record:pin,day,...made}=work_.reports[0];
-  assert.deepEqual(made,{paper:"2606.27014",key:"claims/c072",about:"paper",effect:"condition",replaces:"M-0123456789",title:"The bound needs D > 0",finding:made.finding,quote:"at most B + D",argument:"Put D = 0.",...(made.own?{own:true}:{})});
+  assert.deepEqual(made,{paper:"2606.27014",key:"claims/c072",about:"paper",effect:"condition",place:"",replaces:"M-0123456789",title:"The bound needs D > 0",finding:made.finding,quote:"at most B + D",argument:"Put D = 0.",...(made.own?{own:true}:{})});
   assert.match(made.finding,/For D = 0 the regret exceeds B/);
   assert.equal(db.prepare("SELECT revision FROM revisions WHERE id=?").get(pin.id).revision,pin.revision);
   await accept(report,{title:"The planner does not stop",finding:"It goes on.",error_quote:"stops after one step",error_statement:"The planner stops after one step."});
   work_=await acceptedWork(env);
-  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].reported,work_.refuted[0].reasons],[1,1,"error:J-0123456789",true,["The planner does not stop"]]);
+  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].quote,work_.refuted[0].reasons],[1,1,"error:J-0123456789","stops after one step",["The planner does not stop"]]);
   // A fault found later in the accepted dispute takes it out again.
   const dispute=work_.refuted[0].record;
   db.exec("PRAGMA foreign_keys=OFF");
   db.prepare("INSERT INTO revisions(id,revision,kind,seq,title,body,status) VALUES('urn:fault','f','fault',(SELECT MAX(seq) FROM revisions),'Fault',?,'{}')").run(JSON.stringify({content:{created_at:"2026-12-31T00:00:00Z",fault:{}}}));
   db.prepare("INSERT INTO relations(id,revision,target,consumed,type,role) VALUES('urn:fault','f',?,?,'cites',?)").run(dispute.id,dispute.revision,foundIn);
   assert.deepEqual((await acceptedWork(env)).refuted,[]);
+  db.prepare("UPDATE relations SET target=?,consumed=? WHERE id='urn:fault'").run(pin.id,pin.revision);
+  assert.deepEqual((await acceptedWork(env)).reports.map(r=>[r.fallen,r.replaces]),[[true,"M-0123456789"]],"what a fallen report replaced stays known");
+  // Atlas has corrected the wording since. The report has to be made against the words that stand now.
+  const old=env.ARCHIVE,{customMetadata:{snapshot}}=await old.head("current.json"),was=published({},{},undefined,[wrong]);
+  const now=published({earlier:was.put({[wrong.suffix]:[[was.group.parts[0][1],snapshot]]})},{},undefined,[row("errors/J-0123456789","error",{...wrong.fields,truth:"It stops after two steps."})]);
+  env.ARCHIVE={...now.ARCHIVE,get:async k=>await now.ARCHIVE.get(k)||await was.ARCHIVE.get(k)||old.get(k)};
+  const {preview,...late}={...base,...report,mode:"investigation",task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"body",error_research_field:"Mathematics",error_kind:"reasoned_argument",error_argument:"It goes on.",title:"Again",finding:"It goes on.",error_quote:"stops after one step",error_statement:"It stops at once."};
+  await assert.rejects(action(by,env,"preview",late,ctx),/changed since/);
 });
 
 test("the second report on a paper record rests on the records of the first, and on nothing else that has changed",async t=>{
