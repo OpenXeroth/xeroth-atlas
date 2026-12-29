@@ -15,7 +15,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {appName,onHold,workingAssistant,pauseSide,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {appName,onHold,workingAssistant,pauseSide,keptText,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,holder,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
@@ -634,6 +634,12 @@ async function reviewPacket(env,referee,row,p,paired,notices=null,fixed=null){
   const fields=paired && needsFields(p) ? "\n"+await fieldsText(env,referee,row,false) : "";
   const packet=await reviewPack(env,row,p,notices)+fields;
   if(!fixed || await sha(packet)===fixed)return packet;
+  // What Atlas recorded about a paper is judged as it stood when the pair was opened. Any other work goes on only with the evidence of today.
+  const kept=p.job && await keptText(env,fixed);
+  if(kept){
+    notices?.push("Atlas has published these records again since the first of the two reports was opened. You are given the text that the other referee has. Judge that text.");
+    return kept;
+  }
   const before=await reviewPack(env,row,p,null,true)+fields;
   return await sha(before)===fixed ? before : packet;
 }

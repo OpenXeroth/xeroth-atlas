@@ -4858,6 +4858,35 @@ test("an error confirmed in an accepted result is followed to the results that r
   assert.match((await (await x.bea.fresh())("get_task",{task})).content[0].text,/already been accepted|does not rest|TASK still/);
 });
 
+test("the second report on what Atlas recorded rests on the text of the first, whatever has been published since",async t=>{
+  const x=await foundingSession(),{env,db}=x;
+  await x.phase("on");
+  db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002');DROP TABLE referee_companions;DROP TABLE referee_assignments");
+  env.ARCHIVE=published().ARCHIVE;arxiv(t);
+  const {processScienceDecisions}=await import("./desk.mjs");
+  await processScienceDecisions(env,ctx);
+  const id=db.prepare("SELECT o.draft FROM offered_records o WHERE o.job='error:M-2'").get().draft,texts=new Map(),old=env.STAGING;
+  env.STAGING={...old,put:async(k,v)=>k.startsWith("review-texts/") ? texts.set(k,v) : old.put(k,v),
+    get:async k=>k.startsWith("review-texts/") ? texts.has(k) ? {arrayBuffer:async()=>new Uint8Array(texts.get(k)).slice().buffer} : null : old.get(k)};
+  const opened=async()=>{const tool=await x.claude.fresh();await tool("review");return [tool,await tool("next_review",{id})];};
+  const send=(tool,text)=>tool("submit_review",x.input(text,"claude-opus-4-6",{verdict:"accept",reason:"Read both places in the source and compared them."}));
+  const packet=text=>text.slice(text.indexOf("REVIEW OF SUBMISSION"));
+  const [one,first]=await opened(),[two,second]=await opened(),before=first.content[0].text;
+  assert.equal(texts.size,1);
+  assert.ok((await send(one,before)).structuredContent?.sealed);
+  // The records behind the task are published again with other words.
+  env.ARCHIVE=published({},{severity:"main result",headline:"The first step is missing"}).ARCHIVE;
+  const held=[...texts];texts.clear();
+  assert.equal((await send(two,second.content[0].text)).structuredContent.code,"review_evidence_changed","without the kept text the report has nothing to rest on");
+  texts.set(held[0][0],new TextEncoder().encode("altered"));
+  assert.equal((await send(two,second.content[0].text)).structuredContent.code,"review_evidence_changed","an altered copy is not used");
+  texts.set(...held[0]);
+  const again=(await two("next_review",{id})).content[0].text;
+  assert.match(again,/CURRENT SOURCE STATUS[^]*published these records again since the first of the two reports was opened/);
+  assert.ok(again.includes(packet(before).split("\n\n"+"CURRENT SOURCE STATUS")[0].slice(0,2000)),"the same text as the first report");
+  assert.ok((await send(two,again)).structuredContent?.sealed);
+});
+
 test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at a time, and a disagreement goes to another pair",async t=>{
   const x=await foundingSession(),{env,db}=x,held=published();
   await x.phase("on");

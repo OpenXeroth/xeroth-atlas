@@ -1,5 +1,5 @@
 import {phaseControl,phaseField,preparePhase,activeFounder,founderActive,founder} from "./founding-review.mjs";
-import {all,first,sql,insist,demand,sha} from "./record.mjs";
+import {all,first,sql,insist,demand,sha,bytes} from "./record.mjs";
 import {agentSchema,connectionReference} from "./agent-keys.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {recuse} from "./review-recusal.mjs";
@@ -279,9 +279,17 @@ export async function pendingPair(env,actor,draft){
     WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND ${pairCandidate}`,draft.id,draft.nonce,actor.id);
 }
 
-// Both reports are written on the same text, whose digest is fixed when the first chat opens it.
+// Both reports are written on the same text, whose digest is fixed when the first chat opens it. The text itself is kept as well:
+// the paper records behind it are published anew several times a day, and the second report would then have nothing to rest on.
+const textKey=digest=>"review-texts/"+digest;
+export async function keptText(env,digest){
+  const object=await env.STAGING?.get(textKey(digest)),text=object && new TextDecoder("utf-8",{ignoreBOM:true}).decode(await object.arrayBuffer());
+  return text && await sha(text)===digest ? text : null;
+}
+const keepText=async(env,packet)=>env.STAGING?.put(textKey(await sha(packet)),bytes(packet));
 export async function reservePair(env,actor,row,packet){
   if(reviewMode(env)!=="human")return;
+  await keepText(env,packet);
   await sql(env,`INSERT OR IGNORE INTO referee_companions(draft,revision,reviewer,assigned_at,claude,codex,credit,packet,consent)
     SELECT a.draft,a.revision,a.reviewer,a.assigned_at,'first','second',t.credit,?,t.consent
     ${candidateFrom} WHERE a.draft=? AND a.revision=? AND a.reviewer=? AND ${pairCandidate}
@@ -291,6 +299,7 @@ export async function reservePair(env,actor,row,packet){
 // A new version of Atlas can word the text of a review differently. A pair that was opened before could then never be finished,
 // because both reports have to rest on one text. It goes on with today's text if no report is sealed and nobody else is reading.
 export async function renewPair(env,actor,row,fixed,packet){
+  await keepText(env,packet);
   await sql(env,`UPDATE referee_companions AS c SET packet=? WHERE c.draft=? AND c.revision=? AND c.reviewer=? AND c.packet=? AND ${unsealed("c",0)} AND ${unsealed("c",1)}
     AND NOT EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.conversation<>? AND h.taken>?)`,
     await sha(packet),row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
