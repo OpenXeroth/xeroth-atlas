@@ -15,9 +15,10 @@ const power=end=>new RegExp("(?<spread>(?:\\(\\d{1,4}\\))?(?:"+GAP+"(?:±|\\\\pm
 const POWER=power(END);
 // The same with anything behind it. What stands before a power is no number by itself.
 const SCALED=power("");
-const SIGN="(?:\\\\?%|per ?cent)",PERCENT=new RegExp(GAP+SIGN,"uy");
+// The sign stands on the same line. A percentile is none.
+const NEAR=GAP.replace("[\\s$~]","(?:[$~]|[^\\S\\r\\n])"),SIGN="(?:\\\\?%|per ?cent(?:age[ -]points?)?(?!\\w))",PERCENT=new RegExp(NEAR+SIGN,"uy");
 // One sign of percent can belong to two numbers: 12.3–15.6%, 12.3 to 15.6% and (12.3 ± 0.4)%. The first is then read both ways.
-const SHARED=new RegExp("(?:"+GAP+"(?:[\\-−–—]{1,3}|to|and|,|±|\\\\pm|\\+/-)"+GAP+"[+\\-−]?\\d[\\d.]*)?(?:"+GAP+"\\))?"+GAP+SIGN,"uy");
+const SHARED=new RegExp("(?:\\(\\d{1,4}\\))?(?:"+NEAR+"(?:[\\-−–—]{1,3}|to|and|,|±|\\\\pm|\\+/-)"+NEAR+"[+\\-−]?\\d[\\d.]*)?(?:"+NEAR+"\\))?"+NEAR+SIGN,"uy");
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
 const NAMES=/\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b|\b(?:Theorem|Lemma|Proposition|Corollary|Definition|Section|Sec\.|Equation|Eq\.|Figure|Fig\.|Table|Algorithm|Appendix|Chapter|version|v|§)\s*[(~]*[A-Z]?\d+(?:\.\d+)*/giu;
 const plain=t=>[...String(t||"").replace(/[−⁻]/g,"-").replace(/⁺/g,"+")].map(c=>raised.includes(c)?raised.indexOf(c):c).join("");
@@ -26,7 +27,7 @@ const at=(pattern,text,i)=>{pattern.lastIndex=i;return pattern.exec(text);};
 // The sign of the number that begins at i: 1, -1, or 0 where a dash can also be a range or a subtraction. Any sign then agrees.
 function signAt(text,i){
   const before=text.slice(Math.max(0,i-24),i),dash=/([+\-−–]+)((?:[\s$~{}]|\\[,;! ]|\\[A-Za-z]+\{)*)$/.exec(before);
-  if(!dash || !/[-−–]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
+  if(!dash || /\+\/[-−]$/.test(before.slice(0,dash.index)+dash[1]) || !/[-−–]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
   const all=before.slice(0,dash.index),prior=all.replace(/(?:[\s$~{]|\\[,;!])+$/,""),space=all.slice(prior.length),apart=/[\s~]/.test(dash[2]);
   if(dash[1]==="–")return 0;
   if(dash[1].length>1)return /[\d)\]%}]$/.test(prior)?1:0;
@@ -60,7 +61,8 @@ function* read(text){
     }
   }
 }
-export const numbersIn=text=>[...read(named(text))];
+// A finding is prose, and a line of it can end before the sign of percent.
+export const numbersIn=text=>[...read(named(text).replace(/\r?\n(?![^\S\n]*\n)/g," "))];
 // Every number that a program printed, whatever stands before or after it, such as the row 1,0.6667,1.27s.
 // A name such as arXiv:2101.01234 is no number there either. Without the word before it, it is what a program printed.
 function* printedIn(text){
@@ -80,14 +82,14 @@ function* printedIn(text){
 const longest=2e6,slack=1+1e-9;
 export function besideOutput(texts,outputs,given=[]){
   const said=new Map();
-  for(const n of texts.flatMap(numbersIn))if(!n.exact && n.digits>=3)said.set(n.text,{...n,near:null,known:false});
+  for(const n of texts.flatMap(numbersIn))if(!n.exact && n.digits>=3)said.set(n.text,{...n,either:n.either || Boolean(said.get(n.text)?.either),near:null,known:false});
   const wanted=[...said.values()].slice(0,compared),output=[...new Set(outputs)];
   if(!wanted.length)return [];
   if([...output,...given].reduce((n,t)=>n+t.length,0)>longest)return [{text:"",check:"too long"}];
   // What a number can stand for: itself, and a hundredth of it where a sign of percent may belong to it.
   const readings=n=>[[n.value,n.place],[n.value/100,n.place/100]];
   for(const n of wanted){n.all=readings(n);n.many=n.either?2:1;}
-  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=n.all.slice(0,n.many).some(([v])=>p.value===v || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(v));
+  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=p.value===n.value || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(n.value);
   for(const text of output){
     // A number that was printed before tells nothing new.
     const seen=new Set();
@@ -102,7 +104,8 @@ export function besideOutput(texts,outputs,given=[]){
         for(let a=0;a<n.many;a++)for(let b=0;b<many;b++){
           const [said,place]=n.all[a],[value,step]=all[b];
           const away=(any?Math.abs(Math.abs(value)-Math.abs(said)):Math.abs(value-said))/place;
-          if(!n.near || away<n.near.away)n.near={away,text:shown,step:step/place,exact:p.exact};
+          // A sign that may belong to another number can bear a number out. It never says what stands nearest: 12.34, 95% CI.
+          if((!(a || b && !n.percent) || away<=slack/2) && (!n.near || away<n.near.away))n.near={away,text:shown,step:step/place,exact:p.exact};
           if(!any && !n.turned && Math.abs(value+said)<=place/2*slack)n.turned=shown;
         }
       }
