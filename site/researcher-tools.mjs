@@ -24,6 +24,7 @@ import {quotedLines,quotedWords} from "./quoted-words.mjs";
 import {accepted,isJob,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
 import {writePacketsWith} from "./known-failures.mjs";
+import {acceptedReport} from "./error-report.mjs";
 import {dropUnfinished} from "./offered-work.mjs";
 import {limits,outcomes,reviewInstructions,reviewLimits,reviewText} from "./review-instructions.mjs";
 import {compareAgain,finishedTask,giveAgain,givenAgain} from "./repeated-tasks.mjs";
@@ -578,6 +579,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
   }
   if(plainResult(p))lines.push("","COMPLETION TEST","The finding holds as stated for the exact source version it names, within its stated limits, and the evidence given establishes it. The source says what the finding says it says.");
   if(p.error_report?.counterexample)lines.push("","THE COUNTEREXAMPLE IN LEAN ("+p.error_report.counterexample.theorem+")","This theorem says that the printed claim is false. Two proof checkers have replayed its proof, so the proof is not in question. What you have to judge is whether the Lean statement is the printed claim: the same conditions, none added and none dropped.",p.error_report.counterexample.source);
+  if(p.error_report?.about)lines.push("","WHAT FOLLOWS IF IT IS ACCEPTED",acceptedReport(p.error_report)+" Accept only if that is right too: the effect on the result, the title and finding as a reader will see them"+(p.error_report.replaces?", and that this report covers what is right in the one it replaces":"")+".");
   if(p.gap)lines.push("","GAP REPORT: "+p.gap.reason,JSON.stringify(p.gap.evidence),
     "Run this test independently: "+p.gap.review_test,
     "Send your observations in gap_test. Acceptance confirms the obstacle and leaves the "+(p.job?"task":"milestone")+" open.");

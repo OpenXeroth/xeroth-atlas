@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {errorAssessment,errorReportPack,prepareErrorReport,refutationStatement} from "./error-report.mjs";
+import {acceptedReport,errorAssessment,errorReportPack,prepareErrorReport,refutationStatement} from "./error-report.mjs";
+import {inPaper} from "./record.mjs";
 
 test("Only distinct independently refuted reports close the right to report",async()=>{
   const db=new DatabaseSync(":memory:");
@@ -47,4 +48,30 @@ test("Only distinct independently refuted reports close the right to report",asy
   assert.equal(count(),2);
   await assert.rejects(prepare(),/Further error reports/);
   await prepare(f,"another author");
+});
+
+test("A report on a claim of a paper says who is wrong, what follows and which report it corrects",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE publications(id TEXT PRIMARY KEY)");
+  const found=[{id:"M-0123456789",kind:"error",paper:"2611.16182v1"},{id:"M-1111111111",kind:"error",paper:"2611.16182v1",withdrawal:"Atlas was wrong."},{id:"M-2222222222",kind:"error",paper:"2502.10546v1"}];
+  const text=o=>({text:async()=>JSON.stringify(o),json:async()=>o}),empty=async()=>null;
+  const env={DB:{prepare:query=>({bind:(...args)=>({run:()=>db.prepare(query).run(...args),first:()=>db.prepare(query).get(...args)})})},
+    PUBLIC:{get:empty},STAGING:{get:async()=>text({ledger:found})}};
+  const record=locator=>({content:{body:"The bound holds for every n.",provenance:{tool_version:"aether-corpus/1",origin:"migrated_aether",locator}}});
+  const claim=record("aether2/records/2611.16182/claims/c004.txt");
+  assert.deepEqual([inPaper(claim.content),inPaper(record("2611.16182/errors/M-0123456789").content),inPaper(record("2611.16182/claims/c101").content).key],
+    [{paper:"2611.16182",key:"claims/c004"},{paper:"2611.16182",key:"errors/M-0123456789"},"claims/c101"]);
+  assert.equal(inPaper({provenance:{origin:"native_atlas",tool_version:"other",locator:"2611.16182/claims/c004"}}),null,"only Atlas's register");
+  const form={target:"t",error_kind:"reasoned_argument",error_field:"body",error_quote:"every n",error_pack:(await errorReportPack()).sha256,error_argument:"Put n=1.",error_statement:"It holds for n=1."};
+  const send=async(more,target=claim)=>prepareErrorReport(env,{...form,...more},target,{target:{id:"t",revision:"1".repeat(64)},mode:"investigation"},"author");
+  const kept=async(more,target)=>{const {about,effect,replaces}=await send(more,target);return {about,effect,replaces};};
+  await assert.rejects(send({}),/whether the paper is wrong/);
+  await assert.rejects(send({error_about:"paper"}),/what the error does/);
+  await assert.rejects(send({error_about:"atlas",error_effect:"fails"}),/Leave both fields empty/);
+  assert.deepEqual(await kept({error_about:"atlas"}),{about:"atlas",effect:undefined,replaces:undefined});
+  assert.deepEqual(await kept({error_about:"paper",error_effect:"condition",error_replaces:" M-0123456789 "}),{about:"paper",effect:"condition",replaces:"M-0123456789"});
+  for(const id of ["M-1111111111","M-2222222222","M-3333333333"])await assert.rejects(send({error_about:"paper",error_effect:"slip",error_replaces:id}),/now reports in this paper/);
+  assert.deepEqual(await kept({},record("2611.16182/errors/M-0123456789")),{about:"atlas",effect:undefined,replaces:undefined});
+  assert.match(acceptedReport({about:"paper",effect:"slip",replaces:"M-0123456789"}),/contains a slip\. It takes the place of M-0123456789/);
+  assert.equal(acceptedReport({}),null);
 });

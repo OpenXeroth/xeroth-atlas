@@ -600,7 +600,7 @@ def error_rows(errors, slug, claims, read, worked, record, reviewed=()):
             basis, found = "named", named
         else:
             basis = "number"
-            want = {n for n in numbered(e.get("result", "")) if n[0] not in ("figure",)}
+            want = {n for n in numbered(e.get("result") or "") if n[0] not in ("figure",)}
             found = sorted({c for n in want for c in by_number.get(n, [])}, key=natural)
         rows.append(
             dict(

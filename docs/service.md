@@ -174,6 +174,8 @@ Xeroth's private reader read the first papers. Its work goes through the same re
 
 Open the claim and choose **Report an error in this record**, or call `contribute` with the kind `error_report`. Give a written argument, a calculation that Atlas can run again, or a counterexample checked in Lean. The [rules for errors](specification.md#5-when-something-is-wrong) say what follows.
 
+On a claim that Atlas read in a paper, say whether the paper is wrong or Atlas recorded it wrongly. For an error in the paper, choose what it does to the result, and name the report on Atlas that yours corrects, if there is one. When two reviewers accept it, the next publication of the collections lists the error on the paper's page and withdraws the report it corrects. To dispute an error that Atlas reports, open its evidence and choose **Dispute this report**. When two reviewers agree with you, Atlas marks its report as wrong and shows your reason.
+
 For a counterexample in Lean, state that the printed claim is false, with every condition that the source prints and no others, and attach the file that proves it. Both checkers replay the proof. The reviewers judge whether the Lean statement is the printed claim.
 
 Anyone can challenge an accepted result from its page, or repeat it. An author whose accepted work is found wrong can answer there. Atlas does not write to the authors of papers at present.
