@@ -3099,7 +3099,7 @@ test("two people who cannot settle different steps both leave their step for who
 
 test("three chats that cannot check a step send the work back to its author, who learns what was missing",async()=>{
   const {env,db,id,claude,pack,input}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
-  const stop=async(tool,step)=>assert.equal((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"cannot_judge",step,cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
+  const stop=async(tool,step,more={author_may_read:"yes"})=>assert.equal((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"cannot_judge",step,...more,cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
   const row=()=>db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
   // What chats wrote before reviewers were told that the author may read it stays private, and another chat goes on.
   await pack(claude);await claude("decline_review",{...pinOf(await pack(claude)),reason:"I know the author.",models:"claude-opus-4-6",effort:"high"});
@@ -3107,6 +3107,8 @@ test("three chats that cannot check a step send the work back to its author, who
   for(const n of [1,2,3])db.prepare("INSERT INTO stepped_aside VALUES(?,?,'b',?,'source','The old bound','I am Reviewer Example and could not get the book.','','2026-12-25')").run(id,nonce,"C-BEFORE"+n);
   await processScienceDecisions(env,ctx);
   assert.deepEqual({...row()},{status:"received",feedback:""});
+  // The same holds for a chat that does not say that the author may read it, such as one with an old description of the tool.
+  for(const more of [{},{author_may_read:"no"}])await stop(await claude.fresh(),"The private step",more);
   await stop(await claude.fresh(),"The bound in line 3");
   await stop(await claude.fresh(),"The constant in line 5");
   await processScienceDecisions(env,ctx);
@@ -3116,7 +3118,7 @@ test("three chats that cannot check a step send the work back to its author, who
   await processScienceDecisions(env,ctx);
   assert.equal(row().status,"revision requested");
   assert.match(row().feedback,/Three reviewers could not check this work, so there is no decision on it[^]*1\. The bound in line 3\nA source could not be opened\. The cited book[^]*2\. The constant in line 5/);
-  assert.doesNotMatch(row().feedback,/Reviewer Example|The old bound/);
+  assert.doesNotMatch(row().feedback,/Reviewer Example|The old bound|The private step/);
   assert.ok((await (await claude.fresh())("next_review",{id})).isError,"nobody else is asked about this version");
   assert.match(text,/One of two reports/);
   // Two sealed reports decide, however many others stopped.

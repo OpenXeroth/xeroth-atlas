@@ -13,8 +13,8 @@ const failures=["calculation_rerun_failed","calculation_not_rerun"];
 
 async function unsettled(env,only){
   if(!await table(env,"author_stops") || !await table(env,"referee_companions"))return [];
-  // Three chats that stop at the same submission will not be helped by a fourth. Only those count that knew that the author
-  // would read their reasons. Work that stopped before goes to another chat.
+  // Three chats that stop at the same submission will not be helped by a fourth. Only those count that said that the
+  // author may read their reasons.
   const rows=await all(env,`SELECT d.* FROM drafts d WHERE ${open("d")} AND (? IS NULL OR d.id=?)
     AND (SELECT COUNT(*) FROM author_stops s WHERE s.draft=d.id AND s.revision=d.nonce)>=3
     AND ${undecided} ORDER BY random() LIMIT 8`,only,only);

@@ -921,6 +921,7 @@ export async function assessDraft(env, ctx, a, draft, d) {
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
   if(isReferee(a) && d.verdict==="cannot_judge"){
+    await prepareRounds(env);
     const data=await cannotJudge(env,draft,a,d);
     ctx.waitUntil(processScienceDecisions(env,ctx,draft.id));
     return {data};

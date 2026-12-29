@@ -846,7 +846,7 @@ async function submitReview(env,researcher,args,via){
   }
   demand(sealable(p),"review_desk_only","id",null,409);
   modelReport(args.models,args.effort,"models",true);
-  if(args.verdict==="cannot_judge")return (await assessDraft(env,via.ctx,a,draft,{proposal_sha:draft.nonce,verdict:args.verdict,step:args.step,cause:args.cause,reason:args.reason,reviewer_models:args.models,effort:args.effort})).data;
+  if(args.verdict==="cannot_judge")return (await assessDraft(env,via.ctx,a,draft,{proposal_sha:draft.nonce,verdict:args.verdict,step:args.step,cause:args.cause,author_may_read:args.author_may_read,reason:args.reason,reviewer_models:args.models,effort:args.effort})).data;
   demand(typeof args.reason==="string" && args.reason.trim(),"reason_required","reason",limits.reason);
   const shown=p.text_correction && !Object.keys(probes).some(k=>args[k]) ? {} : readProbes(args);
   const form={proposal_sha:draft.nonce,verdict:args.verdict,output_confirmation:args.output_confirmation,
@@ -1029,7 +1029,7 @@ export function researcherTools(server,env,researcher,via){
       milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),gap_test:z.string().max(3000).optional(),
       ...Object.fromEntries(Object.entries(probes).map(([k,v])=>[k,z.string().meta({maxLength:probeLimit}).optional().describe(v)])),
       corrections:z.array(z.object({sentence:z.string(),because:z.string()})).optional().describe("For correct_text: each wrong sentence, quoted exactly, and why it is wrong."),
-      step:z.string().optional().describe("For cannot_judge: the exact step you could not settle. If three reviewers stop, their steps and reasons go to the author."),cause:z.string().optional().describe("For cannot_judge: "+Object.keys(causes).join(", ")+"."),
+      step:z.string().optional().describe("For cannot_judge: the exact step you could not settle."),author_may_read:z.enum(["yes","no"]).optional().describe("For cannot_judge: yes if your step and reason may go to the author, without your name. If three reviewers stop and say yes, the work goes back with what they were missing. Otherwise they stay private."),cause:z.string().optional().describe("For cannot_judge: "+Object.keys(causes).join(", ")+"."),
       fields:z.record(z.string(),z.string()).optional(),fields_sha256:z.string().optional(),
       review_digest:z.string().optional().describe("Send the review_digest that next_review gave you, if it gave one."),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     desk("submit_review",args=>submitReview(env,researcher,args,via)));

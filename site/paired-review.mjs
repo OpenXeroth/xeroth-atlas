@@ -78,7 +78,7 @@ const aside=`CREATE TABLE IF NOT EXISTS stepped_aside(
  draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
  conversation TEXT NOT NULL,cause TEXT NOT NULL,step TEXT NOT NULL,detail TEXT NOT NULL,models TEXT NOT NULL,at TEXT NOT NULL,
  PRIMARY KEY(draft,revision,conversation))`;
-// The chats that stopped after reviewers had been told that the author may read what they were missing. What others wrote stays private.
+// The chats that said, when they stopped, that the author may read what they were missing. What others wrote stays private.
 const authorStops="CREATE TABLE IF NOT EXISTS author_stops(draft TEXT NOT NULL,revision TEXT NOT NULL,conversation TEXT NOT NULL,PRIMARY KEY(draft,revision,conversation))";
 const stepAside=(env,draft,a,chat,cause,step,detail,models)=>sql(env,`INSERT OR IGNORE INTO stepped_aside
   SELECT id,nonce,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM drafts
@@ -98,17 +98,17 @@ export async function declineSide(env,draft,a,side,reason,models){
 }
 export const causes={source:"A source could not be opened",expertise:"The step needs expertise this reviewer lacks",computation:"A stated computation could not be checked"};
 export const openSteps=(env,id,revision)=>all(env,"SELECT step,cause,detail FROM stepped_aside WHERE draft=? AND revision=? AND cause<>'declined' ORDER BY rowid",id,revision);
-export async function leaveUnsettled(env,draft,a,side,{step,cause,detail},models){
+export async function leaveUnsettled(env,draft,a,side,{step,cause,detail,shown},models){
   const chat=side?.conversation||a.chat?.id||a.id;
-  await env.DB.batch([stepAside(env,draft,a,chat,cause,step,detail,models),sql(env,"INSERT OR IGNORE INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE draft=? AND revision=? AND conversation=? AND step=? AND detail=?",draft.id,draft.nonce,chat,step,detail),...(side?[leave(env,draft,side)]:[])]);
-  return {status:"unsettled",step,next:side?"Another chat can take this report.":"The seat goes to another referee."};
+  await env.DB.batch([stepAside(env,draft,a,chat,cause,step,detail,models),...(shown?[sql(env,"INSERT OR IGNORE INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE draft=? AND revision=? AND conversation=? AND step=? AND detail=?",draft.id,draft.nonce,chat,step,detail)]:[]),...(side?[leave(env,draft,side)]:[])]);
+  return {status:"unsettled",step,next:(side?"Another chat can take this report.":"The seat goes to another referee.")+(shown?"":" Your step and reason stay private.")};
 }
 const stepLimit=300,detailLimit=3000;
 export async function cannotJudge(env,draft,a,d){
   demand(typeof d.step==="string" && d.step.trim().length>=10 && d.step.length<=stepLimit,"step_required","step",stepLimit);
   demand(Object.hasOwn(causes,d.cause),"cause_required","cause",null);
   demand(typeof d.reason==="string" && d.reason.trim().length>=20 && d.reason.length<=detailLimit,"reason_required","reason",detailLimit);
-  const unsettled={step:d.step.trim(),cause:d.cause,detail:d.reason.trim()},models=String(d.reviewer_models||"");
+  const unsettled={step:d.step.trim(),cause:d.cause,detail:d.reason.trim(),shown:d.author_may_read==="yes"},models=String(d.reviewer_models||"");
   demand(["received","screening","review"].includes(draft.status),"already_decided","id",null,409);
   if(!a.paired)await recuse(env,draft,a,"Could not settle one step. "+unsettled.step+": "+unsettled.detail.slice(0,1100));
   return leaveUnsettled(env,draft,a,a.paired,unsettled,models);
