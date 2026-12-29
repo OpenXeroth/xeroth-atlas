@@ -144,18 +144,19 @@ def error(answer, paper_title, **fields):
 
 
 # What a reported error says of its own standing. It changes with every review, and nobody disputes the error with it.
-STANDING = ("checks", "review", "told", "authors_reply")
+STANDING = ("checks", "review", "told", "authors_reply", "newer")
 
 
 def stands(dispute, *records):
-    """Whether the disputed words still stand in a record: each part as whole words, in the field that it was quoted from.
+    """Whether the disputed words still stand in a record: each part in the field that it was quoted from, which is as it was
+    or holds the part as whole words.
 
     The site hands the quotation over field by field. The same words in another field are not what was disputed, and 10 is
-    neither 100 nor 10 %."""
+    neither 100 nor 10 %, and 300 not 1 300."""
     shown = lambda v: "\n".join(map(shown, v)) if isinstance(v, list) else ": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else str(v)
-    parts = [(p["field"], line(p["words"])) for p in dispute.get("parts") or [] if p["field"] not in STANDING]
-    whole = lambda words: re.compile(r"(?<!\S)" + re.escape(words) + (r"(?!\s(?:\d{3}(?!\d)|\\?%))" if words[-1:].isdigit() else "") + r"(?!\S)")
-    return bool(parts) and all(any(whole(words).search(line(shown(r[field]))) for r in records if r.get(field)) for field, words in parts)
+    parts = [(p["field"], line(p["words"]), line(p["text"])) for p in dispute.get("parts") or [] if p["field"] not in STANDING]
+    whole = lambda words: re.compile((r"(?<![0-9]\s)" if re.match(r"[0-9]{3}(?![0-9])", words) else "") + r"(?<!\S)" + re.escape(words) + (r"(?!\s(?:[0-9]{3}(?![0-9])|\\?%))" if re.search(r"[0-9]$", words) else "") + r"(?!\S)")
+    return bool(parts) and all(any((now := line(shown(r[field]))) == was or whole(words).search(now) for r in records if r.get(field)) for field, words, was in parts)
 
 
 def stands_in(claim, dispute):

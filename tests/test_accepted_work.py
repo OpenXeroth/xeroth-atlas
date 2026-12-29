@@ -255,12 +255,12 @@ class AcceptedWork(unittest.TestCase):
 
     def sent(self, letter="a", **more):
         """An accepted report on the first claim of A, as the site hands it over."""
-        return dict(paper=A, key="claims/c001", about="paper", effect="condition", place="Theorem 1", title="Theorem 1 needs n > 1", finding="For n = 1 it fails.", quote="statement: It holds.", parts=[dict(field="statement", words="It holds.")], argument="Put n = 1.",
+        return dict(paper=A, key="claims/c001", about="paper", effect="condition", place="Theorem 1", title="Theorem 1 needs n > 1", finding="For n = 1 it fails.", quote="statement: It holds.", parts=[dict(field="statement", words="It holds.", text="It holds.")], argument="Put n = 1.",
                     day="2026-12-30", record=dict(id="urn:xeroth-atlas:investigation:" + letter, revision=letter * 64)) | more
 
     def dispute(self, target, quote, **more):
         """An accepted dispute, as the site hands it over: "field: words", with an empty line between two fields."""
-        parts = [dict(zip(("field", "words"), part.split(": ", 1))) for part in quote.split("\n\n")] if quote else []
+        parts = [dict(zip(("field", "words"), part.split(": ", 1)), text="What the field said then.") for part in quote.split("\n\n")] if quote else []
         return dict(job=target, record=dict(id="urn:xeroth-atlas:investigation:d", revision="d" * 64), day="2026-12-31", quote=quote, parts=parts, reasons=["Section 2 states the condition."]) | more
 
     def test_an_error_that_a_researcher_reported_joins_its_paper_and_replaces_the_report_it_corrects(self):
@@ -334,7 +334,7 @@ class AcceptedWork(unittest.TestCase):
         across = self.project(refuted=[self.dispute(f"claim:{A}:c001", "location: Theorem 1\n\npaper: " + A + "v1")])[0][A]["claims/c001"]
         self.assertIn("misread", across)
         a = "J-" + "a" * 10
-        self.assertEqual([c["key"] for c in self.project(reports=[self.sent(parts=[dict(field="location", words="Theorem 1"), dict(field="paper", words=A + "v1")])])[0][A]["errors/" + a]["claims"]], ["claims/c001"])
+        self.assertEqual([c["key"] for c in self.project(reports=[self.sent(parts=[dict(field="location", words="Theorem 1", text=""), dict(field="paper", words=A + "v1", text="")])])[0][A]["errors/" + a]["claims"]], ["claims/c001"])
 
     def test_a_dispute_counts_only_in_its_own_field_and_against_whole_words(self):
         def review(truth, paper_says, quote="truth: The sample size was 10."):
@@ -344,6 +344,11 @@ class AcceptedWork(unittest.TestCase):
         self.assertEqual([review(size(t), size(p)) for t, p in ((10, 5), (20, 5), (20, 10), (None, 10))], [True, False, False, False])
         cases = ("It took 10 cases.", "It took -10 cases.", "It took 210 cases.", "It took 10 000 cases.", "It took 10 % of them.", "It took 10% of them.", "It took 10.5 cases.")
         self.assertEqual([review(t, size(5), "truth: It took 10") for t in cases], [True] + 6 * [False])
+        self.assertEqual([review(t, size(5), "truth: 300 cases were counted.") for t in ("300 cases were counted.", "1 300 cases were counted.")], [True, False])
+        # A field that is as it was still holds the words, however they were cut.
+        part = lambda text: [dict(field="truth", words="was 10", text=text)]
+        same = lambda now, was: self.project(errors=[dict(error(1, A, "Theorem 1"), records=["claims/c001"], truth=now)], refuted=[self.dispute("error:M-1", "x: y", parts=part(was))])[3]["M-1"].get("review") == "refuted"
+        self.assertEqual([same("It was 10   125.", "It was 10 125."), same("It was 10   125.", "It was 10.")], [True, False])
         self.assertTrue(review("This is known: 12 % of them.\n\nresult: 0.5", size(5), "truth: known: 12 %"))
 
     def test_a_confirmed_error_is_followed_outside_atlas(self):

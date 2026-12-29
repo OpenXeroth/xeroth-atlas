@@ -2,7 +2,7 @@
 // each answer beside the results it concerns. An answer in which a fault was confirmed later is left out, and its task
 // is open again.
 import gapReasons from "../schemas/gap-reasons-v1.json" with {type: "json"};
-import {aetherRecord,fieldsOf} from "./aether.mjs";
+import {aetherRecord,catalogue,fieldsOf} from "./aether.mjs";
 import {correspondence} from "./author-letters.mjs";
 import {all, first, hex, inPaper, insist} from "./record.mjs";
 
@@ -34,7 +34,8 @@ async function disputes(env){
 }
 
 // The disputed words field by field, as whole words. A record of a paper is shown as its fields, each after its name. The same words
-// can stand in another field, and "was 10" also begins "was 100" and "was 10 %".
+// can stand in another field, and "was 10" also begins "was 100" and "was 10 %". The whole field goes with them: while it stands as it
+// was, so do they.
 export function disputedParts(quote,fields){
   const text=fields.map(([,name,words])=>name+words).join("\n\n"),at=text.indexOf(quote),parts=[];
   if(!quote.trim() || at<0)return null;
@@ -44,15 +45,25 @@ export function disputedParts(quote,fields){
     let start=Math.max(at-from,0),end=Math.min(at+quote.length-from,words.length);
     from+=words.length+2;
     if(end<=start || !words.slice(start,end).trim())continue;
-    while(start && /\S/.test(words[start]) && /\S/.test(words[start-1]))start--;
-    if(/\S/.test(words[end-1]))while(end<words.length && /\S/.test(words[end]))end++;
-    for(let more;/\d$/.test(words.slice(start,end)) && (more=/^\s(?:\d{3}(?!\d)|\\?%)\S*/.exec(words.slice(end,end+99)));)end+=more[0].length;
-    parts.push({field,words:words.slice(start,end).trim()});
+    while(start<end && /\s/.test(words[start]))start++;
+    while(/\s/.test(words[end-1]))end--;
+    // The word before and the word after belong to it where a number goes on: 10 000 and 10 %.
+    for(let moved=true;moved;){
+      moved=false;
+      while(start && /\S/.test(words[start-1]))start--;
+      while(end<words.length && /\S/.test(words[end]))end++;
+      let before=start,after=end;
+      while(before && /\s/.test(words[before-1]))before--;
+      while(after<words.length && /\s/.test(words[after]))after++;
+      if(before && before<start && /[0-9]/.test(words[before-1]) && /^[0-9]{3}(?![0-9])/.test(words.slice(start,start+4))){start=before-1;moved=true;}
+      if(after>end && /[0-9]/.test(words[end-1]) && /^(?:[0-9]{3}(?![0-9])|\\?%)/.test(words.slice(after,after+4))){end=after+1;moved=true;}
+    }
+    parts.push({field,words:words.slice(start,end),text:words});
   }
   return parts;
 }
-async function disputed(env,report,body){
-  const record=report.field==="body" ? (await aetherRecord(env,report.target.id,report.target.revision))?.record : null,fields=record && fieldsOf(record);
+async function disputed(env,report,body,cat){
+  const record=report.field==="body" ? (await aetherRecord(env,report.target.id,report.target.revision,cat))?.record : null,fields=record && fieldsOf(record);
   const parts=fields && record.content.body===body ? disputedParts(report.quote,fields) : null;
   return parts ? {parts} : {};
 }
@@ -63,10 +74,11 @@ async function reported(env){
   const rows=await all(env,`SELECT v.id,v.revision,v.status,v.body,w.body AS target,${broken("v.id","v.revision")} AS fallen FROM revisions v JOIN publications p ON p.seq=v.seq AND p.archived=1
     JOIN revisions w ON w.id=json_extract(v.body,'$.content.error_report.target.id') AND w.revision=json_extract(v.body,'$.content.error_report.target.revision')
     WHERE v.kind='investigation' AND json_extract(v.body,'$.content.error_report.about') IN ('paper','atlas') ORDER BY v.seq`);
+  const cat=rows.length ? await catalogue(env) : null;
   return (await Promise.all(rows.map(async row=>{
     const c=JSON.parse(row.body).content,e=c.error_report,target=JSON.parse(row.target).content,at=inPaper(target);
     return !at ? [] : [{...at,record:{id:row.id,revision:row.revision},day:c.created_at.slice(0,10),...(JSON.parse(row.status).review==="self_reviewed"?{own:true}:{}),...(row.fallen?{fallen:true}:{}),
-      about:e.about,...(e.about==="paper"?{effect:e.effect,place:/^location: (.*)$/m.exec(target.body)?.[1]||""}:{}),...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,quote:e.quote,...await disputed(env,e,target.body),version:target.version,argument:e.argument}];
+      about:e.about,...(e.about==="paper"?{effect:e.effect,place:/^location: (.*)$/m.exec(target.body)?.[1]||""}:{}),...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,quote:e.quote,...await disputed(env,e,target.body,cat),version:target.version,argument:e.argument}];
   }))).flat();
 }
 

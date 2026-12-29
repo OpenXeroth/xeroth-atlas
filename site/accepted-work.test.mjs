@@ -154,9 +154,14 @@ test("a dispute is handed over field by field, in whole words",()=>{
   assert.deepEqual(said("% of 10"),["truth: % of 10 000"]);
   assert.deepEqual(said("n = 1"),["how_shown: n = 10.5"]);
   assert.deepEqual(said("was 10.\n\ntruth: The size"),["paper_says: was 10.","truth: The size"]);
-  assert.deepEqual(said("000 cases.\n\nho"),["truth: 000 cases."]);
+  assert.deepEqual(said("000 cases.\n\nho"),["truth: 10 000 cases."]);
+  const one=(quote,words)=>disputedParts(quote,[["how_shown","how shown: ",words]])[0].words;
+  assert.equal(one("size 10","size   cost\nsize 10   125\nsize 20   250"),"size 10   125");
+  assert.equal(one("n = 10","use n = 10\n\n200 runs"),"n = 10\n\n200");
+  assert.equal(one("is 12","The loss is 12 \\%"+"x".repeat(200)),"is 12 \\%"+"x".repeat(200));
+  assert.equal(one("300 cases","In 2019 300 cases"),"2019 300 cases");
   assert.deepEqual(said("was 10.\n\ntruth: "),["paper_says: was 10."]);
   assert.deepEqual(said(fields.map(([,name,words])=>name+words).join("\n\n")).length,3);
   assert.deepEqual([said("gone"),said(" "),said("shown: ")],[undefined,undefined,[]]);
-  const began=Date.now();disputedParts("aa",[["a","a: ","b "+"a".repeat(59000)]]);assert.ok(Date.now()-began<500);
+  const began=Date.now();disputedParts("aa",[["a","a: ","b "+"a".repeat(59000)]]);disputedParts("7",[["a","a: ","7 "+"125 ".repeat(20000)]]);assert.ok(Date.now()-began<500);
 });
