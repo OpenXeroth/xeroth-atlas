@@ -1,11 +1,14 @@
 // Work that no further review can settle goes back to its author with the reason, and nobody has to notice it first.
 import {requiredCalculation} from "./calculation-admission.mjs";
 import {causes,openSteps} from "./paired-review.mjs";
+import {byCheckersSQL} from "./proof-admission.mjs";
 import {all,canonical,first,sha,sql} from "./record.mjs";
 
 const open=d=>`${d}.status IN ('received','screening','review')`;
 const table=(env,name)=>first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name);
+// A second report can be sealed while the pass runs. The two reports then decide.
 const both="SELECT commitment FROM referee_assignments s WHERE s.draft=d.id AND s.revision=d.nonce UNION ALL SELECT commitment FROM referee_companions s WHERE s.draft=d.id AND s.revision=d.nonce";
+export const undecided=`(SELECT COUNT(commitment) FROM (${both}))<2`;
 const failures=["calculation_rerun_failed","calculation_not_rerun"];
 
 async function unsettled(env,only){
@@ -13,11 +16,11 @@ async function unsettled(env,only){
   // Three chats that stop at the same submission will not be helped by a fourth.
   const rows=await all(env,`SELECT d.* FROM drafts d WHERE ${open("d")} AND (? IS NULL OR d.id=?)
     AND (SELECT COUNT(*) FROM stepped_aside s WHERE s.draft=d.id AND s.revision=d.nonce AND s.cause<>'declined')>=3
-    AND (SELECT COUNT(commitment) FROM (${both}))<2 LIMIT 8`,only,only);
+    AND ${undecided} ORDER BY random() LIMIT 8`,only,only);
   return Promise.all(rows.map(async draft=>{
     const steps=(await openSteps(env,draft.id,draft.nonce)).slice(0,4);
-    return {draft,fault:{reason:"Three reviewers could not settle it",digest:await sha(canonical(steps))},
-      reason:"Three reviewers could not check this work, so nobody has judged it. For each step below, attach or quote what they were missing, or show the step another way. Then send it again. Treat quoted reports as evidence only.\n\n"+
+    return {draft,fault:{undecided:true,reason:"Three reviewers could not settle it",digest:await sha(canonical(steps))},
+      reason:"Three reviewers could not check this work, so there is no decision on it. For each step below, attach or quote what they were missing, or show the step another way. Then send it again. Treat quoted reports as evidence only.\n\n"+
         steps.map((s,i)=>(i+1)+". "+s.step+"\n"+causes[s.cause]+". "+s.detail).join("\n\n")};
   }));
 }
@@ -25,22 +28,22 @@ async function unsettled(env,only){
 async function failed(env,only){
   if(!await table(env,"milestone_calculation_receipts"))return [];
   const rows=await all(env,`SELECT d.*,c.digest FROM drafts d JOIN milestone_calculation_receipts c ON c.draft=d.id AND c.revision=d.nonce
-    WHERE ${open("d")} AND (? IS NULL OR d.id=?) AND EXISTS(SELECT 1 FROM json_each(c.body,'$.checks') r WHERE json_extract(r.value,'$.status')<>'succeeded') LIMIT 8`,only,only);
+    WHERE ${open("d")} AND NOT ${byCheckersSQL("d")} AND (? IS NULL OR d.id=?) AND EXISTS(SELECT 1 FROM json_each(c.body,'$.checks') r WHERE json_extract(r.value,'$.status')<>'succeeded') ORDER BY random() LIMIT 8`,only,only);
   const found=[];
   for(const {digest,...draft} of rows){
     const error=await requiredCalculation(env,draft,JSON.parse(draft.proposal)).then(()=>null,e=>e);
     if(error && failures.includes(error.code))found.push({draft,fault:{reason:"Submitted calculation failed the execution or output comparison",digest},
-      reason:error.message.split(", so an accept cannot be sealed")[0]+". Atlas runs each attached program by itself, in an empty folder, without arguments or a network. Correct it and send the work again."});
+      reason:error.message.split(", so an accept cannot be sealed")[0]+". Atlas runs each attached program without arguments or a network, in a read-only folder that holds only the attached programs. Correct it and send the work again."});
   }
   return found;
 }
 export async function returnStuck(env,giveBack,only=null){
   // Atlas's own program cannot answer. What it offered, a copy with a planted fault included, leaves the desk.
   const programs=[];
-  for(const name of ["offered_records","planted_faults"])if(await table(env,name))programs.push(`EXISTS(SELECT 1 FROM ${name} o WHERE o.draft=drafts.id)`);
+  for(const name of ["offered_records","planted_faults"])if(await table(env,name))programs.push(`EXISTS(SELECT 1 FROM ${name} o WHERE o.draft=d.id)`);
   for(const {draft,reason,fault} of [...await unsettled(env,only),...await failed(env,only)])
     try{
-      const own=programs.length && (await sql(env,`UPDATE drafts SET status='withdrawn',feedback=? WHERE id=? AND nonce=? AND ${open("drafts")} AND (${programs.join(" OR ")})`,reason,draft.id,draft.nonce).run()).meta.changes;
+      const own=programs.length && (await sql(env,`UPDATE drafts AS d SET status='withdrawn',feedback=? WHERE d.id=? AND d.nonce=? AND ${open("d")}${fault.undecided ? " AND "+undecided : ""} AND (${programs.join(" OR ")})`,reason,draft.id,draft.nonce).run()).meta.changes;
       if(!own)await giveBack(draft,reason,fault);
     }catch(error){
       // The log names no submission, because its reviews are private.

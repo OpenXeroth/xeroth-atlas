@@ -45,7 +45,7 @@ import {prepareReplication,replicationReview,acceptReplication} from "./independ
 import {prepareMeasurement,measurementReview,measurementReviews,measurementAward} from "./measurement.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
-import {returnStuck} from "./stuck-work.mjs";
+import {returnStuck,undecided} from "./stuck-work.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {needsComparison,priorQualification,provedBefore} from "./statement-checks.mjs";
@@ -154,12 +154,13 @@ async function resolveTarget(env, id, revision, historical = false) {
     // The revision named may set out the same record differently. It is refused when the record has changed.
     const aether = await aetherRecord(env, id, revision) || await aetherRecord(env, id);
     if (aether) {
-      const base = head && JSON.parse(head.body).revision;
+      const base = head && JSON.parse(head.body).revision, latest = aether.changed_since ? aether.changed_since.revision : aether.record.revision;
       insist(
         aether.record.revision === revision && !aether.changed_since,
         "Source changed since review",
         409,
-        {taken:"The record that this work starts from has changed since it was sent, so it is not published. The record is now at revision "+aether.record.revision+". Read what changed, and send the work again against that revision."},
+        // A record that no collection lists for a time may come back as it was. The work then waits for it.
+        latest ? {taken:"A record that this work names has changed since it was sent, so the work is not published. "+id+" is now at revision "+latest+". Read what changed, and send the work again with that revision."} : undefined,
       );
       return {
         record: aether.record,
@@ -1216,7 +1217,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     const failure=d.decision==="screening" ? null : fault || await technicalReturn(env,draft,d.decision);
     const report=JSON.parse(draft.proposal).error_report;
     const actions=failure ? [sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
-        SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
+        SELECT id,nonce,?,? FROM drafts d WHERE id=? AND nonce=? AND status=?${fault?.undecided ? " AND "+undecided : ""}`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
     if(d.decision==="revision requested"){
       await sql(env,revisionTable).run();
       actions.push(returnClock(env,draft,actor.id==="atlas:sealed-review"));

@@ -3109,9 +3109,14 @@ test("three chats that cannot check a step send the work back to its author, who
   await stop(third,"The bound in line 3");
   await processScienceDecisions(env,ctx);
   assert.equal(row().status,"revision requested");
-  assert.match(row().feedback,/Three reviewers could not check this work[^]*1\. The bound in line 3\nA source could not be opened\. The cited book[^]*2\. The constant in line 5/);
+  assert.match(row().feedback,/Three reviewers could not check this work, so there is no decision on it[^]*1\. The bound in line 3\nA source could not be opened\. The cited book[^]*2\. The constant in line 5/);
   assert.ok((await (await claude.fresh())("next_review",{id})).isError,"nobody else is asked about this version");
   assert.match(text,/One of two reports/);
+  // Two sealed reports decide, however many others stopped.
+  db.exec("SAVEPOINT sealed;DELETE FROM technical_returns;UPDATE drafts SET status='review',feedback='';UPDATE referee_assignments SET body='{}',salt='s',commitment='c1';UPDATE referee_companions SET body='{}',salt='s',commitment='c2'");
+  await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("returned"),id);
+  assert.equal(row().status,"review");
+  db.exec("ROLLBACK TO sealed;RELEASE sealed");
   // Work that Atlas's own program offered has no author who could answer.
   db.exec("DELETE FROM technical_returns;UPDATE drafts SET status='review',feedback='';CREATE TABLE IF NOT EXISTS offered_records(job TEXT,kind TEXT,round INTEGER,draft TEXT,problem TEXT,offered TEXT)");
   db.prepare("INSERT INTO offered_records VALUES('claim:1:c001','claim',1,?,NULL,'2026-12-29')").run(id);
@@ -3135,21 +3140,36 @@ test("work with a program that fails in Atlas's own rerun goes back at once, wit
   assert.notEqual(row().status,"revision requested");
   await receipt({status:"failed",exit:1,stdout_sha256:"a".repeat(64),stdout_bytes:0});
   assert.equal(row().status,"revision requested");
-  assert.match(row().feedback,/^Atlas reran this calculation and it failed \(exit 1: FileNotFoundError: data\.csv\)\. Atlas runs each attached program by itself/);
+  assert.match(row().feedback,/^Atlas reran this calculation and it failed \(exit 1: FileNotFoundError: data\.csv\)\. Atlas runs each attached program without arguments/);
+  // A proof of a fixed statement is settled by the two proof checkers, whatever a program beside it does.
+  db.exec("DELETE FROM technical_returns;UPDATE drafts SET status='received',feedback='',proposal=json_set(proposal,'$.milestone.evidence_kind','lean_proof','$.milestone.pack.body.fixed_theorem',json('{}'))");
+  await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("returned"),id);
 });
 
-test("work on a record that has changed since is turned away with the current revision, and does not wait for ever",async()=>{
-  const {env,db}=await pairedSession(),{aetherRecord}=await import("./aether.mjs"),by=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
-  const now=async statement=>{
-    const claim=row("claims/c090","claim",{statement});
-    env.ARCHIVE=published({},{},undefined,[claim]).ARCHIVE;
-    const id="urn:xeroth-atlas:source:"+("a".repeat(24)+claim.suffix).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5");
-    return {id,revision:(await aetherRecord(env,id)).record.revision};
-  };
-  const old=await now("The planner never fails."),current=await now("The planner never fails on convex maps.");
-  const {milestone,evidence_kind,record,learned,...base}=work({record:old.id,revision:old.revision,milestone:"m1"});
-  await assert.rejects(action(by,env,"preview",{...base,target:old.id,revision:old.revision,mode:"investigation"},ctx),
-    e=>e.status===409 && e.message==="Source changed since review" && e.taken.includes("now at revision "+current.revision));
+test("accepted work that names a record which has changed ends with the record's new revision, and waits for one that is only absent",async()=>{
+  const {env,db,id,phase,claude,codex,seal,finish}=await foundingSession(),{aetherRecord}=await import("./aether.mjs");
+  await phase("on");
+  const claim=statement=>row("claims/c090","claim",{statement}),old=published({},{},undefined,[claim("The planner never fails.")]),suffix=claim("").suffix;
+  const record="urn:xeroth-atlas:source:"+("a".repeat(24)+suffix).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5");
+  // The collection keeps how the record stood before, as the published ones do.
+  const {customMetadata:{snapshot}}=await old.ARCHIVE.head("current.json"),earlier=old.put({[suffix]:[[old.group.parts[0][1],snapshot]]});
+  const use=next=>env.ARCHIVE={...next.ARCHIVE,get:async k=>await next.ARCHIVE.get(k)||old.ARCHIVE.get(k)};
+  env.ARCHIVE=old.ARCHIVE;
+  const before=(await aetherRecord(env,record)).record.revision;
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.builds_on',json(?)) WHERE id=?").run(JSON.stringify([{id:record,revision:before}]),id);
+  await seal(claude);
+  use(published({earlier}));
+  await seal(codex);
+  let done=await finish();
+  assert.deepEqual([done.status,done.feedback],["review","Sealed reviews received. Source changed since review"]);
+  use(published({earlier},{},undefined,[claim("The planner never fails on convex maps.")]));
+  const latest=(await aetherRecord(env,record)).record.revision;
+  assert.notEqual(latest,before);
+  db.exec("UPDATE pending_science_decisions SET next_attempt=0");
+  done=await finish();
+  assert.equal(done.status,"withdrawn");
+  assert.ok(done.feedback.includes(record+" is now at revision "+latest),done.feedback);
+  assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions").get().n,0);
 });
 
 test("a report says what the reviewer changed, looked for and tried, and the decision publishes it",async()=>{
@@ -5307,6 +5327,14 @@ test("a planted fault looks like the work it was copied from, each report on it 
   const files=await listing.text();
   assert.ok(files.includes("drafts/b/y") && !files.includes("atlas-planted"));
   await assert.rejects(adminRead(env,new URL(origin+"/admin/data/file?bucket=STAGING&key=drafts%2Fatlas-planted%2Fx")),{status:404});
+  // Three others cannot finish the copy. It leaves the desk, and the miss still counts.
+  db.exec("SAVEPOINT stopped");
+  for(const n of [1,2,3])db.prepare("INSERT INTO stepped_aside VALUES(?,?,'b',?,'source','The bound in line 3','The book is not available.','','2026-12-29')").run(plant.draft,plant.revision,"C-STOPPED"+n);
+  await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("a copy has no author"));
+  assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(plant.draft).status,"withdrawn");
+  await (await import("./planted-faults.mjs")).scorePlants(env);
+  assert.deepEqual(db.prepare("SELECT assistant FROM assistant_holds").all().map(h=>h.assistant),["Claude Code"]);
+  db.exec("ROLLBACK TO stopped;RELEASE stopped");
   const second=await codex.fresh();
   await seal(second,await read(second,plant.draft),"reject","gpt-6.2");
   await pass();

@@ -5,7 +5,7 @@ import {probes} from "./report-parts.mjs";
 export const limits={reason:3000};
 // These stand outside the pinned text, so a pair opened earlier can use them too.
 export const outcomes=["TWO MORE OUTCOMES","- correct_text: the work passes its test, but a sentence beside the finding is wrong. Quote each wrong sentence in corrections. The author may change only those sentences, and the change is checked on its own.",
-  "- cannot_judge: you cannot settle one named step. Send step, cause and reason. It is not a vote, and another chat takes over. Never choose accept or reject because you are unsure.",
+  "- cannot_judge: you cannot settle one named step. Send step, cause and reason. It is not a vote, and another chat takes over. If three stop, their steps and reasons go to the author without names. Never choose accept or reject because you are unsure.",
   "WHAT YOUR REPORT MUST SHOW (published with the decision if the work is accepted)",...Object.entries(probes).map(([k,v])=>"- "+k+": "+v)].join("\n");
 export const reviewLimits="submit_review limits in characters: reason "+limits.reason+", gap_test 3000, models and effort 720 each. On a field refusal correct that field in this session. Stop at the first sealed receipt.";
 export const reviewInstructions=[

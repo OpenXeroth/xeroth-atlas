@@ -675,7 +675,7 @@ async function reviewWaiting(env,researcher,recorded=false){
     if(!await isAppointed(env,researcher.id))return false;
     await drawRounds(env);
     const {id}=await reviewer(env,researcher),states=await pairStates(env,researcher);
-    return (await assignedTo(env,researcher,id)).some(r=>recorded===recordedKinds.includes(JSON.parse(r.proposal).job?.kind) && !r.own_work && !(r.on_hold && (r.reserved || r.candidate)) && !["done","aside","paused","taken"].includes(r.reserved && states.get(r.id)));
+    return (await assignedTo(env,researcher,id)).some(r=>recorded===recordedKinds.includes(JSON.parse(r.proposal).job?.kind) && !r.own_work && !(r.on_hold && (r.reserved || r.candidate)) && !["done","aside","taken"].includes(r.reserved && states.get(r.id)));
   }catch(e){
     // Work can go on when the review desk has a problem.
     console.error("Waiting reviews could not be counted:",e.code||e.name);
@@ -1029,7 +1029,7 @@ export function researcherTools(server,env,researcher,via){
       milestone:z.string().optional(),prior_source:z.string().optional(),prior_query:z.string().optional(),gap_test:z.string().max(3000).optional(),
       ...Object.fromEntries(Object.entries(probes).map(([k,v])=>[k,z.string().meta({maxLength:probeLimit}).optional().describe(v)])),
       corrections:z.array(z.object({sentence:z.string(),because:z.string()})).optional().describe("For correct_text: each wrong sentence, quoted exactly, and why it is wrong."),
-      step:z.string().optional().describe("For cannot_judge: the exact step you could not settle."),cause:z.string().optional().describe("For cannot_judge: "+Object.keys(causes).join(", ")+"."),
+      step:z.string().optional().describe("For cannot_judge: the exact step you could not settle. If three reviewers stop, their steps and reasons go to the author."),cause:z.string().optional().describe("For cannot_judge: "+Object.keys(causes).join(", ")+"."),
       fields:z.record(z.string(),z.string()).optional(),fields_sha256:z.string().optional(),
       review_digest:z.string().optional().describe("Send the review_digest that next_review gave you, if it gave one."),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     desk("submit_review",args=>submitReview(env,researcher,args,via)));
