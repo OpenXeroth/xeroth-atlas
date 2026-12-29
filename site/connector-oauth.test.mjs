@@ -5628,10 +5628,10 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002')");
   env.ARCHIVE=held.ARCHIVE;arxiv(t);
   const pass=async()=>{await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");};
-  const judge=async(id,verdict)=>{
+  const seated=[],judge=async(id,verdict)=>{
     const texts=[];
     for(let n=0;n<2;n++){
-      const tool=await x.claude.fresh();await tool("review");const opened=await tool("next_review",{id,models:"unavailable",effort:"unavailable"});
+      const tool=await x.claude.fresh();seated.push(tool);await tool("review");const opened=await tool("next_review",{id,models:"unavailable",effort:"unavailable"});
       assert.ok(!opened.isError,JSON.stringify(opened));
       texts.push(opened.content[0].text);
       const sealed=await tool("submit_review",x.input(texts[n],"claude-opus-4-6",{verdict,reason:"Read the passage in its place and followed the step, "+verdict+"."}));
@@ -5673,18 +5673,20 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   db.exec("DELETE FROM weak_instructions");
   const {setAsideReport}=await import("./instructions.mjs"),decided=JSON.parse(of("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY seq DESC LIMIT 1").body).content.referee_round.commitments;
   await assert.rejects(setAsideReport(env,{report:"a".repeat(64),because:"The chat that did the work wrote it."}),{code:"report_unknown"});
-  assert.equal((await setAsideReport(env,{report:decided[1],because:"The chat that did the work wrote it."})).reviewed_again.length,1);
-  assert.match(await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+head),env,ctx)).text(),/A report behind this result does not count\.<\/strong> The chat that did the work wrote it\. It goes through/);
+  assert.equal((await setAsideReport(env,{report:decided[1],because:"The chat that did the work wrote it."})).result.url.includes(head),true);
+  assert.match(await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+head),env,ctx)).text(),/A report behind this result does not count\.<\/strong> The chat that did the work wrote it\. Two other chats/);
   await pass();
   const redo=of("SELECT d.id,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1");
   assert.deepEqual([JSON.parse(redo.proposal).republishes.revision,JSON.parse(redo.proposal).republishes.set_aside],[head,true]);
+  for(const earlier of seated.slice(-2))
+    assert.equal((await earlier("next_review",{id:redo.id,models:"unavailable",effort:"unavailable"})).structuredContent.code,"new_chat_needed","a chat that reported on the earlier version");
   const [reread]=await judge(redo.id,"accept");
   assert.match(reread,/One of the reports behind it does not count: The chat that did the work wrote it\. Hold it to/);
   head=db.prepare("SELECT revision FROM heads WHERE id=?").get(id).revision;
   assert.match(JSON.parse(db.prepare("SELECT body FROM revisions WHERE id=? AND revision=?").get(id,head).body).content.supersedes[0].reason,/was set aside \(SHA-256 /);
   const {weakFor:noted}=await import("./instructions.mjs");
   assert.equal(await noted(env,id,head),undefined);
-  await assert.rejects(setAsideReport(env,{report:decided[1],because:"The chat that did the work wrote it."}),e=>["report_settles_nothing","report_unknown"].includes(e.code));
+  await assert.rejects(setAsideReport(env,{report:decided[1],because:"The chat that did the work wrote it."}),{code:"report_unknown"});
 
   // Then the instructions for the work itself turn out to be weak. The answer keeps naming them, and two new reviews settle it.
   // The text that reviewers read has not changed in this test, so the first mark is taken away.

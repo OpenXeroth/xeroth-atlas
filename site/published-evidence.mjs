@@ -68,7 +68,7 @@ export async function offerPublishedEvidence(env,prepared){
   await sql(env,weakTable).run();
   // A step that does not count has been dealt with above, when its turn came.
   const weakened=await all(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,w.kind='report' AS set_aside,q.body AS question
-    FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w.sha256")}
+    FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w")}
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
       LEFT JOIN revisions q ON q.id=e.target AND q.revision=e.consumed AND q.kind='question'
