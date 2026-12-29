@@ -131,6 +131,12 @@
    "date": "2026-12-25",
    "sha256": "5946de869e43bf15b66429a81b9eb0a3f725d7e86c8b7b2ed1fbe6e205d2071c",
    "changed": "A counterexample checked in Lean counts as evidence."
+  },
+  {
+   "version": 3,
+   "date": "2026-12-29",
+   "sha256": "efc93411e8cf48076e57c2240dfbf5f23b44a74166213bc920e0e5f33509fb3b",
+   "changed": "A report on a claim from a paper says whether the paper or Atlas is wrong, what the error does to the result, and which report on Atlas it corrects."
   }
  ],
  "error-review": [

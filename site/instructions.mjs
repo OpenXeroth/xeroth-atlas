@@ -7,7 +7,7 @@ import authorResponse from "../schemas/author-response-pack-v1.json" with {type:
 import blindReading from "../schemas/blind-contributor-pack-v2.json" with {type:"json"};
 import calculationReview from "../schemas/calculation-review-pack-v1.json" with {type:"json"};
 import calculator from "../schemas/calculator-trial-pack-v1.json" with {type:"json"};
-import errorReport from "../schemas/error-report-pack-v2.json" with {type:"json"};
+import errorReport from "../schemas/error-report-pack-v3.json" with {type:"json"};
 import errorReview from "../schemas/error-review-pack-v1.json" with {type:"json"};
 import explanation from "../schemas/explanation-pack-v1.json" with {type:"json"};
 import fidelityReview from "../schemas/fidelity-review-pack-v2.json" with {type:"json"};

@@ -48,7 +48,7 @@ test("a version found to be weak names what was made under it",async()=>{
   const {env,add}=site(),was=history["error-report"];
   add("a",1,{content:{error_report:{pack_sha256:was[0].sha256}}});add("b",2,{content:{error_report:{pack_sha256:was[1].sha256}}});
   const because="It let a report through whose counterexample broke a printed condition.";
-  await assert.rejects(markWeak(env,{set:"error-report",version:2,because}),{code:"instructions_in_use"});
+  await assert.rejects(markWeak(env,{set:"error-report",version:was.at(-1).version,because}),{code:"instructions_in_use"});
   await assert.rejects(markWeak(env,{set:"error-report",version:9,because}),{code:"instructions_unknown"});
   await assert.rejects(markWeak(env,{set:"error-report",version:1,because:"bad"}),{code:"reason_required"});
   add("c",3,{content:{error_report:{},milestone:{id:"m1",pack_sha256:was[0].sha256}}});

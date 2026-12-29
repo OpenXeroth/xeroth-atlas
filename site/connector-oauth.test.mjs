@@ -4693,7 +4693,7 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   assert.equal((await author("submit",{...send,learned:"Once more."})).structuredContent.code,"task_closed");
   // The job that publishes the collections reads the answer from its public record.
   const listed=await acceptedWork(env);
-  assert.deepEqual(listed,{answers:[[id,revision]],refuted:[],disputed:[],letters:{}});
+  assert.deepEqual(listed,{reports:[],answers:[[id,revision]],refuted:[],disputed:[],letters:{}});
   const handed=await acceptedAnswer(env,revision);
   assert.deepEqual([handed.job.id,handed.job.inputs.claims[0].record,handed.gap,handed.day],[c.job.id,"c076",undefined,c.created_at.slice(0,10)]);
   // It asks the site, where the record stands behind the writer and the database beside it holds none of these answers.
@@ -4999,6 +4999,56 @@ test("an error confirmed in an accepted result is followed to the results that r
   assert.deepEqual(complete(),[],"the second step of the mission is open again");
   assert.match(showRecord(await query(env,"records/"+encodeURIComponent(later.id)+"/revisions/"+later.revision,new URLSearchParams())),/This result does not stand\.<\/strong> <a href="[^"]+">Read the check/);
   assert.match((await (await x.bea.fresh())("get_task",{task})).content[0].text,/already been accepted|does not rest|TASK still/);
+});
+
+test("an error reported on a paper's claim, and a report that Atlas got wrong, reach the job that publishes the papers",async()=>{
+  const x=await foundingSession(),{env,db}=x;
+  await x.phase("on");
+  const wrong=row("errors/J-0123456789","error",{result:"Theorem 9",headline:"The planner stops.",truth:"It stops after one step."});
+  env.ARCHIVE=published({},{id:"M-0123456789"},undefined,[wrong]).ARCHIVE;
+  const {aetherRecord}=await import("./aether.mjs"),{errorReportPack}=await import("./error-report.mjs"),{processScienceDecisions}=await import("./desk.mjs");
+  const target=async r=>{const id="urn:xeroth-atlas:source:"+("a".repeat(24)+r.suffix).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5");return {target:id,revision:(await aetherRecord(env,id)).record.revision};};
+  const claim=await target(row("claims/c072","claim",{})),report=await target(wrong);
+  const {milestone,evidence_kind,record,learned,target:_,revision:__,...base}=work({record:"",revision:"",milestone:""}),cookie=await signedIn(env,0,"b"),by=new Request(origin,{headers:{cookie}});
+  const page=async at=>(await worker.fetch(new Request(origin+"/contribute?task_type=18&record="+encodeURIComponent(at.target)+"&revision="+at.revision,{headers:{cookie}}),env,ctx)).text();
+  const [asked,plain]=[await page(claim),await page(report)];
+  for(const name of ["error_about","error_effect","error_replaces"])assert.deepEqual([asked.includes('name="'+name+'"'),plain.includes('name="'+name+'"')],[true,false],name);
+  assert.match(plain,/name J-0123456789 as the report that yours corrects/);
+  const shown=async query=>(await worker.fetch(new Request(origin+"/papers/2606.27014?"+query),env,ctx)).text();
+  assert.match(await shown("finding=J-0123456789"),/<a href="\/papers\/2606\.27014\?record=errors%2FJ-0123456789#report">Dispute this report<\/a>/);
+  assert.match(await shown("record="+encodeURIComponent("errors/J-0123456789")),new RegExp('id=report[^]*/contribute\\?task_type=18&amp;record='+encodeURIComponent(report.target)+'&amp;revision='+report.revision));
+  const read=[];
+  const accept=async(at,fields)=>{
+    const form={...base,...at,mode:"investigation",task_type:"18",error_pack:(await errorReportPack()).sha256,error_field:"body",error_research_field:"Mathematics",error_kind:"reasoned_argument",error_argument:"Put D = 0.",...fields};
+    const {data:{preview}}=await action(by,env,"preview",form,ctx),{data:{id}}=await action(by,env,"submit",{...form,preview,attest:"yes"},ctx);
+    for(const t of [await x.claude.fresh(),await x.codex.fresh()]){
+      await t("review");
+      const opened=await t("next_review",{id,models:"unavailable",effort:"unavailable"});
+      assert.ok(!opened.isError,JSON.stringify(opened));
+      const packet=opened.content[0].text,digest=/review_digest (\w+)/.exec(packet)[1];
+      read.push(packet);
+      const sent=await t("submit_review",{...formPin(packet),review_digest:digest,fields:{error_outcome:"confirmed",error_check:"Checked D = 0.",error_alternative:"D may be positive.",error_prior:"None."},models:"claude-opus-4-6",effort:"high",verdict:"accept",reason:"Put D = 0 into the bound. It fails as the work says."});
+      assert.ok(sent.structuredContent?.sealed,JSON.stringify(sent));
+    }
+    await processScienceDecisions(env,ctx);db.exec("UPDATE publications SET archived=1");
+    assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted",JSON.stringify(db.prepare("SELECT problem FROM pending_science_decisions").all()));
+  };
+  await accept(claim,{title:"The bound needs D > 0",finding:"For D = 0 the regret exceeds B.",error_quote:"at most B + D",error_statement:"The bound holds for D = 0.",error_about:"paper",error_effect:"condition",error_replaces:"M-0123456789"});
+  assert.match(read[0],/WHAT FOLLOWS IF IT IS ACCEPTED\nThe paper’s page lists this error[^]*leaves out a condition that it needs\. It takes the place of M-0123456789/);
+  let work_=await acceptedWork(env);
+  const {record:pin,day,...made}=work_.reports[0];
+  assert.deepEqual(made,{paper:"2606.27014",key:"claims/c072",about:"paper",effect:"condition",replaces:"M-0123456789",title:"The bound needs D > 0",finding:made.finding,quote:"at most B + D",argument:"Put D = 0.",...(made.own?{own:true}:{})});
+  assert.match(made.finding,/For D = 0 the regret exceeds B/);
+  assert.equal(db.prepare("SELECT revision FROM revisions WHERE id=?").get(pin.id).revision,pin.revision);
+  await accept(report,{title:"The planner does not stop",finding:"It goes on.",error_quote:"stops after one step",error_statement:"The planner stops after one step."});
+  work_=await acceptedWork(env);
+  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].reported,work_.refuted[0].reasons],[1,1,"error:J-0123456789",true,["The planner does not stop"]]);
+  // A fault found later in the accepted dispute takes it out again.
+  const dispute=work_.refuted[0].record;
+  db.exec("PRAGMA foreign_keys=OFF");
+  db.prepare("INSERT INTO revisions(id,revision,kind,seq,title,body,status) VALUES('urn:fault','f','fault',(SELECT MAX(seq) FROM revisions),'Fault',?,'{}')").run(JSON.stringify({content:{created_at:"2026-12-31T00:00:00Z",fault:{}}}));
+  db.prepare("INSERT INTO relations(id,revision,target,consumed,type,role) VALUES('urn:fault','f',?,?,'cites',?)").run(dispute.id,dispute.revision,foundIn);
+  assert.deepEqual((await acceptedWork(env)).refuted,[]);
 });
 
 test("the second report on a paper record rests on the records of the first, and on nothing else that has changed",async t=>{

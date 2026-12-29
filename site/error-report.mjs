@@ -1,12 +1,36 @@
 import {founderActive} from "./founding-review.mjs";
 import {priorOmission} from "./prior-work-search.mjs";
 import {fixedTheorem} from "./mission-theorem.mjs";
-import pack from "../schemas/error-report-pack-v2.json" with {type:"json"};
-import {bytes,canonical,first,insist,sha,sql,words} from "./record.mjs";
+import pack from "../schemas/error-report-pack-v3.json" with {type:"json"};
+import {everyFinding,slugOf} from "./findings.mjs";
+import {bytes,canonical,first,inPaper,insist,sha,sql,words} from "./record.mjs";
 
 export async function errorReportPack() {
   return {body:pack,sha256:await sha(canonical(pack))};
 }
+
+export const effects=pack.effects;
+// Whether the paper or Atlas is wrong, what the error does to the result, and which report on Atlas this one corrects.
+async function concerning(env,form,target) {
+  const at=inPaper(target.content);
+  if(!at)return {};
+  if(at.key.startsWith("errors/"))return {about:"atlas"};
+  const about=form.error_about, effect=form.error_effect || "", replaces=(form.error_replaces || "").trim();
+  insist(["paper","atlas"].includes(about),"Say whether the paper is wrong or Atlas recorded it wrongly",422,{code:"error_about",field:"error_about",limit:null});
+  if(about==="atlas"){
+    insist(!effect && !replaces,"An error in Atlas’s own record has no effect on the paper’s result and corrects no report. Leave both fields empty",422,{code:"error_effect",field:effect?"error_effect":"error_replaces",limit:null});
+    return {about};
+  }
+  insist(Object.hasOwn(effects,effect),"Choose what the error does to the result",422,{code:"error_effect",field:"error_effect",limit:null});
+  if(!replaces)return {about,effect};
+  const old=(await everyFinding(env))?.find(f=>f.id===replaces);
+  insist(old?.kind==="error" && !old.withdrawal && slugOf(old.paper)===at.paper,"Name an error that Atlas now reports in this paper, such as M-0123456789",422,{code:"error_replaces",field:"error_replaces",limit:null});
+  return {about,effect,replaces};
+}
+
+// What Atlas's page of the paper says once two reviewers have accepted a report.
+export const acceptedReport=e=>e.about==="paper" ? "The paper’s page lists this error, with the title and the finding, and says: "+effects[e.effect]+"."+(e.replaces?" It takes the place of "+e.replaces+", which Atlas withdraws.":"") :
+  e.about==="atlas" ? "Atlas marks its own record as wrong, and gives the title as the reason." : null;
 
 const acceptedTable = "CREATE TABLE IF NOT EXISTS confirmed_error_reports(identity TEXT PRIMARY KEY, publication TEXT UNIQUE NOT NULL REFERENCES publications(id))";
 const refusalTable = table => `CREATE TABLE IF NOT EXISTS ${table}(owner TEXT NOT NULL, identity TEXT NOT NULL, draft TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(owner,identity))`;
@@ -31,8 +55,9 @@ export async function prepareErrorReport(env,form,target,fields,owner,challenge=
   const statement=words(form.error_statement,"the specific claim alleged to be wrong",2000);
   const identity=await sha(canonical([fields.target,field,quote,normalized(statement)]));
   const missing=await priorOmission(env,form,target);
+  const concerned=challenge ? {} : await concerning(env,form,target);
   const body={...(missing ? {prior_omission:missing} : {}),target:fields.target,field,quote,offset:bytes(source.slice(0,at)).length,kind,statement,
-    argument:words(form.error_argument,"reasoning that establishes the contradiction",6000),
+    argument:words(form.error_argument,"reasoning that establishes the contradiction",6000),...concerned,
     ...(kind==="numerical_recheck"?{numerical_receipt:fields.numerical_receipt}:{}),...(lean?{counterexample:lean}:{}),pack_sha256:contract.sha256,identity};
   const table=challenge ? "refuted_scientific_challenges" : "refuted_error_reports";
   await sql(env,refusalTable(table)).run();
