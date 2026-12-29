@@ -267,8 +267,7 @@ class ArchiveTests(unittest.TestCase):
         first = replace(source, "The claim as it reads now", tool="aether-corpus/1", supersedes=[reason])
         changed = replace(first, "The claim after its file changed", "native_atlas", version="b" * 40)
         answer = "https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/" + "e" * 64
-        settled = replace(changed, "A gap that an accepted answer settled", "native_atlas", version="b" * 40, address=answer)
-        now = replace(settled, "The claim as a researcher read it", "native_atlas", version="c" * 64, locator="2208.02814/claims/c063", address="https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/{}")
+        now = replace(changed, "The claim as a researcher read it", "native_atlas", version="c" * 64, locator="2208.02814/claims/c063", address="https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/{}")
         head = self.db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone()[0]
         self.assertEqual(now["revision"], head)
         fresh = self.root / "fresh"
@@ -295,7 +294,6 @@ class ArchiveTests(unittest.TestCase):
         status = {"publication": "imported_public_record"}
         name = lambda r: archive.register_claim(r, status)
         self.assertEqual("2208.02814/claims/c063", name(first))
-        self.assertEqual("2208.02814/claims/c063", name(settled))
         self.assertEqual("2208.02814/claims/c063", name(now))
         table = json.loads(json.dumps(now))
         table["content"]["sources"][0]["url"] = "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc063"
@@ -305,13 +303,19 @@ class ArchiveTests(unittest.TestCase):
             {"provenance": {**first["content"]["provenance"], "snapshot": "d" * 40}},
             *({"sources": [{**first["content"]["sources"][0], **part}]} for part in (
                 {"locator": "2208.02814/claims/c047"}, {"version": "d" * 40}, {"url": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/" + "d" * 40},
-                {"url": "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc047"}, {"url": answer[:-1]})),
+                {"url": "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc047"})),
         ):
             with self.subTest(wrong=wrong):
                 self.assertIsNone(name({"kind": wrong.get("kind", "source"), "content": {**first["content"], **{k: v for k, v in wrong.items() if k != "kind"}}}))
-        without_file = json.loads(json.dumps(now))
-        without_file["content"]["sources"][0]["url"] = answer
-        self.assertIsNone(name(without_file))
+        # An accepted answer that settles a gap gives it its own address, whether the gap has a file or was read on Atlas.
+        for r in (first, now):
+            settled = json.loads(json.dumps(r))
+            settled["content"]["sources"][0]["url"] = answer
+            self.assertIsNone(name(settled))
+            settled = json.loads(json.dumps(settled).replace("claims/c063", "results/g001"))
+            self.assertEqual("2208.02814/results/g001", name(settled))
+            settled["content"]["sources"][0]["url"] = answer[:-1]
+            self.assertIsNone(name(settled))
         empty = json.loads(json.dumps(table))
         empty["content"]["version"] = empty["content"]["provenance"]["snapshot"] = empty["content"]["sources"][0]["version"] = None
         self.assertIsNone(name(empty))
