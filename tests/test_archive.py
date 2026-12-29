@@ -240,11 +240,13 @@ class ArchiveTests(unittest.TestCase):
         self.publish()
         rows = bundle(self.source)[1]
 
-        def replace(r, title, base):
-            new = record(r["kind"], r["id"], {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": []})
+        def replace(r, title, base, origin="migrated_aether"):
+            content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": []}
+            content["provenance"]["origin"] = origin
+            new = record(r["kind"], r["id"], content)
             state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
             path = self.root / new["revision"]
-            write_bundle(path, [(new, {**state, "publication": "imported_public_record"})], [], [])
+            write_bundle(path, [(new, {**state, "publication": "imported_public_record", "origin": origin})], [], [])
             manifest = parse((path / "manifest.json").read_bytes())
             manifest["changes"][0]["base"] = base
             (path / "manifest.json").write_bytes(canonical(manifest))
@@ -257,6 +259,12 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(new["revision"], head)
         with self.assertRaisesRegex(ValueError, "base revision conflict"):
             replace(source, "A claim that replaces an older one", source["revision"])
+        with self.assertRaisesRegex(ValueError, "reasoned supersession"):
+            replace(new, "A library entry without a reason", new["revision"], "imported_formalpedia")
+        self.db.execute("UPDATE revisions SET status=json_set(status,'$.publication','published_contribution') WHERE revision=?", (new["revision"],))
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "reasoned supersession"):
+            replace(new, "A citation of Atlas's own, relabelled", new["revision"])
         other = next(r for _, r in rows if r["kind"] == "interpretation")
         with self.assertRaisesRegex(ValueError, "reasoned supersession"):
             replace(other, "An interpretation without a reason", other["revision"])

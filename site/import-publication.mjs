@@ -15,6 +15,7 @@ export function verifyRecord(r, base, status) {
   );
   if (status.origin === "native_atlas")
     allowedText("explanation", r.content.body);
+  // Stricter than the restore: a bundle that an operator sends always gives a reason.
   insist(
     !base ||
       (hex(base) &&

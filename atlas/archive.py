@@ -181,9 +181,13 @@ def apply(db, event, records):
         old = db.execute("SELECT revision FROM heads WHERE id=?", (id,)).fetchone()
         if row["base"] != (old[0] if old else None):
             raise ValueError("Reviewed base revision conflict")
-        # A claim imported from a paper's records is published again when those records change. Its revision follows from the records
-        # alone, so it carries no reason of its own. The change row names the revision it replaces, which was checked above.
-        imported = r["kind"] == "source" and row["status"]["publication"] == "imported_public_record"
+        # Atlas publishes the current form of a claim of the paper register when new work rests on it. Its revision follows from the
+        # claim and from how Atlas sets it out, so it carries no reason. The change row names the form it replaces, as checked above.
+        before = old and db.execute("SELECT kind,json_extract(status,'$.publication') FROM revisions WHERE id=? AND revision=?", (id, old[0])).fetchone()
+        imported = (
+            before and tuple(before) == (r["kind"], row["status"]["publication"]) == ("source", "imported_public_record")
+            and r["content"]["provenance"]["origin"] == "migrated_aether"
+        )
         if old and not imported and not any(
             t["id"] == id and t["revision"] == old[0]
             for t in r["content"]["supersedes"]
