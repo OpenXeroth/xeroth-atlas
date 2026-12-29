@@ -1582,8 +1582,11 @@ test("a mission proposal goes from proposal through two referees' submit_review 
     const next=await referee("next_review");
     assert.ok(!next.isError,JSON.stringify(next));
     const text=next.content[0].text;
-    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","Earlier attempts:\n- Bound (d) follows by induction on n.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
+    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","- Earlier attempt: Bound (d) follows by induction on n.","- Field: Mathematics","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
       assert.ok(text.includes(part),"the pack holds: "+part);
+    // The two reports share the text before this line. What was added to a proposal's review later stands behind it.
+    const [shared,beside]=text.split("BESIDE THE SUBMISSION");
+    assert.ok(!shared.includes("Bound (d)") && beside.includes("Earlier attempt: Bound (d)"));
     assert.doesNotMatch(text,/pack_sha256 none/,"a proposal's pin carries its pack");
     assert.doesNotMatch(text,/Alice/);
     packs.push(pinOf(text));
