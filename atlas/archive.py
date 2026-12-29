@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from contextlib import contextmanager
 from .proof_prerequisites import verify_prerequisite_replays, verify_proof_reviews
 from .maintainer_review import verify_maintainer_review
@@ -163,17 +163,22 @@ def transaction(db):
 
 def register_claim(r, status):
     """The record of the paper register that Atlas imported as this source, or None. sourceView in site/aether.mjs makes these
-    sources and names the record three times, and fromResearchRegister in site/record.mjs is the rule for their provenance. The
-    name is the file, or the paper and key where there is no file, as with a researcher's reading, a reported error or a table."""
+    sources, and fromResearchRegister in site/record.mjs is the rule for their provenance. The name is the file, or the paper and
+    key where there is no file, as with a researcher's reading, a reported error or a table. The record gives its name three times,
+    its version three times and once more in the address. All have to agree. The text itself is not compared with the file."""
     c = r["content"]
     made = c["provenance"]
-    if r["kind"] != "source" or status["publication"] != "imported_public_record":
+    if r["kind"] != "source" or status["publication"] != "imported_public_record" or len(c["sources"]) != 1:
         return None
     if made["origin"] != "migrated_aether" and made.get("tool_version") != "atlas-research/1":
         return None
-    if {c.get("citation"), *(s.get("locator") for s in c["sources"])} != {made["locator"]}:
+    [source] = c["sources"]
+    name, version, address = made["locator"], made.get("snapshot"), unquote(source["url"])
+    if (c.get("citation"), source.get("locator")) != (name, name) or not version or (c.get("version"), source.get("version")) != (version, version):
         return None
-    return made["locator"].removeprefix("aether2/records/").removesuffix(".txt")
+    if address.rsplit("/", 1)[1] != version and address.replace("?record=", "/", 1) != "https://atlas.xeroth.ai/papers/" + name:
+        return None
+    return name.removeprefix("aether2/records/").removesuffix(".txt")
 
 
 def apply(db, event, records):
