@@ -50,6 +50,10 @@ test("a number with another sign or another power is not the printed one",()=>{
   assert.equal(said("Measured 1.273$\\times10^{-5}$.","1.273e-05")[0][0],"printed");
   assert.deepEqual(["1.273%","0.01273","127.3%","127.3","1.273"].map(output=>said("Measured 0.01273.",output)[0][0]),["printed","printed","not printed","not printed","not printed"]);
   assert.deepEqual(["1.273%","1.273","0.01273","127.3%","127.3"].map(output=>said("Measured 1.273%.",output)[0][0]),["printed","printed","printed","not printed","not printed"]);
+  assert.deepEqual(["38.1","4.2","35.4","0.35","0.3542"].map(output=>said("Measured 35.42%.",output)[0][0]),["not printed","not printed","fewer digits","fewer digits","printed"]);
+  for(const [text,...outputs] of [["12.34–15.67%","12.34% 15.67%","0.1234 0.1567"],["From 12.34 to 15.67%","12.34 15.67"],["35.42 ± 0.311%","0.3542 0.00311"],["(35.42 ± 0.311)%","35.42% 0.311%","35.42 0.311"],["0.3542","35.42 ± 0.31%"],["35.42\\,\\%","35.42%"],["$35.42$\\%","0.3542"],["$35.42$%","35.42%"],["$1.273\\times10^{-3}$%","1.273e-05"]])
+    for(const output of outputs)assert.deepEqual(said("Rates of "+text+".",output).filter(([check])=>check!=="printed"),[],text+" beside "+output);
+  assert.equal(said("Measured 1.273e-3.","1.273 × 10^-3 %")[0][0],"not printed");
   assert.deepEqual(said("Measured 1.273.","5",["x = -1.273"]),[["not printed","5"]]);
 });
 
