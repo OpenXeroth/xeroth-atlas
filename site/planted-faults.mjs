@@ -3,6 +3,7 @@
 // Each report is scored by itself. An assistant that accepts the fault reviews nothing more in that subject until it has
 // passed the assessment again. Nobody is told which item was planted, and none is ever published.
 import {besideOutput} from "./computed-numbers.mjs";
+import {versionsOf} from "./submission-history.mjs";
 import {catalogue,paperRows} from "./aether.mjs";
 import {copiedAnswer,falseStatement} from "./alter.mjs";
 import {stage,stagedAttachment} from "./attachments.mjs";
@@ -26,6 +27,9 @@ const shuffled=list=>list.map(x=>[random(2**31),x]).sort((a,b)=>a[0]-b[0]).map((
 export async function preparePlants(env){
   await prepareControls(env);
   for(const q of [...conversationSchema,...plantTables])await sql(env,q).run();
+  // The table is older than the number of versions.
+  const {results}=await sql(env,"PRAGMA table_info(planted_faults)").all();
+  if(!results.some(c=>c.name==="versions"))await sql(env,"ALTER TABLE planted_faults ADD COLUMN versions INTEGER").run();
 }
 
 // ---- The copy ----
@@ -37,7 +41,7 @@ function parts(spec,value,found,set){
   if(spec.of){for(const [k,s] of Object.entries(spec.of))parts(s,value[k],found,x=>{value[k]=x;});return;}
   if(typeof value==="string" && (spec.quote || spec.text))found[spec.quote?"evidence":"authored"].push({text:value,set});
 }
-async function ofSubmission(env,draft){
+export async function ofSubmission(env,draft){
   const p=JSON.parse(draft.proposal),files=[];
   for(const a of p.artifacts||[])files.push({meta:a,text:new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,draft.owner,a))});
   const slots={authored:[],evidence:files.map(f=>({text:f.text}))};
@@ -48,6 +52,7 @@ async function ofSubmission(env,draft){
     parts({of:p.job.kind==="number"?form:packs[p.job.kind].answer},p.job.answer,slots,()=>{});
   }else for(const k of ["title","body","method","limits","next"])if(typeof p[k]==="string")slots.authored.push({text:p[k],set:x=>{p[k]=x;}});
   const programs=files.filter(f=>f.meta.purpose==="calculation"),outputs=files.filter(f=>f.meta.purpose==="output");
+  const missing=()=>JSON.stringify(besideOutput([p.title,p.body],outputs.map(f=>f.text),programs.map(f=>f.text)).filter(n=>n.check!=="printed")),before=programs.length && missing();
   // The easiest fault of all: a program that prints the answer. It needs an output that the program has to reproduce.
   const copied=!p.job && !p.calculation_replay && !p.printed_number && !p.experiment && programs.length===1 && outputs.length===1 && copiedAnswer(outputs[0].text);
   const fault=copied && !random(4) ? {kind:"answer written into the program",mark:"ROWS",sentence:copied.split("\n").slice(0,4).join("\n"),because:"The program prints stored values and computes nothing."} :
@@ -70,8 +75,8 @@ async function ofSubmission(env,draft){
     }
   }
   delete p.review_round;
-  // A number that Atlas's own program points out would measure that program.
-  if(programs.length && besideOutput([p.title,p.body],outputs.map(f=>f.text),programs.map(f=>f.text)).some(n=>n.check!=="printed" && fault.mark.includes(n.text)))return null;
+  // A fault that changes what Atlas's own program tells the reviewers about the numbers would measure that program.
+  if(programs.length && missing()!==before)return null;
   return {proposal:p,files:files.map(f=>({meta:f.meta,data:bytes(f.text)})),fault,work:p.job?.kind||p.milestone?.evidence_kind||"finding"};
 }
 const labelIn=text=>/\b(Theorem|Lemma|Proposition|Corollary|Definition|Algorithm)[\s~]+([A-Z]?\d+(?:\.\d+)*)/.exec(text||"")?.slice(1).join(" ");
@@ -141,8 +146,8 @@ export async function plantFaults(env,prepared){
     await env.DB.batch([
       sql(env,"INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')",id,plantAccount,nonce,canonical(copy.proposal)),
       sql(env,"INSERT INTO review_controls(owner,revision,field,kind,expected,evidence) VALUES(?,?,?,'monitor','reject',?)",plantAccount,nonce,field,evidence),
-      sql(env,"INSERT INTO planted_faults(draft,revision,source,author,work,field,kind,mark,sentence,because,shown,planted) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        id,nonce,recorded?"":d.id,d.owner,copy.work,field,f.kind,f.mark||"",f.sentence,f.because,copy.show?JSON.stringify(copy.show):null,now())]);
+      sql(env,"INSERT INTO planted_faults(draft,revision,source,author,work,field,kind,mark,sentence,because,shown,planted,versions) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        id,nonce,recorded?"":d.id,d.owner,copy.work,field,f.kind,f.mark||"",f.sentence,f.because,copy.show?JSON.stringify(copy.show):null,now(),recorded?1:await versionsOf(env,d.id,d.nonce))]);
     return id;
   }
 }

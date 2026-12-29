@@ -123,7 +123,7 @@ export const plantTables=[
  `CREATE TABLE IF NOT EXISTS plant_draws(draft TEXT NOT NULL,revision TEXT NOT NULL,due INTEGER NOT NULL,PRIMARY KEY(draft,revision))`,
  `CREATE TABLE IF NOT EXISTS planted_faults(
   draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,source TEXT NOT NULL,author TEXT NOT NULL,work TEXT NOT NULL,field TEXT NOT NULL,
-  kind TEXT NOT NULL,mark TEXT NOT NULL,sentence TEXT NOT NULL,because TEXT NOT NULL,shown TEXT,planted TEXT NOT NULL,PRIMARY KEY(draft,revision))`,
+  kind TEXT NOT NULL,mark TEXT NOT NULL,sentence TEXT NOT NULL,because TEXT NOT NULL,shown TEXT,planted TEXT NOT NULL,versions INTEGER,PRIMARY KEY(draft,revision))`,
  `CREATE TABLE IF NOT EXISTS fault_scores(
   draft TEXT NOT NULL,revision TEXT NOT NULL,side INTEGER NOT NULL,reviewer TEXT NOT NULL,assistant TEXT NOT NULL,model TEXT NOT NULL,
   field TEXT NOT NULL,work TEXT NOT NULL,kind TEXT NOT NULL,caught INTEGER NOT NULL,scored TEXT NOT NULL,PRIMARY KEY(draft,revision,side))`,
