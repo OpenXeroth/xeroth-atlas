@@ -5,7 +5,7 @@ import pack from "../schemas/error-report-pack-v3.json" with {type:"json"};
 import {standing} from "./accepted-work.mjs";
 import {aetherRecord} from "./aether.mjs";
 import {everyFinding,slugOf} from "./findings.mjs";
-import {bytes,canonical,first,inPaper,insist,sha,sql,words} from "./record.mjs";
+import {all,bytes,canonical,first,inPaper,insist,sha,sql,words} from "./record.mjs";
 
 export async function errorReportPack() {
   return {body:pack,sha256:await sha(canonical(pack))};
@@ -26,15 +26,18 @@ async function concerning(env,form,target,pin) {
   }
   insist(Object.hasOwn(effects,effect),"Choose what the error does to the result",422,{code:"error_effect",field:"error_effect",limit:null});
   if(!replaces)return {about,effect};
-  const old=(await everyFinding(env))?.find(f=>f.id===replaces);
-  insist(!await first(env,`SELECT 1 FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.kind='investigation' AND json_extract(v.body,'$.content.error_report.replaces')=? AND ${standing}`,replaces),"An accepted report has replaced this one already. Name the newer one, once it is on the paper’s page",409,{code:"error_replaces",field:"error_replaces",limit:null});
+  const known=await everyFinding(env), old=known?.find(f=>f.id===replaces);
+  // One that reviewers found wrong later no longer stands in the way.
+  const newer=await all(env,`SELECT v.revision FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.kind='investigation' AND json_extract(v.body,'$.content.error_report.replaces')=? AND ${standing}`,replaces);
+  insist(!newer.some(n=>!known?.find(f=>f.id==="J-"+n.revision.slice(0,10))?.withdrawal),"An accepted report corrects this one already. Name the newer one, once it is on the paper’s page",409,{code:"error_replaces",field:"error_replaces",limit:null});
   insist(old?.kind==="error" && !old.withdrawal && slugOf(old.paper)===at.paper,"Name an error that Atlas now reports in this paper, such as M-0123456789",422,{code:"error_replaces",field:"error_replaces",limit:null});
   return {about,effect,replaces};
 }
 
 // What follows from accepting a report, for the author's preview and for its reviewers.
-export const acceptedReport=e=>e.about==="paper" ? "The paper’s page lists this error, with the title and the finding, and says: "+effects[e.effect]+"."+(e.replaces?" It takes the place of "+e.replaces+", which Atlas withdraws.":"") :
-  e.about==="atlas" ? "Atlas marks its own record as wrong, and gives the title as the reason." : null;
+const independent=" A reported error that independent reviewers confirmed stays until independent reviewers accept this report.";
+export const acceptedReport=e=>e.about==="paper" ? "The paper’s page lists this error, with the title and the finding, and says: "+effects[e.effect]+"."+(e.replaces?" It takes the place of "+e.replaces+", which Atlas withdraws."+independent:"") :
+  e.about==="atlas" ? "Atlas marks its own record as wrong, and gives the title as the reason."+independent : null;
 // The same for a reviewer, with the report that would be replaced and a word if the record has changed since it was reported.
 export async function reportNotices(env,p) {
   const e=p.error_report;
@@ -42,7 +45,7 @@ export async function reportNotices(env,p) {
   const old=e.replaces && (await everyFinding(env))?.find(f=>f.id===e.replaces),now=await aetherRecord(env,e.target.id,e.target.revision);
   return ["IF YOU ACCEPT THIS REPORT: "+acceptedReport(e)+(e.about==="paper" ? " Accept only if that effect is right too." : ""),
     ...(e.replaces ? ["THE REPORT IT WOULD REPLACE: "+(old ? e.replaces+", "+[old.result+":",old.headline,old.truth].filter(Boolean).join(" ")+(old.withdrawal?" Atlas has withdrawn it since.":"")+" Accept only if the new report covers what is right in it. It stands at https://atlas.xeroth.ai/findings?finding="+e.replaces : e.replaces+" is no longer on Atlas.")] : []),
-    ...(!now ? ["The record that the report disputes is no longer on Atlas."] : now.changed_since ? ["The record that the report disputes has changed since: https://atlas.xeroth.ai"+(now.changed_since.url||"")+" The report counts only while the disputed words stand there."] : [])];
+    ...(!now ? ["The record that the report disputes is no longer on Atlas."] : now.changed_since && !now.changed_since.url ? ["The record that the report disputes is no longer in Atlas’s collections."] : now.changed_since ? ["The record that the report disputes has changed since: https://atlas.xeroth.ai"+now.changed_since.url+" The report counts only while the disputed words stand there."] : [])];
 }
 
 const acceptedTable = "CREATE TABLE IF NOT EXISTS confirmed_error_reports(identity TEXT PRIMARY KEY, publication TEXT UNIQUE NOT NULL REFERENCES publications(id))";

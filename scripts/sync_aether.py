@@ -786,7 +786,14 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     read = claim_record.placements(root / "aether2/error_claims.tsv")
     worked = claim_record.details(root / "aether2/error_details")
     title_of = lambda version: titles.get(version, {}).get("title") or (groups.get(claim_record.paper_slug(version)) or {}).get("title") or version
-    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of, lambda key: record.nodes.get(record.current(key)), versions.get)
+
+    def claim_of(key):
+        """The claim that stands at this place now: its record, and the row that is published."""
+        now = record.current(key)
+        node = record.nodes.get(now)
+        return node and dict(node=node, row=rows[now.split("/")[0]].get(now.split("/", 1)[1], {}))
+
+    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of, claim_of, versions.get)
     worked = {k: {**worked.get(k, {}), **answered.get(k, {})} for k in {*worked, *answered}}
     hidden = lambda text: bool(SENSITIVE.search(text) or RESTRICTED_TOPIC.search(text))
     for slug, own in {**accepted_work.shorthands(accepted["answers"]), **connections.shorthands(root)}.items():
@@ -808,7 +815,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             own=groups[slug].get("shorthands"),
         )
         accepted_work.place(rows[slug], record, slug, accepted["answers"])
-        accepted_work.examined(rows[slug], slug, accepted)
+        accepted_work.examined(rows[slug], slug, accepted, claim_of)
         gaps.settle(rows[slug], [a for a in accepted_work.done(accepted["answers"], "missing") if claim_record.paper_slug(a["job"]["paper"]) == slug])
         gaps.misses(rows[slug])
         if left := gaps.left_out(rows[slug]):
