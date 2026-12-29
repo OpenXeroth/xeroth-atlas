@@ -166,7 +166,8 @@ def register_claim(r, status):
     sources, and fromResearchRegister in site/record.mjs is the rule for their provenance. The name is the file, or the paper and
     key where there is no file, as with a researcher's reading, a reported error or a table. The record gives its name three times
     and its version three times, and these have to agree. The address of the source ends in that version, or it is the record's own
-    page on Atlas, or it is the accepted answer that settled a gap. Neither that answer nor the file is looked up here."""
+    page on Atlas, or it is the accepted answer that settled a gap: scripts/gaps.py gives that address to any key that begins with results/g. Neither
+    the answer nor the file is looked up here."""
     c = r["content"]
     made = c["provenance"]
     if r["kind"] != "source" or status["publication"] != "imported_public_record" or len(c["sources"]) != 1:

@@ -312,8 +312,8 @@ class ArchiveTests(unittest.TestCase):
             settled = json.loads(json.dumps(r))
             settled["content"]["sources"][0]["url"] = answer
             self.assertIsNone(name(settled))
-            settled = json.loads(json.dumps(settled).replace("claims/c063", "results/g001"))
-            self.assertEqual("2208.02814/results/g001", name(settled))
+            settled = json.loads(json.dumps(settled).replace("claims/c063", "results/g1c057"))
+            self.assertEqual("2208.02814/results/g1c057", name(settled))
             settled["content"]["sources"][0]["url"] = answer[:-1]
             self.assertIsNone(name(settled))
         empty = json.loads(json.dumps(table))
