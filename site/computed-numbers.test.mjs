@@ -32,6 +32,16 @@ test("the output is read in any layout",()=>{
   assert.deepEqual(missing("The value is 0.6067.","0.6667",["# expected 0.6067"]),["0.6067"],"a number that the program only states");
 });
 
+test("a number with another sign or another power is not the printed one",()=>{
+  const said=(text,output,given=[])=>besideOutput([text],[output],given).map(n=>[n.check,n.nearest]);
+  for(const output of ["-1.273","x = \u22121.2731","(-1.273, 5)"])assert.equal(said("Measured 1.273.",output)[0][0],"other sign",output);
+  assert.deepEqual(said("Measured -1.273.","1.273"),[["other sign","1.273"]]);
+  assert.match(numberLines(besideOutput(["Measured 1.273."],["-1.273"]))[1],/^1\. 1\.273: the output prints -1\.273, which has the other sign\./);
+  for(const output of ["1.273 × 10^{-5}","1.273×10⁻⁵","v1.273 x 10^-5s","1.273e-05","1.273D-05","1.273 \\times 10^{-5}","1,273.0 × 10^{-5}"])assert.equal(said("Measured 1.273.",output)[0][0],"not printed",output);
+  for(const [text,output] of [["1.273 × 10^{-5}","1.273 × 10^{-5}"],["1.273e-5","1.273D-05"],["-1.273","-1.2731"],["1.273","0.5-1.273"],["1.273","a-1.273 b"],["1.273","1.273 and -1.273"]])assert.deepEqual(said("Measured "+text+".",output),[["printed",undefined]],output);
+  assert.deepEqual(said("Measured 1.273.","5",["x = -1.273"]),[["not printed","5"]]);
+});
+
 test("neither a long run of digits nor a long output holds a review up",()=>{
   const began=Date.now(),digits="7".repeat(200000);
   assert.deepEqual(besideOutput(["The seed is 0.1234, "+digits.slice(0,8000)+"n."],["seed 0.1234\n"+digits+"n\n"+"0."+digits+"E-5001"]),[{text:"0.1234",check:"printed"}]);

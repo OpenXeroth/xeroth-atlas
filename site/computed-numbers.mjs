@@ -9,6 +9,8 @@ const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12,compared=100;
 // takes minutes on a long run of digits.
 const RUN=/[\d.,]+/g,GROUPED=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/,DECIMAL=/^(\d*)(?:\.(\d+))?$/;
 const POWER=/[eE]([+\-−]?\d{1,3})(?!\w|\.\d)|(?:\s|\\,)*(?:(?:×|·|\\times|\\cdot|\*)(?:\s|\\,)*10(?:\^|\*\*)?|[xX](?:\s|\\,)*10(?:\^|\*\*|(?=[⁺⁻]?[⁰¹²³⁴-⁹])))\{?([+\-−]?\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\}?(?!\w|\.\d)/uy;
+// The same with anything behind it. What stands before a power is no number by itself.
+const SCALED=new RegExp(POWER.source.replaceAll("(?!\\w|\\.\\d)",""),"uy");
 const PERCENT=/\s?\\?%|\s?per ?cent/uy;
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
 const NAMES=/\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b|\b(?:Theorem|Lemma|Proposition|Corollary|Definition|Section|Sec\.|Equation|Eq\.|Figure|Fig\.|Table|Algorithm|Appendix|Chapter|version|v|§)\s*[(~]*[A-Z]?\d+(?:\.\d+)*/giu;
@@ -44,32 +46,33 @@ export const numbersIn=text=>[...read(named(text))];
 // Every number that a program printed, whatever stands before or after it, such as the row 1,0.6667,1.27s.
 // A name such as arXiv:2101.01234 is no number there either. Without the word before it, it is what a program printed.
 function* printedIn(text){
-  const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ");
+  const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ").replace(/(\d\.?)[dD]([+\-]\d{2,3})(?!\d)/g,"$1e$2");
   yield* read(all);
-  for(const m of all.matchAll(/\.(\.\d+(?:[eE][+\-−]?\d{1,3})?)/g))yield* read(m[1]);
-  for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* read(m[0]);
-  for(const m of all.matchAll(/[+\-−]?(?:\d+\.?\d*|(?<!\.)\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* read(m[0].replace(/\.(?!\d)/,""));
+  const whole=m=>read(m[0].replace(/\.(?!\d)/,"")+(at(SCALED,all,m.index+m[0].length)?.[0]||""));
+  for(const m of all.matchAll(/\.(\.\d+(?:[eE][+\-−]?\d{1,3})?)/g))if(!at(SCALED,all,m.index+m[0].length))yield* read(m[1]);
+  for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* whole(m);
+  for(const m of all.matchAll(/[+\-−]?(?:\d+\.?\d*|(?<!\.)\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* whole(m);
 }
 // Each decimal number of the texts with three digits or more: it is printed, or what comes closest to it is. One that the task
 // or a program states is told apart, because a program can hold a number that it never computes.
 // The first hundred are compared. It keeps one printed number for each number of the finding, because an output can hold a million of them.
-const longest=2e6;
+const longest=2e6,slack=1+1e-9;
 export function besideOutput(texts,outputs,given=[]){
   const said=new Map();
   for(const n of texts.flatMap(numbersIn))if(!n.exact && n.digits>=3)said.set(n.text,{...n,near:null,known:false});
   const wanted=[...said.values()].slice(0,compared),output=[...new Set(outputs)];
   if(!wanted.length)return [];
   if([...output,...given].reduce((n,t)=>n+t.length,0)>longest)return [{text:"",check:"too long"}];
-  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=Math.abs(p.value)===Math.abs(n.value);
+  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=p.value===n.value;
   for(const text of output)for(const p of printedIn(text))for(const n of wanted){
-    const size=Math.abs(n.value);
-    let away=Math.abs(Math.abs(p.value)-size);
-    if(p.percent!==n.percent)away=Math.min(away,Math.abs(Math.abs(p.value)/100-size));
-    if(!n.near || away<n.near.away)n.near={away,text:p.text.length>30?p.text.slice(0,30)+"…":p.text,place:p.place,exact:p.exact};
+    const from=v=>Math.min(Math.abs(v-n.value),p.percent===n.percent?Infinity:Math.abs(v/100-n.value)),text=()=>p.text.length>30?p.text.slice(0,30)+"…":p.text;
+    const away=from(p.value),turned=from(-p.value);
+    if(!n.near || away<n.near.away)n.near={away,text:text(),place:p.place,exact:p.exact};
+    if(!n.turned && turned<=n.place/2*slack)n.turned=text();
   }
-  return wanted.map(({text,place,near,known})=>{
-    const slack=1+1e-9;
+  return wanted.map(({text,place,near,known,turned})=>{
     if(near && near.away<=place/2*slack)return {text,check:"printed"};
+    if(turned)return {text,check:"other sign",nearest:turned};
     if(known)return {text,check:"given"};
     if(near && !near.exact && near.place>place && near.away<=near.place/2*slack)return {text,check:"fewer digits",nearest:near.text};
     return {text,check:near && near.away<place*slack ? "rounded otherwise" : "not printed",...(near?{nearest:near.text}:{})};
@@ -92,6 +95,7 @@ export async function computedNumbers(env,row,p){
   return besideOutput([p.title,p.body],outputs,[...await read("calculation"),JSON.stringify(p.milestone||{})]);
 }
 const SAYS={"not printed":n=>"not printed"+(n.nearest?". The nearest number there is "+n.nearest:""),"rounded otherwise":n=>"the output prints "+n.nearest+", which rounds to something else. A bound may be cut on purpose. Anything else is a wrong digit",
+  "other sign":n=>"the output prints "+n.nearest+", which has the other sign. See that the finding says which way it goes",
   "fewer digits":n=>"the output prints only "+n.nearest};
 export function numberLines(found){
   const given=found.filter(n=>n.check==="given"),asked=found.filter(n=>n.check!=="given"),open=asked.filter(n=>n.check!=="printed");
