@@ -4934,6 +4934,14 @@ test("a paper record whose text changed after one report goes to a new pair",asy
   await jobShown(env,job,fetch,unread);
   assert.deepEqual(unread,{unread:true});
   assert.match((await open(lines.draft))[1],/offline/);
+  // Only the list of errors cannot be read. The chat is told so, and nothing is pinned, kept or given up.
+  const errors=published({},{headline:"Published again"}).errors,pins=()=>JSON.stringify([db.prepare("SELECT draft,packet FROM referee_companions").all(),db.prepare("SELECT * FROM review_records").all()]),was=pins();
+  env.ARCHIVE={head:other.head,get:async key=>{if(key.includes(errors))throw new Error("offline");return other.get(key);}};
+  const [,said,code]=await open(lines.draft);
+  assert.equal(code,"records_unread");assert.match(said,/again in a few minutes/);
+  db.prepare("UPDATE drafts SET status='withdrawn' WHERE id<>? AND status IN ('received','screening','review')").run(lines.draft);
+  assert.equal((await open(undefined))[2],"records_unread","without an id as well, when nothing else waits");
+  assert.equal(pins(),was);
   assert.notEqual(rows()[2].status,"withdrawn");
   env.ARCHIVE=ARCHIVE;
   await jobShown(env,{...job,id:"error:M-99"},fetch,gone);

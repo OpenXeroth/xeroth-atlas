@@ -105,6 +105,8 @@ async function argument(env,[paper,label]){
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 export async function reported(env,id){
+  // A list that cannot be read must not pass for one without this error.
+  await catalogue(env);
   const list=await findings(env);
   refuse(list,"errors_unread","task","Atlas cannot read its list of errors just now. Try again in a minute.",503);
   const e=list.find(f=>f.id===id && f.kind==="error");
@@ -218,7 +220,7 @@ async function recordedClaim(env,[paper,id],fetcher,alter){
 async function recordedLink(env,[paper,id],fetcher,alter){
   const a=await held(env,paper),l=(await paperLinks(env,a.group)).find(l=>l.id===id && l.from[0]===a.group.slug);
   refuse(l,"task_closed","task","Atlas holds no connection "+id+" of "+paper+".",404);
-  const same=l.to[0]===a.group.slug,b=same?a:await paperRows(env,l.to[0]).then(d=>held(env,d.group.paper_version));
+  const same=l.to[0]===a.group.slug,b=same?a:await paperRows(env,l.to[0]).then(d=>{refuse(d,"task_unknown","task","Atlas no longer holds the paper that is cited.",404);return held(env,d.group.paper_version);});
   const at=(d,keys)=>keys.map(k=>d.rows.find(r=>r.key===k)).filter(Boolean).map(claim),from=at(a,l.from[1]);let to=at(b,l.to[1]);
   to=alter?.({link:l,from,to,named:label=>resultRows(b.rows,label).map(claim),places:current(b.rows).map(r=>r.fields.location||"")})||to;
   return {papers:{paper:a,other:b},inputs:JSON.parse(JSON.stringify({paper,other:b.version,link:{id,kind:l.kind,from,to,place:l.place,how:l.how&&paperText(l.how),words:l.words,file:l.source,seen_in:l.seen_in}})),
