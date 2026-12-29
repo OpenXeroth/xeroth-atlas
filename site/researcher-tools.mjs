@@ -495,7 +495,7 @@ async function getSubmission(env,researcher,id){
     related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:latest.gemini_check,
-    ...(numbers.length?{numbers_beside_the_output:{compared:numbers,advice:"A program did not find these numbers of your title and finding in what your programs printed. Correct a wrong digit. For any other, say in the method where it comes from."}}:{}),
+    ...(numbers[0]?.check==="too long"?{numbers_beside_the_output:{note:numberLines(numbers)[0]}}:numbers.length?{numbers_beside_the_output:{compared:numbers,advice:"A program did not find these numbers of your title and finding in what your programs printed. Correct a wrong digit. For any other, say in the method where it comes from."}}:{}),
     ...(quoted.length?{words_in_quotation_marks:{compared:quoted,advice:"A program looked for these words in the arXiv versions that you name. Give the exact version that prints any that it did not find, or say it in your own words without quotation marks."}}:{}),
     referees:{outcome:outcome.verdict,status:outcome.state,note:row.feedback||null},
     certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim && claim.status!=="expired" ? claim.status : "not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};

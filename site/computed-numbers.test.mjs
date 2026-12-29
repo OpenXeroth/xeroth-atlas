@@ -7,6 +7,7 @@ import {besideOutput,computedNumbers,numberLines,numbersIn} from "./computed-num
 test("a number is read as it is written, and a name is no number",()=>{
   assert.deepEqual(numbersIn("−3.54e-5, 1.27 × 10^{-3}, 2·10⁻⁴, 35.4 %, 12,345.60 and 7").map(n=>[n.text,n.value,n.digits]),
     [["−3.54e-5",-3.54e-5,3],["1.27 × 10^{-3}",1.27e-3,3],["2·10⁻⁴",2e-4,1],["35.4 %",0.354,3],["12,345.60",12345.6,7],["7",7,1]]);
+  assert.deepEqual(numbersIn("1.23 x 10^-10, 5 x 105, (1,0.6667) and 1.5e-5,2.5").map(n=>[n.text,n.value]),[["1.23 x 10^-10",1.23e-10],["5",5],["105",105],["1",1],["0.6667",0.6667],["1.5e-5",1.5e-5],["2.5",2.5]]);
   assert.deepEqual(numbersIn("arXiv 2611.16182v1, Theorem 4.10, Section 3.14, version 3.12.1, x1.234 and Table 2"),[]);
 });
 
@@ -34,8 +35,13 @@ test("the output is read in any layout",()=>{
 test("neither a long run of digits nor a long output holds a review up",()=>{
   const began=Date.now(),digits="7".repeat(200000);
   assert.deepEqual(besideOutput(["The seed is 0.1234, "+digits.slice(0,8000)+"n."],["seed 0.1234\n"+digits+"n\n"+"0."+digits+"E-5001"]),[{text:"0.1234",check:"printed"}]);
+  for(const slow of ["5,"+digits.repeat(9),"counts "+"100,".repeat(400000)+"0.5",".".repeat(1e6),"1.5"+" ".repeat(1e6)+"x","1.".repeat(5e5)])
+    assert.equal(besideOutput(["The seed is 0.1234."],["0.1234 "+slow])[0].check,"printed");
+  const many=Array.from({length:1300},(_,i)=>"0."+(1000+i)).join(" ");
+  assert.equal(besideOutput([many],["0.5 ".repeat(400000)]).length,100,"the first hundred are compared");
+  assert.ok(besideOutput(["It is 3.150."],["3."+"1".repeat(20000)])[0].nearest.length<40);
   assert.equal(besideOutput(["The seed is 0.1234."],["0.5 ".repeat(400000)+"0.1234"])[0].check,"printed");
-  assert.ok(Date.now()-began<5000,"it took "+(Date.now()-began)+" ms");
+  assert.ok(Date.now()-began<20000,"it took "+(Date.now()-began)+" ms");
   assert.match(numberLines(besideOutput(["The seed is 0.1234."],["0.1234 "+"x".repeat(4e6)]))[0],/too long for Atlas/);
 });
 

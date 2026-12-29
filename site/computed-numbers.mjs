@@ -4,17 +4,40 @@ import {outputMeta,stagedAttachment} from "./attachments.mjs";
 import {byCheckers} from "./proof-admission.mjs";
 import {Failure,first} from "./record.mjs";
 
-const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12;
-const NUMBER=/(?<![\w.,])([+\-−]?)(\d{1,3}(?:,\d{3})+(?!\d)|\d+(?!\d)|(?=\.\d))(\.\d+(?!\d))?(?:[eE]([+\-−]?\d{1,3})|(?:\s|\\,)*(?:×|·|\\times|\\cdot|\*)(?:\s|\\,)*10(?:\^|\*\*)?\{?([+\-−]?\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\}?)?(?![\d,]*\d*\.\d|\w)(\s?\\?%|\s?per ?cent)?/gu;
+const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12,compared=100;
+// The text is cut into runs of digits, dots and commas first, and each run is read once. One pattern for the whole of a number
+// takes minutes on a long run of digits.
+const RUN=/[\d.,]+/g,GROUPED=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/,DECIMAL=/^(\d*)(?:\.(\d+))?$/;
+const POWER=/[eE]([+\-−]?\d{1,3})(?!\w|\.\d)|(?:\s|\\,)*(?:(?:×|·|\\times|\\cdot|\*)(?:\s|\\,)*10(?:\^|\*\*)?|x(?:\s|\\,)*10(?:\^|\*\*|(?=[⁺⁻]?[⁰¹²³⁴-⁹])))\{?([+\-−]?\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\}?(?!\w|\.\d)/uy;
+const PERCENT=/\s?\\?%|\s?per ?cent/uy;
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
 const NAMES=/\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b|\b(?:Theorem|Lemma|Proposition|Corollary|Definition|Section|Sec\.|Equation|Eq\.|Figure|Fig\.|Table|Algorithm|Appendix|Chapter|version|v|§)\s*[(~]*[A-Z]?\d+(?:\.\d+)*/giu;
 const plain=t=>[...String(t||"").replace(/[−⁻]/g,"-").replace(/⁺/g,"+")].map(c=>raised.includes(c)?raised.indexOf(c):c).join("");
 const named=text=>String(text||"").replace(NAMES," ");
+const at=(pattern,text,i)=>{pattern.lastIndex=i;return pattern.exec(text);};
 function* read(text){
-  for(const m of text.matchAll(NUMBER)){
-    const sign=plain(m[1])==="-"?-1:1,whole=m[2].replaceAll(",",""),part=(m[3]||"").slice(1),power=Number(plain(m[4]??m[5]??0));
-    const value=sign*Number(whole+"."+(part||0)+"e"+power),digits=(whole+part).replace(/^0+/,"").length;
-    if(Number.isFinite(value))yield {text:m[0].trim(),value:m[6]?value/100:value,percent:Boolean(m[6]),place:10**(power-part.length)/(m[6]?100:1),digits,exact:!part && m[4]===undefined && m[5]===undefined};
+  const runs=new RegExp(RUN);
+  for(let run;run=runs.exec(text);){
+    let start=run.index;
+    // 12,345.60 is one number, and 1,0.6667 is two.
+    let size=run[0].length;
+    while(size && ".,".includes(run[0][size-1]))size--;
+    const whole=run[0].slice(0,size);
+    for(const piece of GROUPED.test(whole)?[whole]:whole.split(",")){
+      const from=start,parts=piece && DECIMAL.exec(piece.replaceAll(",",""));
+      start+=piece.length+1;
+      if(!parts || from===run.index && /\w/.test(text[from-1]||""))continue;
+      let end=from+piece.length;
+      const power=at(POWER,text,end);
+      if(power)end+=power[0].length;
+      if(/\w/.test(text[end]||""))continue;
+      runs.lastIndex=Math.max(runs.lastIndex,end);
+      const percent=at(PERCENT,text,end);
+      if(percent)end+=percent[0].length;
+      const signed=from===run.index && /[+\-−]/.test(text[from-1]||"") && !/[\w.,]/.test(text[from-2]||""),sign=signed && text[from-1]!=="+"?-1:1;
+      const [,units,part=""]=parts,ten=Number(plain(power?.[1]??power?.[2]??0)),value=sign*Number((units||0)+"."+(part||0)+"e"+ten);
+      if(Number.isFinite(value))yield {text:text.slice(signed?from-1:from,end).trim(),value:percent?value/100:value,percent:Boolean(percent),place:10**(ten-part.length)/(percent?100:1),digits:(units+part).replace(/^0+/,"").length,exact:!part && !power};
+    }
   }
 }
 export const numbersIn=text=>[...read(named(text))];
@@ -27,12 +50,12 @@ function* printedIn(text){
 }
 // Each decimal number of the texts with three digits or more: it is printed, or what comes closest to it is. One that the task
 // or a program states is told apart, because a program can hold a number that it never computes.
-// It keeps one printed number for each number of the finding, because an output can hold a million of them.
-const longest=4e6;
+// The first hundred are compared. It keeps one printed number for each number of the finding, because an output can hold a million of them.
+const longest=2e6;
 export function besideOutput(texts,outputs,given=[]){
   const said=new Map();
   for(const n of texts.flatMap(numbersIn))if(!n.exact && n.digits>=3)said.set(n.text,{...n,near:null,known:false});
-  const wanted=[...said.values()],output=[...new Set(outputs)];
+  const wanted=[...said.values()].slice(0,compared),output=[...new Set(outputs)];
   if(!wanted.length)return [];
   if([...output,...given].reduce((n,t)=>n+t.length,0)>longest)return [{text:"",check:"too long"}];
   for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=Math.abs(p.value)===Math.abs(n.value);
@@ -40,7 +63,7 @@ export function besideOutput(texts,outputs,given=[]){
     const size=Math.abs(n.value);
     let away=Math.abs(Math.abs(p.value)-size);
     if(p.percent!==n.percent)away=Math.min(away,Math.abs(Math.abs(p.value)/100-size));
-    if(!n.near || away<n.near.away)n.near={away,text:p.text,place:p.place,exact:p.exact};
+    if(!n.near || away<n.near.away)n.near={away,text:p.text.length>30?p.text.slice(0,30)+"…":p.text,place:p.place,exact:p.exact};
   }
   return wanted.map(({text,place,near,known})=>{
     const slack=1+1e-9;
@@ -73,7 +96,7 @@ export function numberLines(found){
   if(!found.length)return [];
   if(found[0].check==="too long")return ["NUMBERS BESIDE THE OUTPUT: the output is too long for Atlas to compare the numbers of the finding with it."];
   const stated=given.length ? ["Not printed, and stated in the program or the task: "+given.slice(0,most).map(n=>n.text).join(", ")+(given.length>most?" and "+(given.length-most)+" more":"")+". See that none of them is offered as a result."] : [];
-  const head="NUMBERS BESIDE THE OUTPUT (a program compared the decimal numbers of the title and the finding with what the attached programs printed. ";
+  const head="NUMBERS BESIDE THE OUTPUT (a program compared the decimal numbers of the title and the finding, up to the first "+compared+", with what the attached programs printed. ";
   if(!open.length)return [head+"It found "+(!asked.length?"none that needs an output":asked.length===1?"the one that needs an output":"all "+asked.length+" that need one")+". That does not show that each is the right one)",...stated];
   return [head+"It found "+(asked.length-open.length)+" of "+asked.length+". Ask where each of the others comes from. It can follow from printed ones)",
     ...open.slice(0,most).map((n,i)=>(i+1)+". "+n.text+": "+SAYS[n.check](n)+"."),...(open.length>most?["and "+(open.length-most)+" more."]:[]),...stated];
