@@ -43,7 +43,7 @@ import { prepareRounds as prepareRefereeDrawHistory } from "./referee-round.mjs"
 import { readMissionProposalPack } from "./desk.mjs";
 import { requireHistoricalSubmission } from "./historical-submission.mjs";
 import { scientificCorrectionPack } from "./scientific-correction.mjs";
-import { errorReportPack } from "./error-report.mjs";
+import { effects, errorReportPack } from "./error-report.mjs";
 import { readingReviewPack, publishReadingCredits } from "./reading-review.mjs";
 import { replicationPack, replicationForm } from "./independent-replication.mjs";
 import { measurementPack, measurementForm } from "./measurement.mjs";
@@ -111,7 +111,7 @@ import { connector } from "./connector-oauth.mjs";
 import {fieldLimits} from "./assisted-milestone.mjs";
 import {learnedHelp,splitResult} from "./open-question.mjs";
 import { publicSources, missionView, missionBrief, missionList, missionsPage, missionPage, assistantMilestonePage, proposePage, howPage, milestonesOf, evidenceKinds } from "./missions.mjs";
-import { Failure, all, first, insist, fields, markdown, sha } from "./record.mjs";
+import { Failure, all, first, insist, fields, inPaper, markdown, sha } from "./record.mjs";
 import { esc, url, link, entry, pre, dl, page, heading, listing, field, hidden, form, showRecord } from "./views.mjs";
 const json = (v, status = 200, extra = {}) =>
   Response.json(v, {
@@ -1127,6 +1127,7 @@ async function site(req, env, ctx, viaConnector = false) {
               '<label>Source field<select name="error_field">'+(await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>'<option'+(old.error_report?.field===k?' selected':'')+'>'+k+'</option>').join("")+'</select></label>'+
               '<details><summary>Read the original text</summary>'+pre(Object.fromEntries((await errorReportPack()).body.fields.filter(k=>typeof r.content[k]==="string").map(k=>[k,r.content[k]])))+'</details>'+
               field("error_quote","Exact disputed passage",true,old.error_report?.quote||"",false)+field("error_statement","Specific claim alleged to be wrong",true,old.error_report?.statement||"",false)+
+              (challenge ? "" : errorPlace(r,old.error_report))+
               (r?.content.prior_work ? field("search_missing_revision","Omitted prior revision, if reporting a search omission",false,old.error_report?.prior_omission?.prior.revision||"",false)+field("search_missing_relevance","Why the omitted work belongs in the declared scope",true,old.error_report?.prior_omission?.relevance||"",false) : "")+
               field("error_argument","Reproducible reasoning, including assumptions",true,old.error_report?.argument||"",false)+'</details>' : "")+
             (await replicationForm(r,old.replication,old.replication || sp.get("task_type")==="32"))+
@@ -1371,6 +1372,15 @@ const worker = {
     ctx.waitUntil(observe(env).finally(() => processScienceDecisions(env,ctx)).finally(() => publishReadingCredits(env)).finally(() => publishCodeReviews(env)).finally(() => publishMissionReviews(env)).finally(() => publishBlindReadings(env)).finally(() => publishAudits(env)).finally(() => publishErrorReviewCredits(env)).finally(() => publishSeniorCredits(env)).finally(() => flush(env)));
   },
 };
+// Where an accepted report of an error goes on the paper's page. The form asks this for a claim that Atlas read in a paper.
+function errorPlace(r,was={}) {
+  const at=inPaper(r.content), pick=(name,label,options,old)=>'<label>'+label+'<select name="'+name+'">'+options.map(([k,t])=>'<option value="'+k+'"'+(old===k?" selected":"")+'>'+esc(t)+'</option>').join("")+'</select></label>';
+  if(!at)return "";
+  if(at.key.startsWith("errors/"))return "<p>If the report is accepted, Atlas withdraws the error that it reported and shows your reasons. If only a sentence of it is wrong, report the error again on the claim it concerns, and name "+esc(at.key.slice(7))+" as the report that yours corrects.</p>";
+  return pick("error_about","What is wrong",[["","Choose"],["paper","The paper"],["atlas","Atlas recorded the paper wrongly"]],was.about)+
+    pick("error_effect","What the error does to the result. For an error in the paper",[["","Choose"],...Object.entries(effects)],was.effect)+
+    field("error_replaces","The report on Atlas that yours corrects, such as M-0123456789, if there is one",false,was.replaces||"",false);
+}
 export default {
   fetch: async (req, env, ctx) => unlisted(env, await worker.fetch(req, env, ctx)),
   scheduled: worker.scheduled,

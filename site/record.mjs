@@ -193,5 +193,10 @@ export function fromResearchRegister(provenance) {
     provenance.tool_version === "atlas-research/1"
   );
 }
+// The claim of a paper, or the error reported in one, that a record of Atlas's paper register holds.
+export function inPaper(content) {
+  const [,paper,key]=content.provenance && fromResearchRegister(content.provenance) && /^(?:aether2\/records\/)?([^/]+)\/(claims\/c\d+|errors\/[MJ]-[0-9a-f]{10})(?:\.txt)?$/.exec(content.provenance.locator) || [];
+  return paper ? {paper,key} : null;
+}
 // Owns the copies of real work into which a program has put a known fault.
 export const plantAccount = "atlas-planted";

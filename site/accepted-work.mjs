@@ -3,7 +3,7 @@
 // is open again.
 import gapReasons from "../schemas/gap-reasons-v1.json" with {type: "json"};
 import {correspondence} from "./author-letters.mjs";
-import {all, first, hex, insist} from "./record.mjs";
+import {all, first, hex, inPaper, insist} from "./record.mjs";
 
 // How the record of a confirmed fault points to the published result it was found in.
 export const foundIn="published result in which the fault was found";
@@ -32,13 +32,27 @@ async function disputes(env){
     AND NOT EXISTS(SELECT 1 FROM offered_records n JOIN drafts e ON e.id=n.draft WHERE n.job=o.job AND n.round>o.round AND (e.status IN ('accepted','closed') OR e.status='withdrawn' AND ${splitOn("e")})) ORDER BY o.job`)).map(r=>[r.job,r.round]);
 }
 
+// The accepted reports of an error, sent on the ordinary form, in what Atlas read from a paper or in an error it reported.
+async function reported(env){
+  return (await all(env,`SELECT v.id,v.revision,v.status,v.body,w.body AS target FROM revisions v JOIN publications p ON p.seq=v.seq
+    JOIN revisions w ON w.id=json_extract(v.body,'$.content.error_report.target.id') AND w.revision=json_extract(v.body,'$.content.error_report.target.revision')
+    WHERE v.kind='investigation' AND json_type(v.body,'$.content.error_report')='object' AND ${standing} ORDER BY v.seq`)).flatMap(row=>{
+    const c=JSON.parse(row.body).content,e=c.error_report,at=inPaper(JSON.parse(row.target).content);
+    return !at || c.scientific_challenge ? [] : [{...at,record:{id:row.id,revision:row.revision},day:c.created_at.slice(0,10),...(JSON.parse(row.status).review==="self_reviewed"?{own:true}:{}),
+      // The form asks what a report is about since 30 December 2026. The one accepted before that is about its paper.
+      about:e.about || (at.key.startsWith("errors/") ? "atlas" : "paper"),effect:e.effect || "",...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,quote:e.quote,argument:e.argument}];
+  });
+}
+
 // Every standing answer by its exact revision, everything Atlas had recorded that two reviewers found to be wrong, what
 // reviewers disagree about, and what the authors were told of each error and replied.
 export async function acceptedWork(env){
   const faults=await all(env,`SELECT v.id,v.revision,json_extract(v.body,'$.content.created_at') AS at,json_extract(v.body,'$.content.fault') AS fault FROM revisions v JOIN publications p ON p.seq=v.seq AND p.archived=1
     WHERE v.kind='fault' AND (json_extract(v.body,'$.content.fault.job') LIKE 'error:%' OR json_extract(v.body,'$.content.fault.job') LIKE 'claim:%' OR json_extract(v.body,'$.content.fault.job') LIKE 'link:%') ORDER BY v.seq`);
-  return {answers:(await all(env,`SELECT v.id,v.revision ${answers} ORDER BY v.seq`)).map(r=>[r.id,r.revision]),
-    refuted:faults.map(({id,revision,at,fault})=>{const f=JSON.parse(fault);return {job:f.job,record:{id,revision},day:at.slice(0,10),...(f.author_pair?{own:true}:{}),reasons:f.reports.map(r=>r.reason)};}),
+  const reports=await reported(env);
+  return {reports:reports.filter(r=>r.about==="paper"),answers:(await all(env,`SELECT v.id,v.revision ${answers} ORDER BY v.seq`)).map(r=>[r.id,r.revision]),
+    refuted:faults.map(({id,revision,at,fault})=>{const f=JSON.parse(fault);return {job:f.job,record:{id,revision},day:at.slice(0,10),...(f.author_pair?{own:true}:{}),reasons:f.reports.map(r=>r.reason)};}).concat(reports.filter(r=>r.about==="atlas").map(r=>
+      ({job:r.key.startsWith("errors/") ? "error:"+r.key.slice(7) : "claim:"+r.paper+":"+r.key.slice(7),record:r.record,day:r.day,...(r.own?{own:true}:{}),reported:true,reasons:[r.title]}))),
     disputed:await disputes(env),letters:Object.fromEntries([...await correspondence(env)].filter(([id])=>/^[MJ]-/.test(id)))};
 }
 // One answer as its public record holds it.

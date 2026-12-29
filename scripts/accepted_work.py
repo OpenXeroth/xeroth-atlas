@@ -132,10 +132,24 @@ def check(answer):
     return dict(kind="own_assistants" if answer.get("own") else "two_reviewers", detail="")
 
 
-def error(answer, paper_title, **fields):
-    return dict(id="J-" + answer["revision"][:10], kind="error", paper=answer["job"]["paper"], paper_title=paper_title, result=spoken(answer["job"]["result"]),
+def entry(answer, record, paper, paper_title, result, **fields):
+    return dict(id="J-" + record["revision"][:10], kind="error", paper=paper, paper_title=paper_title, result=result,
                 consequences="", admitted=answer["day"], known="", told="No", records=[], checks=[check(answer)],
-                review="own" if answer.get("own") else "confirmed", record=pin(answer), **fields)
+                review="own" if answer.get("own") else "confirmed", record=record, **fields)
+
+
+def error(answer, paper_title, **fields):
+    return entry(answer, pin(answer), answer["job"]["paper"], paper_title, spoken(answer["job"]["result"]), **fields)
+
+
+def reported(reports, claim_of, title_of):
+    """The errors in papers that reviewers confirmed on the ordinary form: (error, claim ids, the id of the report it corrects)."""
+    for r in reports:
+        claim = claim_of(r["paper"] + "/" + r["key"])
+        if claim:
+            result, version = label(claim.get("location", "")) or spoken(r["key"].split("/")[1]), claim["paper"]
+            yield entry(r, r["record"], version, title_of(version), result, severity="proof gap only" if r["effect"] == "proof" else "result", outcome="" if r["effect"] == "proof" else r["effect"],
+                        headline=r["title"], paper_says=f"Atlas’s record of the paper, at the disputed words: “{r['quote']}”", truth=r["finding"], how_shown=r["argument"]), [r["key"].split("/")[1]], r.get("replaces")
 
 
 def found_wrong(answers, title_of):
@@ -204,29 +218,46 @@ def ruled(accepted):
     return {a["job"]["id"].split(":")[-1]: dict(record=pin(a), own=bool(a.get("own"))) for a in done(accepted["answers"], "link")} | dict.fromkeys(found_false(accepted, "link"))
 
 
-def apply_reviews(errors, accepted, title_of):
+def apply_reviews(errors, accepted, title_of, claim_of):
     """The reported errors as the reviews leave them.
 
     Returns the list the site shows, the reviews by error id, the claims each reviewed error concerns and the worked
     parts that an accepted answer gave. A refuted report stays on its paper, and leaves the list."""
     answers, refuted = accepted["answers"], found_false(accepted, "error")
+
+    def wrong(e, r):
+        by = "The author’s own assistants" if r.get("own") else "Two reviewers"
+        return {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": f"{by} found that this report is wrong. " + r["reasons"][0]}
+
     disputed = {job.split(":", 1)[1] for job, _ in accepted["disputed"] if job.startswith("error:")}
     confirmed = {a["job"]["inputs"]["error"]["id"]: a for a in done(answers, "error")}
     out, tied, worked = [], {}, {}
     for e in errors:
         a = confirmed.get(e["id"])
-        if a:
+        if refuted.get(e["id"], {}).get("reported"):
+            # Somebody disputed the report, and reviewers agreed. That counts after an earlier confirmation too.
+            e = wrong(e, refuted[e["id"]])
+        elif a:
             e = {**e, "review": "own" if a.get("own") else "confirmed", "record": pin(a), "checks": [*e.get("checks", []), check(a)]}
             tied[e["id"]] = names(a["job"])
         elif e["id"] in refuted:
-            r = refuted[e["id"]]
-            e = {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": "Two reviewers found that this report is wrong. " + r["reasons"][0]}
+            e = wrong(e, refuted[e["id"]])
         elif e["id"] in disputed:
             e = {**e, "review": "disputed"}
         out.append(dict(e))
     for e, claims, detail in found_wrong(answers, title_of):
-        out.append(e)
+        out.append(wrong(e, refuted[e["id"]]) if e["id"] in refuted else e)
         tied[e["id"]], worked[e["id"]] = claims, detail
+    corrected = {}
+    for e, claims, old in reported(accepted.get("reports", []), claim_of, title_of):
+        out.append(wrong(e, refuted[e["id"]]) if e["id"] in refuted else e)
+        tied[e["id"]] = claims
+        if old and e["id"] not in refuted:
+            corrected[old] = e
+    for e in out:
+        if e["id"] in corrected and not e.get("withdrawal"):
+            new = corrected[e["id"]]
+            e.update(day=new["admitted"], withdrawal=f"A corrected report, {new['id']}, has taken its place: {new['headline']}")
     for e in out:
         letter = accepted["letters"].get(e["id"])
         if letter:
