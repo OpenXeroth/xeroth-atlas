@@ -16,7 +16,7 @@ const POWER=power(END);
 // The same with anything behind it. What stands before a power is no number by itself.
 const SCALED=power("");
 // The sign stands on the same line. A percentile is none.
-const NEAR=GAP.replace("\\s","\\t \\u00a0\\u202f\\u2009"),SIGN="(?:\\\\?%|per ?cent(?!\\w))",PERCENT=new RegExp(NEAR+SIGN,"uy");
+const NEAR=GAP.replace("[\\s$~]","(?:[$~]|[^\\S\\r\\n])"),SIGN="(?:\\\\?%|per ?cent(?:age[ -]points?)?(?!\\w))",PERCENT=new RegExp(NEAR+SIGN,"uy");
 // One sign of percent can belong to two numbers: 12.3–15.6%, 12.3 to 15.6% and (12.3 ± 0.4)%. The first is then read both ways.
 const SHARED=new RegExp("(?:\\(\\d{1,4}\\))?(?:"+NEAR+"(?:[\\-−–—]{1,3}|to|and|,|±|\\\\pm|\\+/-)"+NEAR+"[+\\-−]?\\d[\\d.]*)?(?:"+NEAR+"\\))?"+NEAR+SIGN,"uy");
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
@@ -62,7 +62,7 @@ function* read(text){
   }
 }
 // A finding is prose, and a line of it can end before the sign of percent.
-export const numbersIn=text=>[...read(named(text).replace(/\r?\n(?!\s*\n)/g," "))];
+export const numbersIn=text=>[...read(named(text).replace(/\r?\n(?![^\S\n]*\n)/g," "))];
 // Every number that a program printed, whatever stands before or after it, such as the row 1,0.6667,1.27s.
 // A name such as arXiv:2101.01234 is no number there either. Without the word before it, it is what a program printed.
 function* printedIn(text){
