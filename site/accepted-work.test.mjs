@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {gunzipSync} from "node:zlib";
 import test from "node:test";
+import {disputedWords} from "./accepted-work.mjs";
 import {collection, findingsPage, paperPage} from "./public.mjs";
 import {dependencies} from "./connections.mjs";
 import {answerLines, oneSentence, publicJob} from "./job-form.mjs";
@@ -142,4 +143,14 @@ test("the public record keeps one sentence of a long quotation unless the licenc
   assert.equal(publicJob({...job,licence:"http://arxiv.org/licenses/nonexclusive-distrib/1.0/"}).answer.steps[0].quote.length<420,true);
   const formula="\\begin{align} "+"x_{i} + y_{i} \\leq z \\\\ ".repeat(40)+"\\end{align}";
   assert.ok(formula.startsWith(oneSentence(formula)) && oneSentence(formula).length<=420,"one long formula is cut");
+});
+
+test("a dispute is handed over in whole words, with the names before it",()=>{
+  const text="paper says: The size was 10.\n\ntruth: The size was 100.\n\nProof: it is\n\nhow shown: Put n = 10.5 in it.";
+  assert.deepEqual(disputedWords("size was 100",text),{quote:"size was 100.",within:["paper says","truth"]});
+  assert.deepEqual(disputedWords("uth: The size was 100",text),{quote:"truth: The size was 100.",within:["paper says"]});
+  assert.deepEqual(disputedWords("n = 1",text),{quote:"n = 10.5",within:["paper says","truth","how shown"]});
+  assert.deepEqual(disputedWords(" n = 10.5 ",text).quote," n = 10.5 ");
+  assert.deepEqual(disputedWords(text,text),{quote:text,within:[]});
+  assert.deepEqual(disputedWords("gone",text),{quote:"gone"});
 });

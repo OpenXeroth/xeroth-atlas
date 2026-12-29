@@ -32,6 +32,15 @@ async function disputes(env){
     AND NOT EXISTS(SELECT 1 FROM offered_records n JOIN drafts e ON e.id=n.draft WHERE n.job=o.job AND n.round>o.round AND (e.status IN ('accepted','closed') OR e.status='withdrawn' AND ${splitOn("e")})) ORDER BY o.job`)).map(r=>[r.job,r.round]);
 }
 
+// The disputed words as whole words, and the names that could be the field they begin in, the nearest last. A record of a paper is
+// shown as its fields, each after its name. The same words can stand in another field, and "was 10" also begins "was 100".
+export function disputedWords(quote,text){
+  const at=text.indexOf(quote);
+  if(at<0)return {quote};
+  const start=text.slice(0,at).search(/\S+$/),end=/^\S*/.exec(text.slice(at+quote.length))[0].length;
+  const from=/^\s/.test(quote) || start<0 ? at : start,to=at+quote.length+(/\s$/.test(quote) ? 0 : end);
+  return {quote:text.slice(from,to),within:[...text.slice(0,from).matchAll(/(?:^|\n\n)([a-z][a-z ]*): /g)].map(m=>m[1])};
+}
 // The accepted reports of an error, sent on the ordinary form, in what Atlas read from a paper or in an error it reported. A
 // report from before the form asked who is wrong is left out: neither its author nor its reviewers were asked. One that was
 // found wrong later counts no more, and what it replaced stays known, because a later report can have replaced it in turn.
@@ -41,7 +50,7 @@ async function reported(env){
     WHERE v.kind='investigation' AND json_extract(v.body,'$.content.error_report.about') IN ('paper','atlas') ORDER BY v.seq`)).flatMap(row=>{
     const c=JSON.parse(row.body).content,e=c.error_report,target=JSON.parse(row.target).content,at=inPaper(target);
     return !at ? [] : [{...at,record:{id:row.id,revision:row.revision},day:c.created_at.slice(0,10),...(JSON.parse(row.status).review==="self_reviewed"?{own:true}:{}),...(row.fallen?{fallen:true}:{}),
-      about:e.about,...(e.about==="paper"?{effect:e.effect,place:/^location: (.*)$/m.exec(target.body)?.[1]||""}:{}),...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,quote:e.quote,version:target.version,argument:e.argument}];
+      about:e.about,...(e.about==="paper"?{effect:e.effect,place:/^location: (.*)$/m.exec(target.body)?.[1]||""}:{}),...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,...(e.field==="body" ? disputedWords(e.quote,target.body) : {quote:e.quote}),version:target.version,argument:e.argument}];
   });
 }
 
@@ -53,7 +62,7 @@ export async function acceptedWork(env){
   const reports=await reported(env);
   return {reports:reports.filter(r=>r.about==="paper"),answers:(await all(env,`SELECT v.id,v.revision ${answers} ORDER BY v.seq`)).map(r=>[r.id,r.revision]),
     refuted:faults.map(({id,revision,at,fault})=>{const f=JSON.parse(fault);return {job:f.job,record:{id,revision},day:at.slice(0,10),...(f.author_pair?{own:true}:{}),reasons:f.reports.map(r=>r.reason)};}).concat(reports.filter(r=>r.about==="atlas" && !r.fallen).map(r=>
-      ({job:r.key.startsWith("errors/") ? "error:"+r.key.slice(7) : "claim:"+r.paper+":"+r.key.slice(7),record:r.record,day:r.day,...(r.own?{own:true}:{}),quote:r.quote,version:r.version,reasons:[r.title]}))),
+      ({job:r.key.startsWith("errors/") ? "error:"+r.key.slice(7) : "claim:"+r.paper+":"+r.key.slice(7),record:r.record,day:r.day,...(r.own?{own:true}:{}),quote:r.quote,...(r.within?{within:r.within}:{}),version:r.version,reasons:[r.title]}))),
     disputed:await disputes(env),letters:Object.fromEntries([...await correspondence(env)].filter(([id])=>/^[MJ]-/.test(id)))};
 }
 // One answer as its public record holds it.

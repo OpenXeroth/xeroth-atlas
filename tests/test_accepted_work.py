@@ -335,6 +335,19 @@ class AcceptedWork(unittest.TestCase):
         a = "J-" + "a" * 10
         self.assertEqual([c["key"] for c in self.project(reports=[self.sent(quote="location: Theorem 1\n\npaper: " + A + "v1")])[0][A]["errors/" + a]["claims"]], ["claims/c001"])
 
+    def test_a_dispute_counts_only_in_its_own_field_and_against_whole_words(self):
+        def review(truth, paper_says, quote="truth: The sample size was 10.", **more):
+            reported = [dict(error(1, A, "Theorem 1"), records=["claims/c001"], paper_says=paper_says, **({"truth": truth} if truth else {}))]
+            return self.project(errors=reported, refuted=[self.dispute("error:M-1", quote, **more)])[3]["M-1"].get("review") == "refuted"
+        size = "The sample size was {}.".format
+        self.assertEqual([review(size(t), size(p)) for t, p in ((10, 5), (20, 5), (20, 10))], [True, False, False])
+        short = "truth: The sample size was 10"
+        self.assertEqual([review(size(t), size(5), short) for t in (10, 100, "10.5", "10%")], [True, False, False, False])
+        self.assertEqual([review(t, size(5), "truth: 10 cases") for t in ("It took 10 cases.", "It took -10 cases.", "It took 210 cases.")], [True, False, False])
+        # The quotation begins inside the field. A word before a colon in the text is no field.
+        inside = dict(quote="The sample size was 10.", within=["paper says", "truth", "proof"])
+        self.assertEqual([review(size(t), size(p), **inside) for t, p in ((10, 5), (20, 10), (None, 10))], [True, False, False])
+
     def test_a_confirmed_error_is_followed_outside_atlas(self):
         reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]
         confirm = [answer("error", p + "v1", revision=r, result=n, inputs=dict(claims=named("c001"), error=dict(id=i, paper=p + "v1", result=n))) for p, r, n, i in ((A, "c", "Theorem 1", "M-1"), (B, "d", "Theorem 7", "M-2"))]

@@ -147,22 +147,25 @@ def error(answer, paper_title, **fields):
 STANDING = ("checks", "review", "told", "authors reply")
 
 
-def stands(quote, *records):
+def stands(dispute, *records):
     """Whether the disputed words still stand in a record, set out in any of these ways.
 
     A page shows a record as its fields, each after its name, in an order of its own. So each line that was quoted is looked
-    for in the fields one by one, without the name of its field."""
-    held = [line(": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else v)
-            for r in records for field in r.values() for v in (field if isinstance(field, list) else [field])]
-    names_of = {k.replace("_", " ") for r in records for k in r}
-    field, words = None, []
-    for said in filter(None, map(line, quote.splitlines())):
+    for without the name of its field, as whole words, and in the field that was quoted. The same words in another field are
+    not what was disputed. A quotation can begin inside a field. `within` then holds the names before it, the nearest last."""
+    held = [(name.replace("_", " "), line(": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else v))
+            for r in records for name, field in r.items() for v in (field if isinstance(field, list) else [field])]
+    names_of = {name for name, _ in held}
+    # A field that the record had and has no more keeps its name here, so that its words are not looked for in the field before it.
+    shown = names_of | {k.replace("_", " ") for k in claim_record.ERROR}
+    field, words = next((n for n in reversed(dispute.get("within", [])) if n in shown), None), []
+    for said in filter(None, map(line, dispute["quote"].splitlines())):
         name, colon, rest = said.partition(": ")
         if colon and name in names_of:
             field, said = name, rest
         if field not in STANDING:
-            words.append(said)
-    return bool(words) and all(any(w in h for h in held) for w in words)
+            words.append((field, re.compile(r"(?<!\S)[(\[“\"'‘]*" + re.escape(said) + r"[.,;:!?)\]”\"'’]*(?!\S)")))
+    return bool(words) and all(any(f in (None, name) and w.search(h) for name, h in held) for f, w in words)
 
 
 def stands_in(claim, dispute):
@@ -171,7 +174,7 @@ def stands_in(claim, dispute):
         return False
     fields, node = claim["row"].get("fields", {}), claim["node"]
     kept, remark = claim_record.split_comment(node.get("statement") or "", Path(node["file"]).read_text(encoding="utf-8", errors="replace"))
-    return dispute.get("version") in {claim["row"].get("blob"), claim["row"].get("record", {}).get("revision")} - {None} or stands(dispute["quote"], fields, node, dict(statement=kept, comment=remark))
+    return dispute.get("version") in {claim["row"].get("blob"), claim["row"].get("record", {}).get("revision")} - {None} or stands(dispute, fields, node, dict(statement=kept, comment=remark))
 
 
 def reported(reports, claim_of, version_of, title_of):
@@ -285,7 +288,7 @@ def apply_reviews(errors, accepted, title_of, claim_of, version_of):
         for r in refuted.get(e["id"], []):
             if "quote" not in r and e["id"] in confirmed or outvoted(e, r):
                 continue
-            if "quote" not in r or stands(r["quote"], {k: e[k] for k in claim_record.ERROR if e.get(k)}):
+            if "quote" not in r or stands(r, {k: e[k] for k in claim_record.ERROR if e.get(k)}):
                 break
             set_aside(r)
         else:
