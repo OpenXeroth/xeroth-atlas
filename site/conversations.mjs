@@ -86,5 +86,5 @@ export const workedOn=(chat,draft)=>`EXISTS(WITH me(id) AS (SELECT ${chat}) SELE
     AND h.revision IS NOT json_extract(${draft}.proposal,'$.text_correction.previous'))
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft WHERE h.conversation=me.id AND x.id<>${draft}.id AND json_extract(x.proposal,'$.job.id')=json_extract(${draft}.proposal,'$.job.id'))
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft JOIN publications u ON u.id=x.publication JOIN revisions v ON v.seq=u.seq
-    WHERE h.conversation=me.id AND v.id=json_extract(${draft}.proposal,'$.republishes.id') AND v.revision=json_extract(${draft}.proposal,'$.republishes.revision'))
+    WHERE h.conversation=me.id AND v.id=json_extract(${draft}.proposal,'$.republishes.id'))
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN planted_faults p ON (p.draft=h.draft AND p.source=${draft}.id) OR (p.source=h.draft AND p.draft=${draft}.id) WHERE h.conversation=me.id))`;

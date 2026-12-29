@@ -1156,6 +1156,35 @@ test("a fault in one step of a finished mission ends the answer read from its st
   assert.equal(decisions().length,1,"nobody's decision is written over");
 });
 
+test("a mission step whose report was set aside counts on while chats that never reported on it review it again",async()=>{
+  const {env,db,base,claude,codex,open,pass,pack,input}=await answeredSession(),{setAsideReport}=await import("./instructions.mjs"),because="The chat that did the work wrote it.",seated=[];
+  db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
+  const round=async()=>{
+    for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]]){
+      assert.ok((await tool("submit_review",input(await pack(tool),model,{verdict:"accept"}))).structuredContent?.sealed);seated.push([tool,model]);
+    }
+    await pass();
+    return JSON.parse(db.prepare("SELECT v.body FROM revisions v JOIN revisions r ON r.seq=v.seq JOIN heads h ON h.id=r.id AND h.revision=r.revision WHERE v.kind='review_decision' AND r.id=?").get(base.id).body).content.referee_round.commitments;
+  };
+  await pass();
+  let reports=await round();
+  await pass();
+  db.prepare("UPDATE drafts SET status='withdrawn' WHERE status='received'").run();
+  for(let n=0;n<2;n++){
+    await setAsideReport(env,{report:reports[0],because:"A reason with a slip in it."});
+    assert.equal((await setAsideReport(env,{report:reports[0],because})).because,because);
+    await pass();
+    const [again]=open();
+    assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes.weak],["m1",because]);
+    await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"result_offered_already"});
+    for(const [tool,model] of seated)assert.equal((await tool("next_review",{id:again.id,models:model,effort:"high"})).structuredContent.code,"new_chat_needed");
+    const m1=(await query(env,"questions/"+encodeURIComponent(missionId),new URLSearchParams())).milestones?.find(m=>m.id==="m1");
+    assert.ok(!m1 || m1.state!=="open","the step counts while it is reviewed again");
+    reports=await round();
+  }
+  assert.equal(open().length,0);
+});
+
 test("a recovered writer goes on where the original stopped with published results and confirmed faults",async()=>{
   const {env,db,claude,codex,pack,input,pass}=await answeredSession();
   await pass();
