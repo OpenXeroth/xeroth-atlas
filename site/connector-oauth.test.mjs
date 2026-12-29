@@ -3097,12 +3097,12 @@ test("two people who cannot settle different steps both leave their step for who
     const stopped=await tool("submit_review",verdict(pin,{verdict:"cannot_judge",step:steps[i],cause:"expertise",reason:"It rests on a theorem I do not know."}));
     assert.equal(stopped.structuredContent?.status,"unsettled",JSON.stringify(stopped));
   }
-  const {openSteps}=await import("./paired-review.mjs"),seen=async reader=>(await openSteps(env,id,pin.revision,reader)).map(s=>s.step).sort();
+  const {openSteps,letAuthorRead}=await import("./paired-review.mjs"),seen=async reader=>(await openSteps(env,id,pin.revision,reader)).map(s=>s.step).sort();
   assert.deepEqual(await seen("c"),steps.toSorted());
   // Whoever wrote the work and reviews it as well sees only what its author may read.
   const {owner}=env.db.prepare("SELECT owner FROM drafts WHERE id=?").get(id);
   assert.deepEqual(await seen(owner),[]);
-  env.db.prepare("INSERT INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE step=?").run(steps[1]);
+  env.db.prepare(letAuthorRead+" WHERE step=?").run(steps[1]);
   assert.deepEqual(await seen(owner),[steps[1]]);
 });
 
@@ -5365,7 +5365,7 @@ test("a planted fault looks like the work it was copied from, each report on it 
   // The author of the copied work gets the same receipt for the copy as for the work itself.
   const {openSteps}=await import("./paired-review.mjs"),{owner}=db.prepare("SELECT owner FROM drafts WHERE id=?").get(original.id);
   assert.deepEqual([(await openSteps(env,plant.draft,plant.revision,owner)).length,(await openSteps(env,plant.draft,plant.revision,"someone")).length],[0,3]);
-  db.exec("INSERT INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE conversation LIKE 'C-STOPPED%'");
+  db.exec((await import("./paired-review.mjs")).letAuthorRead+" WHERE conversation LIKE 'C-STOPPED%'");
   await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("a copy has no author"));
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(plant.draft).status,"withdrawn");
   await (await import("./planted-faults.mjs")).scorePlants(env);

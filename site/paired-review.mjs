@@ -79,7 +79,13 @@ const aside=`CREATE TABLE IF NOT EXISTS stepped_aside(
  conversation TEXT NOT NULL,cause TEXT NOT NULL,step TEXT NOT NULL,detail TEXT NOT NULL,models TEXT NOT NULL,at TEXT NOT NULL,
  PRIMARY KEY(draft,revision,conversation))`;
 // The chats that said, when they stopped, that the author may read what they were missing. What others wrote stays private.
-const authorStops="CREATE TABLE IF NOT EXISTS author_stops(draft TEXT NOT NULL,revision TEXT NOT NULL,conversation TEXT NOT NULL,PRIMARY KEY(draft,revision,conversation))";
+// Each is a row beside the pauses of earlier versions, resumed from the start, so that a private copy restores in those versions too.
+const pauses=`CREATE TABLE IF NOT EXISTS referee_pair_pauses(
+ id TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
+ reviewer TEXT NOT NULL REFERENCES desk_accounts(id), provider TEXT NOT NULL, reason TEXT NOT NULL,
+ paused TEXT NOT NULL, resumed TEXT)`;
+export const authorMayRead=s=>`EXISTS(SELECT 1 FROM referee_pair_pauses t WHERE t.draft=${s}.draft AND t.revision=${s}.revision AND t.provider='author may read' AND t.reason=${s}.conversation)`;
+export const letAuthorRead=`INSERT OR IGNORE INTO referee_pair_pauses SELECT draft||':'||revision||':'||conversation,draft,revision,reviewer,'author may read',conversation,at,at FROM stepped_aside`;
 const stepAside=(env,draft,a,chat,cause,step,detail,models)=>sql(env,`INSERT OR IGNORE INTO stepped_aside
   SELECT id,nonce,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM drafts
   WHERE id=? AND nonce=? AND status IN ('received','screening','review')`,a.id,chat,cause,step,detail,models,draft.id,draft.nonce);
@@ -99,13 +105,13 @@ export async function declineSide(env,draft,a,side,reason,models){
 export const causes={source:"A source could not be opened",expertise:"The step needs expertise this reviewer lacks",computation:"A stated computation could not be checked"};
 // A reviewer who wrote the work himself sees only what its author may read. A copy with a planted fault counts as its author's work.
 export async function openSteps(env,id,revision,reader){
-  await env.DB.batch([authorStops,...plantTables].map(q=>sql(env,q)));
+  await env.DB.batch([pauses,...plantTables].map(q=>sql(env,q)));
   return all(env,`SELECT step,cause,detail FROM stepped_aside s WHERE draft=? AND revision=? AND cause<>'declined'
-    AND (NOT EXISTS(SELECT 1 FROM drafts d WHERE d.id=s.draft AND COALESCE((SELECT p.author FROM planted_faults p WHERE p.draft=d.id AND p.revision=d.nonce),d.owner)=?) OR EXISTS(SELECT 1 FROM author_stops t WHERE t.draft=s.draft AND t.revision=s.revision AND t.conversation=s.conversation)) ORDER BY rowid`,id,revision,reader??"");
+    AND (NOT EXISTS(SELECT 1 FROM drafts d WHERE d.id=s.draft AND COALESCE((SELECT p.author FROM planted_faults p WHERE p.draft=d.id AND p.revision=d.nonce),d.owner)=?) OR ${authorMayRead("s")}) ORDER BY rowid`,id,revision,reader??"");
 }
 export async function leaveUnsettled(env,draft,a,side,{step,cause,detail,shown},models){
   const chat=side?.conversation||a.chat?.id||a.id;
-  await env.DB.batch([stepAside(env,draft,a,chat,cause,step,detail,models),...(shown?[sql(env,"INSERT OR IGNORE INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE draft=? AND revision=? AND conversation=? AND step=? AND detail=?",draft.id,draft.nonce,chat,step,detail)]:[]),...(side?[leave(env,draft,side)]:[])]);
+  await env.DB.batch([stepAside(env,draft,a,chat,cause,step,detail,models),...(shown?[sql(env,letAuthorRead+" WHERE draft=? AND revision=? AND conversation=? AND step=? AND detail=?",draft.id,draft.nonce,chat,step,detail)]:[]),...(side?[leave(env,draft,side)]:[])]);
   return {status:"unsettled",step,next:(side?"Another chat can take this report.":"The seat goes to another referee.")+(shown?"":" The author does not see your step and reason. A later reviewer of this work sees them after sealing a report.")};
 }
 const stepLimit=300,detailLimit=3000;
@@ -131,7 +137,7 @@ export const plantTables=[
   reviewer TEXT NOT NULL,assistant TEXT NOT NULL,field TEXT NOT NULL,draft TEXT NOT NULL,held TEXT NOT NULL,cleared TEXT,PRIMARY KEY(reviewer,assistant,field,draft))`];
 // A miss stops one assistant of one referee in one subject. Their other assistants go on.
 export const onHold=(reviewer,assistant,field)=>`EXISTS(SELECT 1 FROM assistant_holds k WHERE k.reviewer=${reviewer} AND k.assistant=${assistant} AND k.field=${field} AND k.cleared IS NULL)`;
-export const teamSchema=[companions,agentSchema,...conversationSchema,holders,aside,authorStops,...plantTables];
+export const teamSchema=[companions,agentSchema,...conversationSchema,holders,aside,pauses,...plantTables];
 export const teamRules=[conversationIndex,
  `CREATE TRIGGER IF NOT EXISTS release_idle_companion AFTER DELETE ON referee_assignments BEGIN
    DELETE FROM referee_companions WHERE draft=OLD.draft AND revision=OLD.revision AND commitment IS NULL; END`,
