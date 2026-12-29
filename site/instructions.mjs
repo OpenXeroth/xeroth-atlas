@@ -109,9 +109,10 @@ export async function setAsideReport(env,{report,because}){
   await sql(env,"INSERT INTO weak_instructions VALUES(?,'report',?,?) ON CONFLICT(sha256) DO UPDATE SET because=excluded.because",report,because.trim(),now()).run();
   return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews by other chats. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
 }
-// Whether the decision that accepted a result rests on this report or ruling.
+// Whether the two reports that accepted a result include this one. A result that a ruling settled is left out: Atlas does not keep the
+// chat of a ruling, so it could not keep that chat out of the new reviews.
 const reportSQL=(r,x)=>`EXISTS(SELECT 1 FROM revisions v WHERE v.seq=${r}.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.target.id')=${r}.id AND json_extract(v.body,'$.content.target.revision')=${r}.revision
-  AND (json_extract(v.body,'$.content.referee_round.senior_commitment')=${x} OR EXISTS(SELECT 1 FROM json_each(v.body,'$.content.referee_round.commitments') c WHERE c.value=${x})))`;
+  AND json_extract(v.body,'$.content.referee_round.senior_commitment') IS NULL AND EXISTS(SELECT 1 FROM json_each(v.body,'$.content.referee_round.commitments') c WHERE c.value=${x}))`;
 // Whether a result was made or judged under one exact text. Two new reviews that were told of the weakness settle it: the
 // revision they accept names the text in its reason, and that is no sign that it was made under it.
 const underSQL=(r,x)=>`(instr(${r}.body,${x})>0 AND instr(json_remove(${r}.body,'$.content.supersedes'),${x})>0 OR EXISTS(SELECT 1 FROM revisions v WHERE v.seq=${r}.seq AND v.kind='review_decision' AND instr(v.body,${x})>0))`;

@@ -97,7 +97,7 @@ const reviewHelp={
   conversation_unknown:"This is not a number Atlas gave to this account. Call review to get this chat's number.",
   assistant_on_hold:"This assistant accepted work with a known fault in it, so it reviews nothing more in that subject until it has passed the assessment again. Ask it in a new chat to do your Atlas assessment. Your other assistants can go on.",
   report_first:"This chat has a review open, or has not said which chat it is while one is open on this connection. A reviewer judges the work on its packet alone. Seal the report first, or use another chat: call start there for its number and send that as conversation.",
-  report_unknown:"No current result rests on a report or ruling with this SHA-256. The decision of a result lists its reports, each with its commitment.",
+  report_unknown:"No current result was accepted by two reports of which one has this SHA-256. The decision of a result lists its reports, each with its commitment. A result that a ruling settled cannot be put through this.",
   result_offered_already:"The result that this report accepted has been offered for new reviews already. The admin page of reviews shows where that stands.",
   report_settles_nothing:"The result that this report accepted has been reviewed again since, or is of a kind that Atlas cannot put through review a second time.",
   instructions_unknown:"There is no such set of instructions, or no such version of it. The sets and their versions are at https://atlas.xeroth.ai/instructions.",
