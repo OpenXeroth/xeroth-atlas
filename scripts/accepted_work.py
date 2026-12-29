@@ -144,44 +144,18 @@ def error(answer, paper_title, **fields):
 
 
 # What a reported error says of its own standing. It changes with every review, and nobody disputes the error with it.
-STANDING = ("checks", "review", "told", "authors reply")
-
-
-# The fields that a record of a paper can have beside those of a reported error. A field that a record had and has no more keeps
-# its name here, so that its words are not looked for in the field before it.
-FIELDS = {k.replace("_", " ") for k in (*claim_record.ERROR, "id", "paper", "location", "statement", "comment", "premises", "regime", "applies", "quantity", "definition", "units", "depends_on",
-                                        "supersedes", "support_digests", "reported_value", "reasoning", "validation", "source_span", "interpretation", "reason", "type", "rests_on_unrecorded")}
+STANDING = ("checks", "review", "told", "authors_reply")
 
 
 def stands(dispute, *records):
-    """Whether the disputed words still stand in a record, set out in any of these ways.
+    """Whether the disputed words still stand in a record: each part as whole words, in the field that it was quoted from.
 
-    A page shows a record as its fields, each after its name, in an order of its own. So each line that was quoted is looked
-    for without the name of its field, as whole words, and in the field that was quoted. The same words in another field are
-    not what was disputed. A quotation can begin inside a field. `within` then holds the names before it, the nearest last."""
-    held = [(name.replace("_", " "), line(": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else v))
-            for r in records for name, field in r.items() for v in (field if isinstance(field, list) else [field])]
-    names_of = FIELDS | {name for name, _ in held}
-
-    def holds(field, said):
-        # 10 is neither 10 000 nor 10 %.
-        whole = re.compile(r"(?<!\S)[(\[“\"]*" + re.escape(said) + (r"(?!\s(?:\d{3}(?!\d)|\\?%))" if said[-1:].isdigit() else "") + r"[.,;:?)\]”\"]*(?!\S)")
-        return any(field in (None, name) and whole.search(h) for name, h in held)
-
-    # A paragraph inside a field can begin like the name of a field, as where a report quotes the record of a claim.
-    before = [n for n in dispute.get("within", []) if n in names_of]
-    while len(before) > 1 and any(holds(n, before[-1] + ":") for n in before[:-1]):
-        before.pop()
-    field, first, found = before[-1] if before else None, True, []
-    for said in map(line, dispute["quote"].splitlines()):
-        name, colon, rest = said.partition(":")
-        # The page sets the fields apart by an empty line. A line of the text itself can look like the name of a field.
-        if first and colon and name in names_of and (not rest or rest[0] == " ") and not (field not in (None, *STANDING) and holds(field, said)):
-            field, said = name, rest.strip()
-        if said and field not in STANDING:
-            found.append(holds(field, said))
-        first = not said and not (colon and name in names_of)
-    return bool(found) and all(found)
+    The site hands the quotation over field by field. The same words in another field are not what was disputed, and 10 is
+    neither 100 nor 10 %."""
+    shown = lambda v: "\n".join(map(shown, v)) if isinstance(v, list) else ": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else str(v)
+    parts = [(p["field"], line(p["words"])) for p in dispute.get("parts") or [] if p["field"] not in STANDING]
+    whole = lambda words: re.compile(r"(?<!\S)" + re.escape(words) + (r"(?!\s(?:\d{3}(?!\d)|\\?%))" if words[-1:].isdigit() else "") + r"(?!\S)")
+    return bool(parts) and all(any(whole(words).search(line(shown(r[field]))) for r in records if r.get(field)) for field, words in parts)
 
 
 def stands_in(claim, dispute):

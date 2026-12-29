@@ -9,7 +9,7 @@ const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12,compared=100;
 // takes minutes on a long run of digits.
 const RUN=/[\d.,]+/g,GROUPED=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/,DECIMAL=/^(\d*)(?:\.(\d+))?$/;
 // What can stand between the parts of a number: white space, a dollar sign, a thin space of LaTeX. An uncertainty stands before the power.
-const GAP="(?:[\\s$~]|\\\\[,;! ]|\\{\\})*",END="(?!\\w|\\.\\d)",UPPER="[{(]?\\s*([+\\-−]?\\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\\s*[)}]?";
+const GAP="(?:[\\s$~]|\\\\[,;! ]|\\{\\})*",END="(?!\\w|\\.\\d)",UPPER="(?:[{(]\\s*)?([+\\-−]?\\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})(?:\\s*[)}])?";
 const power=end=>new RegExp("(?<spread>(?:\\(\\d{1,4}\\))?(?:"+GAP+"(?:±|\\\\pm|\\+/-)"+GAP+"[\\d.]+)?(?:"+GAP+"\\))?)(?:[eE]([+\\-−]?\\d{1,3})"+end+"|"+GAP+
   "(?:(?:[×·⋅]|\\\\times|\\\\cdot|\\*)"+GAP+"\\{?10\\}?(?:"+GAP+"(?:\\^|\\*\\*))?|[xX]"+GAP+"\\{?10\\}?(?:"+GAP+"(?:\\^|\\*\\*)|(?=[⁺⁻]?[⁰¹²³⁴-⁹])|(?=[\\-−]\\d)))"+UPPER+end+")","uy");
 const POWER=power(END);

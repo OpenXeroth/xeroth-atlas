@@ -5096,13 +5096,13 @@ test("an error reported on a paper's claim, and a report that Atlas got wrong, r
   assert.match(read[0],/IF YOU ACCEPT THIS REPORT: The paper’s page lists this error[^]*leaves out a condition that it needs\. It takes the place of M-0123456789[^]*THE REPORT IT WOULD REPLACE: M-0123456789, Theorem 4\.2: A wrong index\. It starts at zero\. Accept only/);
   let work_=await acceptedWork(env);
   const {record:pin,day,...made}=work_.reports[0];
-  assert.deepEqual(made,{paper:"2606.27014",key:"claims/c072",about:"paper",effect:"condition",place:"",replaces:"M-0123456789",title:"The bound needs D > 0",finding:made.finding,quote:made.quote,within:made.within,version:made.version,argument:"Put D = 0.",...(made.own?{own:true}:{})});
-  assert.match(made.quote,/^at most B \+ D\S*$/);assert.equal(made.within.at(-1),"statement");
+  assert.deepEqual(made,{paper:"2606.27014",key:"claims/c072",about:"paper",effect:"condition",place:"",replaces:"M-0123456789",title:"The bound needs D > 0",finding:made.finding,quote:"at most B + D",parts:made.parts,version:made.version,argument:"Put D = 0.",...(made.own?{own:true}:{})});
+  assert.equal(made.parts.length,1);assert.equal(made.parts[0].field,"statement");assert.match(made.parts[0].words,/^at most B \+ D\S*$/);
   assert.match(made.finding,/For D = 0 the regret exceeds B/);assert.match(made.version,/^[0-9a-f]{40}/);
   assert.equal(db.prepare("SELECT revision FROM revisions WHERE id=?").get(pin.id).revision,pin.revision);
   await accept(report,{title:"The planner does not stop",finding:"It goes on.",error_quote:"stops after one step",error_statement:"The planner stops after one step."});
   work_=await acceptedWork(env);
-  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].quote,work_.refuted[0].reasons],[1,1,"error:J-0123456789","stops after one step.",["The planner does not stop"]]);
+  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].parts,work_.refuted[0].reasons],[1,1,"error:J-0123456789",[{field:"truth",words:"stops after one step."}],["The planner does not stop"]]);
   // A fault found later in the accepted dispute takes it out again.
   const dispute=work_.refuted[0].record;
   db.exec("PRAGMA foreign_keys=OFF");
