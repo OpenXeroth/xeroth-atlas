@@ -356,6 +356,7 @@ export function showRecord(v) {
     (c.fault ? (c.fault.proposal ? recordBody(c.body) : "<p>The work was not accepted. Its author and its text are not published. "+(c.fault.author_pair?"Both reports came from the author’s own assistants. Nobody else has reviewed the work. ":"")+link("/records/"+url(c.target.id)+"/revisions/"+c.target.revision,"Read the record it was about")+".</p>")+
       c.fault.reports.map((r,i)=>"<h2>Report "+(i+1)+"</h2>"+(r.assistant || r.models.length?"<p class=dim>"+esc([r.assistant,...r.models.map(m=>m.model+", effort "+m.effort),r.session&&"chat "+r.session,r.sealed_at].filter(Boolean).join(" · "))+"</p>":"")+
         Object.entries(reportLabels).filter(([k])=>r[k]).map(([k,label])=>"<h3>"+esc(label)+"</h3><div class=line>"+richText(r[k])+"</div>").join("")).join("") : "")+
+    (c.referee_round?.versions ? "<p>"+(c.referee_round.versions===1 ? "The first version of this work was accepted." : "Version "+c.referee_round.versions+" of this work was accepted. Its author had changed it after earlier ones.")+"</p>" : "")+
     (c.referee_round?.reviewer_checks ? "<h2>What the reviewers tested</h2>"+c.referee_round.reviewer_checks.map((r,i)=>
       "<details><summary>Report "+(i+1)+"</summary>"+Object.entries(reportLabels).filter(([k])=>r[k]).map(([k,label])=>"<h3>"+esc(label)+"</h3><div class=line>"+richText(r[k])+"</div>").join("")+"</details>").join("") : "")+
     (c.referee_round?.text_corrections ? "<h2>Corrected before publication</h2>"+c.referee_round.text_corrections.map(x=>
