@@ -8,7 +8,7 @@ const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12,compared=100;
 // The text is cut into runs of digits, dots and commas first, and each run is read once. One pattern for the whole of a number
 // takes minutes on a long run of digits.
 const RUN=/[\d.,]+/g,GROUPED=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/,DECIMAL=/^(\d*)(?:\.(\d+))?$/;
-const POWER=/[eE]([+\-−]?\d{1,3})(?!\w|\.\d)|(?:\s|\\,)*(?:(?:×|·|\\times|\\cdot|\*)(?:\s|\\,)*10(?:\^|\*\*)?|x(?:\s|\\,)*10(?:\^|\*\*|(?=[⁺⁻]?[⁰¹²³⁴-⁹])))\{?([+\-−]?\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\}?(?!\w|\.\d)/uy;
+const POWER=/[eE]([+\-−]?\d{1,3})(?!\w|\.\d)|(?:\s|\\,)*(?:(?:×|·|\\times|\\cdot|\*)(?:\s|\\,)*10(?:\^|\*\*)?|[xX](?:\s|\\,)*10(?:\^|\*\*|(?=[⁺⁻]?[⁰¹²³⁴-⁹])))\{?([+\-−]?\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\}?(?!\w|\.\d)/uy;
 const PERCENT=/\s?\\?%|\s?per ?cent/uy;
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
 const NAMES=/\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b|\b(?:Theorem|Lemma|Proposition|Corollary|Definition|Section|Sec\.|Equation|Eq\.|Figure|Fig\.|Table|Algorithm|Appendix|Chapter|version|v|§)\s*[(~]*[A-Z]?\d+(?:\.\d+)*/giu;
@@ -46,7 +46,8 @@ export const numbersIn=text=>[...read(named(text))];
 function* printedIn(text){
   const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ");
   yield* read(all);
-  for(const m of all.matchAll(/[+\-−]?(?:\d+\.?\d*|\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* read(m[0].replace(/\.(?!\d)/,""));
+  for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* read(m[0]);
+  for(const m of all.matchAll(/[+\-−]?(?:\d+\.?\d*|(?<!\.)\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* read(m[0].replace(/\.(?!\d)/,""));
 }
 // Each decimal number of the texts with three digits or more: it is printed, or what comes closest to it is. One that the task
 // or a program states is told apart, because a program can hold a number that it never computes.
