@@ -235,6 +235,32 @@ class ArchiveTests(unittest.TestCase):
             ).fetchone()[0],
         )
 
+    def test_only_an_imported_source_is_replaced_without_a_reason(self):
+        """Atlas republishes a paper's claim when its records change. The row names what it replaces, the claim itself does not."""
+        self.publish()
+        rows = bundle(self.source)[1]
+
+        def replace(r, title, base):
+            new = record(r["kind"], r["id"], {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": []})
+            state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
+            path = self.root / new["revision"]
+            write_bundle(path, [(new, {**state, "publication": "imported_public_record"})], [], [])
+            manifest = parse((path / "manifest.json").read_bytes())
+            manifest["changes"][0]["base"] = base
+            (path / "manifest.json").write_bytes(canonical(manifest))
+            self.publish(path)
+            return new
+
+        source = next(r for _, r in rows if r["kind"] == "source")
+        new = replace(source, "The claim as it reads now", source["revision"])
+        head = self.db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone()[0]
+        self.assertEqual(new["revision"], head)
+        with self.assertRaisesRegex(ValueError, "base revision conflict"):
+            replace(source, "A claim that replaces an older one", source["revision"])
+        other = next(r for _, r in rows if r["kind"] == "interpretation")
+        with self.assertRaisesRegex(ValueError, "reasoned supersession"):
+            replace(other, "An interpretation without a reason", other["revision"])
+
     def test_stale_database_cannot_move_release_pointer(self):
         pid = self.publish()
         other = archive.database(self.root / "stale")
