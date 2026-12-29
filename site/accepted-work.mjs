@@ -23,11 +23,13 @@ const answers=`FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.kind=
 // Whether two sealed reports on a submission came to different verdicts.
 export const seats="(SELECT draft,revision,body,commitment FROM referee_assignments UNION ALL SELECT draft,revision,body,commitment FROM referee_companions)";
 export const splitOn=d=>`(SELECT COUNT(DISTINCT json_extract(s.body,'$.verdict')) FROM ${seats} s WHERE s.draft=${d}.id AND s.revision=${d}.nonce AND s.commitment IS NOT NULL)>1`;
-// What reviewers disagree about, with the number of pairs that have read it. The last pair counts.
+// How many pairs have disagreed about a recorded job.
+export const splitRounds=job=>`(SELECT COUNT(*) FROM offered_records k JOIN drafts q ON q.id=k.draft WHERE k.job=${job} AND q.status='withdrawn' AND ${splitOn("q")})`;
+// What reviewers disagree about, with the number of pairs that have read it. The last pair that finished counts.
 async function disputes(env){
   if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_records'"))return [];
-  return (await all(env,`SELECT o.job,o.round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE d.status='withdrawn' AND ${splitOn("d")}
-    AND NOT EXISTS(SELECT 1 FROM offered_records n JOIN drafts e ON e.id=n.draft WHERE n.job=o.job AND n.round>o.round AND e.status IN ('accepted','closed','withdrawn')) ORDER BY o.job`)).map(r=>[r.job,r.round]);
+  return (await all(env,`SELECT o.job,${splitRounds("o.job")} AS round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE d.status='withdrawn' AND ${splitOn("d")}
+    AND NOT EXISTS(SELECT 1 FROM offered_records n JOIN drafts e ON e.id=n.draft WHERE n.job=o.job AND n.round>o.round AND (e.status IN ('accepted','closed') OR e.status='withdrawn' AND ${splitOn("e")})) ORDER BY o.job`)).map(r=>[r.job,r.round]);
 }
 
 // Every standing answer by its exact revision, everything Atlas had recorded that two reviewers found to be wrong, what

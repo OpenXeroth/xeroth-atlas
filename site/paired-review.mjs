@@ -290,10 +290,27 @@ export async function reservePair(env,actor,row,packet){
 }
 // A new version of Atlas can word the text of a review differently. A pair that was opened before could then never be finished,
 // because both reports have to rest on one text. It goes on with today's text if no report is sealed and nobody else is reading.
+const untouched=`c.draft=? AND c.revision=? AND c.reviewer=? AND c.packet=? AND ${unsealed("c",0)} AND ${unsealed("c",1)}
+    AND NOT EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.conversation<>? AND h.taken>?)`;
+const touching=(actor,row,fixed)=>[row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()];
+export const canRenew=(env,actor,row,fixed)=>first(env,"SELECT 1 FROM referee_companions c WHERE "+untouched,...touching(actor,row,fixed));
 export async function renewPair(env,actor,row,fixed,packet){
-  await sql(env,`UPDATE referee_companions AS c SET packet=? WHERE c.draft=? AND c.revision=? AND c.reviewer=? AND c.packet=? AND ${unsealed("c",0)} AND ${unsealed("c",1)}
-    AND NOT EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.conversation<>? AND h.taken>?)`,
-    await sha(packet),row.id,row.nonce,actor.id,fixed,actor.chat.id,new Date(Date.now()-quiet).toISOString()).run();
+  await sql(env,"UPDATE referee_companions AS c SET packet=? WHERE "+untouched,await sha(packet),...touching(actor,row,fixed)).run();
+}
+// The paper records behind a task are published again several times a day. A pair keeps the lines it was shown, so that the second
+// report rests on the same records as the first. Only these lines are kept: a change of the instructions, the work or its receipts still
+// changes the text and stops the report.
+const recordsTable=`CREATE TABLE IF NOT EXISTS review_records(
+ draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,shown TEXT NOT NULL,PRIMARY KEY(draft,revision))`;
+export async function keepRecords(env,row,packet,shown){
+  await sql(env,recordsTable).run();
+  await sql(env,`INSERT INTO review_records SELECT c.draft,c.revision,? FROM referee_companions c WHERE c.draft=? AND c.revision=? AND c.packet=?
+    ON CONFLICT(draft,revision) DO UPDATE SET shown=excluded.shown WHERE shown<>excluded.shown`,JSON.stringify(shown),row.id,row.nonce,packet).run();
+}
+export async function keptRecords(env,row){
+  if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_records'"))return null;
+  const kept=await first(env,"SELECT shown FROM review_records WHERE draft=? AND revision=?",row.id,row.nonce);
+  return kept && JSON.parse(kept.shown);
 }
 
 // The app's own name for itself, as given when it was connected.

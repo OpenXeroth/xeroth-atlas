@@ -1,6 +1,6 @@
 // Work on the map of papers that one assistant can finish in one session. Each kind of job has a published pack: the
 // question, the instructions, the form of the answer and the checks it will face. The inputs are fixed before the work begins.
-import {foundation,seats,standing} from "./accepted-work.mjs";
+import {foundation,seats,splitOn,standing} from "./accepted-work.mjs";
 import {answerLines,answerRows,form,packs,versionName} from "./job-form.mjs";
 import {gapReasons} from "./gap-return.mjs";
 import {openPaper} from "./admit-paper.mjs";
@@ -105,7 +105,11 @@ async function argument(env,[paper,label]){
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 export async function reported(env,id){
-  const e=(await findings(env))?.find(f=>f.id===id && f.kind==="error");
+  // A list that cannot be read must not pass for one without this error.
+  await catalogue(env);
+  const list=await findings(env);
+  refuse(list,"errors_unread","task","Atlas cannot read its list of errors just now. Try again in a minute.",503);
+  const e=list.find(f=>f.id===id && f.kind==="error");
   refuse(e,"task_closed","task","This error is no longer reported.",404);
   return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:happens(e)||e.severity,needs:note(e)||undefined,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
 }
@@ -216,7 +220,7 @@ async function recordedClaim(env,[paper,id],fetcher,alter){
 async function recordedLink(env,[paper,id],fetcher,alter){
   const a=await held(env,paper),l=(await paperLinks(env,a.group)).find(l=>l.id===id && l.from[0]===a.group.slug);
   refuse(l,"task_closed","task","Atlas holds no connection "+id+" of "+paper+".",404);
-  const same=l.to[0]===a.group.slug,b=same?a:await paperRows(env,l.to[0]).then(d=>held(env,d.group.paper_version));
+  const same=l.to[0]===a.group.slug,b=same?a:await paperRows(env,l.to[0]).then(d=>{refuse(d,"task_unknown","task","Atlas no longer holds the paper that is cited.",404);return held(env,d.group.paper_version);});
   const at=(d,keys)=>keys.map(k=>d.rows.find(r=>r.key===k)).filter(Boolean).map(claim),from=at(a,l.from[1]);let to=at(b,l.to[1]);
   to=alter?.({link:l,from,to,named:label=>resultRows(b.rows,label).map(claim),places:current(b.rows).map(r=>r.fields.location||"")})||to;
   return {papers:{paper:a,other:b},inputs:JSON.parse(JSON.stringify({paper,other:b.version,link:{id,kind:l.kind,from,to,place:l.place,how:l.how&&paperText(l.how),words:l.words,file:l.source,seen_in:l.seen_in}})),
@@ -531,7 +535,7 @@ export function numberToRun(record,artifacts){
 async function earlierRounds(env,id){
   if(!recordedKinds.includes(id.split(":")[0]) || !await present(env,"offered_records"))return [];
   const rows=await all(env,`SELECT o.round,json_extract(s.body,'$.verdict') AS verdict,json_extract(s.body,'$.reason') AS reason FROM offered_records o JOIN drafts d ON d.id=o.draft AND d.status='withdrawn'
-    JOIN ${seats} s ON s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL WHERE o.job=? ORDER BY o.round,verdict`,id);
+    JOIN ${seats} s ON s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL WHERE o.job=? AND ${splitOn("d")} ORDER BY o.round,verdict`,id);
   return rows.length?["TWO EARLIER REVIEWERS DISAGREED. Judge it afresh.",...rows.map(r=>"- "+(r.verdict==="accept"?"It holds: ":"It does not hold: ")+r.reason),""]:[];
 }
 
@@ -567,9 +571,13 @@ export function comparedNote(job){
 // What a reviewer reads: the task as its author had it, then the answer, then what to test.
 // given holds the lines of a planted record, which stands in no public record. An obstacle has no answer to test.
 const obstacleTest="The author reports what stands in the way, and gives no answer. Look for the missing item yourself, in the paper, its extra files and the sources it cites. Reject if you find it, or if the task can be done without it.";
+// records.unread says that the inputs could not be read just now, which is no sign that they have changed.
+export async function jobShown(env,job,fetcher=fetch,records={}){
+  const now=await jobInputs(env,job.id,fetcher).catch(e=>{records.unread=!(e instanceof Failure) || e.status>=500;return null;});
+  return now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)];
+}
 export async function jobReview(env,job,given=null,obstacle=false,fetcher=fetch){
-  const pack=packs[job.kind],now=given?null:await jobInputs(env,job.id,fetcher).catch(()=>null);
-  const shown=given || (now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)]);
+  const pack=packs[job.kind],shown=given || await jobShown(env,job,fetcher);
   return ["TASK "+job.id+": "+pack.title,"QUESTION: "+job.question,"",...shown,"",...await earlierRounds(env,job.id),"DONE WHEN",pack.done_when,"",
     ...(Object.keys(job.answer).length?["THE ANSWER"+(comparedNote(job)?" ("+comparedNote(job)+")":""),...answerLines(job),""]:[]),
     ...(!obstacle && job.kind==="number"?["VERDICT DEFINITIONS",pack.answer.verdict.help,""]:[]),
