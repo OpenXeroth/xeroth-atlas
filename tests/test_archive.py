@@ -2,6 +2,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -240,9 +241,13 @@ class ArchiveTests(unittest.TestCase):
         self.publish()
         rows = [r for _, r in bundle(self.source)[1]]
 
-        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None):
-            content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": []}
-            content["provenance"].update(origin=origin, tool_version=tool)
+        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None, locator="aether2/records/2208.02814/claims/c063.txt", supersedes=(), version="a" * 40, address="https://api.github.com/repos/OpenXeroth/aether/git/blobs/{}"):
+            content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": list(supersedes)}
+            content["provenance"].update(origin=origin, tool_version=tool, locator=locator)
+            if r["kind"] == "source":
+                content["provenance"]["snapshot"] = content["version"] = version
+                content["citation"] = locator
+                content["sources"] = [{**content["sources"][0], "url": address.format(version), "version": version, "locator": locator}]
             new = record(r["kind"], r["id"], content)
             state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
             path = self.root / new["revision"]
@@ -258,11 +263,19 @@ class ArchiveTests(unittest.TestCase):
                 replace(*args, **kwargs)
 
         source = next(r for r in rows if r["kind"] == "source")
-        first = replace(source, "The claim as it reads now", tool="aether/1")
-        error = replace(first, "The claim after its file changed", "native_atlas")
-        now = replace(error, "The claim after it changed again", "native_atlas")
+        reason = {"id": source["id"], "revision": source["revision"], "reason": "The claim is taken from the paper register"}
+        first = replace(source, "The claim as it reads now", tool="aether-corpus/1", supersedes=[reason])
+        changed = replace(first, "The claim after its file changed", "native_atlas", version="b" * 40)
+        answer = "https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/" + "e" * 64
+        now = replace(changed, "The claim as a researcher read it", "native_atlas", version="c" * 64, locator="2208.02814/claims/c063", address="https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/{}")
         head = self.db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone()[0]
         self.assertEqual(now["revision"], head)
+        fresh = self.root / "fresh"
+        archive.restore(self.store, fresh)
+        with sqlite3.connect(fresh) as db:
+            self.assertEqual((head,), db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone())
+        refused(now, "Another claim in its place", "native_atlas", locator="aether2/records/2208.02814/claims/c064.txt")
+        refused(now, "A reason for replacing something else", "native_atlas", supersedes=[{**reason, "revision": "1" * 64}])
         with self.assertRaisesRegex(ValueError, "base revision conflict"):
             replace(now, "A claim that replaces an older one", base=source["revision"])
         refused(now, "A citation made on the desk", "native_atlas", "xeroth-atlas/0.1", "published_contribution")
@@ -276,6 +289,36 @@ class ArchiveTests(unittest.TestCase):
             self.db.execute(f"UPDATE revisions SET {path}=? WHERE revision=?", (kept, now["revision"]))
             self.db.commit()
         refused(next(r for r in rows if r["kind"] == "interpretation"), "An interpretation without a reason")
+
+        # The name and the version of one record, in every place that gives them.
+        status = {"publication": "imported_public_record"}
+        name = lambda r: archive.register_claim(r, status)
+        self.assertEqual("2208.02814/claims/c063", name(first))
+        self.assertEqual("2208.02814/claims/c063", name(now))
+        table = json.loads(json.dumps(now))
+        table["content"]["sources"][0]["url"] = "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc063"
+        self.assertEqual("2208.02814/claims/c063", name(table))
+        for wrong in (
+            {"kind": "interpretation"}, {"sources": []}, {"sources": first["content"]["sources"] * 2}, {"citation": "2208.02814/claims/c047"}, {"version": "d" * 40},
+            {"provenance": {**first["content"]["provenance"], "snapshot": "d" * 40}},
+            *({"sources": [{**first["content"]["sources"][0], **part}]} for part in (
+                {"locator": "2208.02814/claims/c047"}, {"version": "d" * 40}, {"url": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/" + "d" * 40},
+                {"url": "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc047"})),
+        ):
+            with self.subTest(wrong=wrong):
+                self.assertIsNone(name({"kind": wrong.get("kind", "source"), "content": {**first["content"], **{k: v for k, v in wrong.items() if k != "kind"}}}))
+        # An accepted answer that settles a gap gives it its own address, whether the gap has a file or was read on Atlas.
+        for r in (first, now):
+            settled = json.loads(json.dumps(r))
+            settled["content"]["sources"][0]["url"] = answer
+            self.assertIsNone(name(settled))
+            settled = json.loads(json.dumps(settled).replace("claims/c063", "results/g1c057"))
+            self.assertEqual("2208.02814/results/g1c057", name(settled))
+            settled["content"]["sources"][0]["url"] = answer[:-1]
+            self.assertIsNone(name(settled))
+        empty = json.loads(json.dumps(table))
+        empty["content"]["version"] = empty["content"]["provenance"]["snapshot"] = empty["content"]["sources"][0]["version"] = None
+        self.assertIsNone(name(empty))
 
     def test_stale_database_cannot_move_release_pointer(self):
         pid = self.publish()
