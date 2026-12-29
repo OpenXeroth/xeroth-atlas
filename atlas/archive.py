@@ -162,11 +162,16 @@ def transaction(db):
 
 
 def register_claim(r, status):
-    """Whether this is a claim that Atlas imported from its paper register. fromResearchRegister in site/record.mjs is the same rule."""
-    made = r["content"]["provenance"]
-    return r["kind"] == "source" and status["publication"] == "imported_public_record" and (
-        made["origin"] == "migrated_aether" or made.get("tool_version") == "atlas-research/1"
-    )
+    """The record of the paper register that Atlas imported as this source, or None. sourceView in site/aether.mjs makes these
+    sources, and fromResearchRegister in site/record.mjs is the rule for their provenance. A claim names its file, or its paper and
+    key once a researcher's reading has taken the place of the file."""
+    c = r["content"]
+    made = c["provenance"]
+    if r["kind"] != "source" or status["publication"] != "imported_public_record":
+        return None
+    if made["origin"] != "migrated_aether" and made.get("tool_version") != "atlas-research/1":
+        return None
+    return made["locator"].removeprefix("aether2/records/").removesuffix(".txt")
 
 
 def apply(db, event, records):
@@ -192,7 +197,8 @@ def apply(db, event, records):
         # Atlas publishes the current form of a claim of the paper register when new work rests on it. Its revision follows from the
         # claim and from how Atlas sets it out, so it carries no reason. The change row names the form it replaces, as checked above.
         before = old and db.execute("SELECT body,status FROM revisions WHERE id=? AND revision=?", (id, old[0])).fetchone()
-        imported = before and register_claim(r, row["status"]) and register_claim(*map(parse, before))
+        claim = register_claim(r, row["status"])
+        imported = before and claim and not r["content"]["supersedes"] and claim == register_claim(*map(parse, before))
         if old and not imported and not any(
             t["id"] == id and t["revision"] == old[0]
             for t in r["content"]["supersedes"]

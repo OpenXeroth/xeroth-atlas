@@ -2,6 +2,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -240,9 +241,9 @@ class ArchiveTests(unittest.TestCase):
         self.publish()
         rows = [r for _, r in bundle(self.source)[1]]
 
-        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None):
-            content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": []}
-            content["provenance"].update(origin=origin, tool_version=tool)
+        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None, locator="aether2/records/2208.02814/claims/c063.txt", supersedes=()):
+            content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": list(supersedes)}
+            content["provenance"].update(origin=origin, tool_version=tool, locator=locator)
             new = record(r["kind"], r["id"], content)
             state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
             path = self.root / new["revision"]
@@ -258,11 +259,18 @@ class ArchiveTests(unittest.TestCase):
                 replace(*args, **kwargs)
 
         source = next(r for r in rows if r["kind"] == "source")
-        first = replace(source, "The claim as it reads now", tool="aether/1")
+        reason = {"id": source["id"], "revision": source["revision"], "reason": "The claim is taken from the paper register"}
+        first = replace(source, "The claim as it reads now", tool="aether-corpus/1", supersedes=[reason])
         error = replace(first, "The claim after its file changed", "native_atlas")
-        now = replace(error, "The claim after it changed again", "native_atlas")
+        now = replace(error, "The claim as a researcher read it", "native_atlas", locator="2208.02814/claims/c063")
         head = self.db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone()[0]
         self.assertEqual(now["revision"], head)
+        fresh = self.root / "fresh"
+        archive.restore(self.store, fresh)
+        with sqlite3.connect(fresh) as db:
+            self.assertEqual((head,), db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone())
+        refused(now, "Another claim in its place", "native_atlas", locator="aether2/records/2208.02814/claims/c064.txt")
+        refused(now, "A reason for replacing something else", "native_atlas", supersedes=[{**reason, "revision": "1" * 64}])
         with self.assertRaisesRegex(ValueError, "base revision conflict"):
             replace(now, "A claim that replaces an older one", base=source["revision"])
         refused(now, "A citation made on the desk", "native_atlas", "xeroth-atlas/0.1", "published_contribution")
@@ -275,7 +283,13 @@ class ArchiveTests(unittest.TestCase):
             refused(now, "A register claim in the place of something else")
             self.db.execute(f"UPDATE revisions SET {path}=? WHERE revision=?", (kept, now["revision"]))
             self.db.commit()
-        refused(next(r for r in rows if r["kind"] == "interpretation"), "An interpretation without a reason")
+        other = next(r for r in rows if r["kind"] == "interpretation")
+        self.db.execute(
+            "UPDATE revisions SET status=json_set(status,'$.publication','imported_public_record'),body=json_set(body,'$.content.provenance.origin','migrated_aether','$.content.provenance.locator','aether2/records/2208.02814/claims/c063.txt') WHERE revision=?",
+            (other["revision"],),
+        )
+        self.db.commit()
+        refused(other, "An interpretation without a reason")
 
     def test_stale_database_cannot_move_release_pointer(self):
         pid = self.publish()
