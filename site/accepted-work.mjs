@@ -41,7 +41,7 @@ async function reported(env){
     WHERE v.kind='investigation' AND json_extract(v.body,'$.content.error_report.about') IN ('paper','atlas') ORDER BY v.seq`)).flatMap(row=>{
     const c=JSON.parse(row.body).content,e=c.error_report,target=JSON.parse(row.target).content,at=inPaper(target);
     return !at ? [] : [{...at,record:{id:row.id,revision:row.revision},day:c.created_at.slice(0,10),...(JSON.parse(row.status).review==="self_reviewed"?{own:true}:{}),...(row.fallen?{fallen:true}:{}),
-      about:e.about,...(e.about==="paper"?{effect:e.effect,place:/^location: (.*)$/m.exec(target.body)?.[1]||""}:{}),...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,quote:e.quote,argument:e.argument}];
+      about:e.about,...(e.about==="paper"?{effect:e.effect,place:/^location: (.*)$/m.exec(target.body)?.[1]||""}:{}),...(e.replaces?{replaces:e.replaces}:{}),title:c.title,finding:c.body,quote:e.quote,version:target.version,argument:e.argument}];
   });
 }
 
@@ -53,7 +53,7 @@ export async function acceptedWork(env){
   const reports=await reported(env);
   return {reports:reports.filter(r=>r.about==="paper"),answers:(await all(env,`SELECT v.id,v.revision ${answers} ORDER BY v.seq`)).map(r=>[r.id,r.revision]),
     refuted:faults.map(({id,revision,at,fault})=>{const f=JSON.parse(fault);return {job:f.job,record:{id,revision},day:at.slice(0,10),...(f.author_pair?{own:true}:{}),reasons:f.reports.map(r=>r.reason)};}).concat(reports.filter(r=>r.about==="atlas" && !r.fallen).map(r=>
-      ({job:r.key.startsWith("errors/") ? "error:"+r.key.slice(7) : "claim:"+r.paper+":"+r.key.slice(7),record:r.record,day:r.day,...(r.own?{own:true}:{}),quote:r.quote,reasons:[r.title]}))),
+      ({job:r.key.startsWith("errors/") ? "error:"+r.key.slice(7) : "claim:"+r.paper+":"+r.key.slice(7),record:r.record,day:r.day,...(r.own?{own:true}:{}),quote:r.quote,version:r.version,reasons:[r.title]}))),
     disputed:await disputes(env),letters:Object.fromEntries([...await correspondence(env)].filter(([id])=>/^[MJ]-/.test(id)))};
 }
 // One answer as its public record holds it.

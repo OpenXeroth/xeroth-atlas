@@ -309,8 +309,31 @@ class AcceptedWork(unittest.TestCase):
         self.assertNotIn("withdrawal", self.project([confirm], errors=reported, reports=[self.sent(own=True, replaces="M-1")])[3]["M-1"])
         found = after({k: v for k, v in self.dispute("error:M-1", "").items() if k != "quote"})
         self.assertEqual(found["review"], "confirmed", "a fault found in an offered copy does not undo a later confirmation")
-        wrong = lambda quote: self.project(refuted=[self.dispute(f"claim:{A}:c001", quote)])[0][A]["claims/c001"].get("misread")
-        self.assertEqual((wrong("It holds.")["reasons"], wrong("It held.")), (["Section 2 states the condition."], None))
+        # An independent dispute counts although a later one from one person's own assistants does not.
+        later = self.dispute("error:M-1", "It needs n > 1.", own=True, day="2027-01-02")
+        self.assertEqual(self.project([confirm], errors=reported, refuted=[self.dispute("error:M-1", "It needs n > 1."), later])[3]["M-1"]["review"], "refuted")
+        # A newer dispute of words that are gone does not hide one that counts.
+        gone = self.dispute("error:M-1", "It needs n > 0.", day="2027-01-02")
+        self.assertEqual(self.project([confirm], errors=reported, refuted=[self.dispute("error:M-1", "It needs n > 1."), gone])[3]["M-1"]["review"], "refuted")
+        wrong = lambda quote, papers=None, **more: self.project(papers=papers, refuted=[self.dispute(f"claim:{A}:c001", quote, **more)])[0][A]["claims/c001"].get("misread")
+        self.assertEqual((wrong("It holds.")["reasons"], wrong("It held."), wrong("It held.", version="0" * 40)), (["Section 2 states the condition."], None, None))
+        noted = {**self.PAPERS, A: [claim(1, "Theorem 1", "It holds. (Atlas note: checked for n = 2.)"), *self.PAPERS[A][1:]]}
+        row = self.project(papers=noted)[0][A]["claims/c001"]
+        self.assertTrue(wrong("It held.", noted, version=row["blob"]), "the file is the same, however its page sets it out")
+        self.assertTrue(wrong("statement: It holds. (Atlas note: checked for n = 2.)", noted), "the statement as an older page showed it")
+
+    def test_a_dispute_can_quote_a_page_across_its_fields(self):
+        reported = [dict(error(1, A, "Theorem 1", truth="It needs n > 1.", how_shown="Put n = 1.\nIt fails."), records=["claims/c001"])]
+        shown = self.project(errors=reported)[0][A]
+        page = lambda row: "\n\n".join(f"{k.replace('_', ' ')}: {row['fields'][k]}" for k in sorted(row["fields"]) if isinstance(row["fields"][k], str))
+        after = lambda quote: self.project(errors=reported, refuted=[self.dispute("error:M-1", quote)])[3]["M-1"].get("review")
+        for quote in ("headline: It fails.\n\nhow shown: Put n = 1.\nIt fails.", "fails.\n\nhow shown: Put n", page(shown["errors/M-1"])):
+            self.assertEqual(after(quote), "refuted", quote)
+        self.assertNotEqual(after("headline: It fails.\n\nhow shown: Put n = 7."), "refuted")
+        across = self.project(refuted=[self.dispute(f"claim:{A}:c001", "location: Theorem 1\n\npaper: " + A + "v1")])[0][A]["claims/c001"]
+        self.assertIn("misread", across)
+        a = "J-" + "a" * 10
+        self.assertEqual([c["key"] for c in self.project(reports=[self.sent(quote="location: Theorem 1\n\npaper: " + A + "v1")])[0][A]["errors/" + a]["claims"]], ["claims/c001"])
 
     def test_a_confirmed_error_is_followed_outside_atlas(self):
         reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]
