@@ -37,8 +37,14 @@ async function disputes(env){
 export function disputedWords(quote,text){
   const at=text.indexOf(quote);
   if(at<0)return {quote};
-  const start=text.slice(0,at).search(/\S+$/),end=/^\S*/.exec(text.slice(at+quote.length))[0].length;
-  const from=/^\s/.test(quote) || start<0 ? at : start,to=at+quote.length+(/\s$/.test(quote) ? 0 : end);
+  let from=at,to=at+quote.length;
+  if(/^\S/.test(quote))while(from && /\S/.test(text[from-1]))from--;
+  if(/\S$/.test(quote))while(to<text.length && /\S/.test(text[to]))to++;
+  // The name of a field is taken whole, or not at all where only its beginning was quoted.
+  const name=i=>{const start=text.lastIndexOf("\n\n",i)+1 && text.lastIndexOf("\n\n",i)+2;return [start,start+(/^[a-z][a-z ]{0,40}: ?/.exec(text.slice(start,start+50))?.[0].length||0)];};
+  const [first,said]=name(from),[last,ends]=name(to-1);
+  if(from<said)from=first;
+  if(to<ends && last>from)to=last;
   return {quote:text.slice(from,to),within:[...text.slice(0,from).matchAll(/(?:^|\n\n)([a-z][a-z ]*): /g)].map(m=>m[1])};
 }
 // The accepted reports of an error, sent on the ordinary form, in what Atlas read from a paper or in an error it reported. A

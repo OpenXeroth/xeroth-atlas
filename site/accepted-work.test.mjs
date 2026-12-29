@@ -152,5 +152,8 @@ test("a dispute is handed over in whole words, with the names before it",()=>{
   assert.deepEqual(disputedWords("n = 1",text),{quote:"n = 10.5",within:["paper says","truth","how shown"]});
   assert.deepEqual(disputedWords(" n = 10.5 ",text).quote," n = 10.5 ");
   assert.deepEqual(disputedWords(text,text),{quote:text,within:[]});
+  assert.equal(disputedWords("shown: Put n",text).quote,"how shown: Put n");
+  assert.deepEqual(disputedWords("was 100.\n\nProof: it is\n\nho",text),{quote:"was 100.\n\nProof: it is\n\n",within:["paper says","truth"]});
+  const began=Date.now();disputedWords("aa","b "+"a".repeat(59000)+"\n\n"+"c");assert.ok(Date.now()-began<500);
   assert.deepEqual(disputedWords("gone",text),{quote:"gone"});
 });
