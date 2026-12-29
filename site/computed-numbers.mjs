@@ -26,7 +26,7 @@ const at=(pattern,text,i)=>{pattern.lastIndex=i;return pattern.exec(text);};
 // The sign of the number that begins at i: 1, -1, or 0 where a dash can also be a range or a subtraction. Any sign then agrees.
 function signAt(text,i){
   const before=text.slice(Math.max(0,i-24),i),dash=/([+\-−–]+)((?:[\s$~{}]|\\[,;! ]|\\[A-Za-z]+\{)*)$/.exec(before);
-  if(!dash || !/[-−–]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
+  if(!dash || /\+\/[-−]$/.test(before.slice(0,dash.index)+dash[1]) || !/[-−–]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
   const all=before.slice(0,dash.index),prior=all.replace(/(?:[\s$~{]|\\[,;!])+$/,""),space=all.slice(prior.length),apart=/[\s~]/.test(dash[2]);
   if(dash[1]==="–")return 0;
   if(dash[1].length>1)return /[\d)\]%}]$/.test(prior)?1:0;
@@ -80,14 +80,14 @@ function* printedIn(text){
 const longest=2e6,slack=1+1e-9;
 export function besideOutput(texts,outputs,given=[]){
   const said=new Map();
-  for(const n of texts.flatMap(numbersIn))if(!n.exact && n.digits>=3)said.set(n.text,{...n,near:null,known:false});
+  for(const n of texts.flatMap(numbersIn))if(!n.exact && n.digits>=3)said.set(n.text,{...n,either:n.either || Boolean(said.get(n.text)?.either),near:null,known:false});
   const wanted=[...said.values()].slice(0,compared),output=[...new Set(outputs)];
   if(!wanted.length)return [];
   if([...output,...given].reduce((n,t)=>n+t.length,0)>longest)return [{text:"",check:"too long"}];
   // What a number can stand for: itself, and a hundredth of it where a sign of percent may belong to it.
   const readings=n=>[[n.value,n.place],[n.value/100,n.place/100]];
   for(const n of wanted){n.all=readings(n);n.many=n.either?2:1;}
-  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=n.all.slice(0,n.many).some(([v])=>p.value===v || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(v));
+  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=p.value===n.value || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(n.value);
   for(const text of output){
     // A number that was printed before tells nothing new.
     const seen=new Set();
@@ -102,6 +102,8 @@ export function besideOutput(texts,outputs,given=[]){
         for(let a=0;a<n.many;a++)for(let b=0;b<many;b++){
           const [said,place]=n.all[a],[value,step]=all[b];
           const away=(any?Math.abs(Math.abs(value)-Math.abs(said)):Math.abs(value-said))/place;
+          // A sign that may belong to another number can bear a number out. It never says what stands nearest: 12.34, 95% CI.
+          if((a || b && p.either) && away>slack/2)continue;
           if(!n.near || away<n.near.away)n.near={away,text:shown,step:step/place,exact:p.exact};
           if(!any && !n.turned && Math.abs(value+said)<=place/2*slack)n.turned=shown;
         }
