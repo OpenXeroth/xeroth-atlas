@@ -53,6 +53,7 @@ test("a number with another sign or another power is not the printed one",()=>{
   assert.deepEqual(["38.1","4.2","35.4","0.35","0.3542"].map(output=>said("Measured 35.42%.",output)[0][0]),["not printed","not printed","fewer digits","fewer digits","printed"]);
   for(const [text,...outputs] of [["12.34–15.67%","12.34% 15.67%","0.1234 0.1567"],["From 12.34 to 15.67%","12.34 15.67"],["35.42 ± 0.311%","0.3542 0.00311"],["(35.42 ± 0.311)%","35.42% 0.311%","35.42 0.311"],["0.3542","35.42 ± 0.31%"],["35.42\\,\\%","35.42%"],["$35.42$\\%","0.3542"],["$35.42$%","35.42%"],["$1.273\\times10^{-3}$%","1.273e-05"]])
     for(const output of outputs)assert.deepEqual(said("Rates of "+text+".",output).filter(([check])=>check!=="printed"),[],text+" beside "+output);
+  assert.deepEqual(["35.4 +/- 0.3%","-35.42 +/- 0.31%","35.4, 95% CI 33.1 to 37.2"].map(output=>said("Accuracy is 35.42%.",output)[0]),[["fewer digits","35.4"],["other sign","-35.42"],["fewer digits","35.4"]]);
   assert.deepEqual(said("The effect is 12.34, 95% CI 11 to 14.","effect 12.90 se 0.12"),[["not printed","12.90"]]);
   assert.deepEqual(said("The error is 0.412.","error 0.471\nloss 41.3, 95% done"),[["not printed","0.471"]]);
   for(const [text,output] of [["1.273 ± 0.0123","1.273 +/- 0.0123"],["1.273 +/- 0.0123","1.273 0.0123"],["35.42 ± 0.311%","35.42 +/- 0.311%"]])assert.deepEqual(said(text,output).map(([check])=>check),["printed","printed"],text);

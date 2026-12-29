@@ -103,7 +103,7 @@ export function besideOutput(texts,outputs,given=[]){
           const [said,place]=n.all[a],[value,step]=all[b];
           const away=(any?Math.abs(Math.abs(value)-Math.abs(said)):Math.abs(value-said))/place;
           // A sign that may belong to another number can bear a number out. It never says what stands nearest: 12.34, 95% CI.
-          if((a || b && p.either) && away>slack/2)continue;
+          if((a || b && !n.percent) && away>slack/2)continue;
           if(!n.near || away<n.near.away)n.near={away,text:shown,step:step/place,exact:p.exact};
           if(!any && !n.turned && Math.abs(value+said)<=place/2*slack)n.turned=shown;
         }
