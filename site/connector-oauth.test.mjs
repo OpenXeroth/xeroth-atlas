@@ -3040,8 +3040,12 @@ test("a right result with one wrong sentence is published once that sentence, an
     assert.equal((await alone(list)).structuredContent.code,code);
   assert.equal((await author("revise",{submission_id:id,corrected_sentences:[good],method:"Another method.",author_models:"claude-opus-4-6",effort:"high"})).structuredContent.code,"corrected_sentences_alone");
   // A mission that has changed since would refuse the work at its acceptance, so the correction is refused at once.
-  db.exec("SAVEPOINT moved;UPDATE heads SET revision='"+"9".repeat(64)+"' WHERE id='"+missionId+"'");
-  assert.ok((await alone([good])).isError);
+  const newer="e".repeat(64);
+  db.exec("SAVEPOINT moved");
+  db.prepare("INSERT INTO publications VALUES(2,'p2',?,1)").run(JSON.stringify({parent:"p1",changes:[{id:missionId,base:missionRevision,record:newer}]}));
+  db.prepare("INSERT INTO revisions SELECT id,?,'question','Later mission',json_set(body,'$.revision',?),status,2 FROM revisions WHERE id=? AND revision=?").run(newer,newer,missionId,missionRevision);
+  db.prepare("UPDATE heads SET revision=? WHERE id=?").run(newer,missionId);
+  assert.match(JSON.stringify(await alone([good])),/Target changed since review/);
   assert.equal(status(),"revision requested");
   db.exec("ROLLBACK TO moved;RELEASE moved;SAVEPOINT alone");
   const before=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),short=await alone([good]);
