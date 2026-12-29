@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from contextlib import contextmanager
 from .proof_prerequisites import verify_prerequisite_replays, verify_proof_reviews
 from .maintainer_review import verify_maintainer_review
@@ -162,11 +162,27 @@ def transaction(db):
 
 
 def register_claim(r, status):
-    """Whether this is a claim that Atlas imported from its paper register. fromResearchRegister in site/record.mjs is the same rule."""
-    made = r["content"]["provenance"]
-    return r["kind"] == "source" and status["publication"] == "imported_public_record" and (
-        made["origin"] == "migrated_aether" or made.get("tool_version") == "atlas-research/1"
-    )
+    """The record of the paper register that Atlas imported as this source, or None. sourceView in site/aether.mjs makes these
+    sources, and fromResearchRegister in site/record.mjs is the rule for their provenance. The name is the file, or the paper and
+    key where there is no file, as with a researcher's reading, a reported error or a table. The record gives its name three times
+    and its version three times, and these have to agree. The address of the source ends in that version, or it is the record's own
+    page on Atlas, or it is the accepted answer that settled a gap: scripts/gaps.py gives that address to any key that begins with results/g. Neither
+    the answer nor the file is looked up here."""
+    c = r["content"]
+    made = c["provenance"]
+    if r["kind"] != "source" or status["publication"] != "imported_public_record" or len(c["sources"]) != 1:
+        return None
+    if made["origin"] != "migrated_aether" and made.get("tool_version") != "atlas-research/1":
+        return None
+    [source] = c["sources"]
+    name, version, address = made["locator"], made.get("snapshot"), unquote(source["url"])
+    if (c.get("citation"), source.get("locator")) != (name, name) or not version or (c.get("version"), source.get("version")) != (version, version):
+        return None
+    own_page = address.replace("?record=", "/", 1) == "https://atlas.xeroth.ai/papers/" + name
+    settled = "/results/g" in name and re.fullmatch(r"https://atlas\.xeroth\.ai/records/urn:xeroth-atlas:[^/]+/revisions/[0-9a-f]{64}", address)
+    if address.rsplit("/", 1)[1] != version and not own_page and not settled:
+        return None
+    return name.removeprefix("aether2/records/").removesuffix(".txt")
 
 
 def apply(db, event, records):
@@ -192,7 +208,8 @@ def apply(db, event, records):
         # Atlas publishes the current form of a claim of the paper register when new work rests on it. Its revision follows from the
         # claim and from how Atlas sets it out, so it carries no reason. The change row names the form it replaces, as checked above.
         before = old and db.execute("SELECT body,status FROM revisions WHERE id=? AND revision=?", (id, old[0])).fetchone()
-        imported = before and register_claim(r, row["status"]) and register_claim(*map(parse, before))
+        claim = register_claim(r, row["status"])
+        imported = before and claim and not r["content"]["supersedes"] and claim == register_claim(*map(parse, before))
         if old and not imported and not any(
             t["id"] == id and t["revision"] == old[0]
             for t in r["content"]["supersedes"]
