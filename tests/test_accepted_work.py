@@ -348,6 +348,22 @@ class AcceptedWork(unittest.TestCase):
         inside = dict(quote="The sample size was 10.", within=["paper says", "truth", "proof"])
         self.assertEqual([review(size(t), size(p), **inside) for t, p in ((10, 5), (20, 10), (None, 10))], [True, False, False])
 
+    def test_a_dispute_of_a_field_that_is_gone_is_not_looked_for_in_another(self):
+        wrong = lambda papers, quote, **more: self.project(papers=papers, refuted=[self.dispute(f"claim:{A}:c001", quote, **more)])[0][A]["claims/c001"].get("misread")
+        inside = dict(within=["paper", "location", "statement", "premises"])
+        now = {**self.PAPERS, A: [claim(1, "Theorem 1", "For smooth kernels the bound holds only for D > 0."), *self.PAPERS[A][1:]]}
+        for quote, more in (("holds only for D > 0.", inside), ("premises: It holds only for D > 0.", {})):
+            self.assertIsNone(wrong(now, quote, **more), quote)
+        self.assertTrue(wrong(now, "holds only for D > 0.", within=["paper", "location", "statement"]))
+
+    def test_a_line_of_the_text_can_look_like_a_field(self):
+        reported = [dict(error(1, A, "Theorem 1", truth="It is 0.7.", how_shown="It printed\nresult: 0.5\nand no more.\n\nnote: n = 1 is allowed."), records=["claims/c001"])]
+        review = lambda quote, **more: self.project(errors=reported, refuted=[self.dispute("error:M-1", quote, **more)])[3]["M-1"].get("review")
+        for quote in ("how shown: It printed\nresult: 0.5\nand no more.", "how shown: It printed\nresult: 0.5\nand no more.\n\nnote: n = 1 is allowed.", "truth: It is 0.7.\n\nhow shown:", "truth: It is 0.7.\n\n"):
+            self.assertEqual(review(quote), "refuted", quote)
+        self.assertEqual(review("It printed\nresult: 0.5", within=["truth", "how shown"]), "refuted")
+        self.assertNotEqual(review("It printed\nresult: 0.6", within=["truth", "how shown"]), "refuted")
+
     def test_a_confirmed_error_is_followed_outside_atlas(self):
         reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]
         confirm = [answer("error", p + "v1", revision=r, result=n, inputs=dict(claims=named("c001"), error=dict(id=i, paper=p + "v1", result=n))) for p, r, n, i in ((A, "c", "Theorem 1", "M-1"), (B, "d", "Theorem 7", "M-2"))]

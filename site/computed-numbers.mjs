@@ -8,15 +8,28 @@ const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12,compared=100;
 // The text is cut into runs of digits, dots and commas first, and each run is read once. One pattern for the whole of a number
 // takes minutes on a long run of digits.
 const RUN=/[\d.,]+/g,GROUPED=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/,DECIMAL=/^(\d*)(?:\.(\d+))?$/;
-const POWER=/[eE]([+\-−]?\d{1,3})(?!\w|\.\d)|(?:\s|\\,)*(?:(?:×|·|\\times|\\cdot|\*)(?:\s|\\,)*10(?:\^|\*\*)?|[xX](?:\s|\\,)*10(?:\^|\*\*|(?=[⁺⁻]?[⁰¹²³⁴-⁹])))\{?([+\-−]?\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\}?(?!\w|\.\d)/uy;
+// What can stand between the parts of a number: white space, a dollar sign, a thin space of LaTeX. An uncertainty stands before the power.
+const GAP="(?:[\\s$~]|\\\\[,;!])*",END="(?!\\w|\\.\\d)",UPPER="[{(]?([+\\-−]?\\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})[)}]?";
+const power=end=>new RegExp("(?<spread>(?:\\(\\d{1,4}\\))?(?:"+GAP+"(?:±|\\\\pm|\\+/-)"+GAP+"[\\d.]+)?(?:"+GAP+"\\))?)(?:[eE]([+\\-−]?\\d{1,3})"+end+"|"+GAP+
+  "(?:(?:×|·|\\\\times|\\\\cdot|\\*)"+GAP+"10(?:"+GAP+"(?:\\^|\\*\\*))?|[xX]"+GAP+"10(?:"+GAP+"(?:\\^|\\*\\*)|(?=[⁺⁻]?[⁰¹²³⁴-⁹])|(?=[\\-−]\\d)))"+UPPER+end+")","uy");
+const POWER=power(END);
 // The same with anything behind it. What stands before a power is no number by itself.
-const SCALED=new RegExp(POWER.source.replaceAll("(?!\\w|\\.\\d)",""),"uy");
+const SCALED=power("");
 const PERCENT=/\s?\\?%|\s?per ?cent/uy;
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
 const NAMES=/\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b|\b(?:Theorem|Lemma|Proposition|Corollary|Definition|Section|Sec\.|Equation|Eq\.|Figure|Fig\.|Table|Algorithm|Appendix|Chapter|version|v|§)\s*[(~]*[A-Z]?\d+(?:\.\d+)*/giu;
 const plain=t=>[...String(t||"").replace(/[−⁻]/g,"-").replace(/⁺/g,"+")].map(c=>raised.includes(c)?raised.indexOf(c):c).join("");
 const named=text=>String(text||"").replace(NAMES," ");
 const at=(pattern,text,i)=>{pattern.lastIndex=i;return pattern.exec(text);};
+// The sign of the number that begins at i: 1, -1, or 0 where a dash can also be a range or a subtraction. Any sign then agrees.
+function signAt(text,i){
+  const before=text.slice(Math.max(0,i-24),i),dash=/([+\-−]+)((?:[\s$~{]|\\[,;!])*)$/.exec(before);
+  if(!dash || !/[-−]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
+  const all=before.slice(0,dash.index),prior=all.replace(/(?:[\s$~{]|\\[,;!])+$/,""),space=all.slice(prior.length),apart=/[\s~]/.test(dash[2]);
+  if(dash[1].length>1)return /[\d)\]%}]$/.test(prior)?1:0;
+  if(/[,;:([{=<>|&*/×·≈≤≥±^"']$|\\[A-Za-z]+$/.test(prior) || /(?:^|\s)\$$/.test(space))return -1;
+  return prior==="" || /[\s~]/.test(space) ? apart?0:-1 : 0;
+}
 function* read(text){
   const runs=new RegExp(RUN);
   for(let run;run=runs.exec(text);){
@@ -30,15 +43,16 @@ function* read(text){
       start+=piece.length+1;
       if(!parts || from===run.index && /\w/.test(text[from-1]||""))continue;
       let end=from+piece.length;
-      const power=at(POWER,text,end);
+      const power=at(POWER,text,end),spread=power?.groups.spread||"";
       if(power)end+=power[0].length;
       if(/\w/.test(text[end]||""))continue;
-      runs.lastIndex=Math.max(runs.lastIndex,end);
+      // An uncertainty is a number of its own.
+      if(!/±|\\pm|\+\/-/.test(spread))runs.lastIndex=Math.max(runs.lastIndex,end);
       const percent=at(PERCENT,text,end);
       if(percent)end+=percent[0].length;
-      const signed=from===run.index && /[+\-−]/.test(text[from-1]||"") && !/[\w.,]/.test(text[from-2]||""),sign=signed && text[from-1]!=="+"?-1:1;
-      const [,units,part=""]=parts,ten=Number(plain(power?.[1]??power?.[2]??0)),value=sign*Number((units||0)+"."+(part||0)+"e"+ten);
-      if(Number.isFinite(value))yield {text:text.slice(signed?from-1:from,end).trim(),value:percent?value/100:value,percent:Boolean(percent),place:10**(ten-part.length)/(percent?100:1),digits:(units+part).replace(/^0+/,"").length,exact:!part && !power};
+      const sign=signAt(text,from),dash=sign<0?(/[-−]/.test(text[from-1])?text[from-1]:"-"):"";
+      const [,units,part=""]=parts,ten=Number(plain(power?.[2]??power?.[3]??0)),value=(sign||1)*Number((units||0)+"."+(part||0)+"e"+ten);
+      if(Number.isFinite(value))yield {text:dash+(spread ? piece+text.slice(from+piece.length+spread.length,end) : text.slice(from,end)).trim(),value:percent?value/100:value,unsigned:!sign,percent:Boolean(percent),place:10**(ten-part.length)/(percent?100:1),digits:(units+part).replace(/^0+/,"").length,exact:!part && !power};
     }
   }
 }
@@ -48,10 +62,13 @@ export const numbersIn=text=>[...read(named(text))];
 function* printedIn(text){
   const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ").replace(/(\d\.?)[dD]([+\-]\d{2,3})(?!\d)/g,"$1e$2");
   yield* read(all);
-  const whole=m=>read(m[0].replace(/\.(?!\d)/,"")+(at(SCALED,all,m.index+m[0].length)?.[0]||""));
+  const whole=function*(digits,from,to){
+    const power=at(SCALED,all,to),sign=signAt(all,from);
+    for(const n of read(digits.replace(/\.(?!\d)/,"")+(power?power[0].slice(power.groups.spread.length):"")))yield sign===1?n:{...n,value:sign<0?-n.value:n.value,unsigned:!sign,text:(sign<0?"-":"")+n.text};
+  };
   for(const m of all.matchAll(/\.(\.\d+(?:[eE][+\-−]?\d{1,3})?)/g))if(!at(SCALED,all,m.index+m[0].length))yield* read(m[1]);
-  for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* whole(m);
-  for(const m of all.matchAll(/[+\-−]?(?:\d+\.?\d*|(?<!\.)\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* whole(m);
+  for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* whole(m[0],m.index,m.index+m[0].length);
+  for(const m of all.matchAll(/(?:\d+\.?\d*|(?<!\.)\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* whole(m[0],m.index,m.index+m[0].length);
 }
 // Each decimal number of the texts with three digits or more: it is printed, or what comes closest to it is. One that the task
 // or a program states is told apart, because a program can hold a number that it never computes.
@@ -63,12 +80,23 @@ export function besideOutput(texts,outputs,given=[]){
   const wanted=[...said.values()].slice(0,compared),output=[...new Set(outputs)];
   if(!wanted.length)return [];
   if([...output,...given].reduce((n,t)=>n+t.length,0)>longest)return [{text:"",check:"too long"}];
-  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=p.value===n.value;
-  for(const text of output)for(const p of printedIn(text))for(const n of wanted){
-    const from=v=>Math.min(Math.abs(v-n.value),p.percent===n.percent?Infinity:Math.abs(v/100-n.value)),text=()=>p.text.length>30?p.text.slice(0,30)+"…":p.text;
-    const away=from(p.value),turned=from(-p.value);
-    if(!n.near || away<n.near.away)n.near={away,text:text(),place:p.place,exact:p.exact};
-    if(!n.turned && turned<=n.place/2*slack)n.turned=text();
+  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=p.value===n.value || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(n.value);
+  for(const text of output){
+    // A number that was printed before tells nothing new.
+    const seen=new Set();
+    for(const p of printedIn(text)){
+      const key=p.unsigned?"?"+p.text:p.text;
+      if(seen.has(key))continue;
+      if(seen.size<20000)seen.add(key);
+      const shown=p.text.length>30?p.text.slice(0,30)+"…":p.text;
+      for(const n of wanted){
+        const any=p.unsigned || n.unsigned,said=any?Math.abs(n.value):n.value,value=any?Math.abs(p.value):p.value;
+        let away=Math.abs(value-said),turned=any?Infinity:Math.abs(value+said);
+        if(p.percent!==n.percent){away=Math.min(away,Math.abs(value/100-said));if(!any)turned=Math.min(turned,Math.abs(value/100+said));}
+        if(!n.near || away<n.near.away)n.near={away,text:shown,place:p.place,exact:p.exact};
+        if(!n.turned && turned<=n.place/2*slack)n.turned=shown;
+      }
+    }
   }
   return wanted.map(({text,place,near,known,turned})=>{
     if(near && near.away<=place/2*slack)return {text,check:"printed"};

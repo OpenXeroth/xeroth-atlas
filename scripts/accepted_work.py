@@ -147,6 +147,12 @@ def error(answer, paper_title, **fields):
 STANDING = ("checks", "review", "told", "authors reply")
 
 
+# The fields that a record of a paper can have beside those of a reported error. A field that a record had and has no more keeps
+# its name here, so that its words are not looked for in the field before it.
+FIELDS = {k.replace("_", " ") for k in (*claim_record.ERROR, "id", "paper", "location", "statement", "comment", "premises", "regime", "applies", "quantity", "definition", "units", "depends_on",
+                                        "supersedes", "support_digests", "reported_value", "reasoning", "validation", "source_span", "interpretation", "reason", "type")}
+
+
 def stands(dispute, *records):
     """Whether the disputed words still stand in a record, set out in any of these ways.
 
@@ -155,17 +161,22 @@ def stands(dispute, *records):
     not what was disputed. A quotation can begin inside a field. `within` then holds the names before it, the nearest last."""
     held = [(name.replace("_", " "), line(": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else v))
             for r in records for name, field in r.items() for v in (field if isinstance(field, list) else [field])]
-    names_of = {name for name, _ in held}
-    # A field that the record had and has no more keeps its name here, so that its words are not looked for in the field before it.
-    shown = names_of | {k.replace("_", " ") for k in claim_record.ERROR}
-    field, words = next((n for n in reversed(dispute.get("within", [])) if n in shown), None), []
-    for said in filter(None, map(line, dispute["quote"].splitlines())):
-        name, colon, rest = said.partition(": ")
-        if colon and name in names_of:
-            field, said = name, rest
-        if field not in STANDING:
-            words.append((field, re.compile(r"(?<!\S)[(\[“\"'‘]*" + re.escape(said) + r"[.,;:!?)\]”\"'’]*(?!\S)")))
-    return bool(words) and all(any(f in (None, name) and w.search(h) for name, h in held) for f, w in words)
+    names_of = FIELDS | {name for name, _ in held}
+
+    def holds(field, said):
+        whole = re.compile(r"(?<!\S)[(\[“\"'‘]*" + re.escape(said) + r"[.,;:!?)\]”\"'’]*(?!\S)")
+        return any(field in (None, name) and whole.search(h) for name, h in held)
+
+    field, first, found = next((n for n in reversed(dispute.get("within", [])) if n in names_of), None), True, []
+    for said in map(line, dispute["quote"].splitlines()):
+        name, colon, rest = said.partition(":")
+        # The page sets the fields apart by an empty line. A line of the text itself can look like the name of a field.
+        if first and colon and name in names_of and (not rest or rest[0] == " ") and not (field not in (None, *STANDING) and holds(field, said)):
+            field, said = name, rest.strip()
+        if said and field not in STANDING:
+            found.append(holds(field, said))
+        first = not said and not (colon and name in names_of)
+    return bool(found) and all(found)
 
 
 def stands_in(claim, dispute):

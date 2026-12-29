@@ -39,6 +39,15 @@ test("a number with another sign or another power is not the printed one",()=>{
   assert.match(numberLines(besideOutput(["Measured 1.273."],["-1.273"]))[1],/^1\. 1\.273: the output prints -1\.273, which has the other sign\./);
   for(const output of ["1.273 × 10^{-5}","1.273×10⁻⁵","v1.273 x 10^-5s","1.273e-05","1.273D-05","1.273 \\times 10^{-5}","1,273.0 × 10^{-5}"])assert.equal(said("Measured 1.273.",output)[0][0],"not printed",output);
   for(const [text,output] of [["1.273 × 10^{-5}","1.273 × 10^{-5}"],["1.273e-5","1.273D-05"],["-1.273","-1.2731"],["1.273","0.5-1.273"],["1.273","a-1.273 b"],["1.273","1.273 and -1.273"]])assert.deepEqual(said("Measured "+text+".",output),[["printed",undefined]],output);
+  // A minus sign after a comma, a bracket, a space or a command belongs to the number. Between two numbers or behind a word it can be a range.
+  for(const output of ["0.5,-1.273","seed,effect\n1,-1.273\n","[0.5,-1.273]","effect -1.273","$x\\approx-1.273$","$- 1.273$","is $-$1.273","-$1.273$","$-\\,1.273$"])assert.equal(said("Measured 1.273.",output)[0][0],"other sign",output);
+  for(const [text,output] of [["The interval is $[-2.518,-1.273]$.","lo -2.518 hi -1.273"],["It is (0.500,-1.273).","[0.500, -1.273]"],["It lies in 1.273--1.285.","1.273 1.285"],["It lies in 1.273-1.285.","1.273 1.285"],["It is $x\\approx-1.273$.","-1.273"],["It is $- 1.273$.","-1.273"],["It is $x\\le-1.273$.","[1,-1.273]"],["1.273 ± 0.012","1.273 +- 0.012"]])
+    assert.deepEqual(said(text,output).map(([check])=>check).filter(c=>c!=="printed"),[],text);
+  for(const output of ["1.273$\\times$10$^{-5}$","1.273$\\times 10^{-5}$","1.273~\\times~10^{-5}","1.273*10^(-5)","1.273 * 10**(-5)","1.273 x 10-5","1.273(2)e-05","(1.273 ± 0.002) × 10^{-5}"]){
+    assert.equal(said("Measured 1.273.",output)[0][0],"not printed",output);
+    assert.equal(said("Measured 1.273e-5.",output)[0][0],"printed",output);
+  }
+  assert.equal(said("Measured 1.273$\\times10^{-5}$.","1.273e-05")[0][0],"printed");
   assert.deepEqual(said("Measured 1.273.","5",["x = -1.273"]),[["not printed","5"]]);
 });
 
