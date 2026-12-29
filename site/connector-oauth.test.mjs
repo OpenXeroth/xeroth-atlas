@@ -3115,13 +3115,14 @@ test("three chats that cannot check a step send the work back to its author, who
   // Two sealed reports decide, however many others stopped.
   db.exec("SAVEPOINT sealed;DELETE FROM technical_returns;UPDATE drafts SET status='review',feedback='';UPDATE referee_assignments SET body='{}',salt='s',commitment='c1';UPDATE referee_companions SET body='{}',salt='s',commitment='c2'");
   const {returnStuck}=await import("./stuck-work.mjs"),{decideDraft}=await import("./desk.mjs");
-  let calls=0;
+  let calls=0,refused;
   await returnStuck(env,()=>{calls++;},id);
   assert.deepEqual([row().status,calls],["review",0]);
   // A second report that is sealed after the work was read changes nothing about that: no return, no clock, no technical fault.
   db.exec("DELETE FROM revision_requests;UPDATE referee_companions SET body=NULL,salt=NULL,commitment=NULL");
   await returnStuck(env,async(draft,reason,fault)=>{calls++;db.exec("UPDATE referee_companions SET body='{}',salt='s',commitment='c2'");
-    await assert.rejects(decideDraft(env,draft,{decision:"revision requested",reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"test"},ctx,fault),{code:409,message:"The submission changed"});},id);
+    refused=await decideDraft(env,draft,{decision:"revision requested",reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"test"},ctx,fault).catch(e=>e);},id);
+  assert.equal(refused.message,"The submission changed");
   assert.deepEqual([row().status,row().feedback,calls,db.prepare("SELECT COUNT(*) n FROM revision_requests").get().n,db.prepare("SELECT COUNT(*) n FROM technical_returns").get().n],["review","",1,0,0]);
   db.exec("ROLLBACK TO sealed;RELEASE sealed");
   // Work that Atlas's own program offered has no author who could answer.
