@@ -528,7 +528,8 @@ export async function action(req, env, path, d, ctx) {
     if(short && prior){
       // The work is not built anew here, so what its acceptance will ask of its target and earlier steps is asked now.
       const {record}=await submissionTarget(env,fields),step=fields.milestone;
-      insist(!step || fields.gap || canonical(await milestoneDependencies(env,record,step.id,step.prerequisites||[]))===canonical(step.prerequisites||[]),"An earlier step of this work has changed. Send the complete work again.",409);
+      insist(!step || fields.gap || canonical(await milestoneDependencies(env,record,step.id,step.prerequisites||[]))===canonical(step.prerequisites||[]),"An earlier step of this work has changed. Send the complete work with full_review yes.",409);
+      await earlierResults(env,fields.builds_on,(...named)=>resolveTarget(...named,Boolean(fields.republishes)));
     }
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);

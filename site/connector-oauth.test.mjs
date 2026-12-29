@@ -3047,6 +3047,16 @@ test("a right result with one wrong sentence is published once that sentence, an
   db.prepare("UPDATE heads SET revision=? WHERE id=?").run(newer,missionId);
   assert.match(JSON.stringify(await alone([good])),/Target changed since review/);
   assert.equal(status(),"revision requested");
+  db.exec("ROLLBACK TO moved");
+  // The same for an earlier result that the work builds on.
+  const earlier=missionId.slice(0,-1)+(missionId.endsWith("0")?"1":"0");
+  db.prepare("INSERT INTO publications VALUES(2,'p2',?,1)").run(JSON.stringify({parent:"p1",changes:[{id:earlier,base:null,record:missionRevision},{id:earlier,base:missionRevision,record:newer}]}));
+  for(const revision of [missionRevision,newer])
+    db.prepare("INSERT INTO revisions SELECT ?,?,'question','An earlier result',json_set(body,'$.id',?,'$.revision',?),status,2 FROM revisions WHERE id=? AND revision=?").run(earlier,revision,earlier,revision,missionId,missionRevision);
+  db.prepare("INSERT INTO heads(id,revision) VALUES(?,?)").run(earlier,newer);
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.builds_on',json(?)) WHERE id=?").run(JSON.stringify([{id:earlier,revision:missionRevision}]),id);
+  assert.match(JSON.stringify(await alone([good])),/Target changed since review/);
+  assert.equal(status(),"revision requested");
   db.exec("ROLLBACK TO moved;RELEASE moved;SAVEPOINT alone");
   const before=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),short=await alone([good]);
   assert.ok(!short.isError,JSON.stringify(short));

@@ -56,13 +56,17 @@ test("Atlas puts the corrected sentences into the version that it holds",async()
   assert.deepEqual([fields.artifacts[0],fields.method,fields.body,"reported_ai" in fields,"revision_response" in fields],[proof.meta,base.method,base.body,false,false]);
   assert.equal((await quotedChanges(env,"a",JSON.parse(old),fields,files,asked)).length,2,"it passes the comparison of the two versions");
   const end=await correct([{sentence:sharp.sentence,correction:""},list[1]]);
+  assert.equal(end.fields.limits,"Only n=1 is covered.");
   assert.equal((await quotedChanges(env,"a",JSON.parse(old),end.fields,end.files,asked)).length,2,"the last sentence of a text can go");
+  const whole={place:"next_inference",sentence:base.next_inference,because:"It was tried."},start={place:"limits",sentence:"Only n=1 is covered.",because:"n=0 too."};
+  assert.deepEqual((await quotedChanges({},"a",base,{...base,limits:"The constant is sharp."},[],[start])).map(c=>c.after),[""]);
+  await assert.rejects(withCorrectedSentences({},"a",JSON.stringify(base),[{sentence:whole.sentence,correction:""}],[whole]),{code:"next_required"});
   // The sentence or the file can stand in a second place, where it would be published uncorrected.
   const twice=change=>JSON.stringify({...JSON.parse(old),...change});
   for(const change of [{experiment:{uncertainty:"Exact. The constant is sharp."}},{scientific_correction:{scope:base.limits}},{metadata_correction:{evidence_sha256:note.meta.sha256}}])
     await assert.rejects(correct(list,twice(change)),{code:"complete_work_required"});
   const only=await file("This holds for all n."),lone=JSON.stringify(attached(base,[only]));
-  await assert.rejects(withCorrectedSentences(store([only]),"a",lone,[{sentence:"This holds for all n.",correction:" "}],[{...asked[2],place:"file 1"}]),{code:"corrected_sentences_invalid"});
+  await assert.rejects(withCorrectedSentences(store([only]),"a",lone,[{sentence:"This holds for all n.",correction:" "}],[{...asked[2],place:"file 1"}]),{code:"explanation_empty"});
   for(const [l,code,was,a] of [[list.slice(1),"quoted_sentence_missing"],[[...list,list[0]],"quoted_sentence_missing"],["The constant is sharp.","corrected_sentences_invalid"],[[...list,{sentence:"Try n=2.",correction:"Try n=3."}],"only_quoted_sentences_may_change"],
     [list,"no_quoted_sentence",old,[]],[[...list,{sentence:"Only n=1 is covered. The constant",correction:"It"}],"quoted_sentences_overlap",old,[{place:"limits",sentence:"Only n=1 is covered. The constant",because:"b"},...asked]],[list,"complete_answer_required",JSON.stringify({...base,job:{}})]])
     await assert.rejects(correct(l,was,a),e=>e.code===code,code);

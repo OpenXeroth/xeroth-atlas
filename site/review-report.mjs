@@ -58,7 +58,7 @@ export async function askedCorrections(env,id,revision){
   return rows.flatMap(r=>JSON.parse(r.body).corrections||[]);
 }
 const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
-export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences. ")+"To change anything else, send full_review yes, and two full reviews follow.",
+export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
 // The parts of a text outside the quoted sentences, in order. Two reviewers can quote overlapping sentences.
@@ -82,6 +82,11 @@ function replaced(old,now,sentences){
     at=until+next.length;
   }
   return changes;
+}
+// Where the last or the first sentence of a field is removed, the space beside it goes too.
+function replacedInField(old,now,sentences){
+  const {kept}=outside(old,sentences),tail=kept.at(-1)===""?/\s*$/.exec(kept.at(-2))[0]:"",head=kept[0]===""?/^\s*/.exec(kept[1])[0]:"";
+  return replaced(old,now,sentences)||replaced(old,now+tail,sentences)||replaced(old,head+now,sentences)||replaced(old,head+now+tail,sentences);
 }
 const free=["method","limits","next_inference","artifacts","assistance","author_models","reported_ai","revision_response","sources_opened","text_correction"];
 const rest=p=>p.job ? canonical({target:p.target,field:p.field,id:p.job.id,inputs:p.job.inputs_sha256,answer:answerTexts(p.job).closed}) :
@@ -107,8 +112,8 @@ export async function withCorrectedSentences(env,owner,was,list,asked){
       demand(parts.length===2,"quoted_sentences_overlap","corrected_sentences",null,409);
       now=parts.join(given[0].correction);
     }
-    if(fields[key]){const name=key==="next_inference"?"next":key;words(now,fields[key],fieldLimits[name],name);p[key]=now;delete rest[key];continue;}
-    demand(now.trim(),"corrected_sentences_invalid","corrected_sentences",null);
+    if(fields[key]){const name=key==="next_inference"?"next":key;words(now,fields[key],fieldLimits[name],name);p[key]=now.trim();delete rest[key];continue;}
+    demand(now.trim(),"explanation_empty","corrected_sentences",null);
     const [file]=await attachments({attachment1_purpose:"explanation",attachment1_text:now}),at=Number(key.slice(5))-1;
     old.push(p.artifacts[at].sha256);
     files.push(file);p.artifacts=p.artifacts.with(at,file.meta);rest.artifacts=p.artifacts;
@@ -131,7 +136,7 @@ export async function quotedChanges(env,owner,old,now,files,asked){
     const quoted=asked.filter(c=>c.place===key),is=after.get(key)?.text;
     if(is===undefined || !quoted.length && is!==was)refuse(key);
     if(!quoted.length)continue;
-    const found=replaced(was,is,quoted.map(c=>c.sentence));
+    const found=(fields[key]?replacedInField:replaced)(was,is,quoted.map(c=>c.sentence));
     if(!found || found.some(c=>c.before===c.after || c.after.length>10000))refuse(key);
     changes.push(...found.map(c=>({place:key,...c,because:quoted.filter(q=>c.before.includes(q.sentence)).map(q=>q.because).join("\n")})));
   }

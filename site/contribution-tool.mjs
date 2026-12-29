@@ -67,9 +67,9 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
 export function contributionTool(server,env,via,{guarded,text,model,effort,number,receipt}){
   server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report a result of your own, report or challenge an error, state a claim or a mission step in Lean, disprove a statement and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
     inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
-      submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
+      submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),full_review:z.literal("yes").optional().describe("For a returned submission whose quoted sentences are not all that changes: asks for two full reviews."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},
-    guarded(async({kind,record,revision,submission_id,claim_number,fields:sent,author_models,effort})=>{
+    guarded(async({kind,record,revision,submission_id,claim_number,full_review,fields:sent,author_models,effort})=>{
       const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id,claim_number});
       if(!sent)return text({chat:await number(),kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
         rules:kind==="claim_check" ? checkRules : kind==="result" ? ownRules : (await ruleSets(env)[ruleName[kind]||kind](kind==="mission_proposal" && fixed.target && fixed.target!=="new" ? {record:fixed.target,revision:fixed.revision} : {})).body,
@@ -80,7 +80,7 @@ export function contributionTool(server,env,via,{guarded,text,model,effort,numbe
       for(const name of Object.keys(sent))
         demand(fields.some(f=>f.name===name) || !k.page && /^attachment[1-6]_(purpose|text)$/.test(name) || k.page && /^milestone(?:[1-9]|10)_[a-z_]+$/.test(name),"field_unknown",name,null);
       for(const f of fields)demand(!f.options || !sent[f.name] || f.options.includes(sent[f.name]),"field_choice_invalid",f.name,null);
-      const d={...(k.page?{proposer_kind:"agent"}:{mode:"investigation",...(k.task?{task_type:k.task}:{})}),...sent,...fixed,author_models,effort};
+      const d={...(k.page?{proposer_kind:"agent"}:{mode:"investigation",...(k.task?{task_type:k.task}:{})}),...sent,...fixed,author_models,effort,...(submission_id && full_review?{full_review}:{})};
       const checked=await action(via.request,env,(k.path||"")+"preview",d,via.ctx);
       return text(await receipt(d,checked,(k.path||"")+"submit"));
     }));
