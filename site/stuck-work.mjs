@@ -12,7 +12,7 @@ export const undecided=`(SELECT COUNT(commitment) FROM (${both}))<2`;
 const failures=["calculation_rerun_failed","calculation_not_rerun"];
 
 async function unsettled(env,only){
-  if(!await table(env,"referee_pair_pauses") || !await table(env,"referee_companions"))return [];
+  if(!await table(env,"referee_pair_pauses") || !await table(env,"stepped_aside") || !await table(env,"referee_companions"))return [];
   // Three chats that stop at the same submission will not be helped by a fourth. Only those count that said that the
   // author may read their reasons.
   const rows=await all(env,`SELECT d.* FROM drafts d WHERE ${open("d")} AND (? IS NULL OR d.id=?)
