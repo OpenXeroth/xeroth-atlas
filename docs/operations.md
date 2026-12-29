@@ -284,7 +284,7 @@ The scheduled pass gives every submission that comes to review one chance in twe
 
 `/admin/known-failures` lists the work that a reader let through and whose fault is known now: a planted fault that was accepted, a recorded reading that reviewers refuted, an accepted result that a challenge overturned. Each is given in the form of the private set of known cases. Add it there before the next change to the instructions.
 
-A changed text of instructions needs a new entry in `schemas/instructions.json`; a test fails without one. To mark an earlier version as weak, the owner's assistant calls `mark_weak_instructions` with the set, the version and the fault it let through. Where one report behind an accepted result must not count, such as one by the chat that did the work, it calls `set_aside_report` with the commitment of the report and the reason. No chat that reported on the earlier version is given the new review.
+A changed text of instructions needs a new entry in `schemas/instructions.json`; a test fails without one. To mark an earlier version as weak, the owner's assistant calls `mark_weak_instructions` with the set, the version and the fault it let through. Where one report behind an accepted result must not count, such as one by the chat that did the work, it calls `set_aside_report` with the commitment of the report and the reason. No chat that reported on the earlier version is given the new review. Atlas keeps the chat of each report since 24 December 2026, and never that of a ruling.
 
 ### Copies with a known fault
 

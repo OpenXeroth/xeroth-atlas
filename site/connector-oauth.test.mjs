@@ -1170,6 +1170,8 @@ test("a mission step whose report was set aside counts on while chats that never
   let reports=await round();
   await pass();
   db.prepare("UPDATE drafts SET status='withdrawn' WHERE status='received'").run();
+  // As if the first two reports had been on an ordinary submission, so that only what it was published as leads to their chats.
+  db.exec("UPDATE drafts SET proposal=json_remove(proposal,'$.republishes') WHERE status='accepted'");
   for(let n=0;n<2;n++){
     await setAsideReport(env,{report:reports[0],because:"A reason with a slip in it."});
     assert.equal((await setAsideReport(env,{report:reports[0],because})).because,because);
