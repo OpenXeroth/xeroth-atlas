@@ -48,6 +48,8 @@ test("a number with another sign or another power is not the printed one",()=>{
     assert.equal(said("Measured 1.273e-5.",output)[0][0],"printed",output);
   }
   assert.equal(said("Measured 1.273$\\times10^{-5}$.","1.273e-05")[0][0],"printed");
+  assert.deepEqual(["1.273%","0.01273","127.3%","127.3","1.273"].map(output=>said("Measured 0.01273.",output)[0][0]),["printed","printed","not printed","not printed","not printed"]);
+  assert.deepEqual(["1.273%","1.273","0.01273","127.3%","127.3"].map(output=>said("Measured 1.273%.",output)[0][0]),["printed","printed","printed","not printed","not printed"]);
   assert.deepEqual(said("Measured 1.273.","5",["x = -1.273"]),[["not printed","5"]]);
 });
 
