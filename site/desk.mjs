@@ -45,6 +45,7 @@ import {prepareReplication,replicationReview,acceptReplication} from "./independ
 import {prepareMeasurement,measurementReview,measurementReviews,measurementAward} from "./measurement.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
+import {versionsOf} from "./submission-history.mjs";
 import {returnStuck,undecided} from "./stuck-work.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
@@ -1253,6 +1254,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
   const round = reports.length ? {
     revision: draft.nonce, verdict: "accept", commitments: reports.map(r => r.commitment),
     ...(adjudicated ? {senior_commitment:senior.id} : {}),
+    versions:await versionsOf(env,draft.id,draft.nonce),
   } : null;
   const evidenceReports = [...reports,...(adjudicated ? [senior] : [])].map(r=>JSON.parse(r.body));
   // A model-assisted report must name the models used.

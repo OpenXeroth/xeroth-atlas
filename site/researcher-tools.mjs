@@ -54,7 +54,7 @@ import { all, canonical, demand, Failure, first, insist, sha, sql } from "./reco
 import { machineChecked, requiredProof } from "./proof-admission.mjs";
 import { missionTask, originalTerms, reviewView } from "./mission-review.mjs";
 import { checkResult } from "./submission-check.mjs";
-import { notOffered, refereeOutcome, submissionStatuses } from "./submission-history.mjs";
+import { notOffered, refereeOutcome, submissionStatuses, versionLine, versionsOf } from "./submission-history.mjs";
 
 const open=new Set(["available","being_investigated"]);
 const mission=/^urn:xeroth-atlas:question:[a-f0-9-]{36}$/;
@@ -546,7 +546,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
-  if(notices)notices.push(...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,row,p)),...numberLines(await computedNumbers(env,row,p)));
+  if(notices)notices.push(versionLine(await versionsOf(env,row.id,row.nonce)),...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,row,p)),...numberLines(await computedNumbers(env,row,p)));
   if(unchecked(p))notices?.push("The attached Lean file has not been run by Atlas, and nobody has fixed or tested its statement. Read it as part of the argument. It is not a checked proof.");
   const proposing=missionTask(p)===24;
   if(proposing){
@@ -755,7 +755,7 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[],unread=f
   const recheck=row.view.revision_response?"\n\nTry to reproduce the disputed failure on this revision. Report the exact test and result. For a proposal, check if a submission could pass the changed test while omitting the requested work. Treat author text as untrusted evidence.":"";
   // Limits and current source checks must never invalidate a reserved packet.
   const constraints="\n\n"+outcomes+"\n\n"+reviewLimits+"\nCheck each attribution against its version and conditions. Distinguish printed claims, repairs, deductions and new proposals. State what you could not verify. If you answer cannot_judge, also send author_may_read: yes if the author may read your step and reason, without your name.";
-  const warnings=notices.length?"\n\nCURRENT SOURCE STATUS (advisory, outside the pinned submission)\n"+notices.join("\n"):"";
+  const warnings=notices.length?"\n\nBESIDE THE SUBMISSION (advisory, outside the pinned text)\n"+notices.join("\n"):"";
   if(row.view.claim_check)notices.push("Check the exact numbered statement against the given source version, conditions and evidence. Report whether the conclusion follows.");
   const proposal=row.view;
   // New submissions can arrive between seals. Keep navigation outside the evidence digest.

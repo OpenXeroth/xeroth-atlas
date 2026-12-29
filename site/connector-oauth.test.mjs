@@ -2995,7 +2995,8 @@ test("a reviewer is not told whose work it is, and a pair opened earlier keeps i
   assert.doesNotMatch(now,/Assistance the author declared|I checked it|Models the author declared|Claude Sonnet 5\.5/);
   // The first report on this pair was sealed when the note was still part of the text.
   assert.ok((await claude("submit_review",input(now,"claude-opus-4-6"))).structuredContent.sealed);
-  const text=now.slice(now.indexOf("REVIEW OF SUBMISSION"),now.indexOf("\n\nTWO MORE OUTCOMES"));
+  assert.match(now,/\n\nBESIDE THE SUBMISSION \(advisory, outside the pinned text\)\nThis is the first version of this work\./);
+  const text=now.slice(now.indexOf("REVIEW OF SUBMISSION"),now.indexOf("\n\nBESIDE THE SUBMISSION"));
   assert.equal(await sha(text),/review_digest (\w+)/.exec(now)[1]);
   const before=text.replace(/\nLocator: .*\n/,m=>m+"Assistance the author declared: An AI assistant drafted this and I checked it.\nModels the author declared: Claude Sonnet 5.5\n");
   db.prepare("UPDATE referee_companions SET packet=?").run(await sha(before));
