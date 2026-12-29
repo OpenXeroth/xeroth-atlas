@@ -97,11 +97,16 @@ export async function declineSide(env,draft,a,side,reason,models){
   return {status:"declined",report:sideName[side.side],next:"Another chat can take this report."};
 }
 export const causes={source:"A source could not be opened",expertise:"The step needs expertise this reviewer lacks",computation:"A stated computation could not be checked"};
-export const openSteps=(env,id,revision)=>all(env,"SELECT step,cause,detail FROM stepped_aside WHERE draft=? AND revision=? AND cause<>'declined' ORDER BY rowid",id,revision);
+// A reviewer who wrote the work himself sees only what its author may read.
+export async function openSteps(env,id,revision,reader){
+  await env.DB.batch([sql(env,authorStops)]);
+  return all(env,`SELECT step,cause,detail FROM stepped_aside s WHERE draft=? AND revision=? AND cause<>'declined'
+    AND (NOT EXISTS(SELECT 1 FROM drafts WHERE id=s.draft AND owner=?) OR EXISTS(SELECT 1 FROM author_stops t WHERE t.draft=s.draft AND t.revision=s.revision AND t.conversation=s.conversation)) ORDER BY rowid`,id,revision,reader??"");
+}
 export async function leaveUnsettled(env,draft,a,side,{step,cause,detail,shown},models){
   const chat=side?.conversation||a.chat?.id||a.id;
   await env.DB.batch([stepAside(env,draft,a,chat,cause,step,detail,models),...(shown?[sql(env,"INSERT OR IGNORE INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE draft=? AND revision=? AND conversation=? AND step=? AND detail=?",draft.id,draft.nonce,chat,step,detail)]:[]),...(side?[leave(env,draft,side)]:[])]);
-  return {status:"unsettled",step,next:(side?"Another chat can take this report.":"The seat goes to another referee.")+(shown?"":" Your step and reason stay private.")};
+  return {status:"unsettled",step,next:(side?"Another chat can take this report.":"The seat goes to another referee.")+(shown?"":" The author does not see your step and reason. A later reviewer of this work sees them after sealing a report.")};
 }
 const stepLimit=300,detailLimit=3000;
 export async function cannotJudge(env,draft,a,d){

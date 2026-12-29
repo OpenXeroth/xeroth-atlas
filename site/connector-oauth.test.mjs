@@ -2269,6 +2269,9 @@ test("an assistant can complete a review that asks for more than a verdict, with
   for(const name of ["error_outcome","error_check","error_alternative","error_prior"])assert.ok(text.includes("- "+name),name+" is listed");
   assert.match(text,/Choose one of: confirmed \| refuted \| unresolved \| duplicate/);
   const send={...formPin(text),verdict:"reject",reason:"Substituted n=2. Both sides agree.",models:"claude-opus-5-6",effort:"high"};
+  // Reports that are open or sealed at a release are pinned to exactly these values. Another hidden input in the form must not change them.
+  const {canonical,sha}=await import("./record.mjs");
+  assert.equal(send.fields_sha256,await sha(canonical({draft:id,proposal_sha:send.revision,error_sha256:errorReport.sha256})));
   const fields={error_outcome:"refuted",error_check:"Both sides equal 3 at n=2.",error_alternative:"The author may mean n=0, where it also holds.",error_prior:"None on this record."};
   assert.deepEqual(fixedParts((await bea("submit_review",{...send,fields,fields_sha256:"0".repeat(64)})).structuredContent),{code:"fields_sha256_changed",field:"fields_sha256",limit:64});
   assert.equal((await bea("submit_review",{...send,fields:{...fields,error_outcome:"maybe"}})).structuredContent.field,"error_outcome");
@@ -3094,7 +3097,13 @@ test("two people who cannot settle different steps both leave their step for who
     const stopped=await tool("submit_review",verdict(pin,{verdict:"cannot_judge",step:steps[i],cause:"expertise",reason:"It rests on a theorem I do not know."}));
     assert.equal(stopped.structuredContent?.status,"unsettled",JSON.stringify(stopped));
   }
-  assert.deepEqual((await (await import("./paired-review.mjs")).openSteps(env,id,pin.revision)).map(s=>s.step).sort(),steps.toSorted());
+  const {openSteps}=await import("./paired-review.mjs"),seen=async reader=>(await openSteps(env,id,pin.revision,reader)).map(s=>s.step).sort();
+  assert.deepEqual(await seen("c"),steps.toSorted());
+  // Whoever wrote the work and reviews it as well sees only what its author may read.
+  const {owner}=env.db.prepare("SELECT owner FROM drafts WHERE id=?").get(id);
+  assert.deepEqual(await seen(owner),[]);
+  env.db.prepare("INSERT INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE step=?").run(steps[1]);
+  assert.deepEqual(await seen(owner),[steps[1]]);
 });
 
 test("three chats that cannot check a step send the work back to its author, who learns what was missing",async()=>{
