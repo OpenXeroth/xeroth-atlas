@@ -2641,6 +2641,8 @@ test("software reports are private, idempotent, owner scoped and available to a 
   await problemInbox(new Request(url,{method:"POST",headers:{origin},body:new URLSearchParams({reference,status:"investigating"})}),env);
   const status=await tool("get_problem",{reference});
   assert.equal(status.structuredContent.status,"investigating");
+  assert.equal((await bea("close_problem",{reference})).structuredContent.code,"problem_unknown","only the person who reported it");
+  assert.equal((await tool("close_problem",{reference})).structuredContent.status,"closed");
   assert.doesNotMatch(JSON.stringify(status),/unpublished/);
 });
 
@@ -3095,14 +3097,59 @@ test("two people who cannot settle different steps both leave their step for who
   assert.deepEqual((await (await import("./paired-review.mjs")).openSteps(env,id,pin.revision)).map(s=>s.step).sort(),steps.toSorted());
 });
 
-test("three chats that stop at the same submission leave it for the referee",async()=>{
-  const {db,claude,configure,pack,input}=await pairedSession();
-  for(let i=0;i<3;i++){
-    const tool=i?await claude.fresh():claude,text=await pack(tool);
-    assert.equal((await tool("submit_review",input(text,"claude-opus-4-6",{verdict:"cannot_judge",step:"The bound in line 3",cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
-  }
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM referee_pair_pauses").get().n,1);
-  assert.match(await (await configure()).text(),/Three reviewers could not settle it/);
+test("three chats that cannot check a step send the work back to its author, who learns what was missing",async()=>{
+  const {env,db,id,claude,pack,input}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  const stop=async(tool,step)=>assert.equal((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"cannot_judge",step,cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
+  const row=()=>db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
+  await stop(claude,"The bound in line 3");
+  await stop(await claude.fresh(),"The constant in line 5");
+  await processScienceDecisions(env,ctx);
+  assert.equal(row().status,"received","two of them leave the work with the next chat");
+  const third=await claude.fresh(),text=await pack(third);
+  await stop(third,"The bound in line 3");
+  await processScienceDecisions(env,ctx);
+  assert.equal(row().status,"revision requested");
+  assert.match(row().feedback,/Three reviewers could not check this work[^]*1\. The bound in line 3\nA source could not be opened\. The cited book[^]*2\. The constant in line 5/);
+  assert.ok((await (await claude.fresh())("next_review",{id})).isError,"nobody else is asked about this version");
+  assert.match(text,/One of two reports/);
+  // Work that Atlas's own program offered has no author who could answer.
+  db.exec("DELETE FROM technical_returns;UPDATE drafts SET status='review',feedback='';CREATE TABLE IF NOT EXISTS offered_records(job TEXT,kind TEXT,round INTEGER,draft TEXT,problem TEXT,offered TEXT)");
+  db.prepare("INSERT INTO offered_records VALUES('claim:1:c001','claim',1,?,NULL,'2026-12-29')").run(id);
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(row().status,"withdrawn");
+});
+
+test("work with a program that fails in Atlas's own rerun goes back at once, without two rejecting reports",async()=>{
+  const {env,db,id,claude,pack}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs"),{canonical,sha}=await import("./record.mjs");
+  await pack(claude);
+  const row=()=>db.prepare("SELECT status,feedback,nonce,proposal FROM drafts WHERE id=?").get(id),{nonce,proposal}=row(),p=JSON.parse(proposal),file="f".repeat(64);
+  p.milestone.evidence_kind="calculation";p.artifacts=[{purpose:"calculation",sha256:file,bytes:1}];
+  db.prepare("UPDATE drafts SET proposal=? WHERE id=?").run(JSON.stringify(p),id);
+  db.exec("CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(draft TEXT NOT NULL, revision TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))");
+  const receipt=async check=>{
+    const body=canonical({revision:nonce,milestone:"m1",target:p.target,checks:[{file,...check}]});
+    db.prepare("INSERT OR REPLACE INTO milestone_calculation_receipts VALUES(?,?,?,?,?)").run(id,nonce,body,await sha(body),JSON.stringify({[file]:{stderr_tail:"Traceback\nFileNotFoundError: data.csv"}}));
+    await processScienceDecisions(env,ctx);
+  };
+  await receipt({status:"succeeded",exit:0,stdout_sha256:"a".repeat(64),stdout_bytes:1});
+  assert.notEqual(row().status,"revision requested");
+  await receipt({status:"failed",exit:1,stdout_sha256:"a".repeat(64),stdout_bytes:0});
+  assert.equal(row().status,"revision requested");
+  assert.match(row().feedback,/^Atlas reran this calculation and it failed \(exit 1: FileNotFoundError: data\.csv\)\. Atlas runs each attached program by itself/);
+});
+
+test("work on a record that has changed since is turned away with the current revision, and does not wait for ever",async()=>{
+  const {env,db}=await pairedSession(),{aetherRecord}=await import("./aether.mjs"),by=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const now=async statement=>{
+    const claim=row("claims/c090","claim",{statement});
+    env.ARCHIVE=published({},{},undefined,[claim]).ARCHIVE;
+    const id="urn:xeroth-atlas:source:"+("a".repeat(24)+claim.suffix).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5");
+    return {id,revision:(await aetherRecord(env,id)).record.revision};
+  };
+  const old=await now("The planner never fails."),current=await now("The planner never fails on convex maps.");
+  const {milestone,evidence_kind,record,learned,...base}=work({record:old.id,revision:old.revision,milestone:"m1"});
+  await assert.rejects(action(by,env,"preview",{...base,target:old.id,revision:old.revision,mode:"investigation"},ctx),
+    e=>e.status===409 && e.message==="Source changed since review" && e.taken.includes("now at revision "+current.revision));
 });
 
 test("a report says what the reviewer changed, looked for and tried, and the decision publishes it",async()=>{
@@ -3897,23 +3944,19 @@ test("founding pair reviews a fixed Lean proposal only with its prepublication c
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(id).status,"accepted");
 });
 
-test("founding decline pauses one side only, preserves a seal and allows a signed-in reopen",async()=>{
-  const {db,id,phase,claude,codex,open,seal,configure,revision,input,finish}=await foundingSession();
+test("a chat that declines leaves its report to another chat, and a sealed report stays",async()=>{
+  const {db,id,phase,claude,codex,open,seal,revision,input,finish}=await foundingSession();
   await phase("on");
   const packet=(await open(claude)).content[0].text;
-  const drop={id,revision,reason:"Outside this assistant’s competence",models:"claude-opus-4-6",effort:"high"};
+  const drop={id,revision,reason:"This chat wrote part of the work",models:"claude-opus-4-6",effort:"high"};
   const declined=await claude("decline_review",drop);
-  assert.equal(declined.structuredContent?.status,"paused",JSON.stringify(declined));
+  assert.equal(declined.structuredContent?.status,"declined",JSON.stringify(declined));
   assert.equal((await open(claude)).structuredContent.code,"stepped_aside");
   assert.ok((await claude("submit_review",input(packet,drop.models))).isError);
   await seal(codex);
   assert.ok((await codex("decline_review",{...drop,models:"GPT-5.4"})).isError);
-  const page=await (await configure()).text();
-  assert.match(page,/Outside this assistant/);
-  const resume=/name=resume value="([^"]+)"/.exec(page)[1];
-  await configure({resume});
-  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n,1);
-  await seal(claude);
+  assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=? AND commitment IS NOT NULL").get(id).n+db.prepare("SELECT count(*) n FROM referee_assignments WHERE draft=? AND commitment IS NOT NULL").get(id).n,1);
+  await seal(await claude.fresh());
   assert.equal((await finish()).status,"accepted");
 });
 
@@ -4194,14 +4237,14 @@ test("an attempt that ends without a result is told to whoever takes the step ne
   assert.equal(await refused({}),"notes_per_day");
 });
 
-test("the owner's working assistant reads the admin section and reopens a side, and the pair cannot",async()=>{
+test("the owner's working assistant reads the admin section, and the pair cannot",async()=>{
   const {env,db,id,revision,claude,codex,bea,author,phase,seal,finish,configure}=await foundingSession();
   const has=async(tool,name)=>(await tool("atlas_connection")).structuredContent.tools.includes(name);
   assert.ok(!await has(bea,"admin"),"nothing before the phase is on");
   await phase("on");
   const spare=await assistantFor(env,"b",{submit:true,review:true});
   env.ADMIN_ACCOUNTS="b";
-  for(const other of [bea,spare])for(const name of ["admin","reopen_review","next_audit"])
+  for(const other of [bea,spare])for(const name of ["admin","remove_attempt","next_audit"])
     assert.ok(!await has(other,name) && (await other(name,{id})).isError,"no connection inherits this from the account");
   const own=async tool=>env.db.prepare("SELECT id FROM contributor_agent_keys WHERE id LIKE ?").get((await tool("atlas_connection")).structuredContent.connection_reference.replace("AT-","").toLowerCase()+"%").id;
   const beaKey=await own(bea);
@@ -4214,7 +4257,7 @@ test("the owner's working assistant reads the admin section and reopens a side, 
   await configure({working:beaKey});
   delete env.ADMIN_ACCOUNTS;
   for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
-    for(const name of ["admin","reopen_review","next_audit"]){assert.ok(!await has(other,name));assert.ok((await other(name,{id})).isError);}
+    for(const name of ["admin","remove_attempt","next_audit"]){assert.ok(!await has(other,name));assert.ok((await other(name,{id})).isError);}
   const page=(await bea("admin")).content[0].text;
   assert.match(page,/^Everything happening in Atlas/);
   assert.match(page,/\/admin\/submissions/);
@@ -4228,10 +4271,8 @@ test("the owner's working assistant reads the admin section and reopens a side, 
 
   const model={models:"claude-opus-5-6",effort:"4"};
   assert.ok(!(await claude("next_review",{id,...model})).isError);
-  assert.equal((await claude("decline_review",{id,revision,reason:"Possible conflict",...model})).structuredContent.status,"paused");
+  assert.equal((await claude("decline_review",{id,revision,reason:"Possible conflict",...model})).structuredContent.status,"declined");
   assert.equal((await claude("next_review",{id,...model})).structuredContent.code,"stepped_aside");
-  assert.equal((await bea("reopen_review",{id})).structuredContent.reopened,1);
-  assert.equal((await bea("reopen_review",{id})).structuredContent.code,"nothing_paused");
   // A note about a failed attempt is shown to other people's assistants, so the owner can read each one and take it away.
   const pin={record:missionId,revision:missionRevision,milestone:"m1"},taking=await author.fresh();
   await taking("get_task",pin);
@@ -4252,7 +4293,6 @@ test("the owner's working assistant reads the admin section and reopens a side, 
   assert.match((await another("admin")).content[0].text,/^Everything happening in Atlas/);
   assert.ok(!(await reading("decline_review",{id,revision,reason:"Another chat reads it",...model})).isError);
   assert.match((await reading("admin")).content[0].text,/^Everything happening in Atlas/);
-  await bea("reopen_review",{id});
   // Audits follow from being named and from nothing else.
   const spareKey=await own(spare),audits=async()=>[await has(bea,"next_audit"),await has(spare,"next_audit")];
   const permissions=()=>db.prepare("SELECT count(*) AS n FROM audit_permissions").get().n;
@@ -4302,8 +4342,8 @@ test("the owner's working assistant reads the admin section and reopens a side, 
     assert.deepEqual(await rights(on),[false,false],"returning to the phase revives nothing");
   }
   await configure({working:beaKey});
-  // A split that does not go back to its author waits for the owner's ruling.
-  await seal(claude);
+  // A split that does not go back to its author waits for the owner's ruling. The chat that stepped aside above does not come back.
+  await seal(await claude.fresh());
   // One sealed side shows nothing of itself to the named assistant, on any page, on the original or on a recovered copy.
   const first="Checked the substitution, accept",{adminRead}=await import("./admin.mjs");
   const pages=["","/submissions/"+id,"/submissions","/reviews","/researchers","/researchers/b","/correspondence","/missions","/certificates","/problems","/data",
@@ -4477,6 +4517,15 @@ test("a split over the owner's own work goes back to its author, and his assista
   assert.match(await settle(key),/Only the active founding pair or its assigned ruling/);
   assert.doesNotMatch(await settle(null),/Only the active founding pair or its assigned ruling/);
   db.exec("ROLLBACK");
+  // A challenge of his own goes back in the same way. One by somebody else needs a ruling.
+  const {disputedRevision}=await import("./revision-loop.mjs"),returned=async owner=>{
+    db.exec("SAVEPOINT challenge");
+    db.prepare("UPDATE drafts SET owner=?,proposal=json_set(proposal,'$.error_report',json('{}'),'$.scientific_challenge',json('{}')) WHERE id=?").run(owner,own);
+    const found=await disputedRevision(env,draft);
+    db.exec("ROLLBACK TO challenge;RELEASE challenge");
+    return Boolean(found);
+  };
+  assert.deepEqual([await returned("b"),await returned("a")],[true,false]);
   await processScienceDecisions(env,ctx,own);
   const {status,feedback}=db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(own);
   assert.equal(status,"revision requested");

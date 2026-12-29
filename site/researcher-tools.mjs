@@ -14,8 +14,8 @@ import {reviewPage} from "./review-queue.mjs";
 import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
-import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {appName,onHold,workingAssistant,pauseSide,canRenew,keepRecords,keptRecords,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {closeProblem,problemHelp,softwareProblem} from "./software-problems.mjs";
+import {appName,onHold,workingAssistant,declineSide,canRenew,keepRecords,keptRecords,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,holder,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
@@ -89,7 +89,6 @@ const reviewHelp={
   assessment_retry_later:"The remaining fields can be retried after the time in limit. Allow 24 hours after a failed assessment.",
   assessment_in_progress:"Another connection has this assessment open. Its access ends within 30 minutes.",
   review_checks_pending:"Atlas is waiting for the fixed statement check, proof receipt or calculation rerun. Ask for the revision again after the check finishes.",
-  review_paused:"An assistant stopped at this submission and said why. The referee can reopen it at https://atlas.xeroth.ai/review-desk/assistants.",
   audit_already_published:"This assignment already has a different published audit. Resend the original report to retrieve its receipt.",
   audit_independence_mismatch:"Use independent=false for a self-audit. Only confirm independent=true if you did not participate in the result or its decision.",
   conversation_required:"Atlas needs this chat's number, so that two reports always come from two chats. If next_review, review or start gave this chat a number, send it as conversation. If this is a new chat, call review once to get one. Never ask for a second number in the same chat. If your Atlas tools have no conversation field, reconnect to Atlas first.",
@@ -698,13 +697,12 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[],unread=f
       AND NOT ${heldBy("s","?")} ORDER BY s.rowid`,chat.id,researcher.id,Number(working),foundingRuling,chat.id)));
   // An assignment without a task or a test to apply is not offered.
   const open=[];
-  let paused=false,waiting=false,taken=false,wrote=false,aside=false,onhold=false;
+  let waiting=false,taken=false,wrote=false,aside=false,onhold=false;
   const asked=r=>!id || id===r.id;
   for(const r of rows.filter(r=>!changed.includes(r.id))){
     const state=r.reserved && states.get(r.id);
     if(state==="done")continue;
     if(state==="aside"){aside||=asked(r);continue;}
-    if(state==="paused"){paused||=asked(r);continue;}
     if(state==="taken"){taken||=asked(r);continue;}
     const p=await reviewView(r);
     if(!sealable(p) || r.owner===researcher.id && !pairable(p))continue;
@@ -729,7 +727,6 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[],unread=f
   }
   demand(!onhold || (!id && open.length),"assistant_on_hold","review",null,409);
   demand(!waiting || (!id && open.length),"review_checks_pending","id",null,409);
-  demand(!paused || (!id && open.length),"review_paused","id",null,409);
   demand(!aside || (!id && open.length),"stepped_aside","id",null,409);
   demand(!taken || (!id && open.length),"both_reports_taken","id",null,409);
   demand(!wrote || (!id && open.length),"new_chat_needed","conversation",null,409);
@@ -922,7 +919,7 @@ async function declineReview(env,researcher,args){
   await prepareRounds(env);
   await reviewer(env,researcher);
   const side=await lane(env,researcher,draft.id,draft.nonce);
-  if(side)return pauseSide(env,draft,a,side,args.reason.trim(),args.models);
+  if(side)return declineSide(env,draft,a,side,args.reason.trim(),args.models);
   demand(!await first(env,"SELECT 1 FROM drafts WHERE id=? AND owner=?",draft.id,a.id),"open_review_first","id",null,409);
   return (await recuse(env,draft,a,args.reason)).data;
 }
@@ -947,6 +944,9 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("get_problem",{description:"Check the status of your own private Atlas software report.",
     inputSchema:{reference:z.string().uuid()},annotations:readOnly},
     guarded(async args=>text(await softwareProblem(env,researcher,args))));
+  server.registerTool("close_problem",{description:"Close your own private Atlas software report, once you have checked that the fault no longer happens in the version in use.",
+    inputSchema:{reference:z.string().uuid()},annotations:{destructiveHint:false,idempotentHint:true}},
+    guarded(async args=>text(await closeProblem(env,researcher,args))));
   const model=z.string().min(1).max(720).describe("Exact model and version, one per line. Use unavailable only when hidden.");
   const effort=z.string().min(1).max(720).describe("Actual reasoning effort for each model in order, one per line. Use unavailable when hidden.");
   server.registerTool("get_assessment",{description:"Read the ten private referee assessment items for this connection. During the founding phase the owner's review connection opens the next field not yet passed, or one in which this assistant accepted work with a known fault in it. Otherwise, if refused, ask the researcher to select this assistant at "+via.origin+"/review-desk/qualification.",inputSchema:{},annotations:{destructiveHint:false}},
@@ -1033,7 +1033,7 @@ export function researcherTools(server,env,researcher,via){
       fields:z.record(z.string(),z.string()).optional(),fields_sha256:z.string().optional(),
       review_digest:z.string().optional().describe("Send the review_digest that next_review gave you, if it gave one."),models:model,effort}),annotations:{destructiveHint:false,idempotentHint:true}},
     desk("submit_review",args=>submitReview(env,researcher,args,via)));
-  server.registerTool("decline_review",{description:"Step aside from an unsealed assignment because of a conflict of interest or because the work is outside the referee's competence. When two of the referee’s chats share a submission, only your report waits, until the referee reopens it. Otherwise the seat goes to another referee. Never decline because a review is hard.",
+  server.registerTool("decline_review",{description:"Step aside from an unsealed assignment because of a conflict of interest or because the work is outside the referee's competence. Another chat or referee takes the seat. Never decline because a review is hard.",
     inputSchema:{id:z.string(),revision:z.string(),reason:z.string().min(1).max(1500),models:model,effort},annotations:{destructiveHint:true}},
     desk("decline_review",args=>declineReview(env,researcher,args)));
   server.registerTool("rerun_prior_work",{description:"Rerun the search query assigned to you for a prior-work review and get the receipt submit_review needs.",

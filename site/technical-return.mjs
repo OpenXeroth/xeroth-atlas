@@ -20,7 +20,7 @@ export async function technicalReturn(env,draft,decision){
       kind==="proof" && body.objections?.length ? "Submitted proof did not pass the fixed replay" :
       kind==="opening" && body.map(statementFault).find(Boolean) ||
       (kind==="opening" && body.some(c=>c.prior_search?.native_proof) ? "An earlier accepted proof already exists" : null);
-    if(reason) return {reason,digest:row.digest};
+    if(reason) return {reason,digest:row.digest,kind};
   }
   if (decision==="revision requested") {
     const invalid=await all(env,`SELECT commitment FROM referee_assignments WHERE draft=? AND revision=?

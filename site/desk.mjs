@@ -45,6 +45,7 @@ import {prepareReplication,replicationReview,acceptReplication} from "./independ
 import {prepareMeasurement,measurementReview,measurementReviews,measurementAward} from "./measurement.mjs";
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
+import {returnStuck} from "./stuck-work.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {needsComparison,priorQualification,provedBefore} from "./statement-checks.mjs";
@@ -158,6 +159,7 @@ async function resolveTarget(env, id, revision, historical = false) {
         aether.record.revision === revision && !aether.changed_since,
         "Source changed since review",
         409,
+        {taken:"The record that this work starts from has changed since it was sent, so it is not published. The record is now at revision "+aether.record.revision+". Read what changed, and send the work again against that revision."},
       );
       return {
         record: aether.record,
@@ -537,6 +539,7 @@ export async function action(req, env, path, d, ctx) {
       if(prior.status==="revision requested" && !fields.revision_response &&
         await first(env,"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name IN ('paired_dispute_v1_referee_companions','paired_dispute_v2_referee_companions')") &&
         await disputedRevision(env,prior))demand(false,"revision_response_required","revision_response",4000);
+      insist(prior.status!=="review" && prior.status!=="screening","Reviewers are reading this version. It can be changed when their reports are in.",409);
       const previous=JSON.parse(prior.proposal);
       insist(
         ["revision requested","received"].includes(prior.status) &&
@@ -916,7 +919,11 @@ export async function assessDraft(env, ctx, a, draft, d) {
   const ruling=isReferee(a) && !a.paired && (!a.agentKey || !self && await workingAssistant(env,a)) && reviewMode(env)==="human" &&
     await first(env,"SELECT 1 FROM senior_reviews WHERE draft=? AND revision=? AND reviewer=? AND standing=?",draft.id,draft.nonce,a.id,foundingRuling);
   if(self || ruling)insist((a.paired || ruling) && await foundership(env,draft,a.id),"Only the active founding pair or its assigned ruling may review this submission",403);
-  if(isReferee(a) && d.verdict==="cannot_judge")return {data:await cannotJudge(env,draft,a,d)};
+  if(isReferee(a) && d.verdict==="cannot_judge"){
+    const data=await cannotJudge(env,draft,a,d);
+    ctx.waitUntil(processScienceDecisions(env,ctx,draft.id));
+    return {data};
+  }
   // The work stands. Only the sentences the reviewer quotes have to change before it is published.
   const corrections=isReferee(a) && d.verdict==="correct_text" ? await readCorrections(env,draft,
     d.corrections||[{sentence:d.wrong_sentence,because:d.wrong_because}]) : null;
@@ -1119,6 +1126,7 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
     }
     await decideDraft(env,draft,outcome,{id:"atlas:sealed-review",credit:"Atlas review desk",role:"records the sealed verdict"},ctx);
   },only,revision);
+  await returnStuck(env,(draft,reason,fault)=>decideDraft(env,draft,{decision:"revision requested",reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"returns work that no review can settle"},ctx,fault),only);
   // A new source may be on record only as a citation until something about it is published.
   await publishFaults(env,p=>p.new_source ? submissionTarget(env,p) : resolveTarget(env,p.target.id,p.target.revision,true));
   if(!only){
@@ -1129,11 +1137,11 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
   }
 }
 
-async function decideDraft(env,draft,d,actor,ctx){
+async function decideDraft(env,draft,d,actor,ctx,fault=null){
   if(draft.status==="accepted" || draft.status==="closed" && d.decision==="closed")
     return {data:await recordedDecision(env,draft.id,draft.nonce)};
   try{
-    return await writeDecision(env,draft,d,actor,ctx);
+    return await writeDecision(env,draft,d,actor,ctx,fault);
   }catch(error){
     // A matching automatic or editor decision can commit during the checks or the write.
     const stored=await recordedDecision(env,draft.id,draft.nonce);
@@ -1185,7 +1193,7 @@ async function acceptProof(env,draft,ctx){
   ctx.waitUntil(flush(env));
 }
 
-async function writeDecision(env,draft,d,actor,ctx){
+async function writeDecision(env,draft,d,actor,ctx,fault=null){
   insist(
     !["closed", "withdrawn"].includes(draft.status),
     "Closed submission",
@@ -1205,7 +1213,7 @@ async function writeDecision(env,draft,d,actor,ctx){
       draft.status,
       draft.nonce,
     );
-    const failure=d.decision==="screening" ? null : await technicalReturn(env,draft,d.decision);
+    const failure=d.decision==="screening" ? null : fault || await technicalReturn(env,draft,d.decision);
     const report=JSON.parse(draft.proposal).error_report;
     const actions=failure ? [sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
         SELECT id,nonce,?,? FROM drafts WHERE id=? AND nonce=? AND status=?`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];

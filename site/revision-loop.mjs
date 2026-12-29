@@ -11,8 +11,7 @@ export const graceSeconds=7*86400;
 // reversible request for evidence, never a final decision. Recheck at write.
 // A legacy offer to the pair's own reviewer is not a third opinion. Preserve
 // it on file. An independent appointment or any sealed ruling still takes priority.
-const sealedSplit=d=>`json_type(${d}.proposal,'$.scientific_challenge') IS NULL
-  AND NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=${d}.owner AND c.revision=${d}.nonce)
+const split=d=>`NOT EXISTS (SELECT 1 FROM review_controls c WHERE c.owner=${d}.owner AND c.revision=${d}.nonce)
   AND EXISTS (SELECT 1 FROM referee_assignments a JOIN referee_companions b
     ON a.draft=b.draft AND a.revision=b.revision AND a.reviewer=b.reviewer
     WHERE a.draft=${d}.id AND a.revision=${d}.nonce AND a.commitment IS NOT NULL AND b.commitment IS NOT NULL
@@ -21,6 +20,7 @@ const sealedSplit=d=>`json_type(${d}.proposal,'$.scientific_challenge') IS NULL
     AND json_extract(a.body,'$.verdict') IN ('reject','accept')
     AND json_extract(b.body,'$.verdict') IN ('reject','accept')
     AND json_extract(a.body,'$.verdict')<>json_extract(b.body,'$.verdict'))`;
+const sealedSplit=d=>`json_type(${d}.proposal,'$.scientific_challenge') IS NULL AND ${split(d)}`;
 // The stored triggers queue only this first kind. An earlier release reads the same queue and
 // skips what it does not know, so a split error report must never wait there.
 export const queuedDispute=d=>`(
@@ -29,9 +29,10 @@ export const queuedDispute=d=>`(
   AND json_type(${d}.proposal,'$.error_report') IS NULL AND ${sealedSplit(d)})`;
 export const reportDispute=d=>`(json_extract(${d}.proposal,'$.mode')='investigation'
   AND json_type(${d}.proposal,'$.error_report')='object' AND ${sealedSplit(d)})`;
-// Work of any other kind that the referee's own account sent in. Nobody settles a disagreement over their own work.
-export const ownDispute=d=>`(json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone') IS NULL AND json_type(${d}.proposal,'$.error_report') IS NULL
-  AND EXISTS (SELECT 1 FROM referee_assignments o WHERE o.draft=${d}.id AND o.revision=${d}.nonce AND o.reviewer=${d}.owner) AND ${sealedSplit(d)})`;
+// Work of any other kind that the referee's own account sent in, a challenge included. Nobody settles a disagreement over their own work.
+export const ownDispute=d=>`(json_extract(${d}.proposal,'$.mode')='investigation' AND json_type(${d}.proposal,'$.milestone') IS NULL
+  AND (json_type(${d}.proposal,'$.error_report') IS NULL OR json_type(${d}.proposal,'$.scientific_challenge')='object')
+  AND EXISTS (SELECT 1 FROM referee_assignments o WHERE o.draft=${d}.id AND o.revision=${d}.nonce AND o.reviewer=${d}.owner) AND ${split(d)})`;
 export const pairedDispute=d=>`(${queuedDispute(d)} OR ${reportDispute(d)} OR ${ownDispute(d)})`;
 // The rule that a returned split needs an answer is kept in the database, so it also holds under an earlier release.
 export const answerRequired=`CREATE TRIGGER IF NOT EXISTS split_answer_required_v1 BEFORE UPDATE OF nonce ON drafts

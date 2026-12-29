@@ -242,7 +242,7 @@ When the two sealed verdicts disagree, the operator can appoint an independent r
 
 The senior reviewer opens the normal review desk, reads each original report and the evidence, and records an independent decision with reasons and a disclosure. An accepted public decision retains the two original commitments and the senior commitment. The private backup retains the appointment, reports and salts. Production adjudication requires a genuinely verified and appointed person.
 
-A chat that declines one of the two reports pauses only that report on the current revision. The signed-in referee can resolve the reason and reopen it from the assistants page. Both the decline and the reopening remain in private storage. A personal recusal is separate.
+A chat that declines one of the two reports leaves it to another chat, and the decline stays in private storage. When three chats have each named a step that they could not check, the work goes back to its author with those steps. A personal recusal is separate.
 
 An assigned reviewer who recognises prior involvement can decline in the review desk before sealing their report. Atlas retains the reason privately, withdraws access and excludes that reviewer from subsequent draws on the submission. The other referee’s sealed report survives a replacement. A vacancy waits for an eligible person. A senior appointment requires a prior verified field appointment and is subject to the same recusal. An already sealed report remains in the record for challenge.
 

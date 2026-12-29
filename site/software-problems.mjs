@@ -27,6 +27,13 @@ export async function softwareProblem(env,who,fields){
   return result;
 }
 
+// A person closes only what they reported. The words of a report never change.
+export async function closeProblem(env,who,{reference}){
+  await softwareProblem(env,who,{reference});
+  await sql(env,"UPDATE software_problems SET status='closed',updated_at=? WHERE owner=? AND reference=? AND status<>'closed'",new Date().toISOString(),who.id,reference).run();
+  return softwareProblem(env,who,{reference});
+}
+
 export async function problemInbox(req,env){
   await sql(env,schema).run();
   const url=new URL(req.url);
