@@ -9,9 +9,9 @@ const raised="⁰¹²³⁴⁵⁶⁷⁸⁹",most=12,compared=100;
 // takes minutes on a long run of digits.
 const RUN=/[\d.,]+/g,GROUPED=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/,DECIMAL=/^(\d*)(?:\.(\d+))?$/;
 // What can stand between the parts of a number: white space, a dollar sign, a thin space of LaTeX. An uncertainty stands before the power.
-const GAP="(?:[\\s$~]|\\\\[,;!])*",END="(?!\\w|\\.\\d)",UPPER="[{(]?([+\\-−]?\\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})[)}]?";
+const GAP="(?:[\\s$~]|\\\\[,;! ]|\\{\\})*",END="(?!\\w|\\.\\d)",UPPER="[{(]?\\s*([+\\-−]?\\d{1,3}|[⁺⁻]?[⁰¹²³⁴-⁹]{1,3})\\s*[)}]?";
 const power=end=>new RegExp("(?<spread>(?:\\(\\d{1,4}\\))?(?:"+GAP+"(?:±|\\\\pm|\\+/-)"+GAP+"[\\d.]+)?(?:"+GAP+"\\))?)(?:[eE]([+\\-−]?\\d{1,3})"+end+"|"+GAP+
-  "(?:(?:×|·|\\\\times|\\\\cdot|\\*)"+GAP+"10(?:"+GAP+"(?:\\^|\\*\\*))?|[xX]"+GAP+"10(?:"+GAP+"(?:\\^|\\*\\*)|(?=[⁺⁻]?[⁰¹²³⁴-⁹])|(?=[\\-−]\\d)))"+UPPER+end+")","uy");
+  "(?:(?:[×·⋅]|\\\\times|\\\\cdot|\\*)"+GAP+"\\{?10\\}?(?:"+GAP+"(?:\\^|\\*\\*))?|[xX]"+GAP+"\\{?10\\}?(?:"+GAP+"(?:\\^|\\*\\*)|(?=[⁺⁻]?[⁰¹²³⁴-⁹])|(?=[\\-−]\\d)))"+UPPER+end+")","uy");
 const POWER=power(END);
 // The same with anything behind it. What stands before a power is no number by itself.
 const SCALED=power("");
@@ -23,11 +23,12 @@ const named=text=>String(text||"").replace(NAMES," ");
 const at=(pattern,text,i)=>{pattern.lastIndex=i;return pattern.exec(text);};
 // The sign of the number that begins at i: 1, -1, or 0 where a dash can also be a range or a subtraction. Any sign then agrees.
 function signAt(text,i){
-  const before=text.slice(Math.max(0,i-24),i),dash=/([+\-−]+)((?:[\s$~{]|\\[,;!])*)$/.exec(before);
-  if(!dash || !/[-−]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
+  const before=text.slice(Math.max(0,i-24),i),dash=/([+\-−–]+)((?:[\s$~{}]|\\[,;! ]|\\[A-Za-z]+\{)*)$/.exec(before);
+  if(!dash || !/[-−–]$/.test(dash[1]) || /^\+/.test(dash[1]))return 1;
   const all=before.slice(0,dash.index),prior=all.replace(/(?:[\s$~{]|\\[,;!])+$/,""),space=all.slice(prior.length),apart=/[\s~]/.test(dash[2]);
+  if(dash[1]==="–")return 0;
   if(dash[1].length>1)return /[\d)\]%}]$/.test(prior)?1:0;
-  if(/[,;:([{=<>|&*/×·≈≤≥±^"']$|\\[A-Za-z]+$/.test(prior) || /(?:^|\s)\$$/.test(space))return -1;
+  if(/[,;:([{=<>|&*/×·⋅≈≤≥±^"']$|\\[A-Za-z]+$/.test(prior) || /(?:^|\s)\$$/.test(space))return -1;
   return prior==="" || /[\s~]/.test(space) ? apart?0:-1 : 0;
 }
 function* read(text){
@@ -60,7 +61,7 @@ export const numbersIn=text=>[...read(named(text))];
 // Every number that a program printed, whatever stands before or after it, such as the row 1,0.6667,1.27s.
 // A name such as arXiv:2101.01234 is no number there either. Without the word before it, it is what a program printed.
 function* printedIn(text){
-  const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ").replace(/(\d\.?)[dD]([+\-]\d{2,3})(?!\d)/g,"$1e$2");
+  const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ").replace(/(\d\.?)[dD]([+\-]\d{1,3})(?!\d)/g,"$1e$2");
   yield* read(all);
   const whole=function*(digits,from,to){
     const power=at(SCALED,all,to),sign=signAt(all,from);

@@ -342,7 +342,7 @@ class AcceptedWork(unittest.TestCase):
         size = "The sample size was {}.".format
         self.assertEqual([review(size(t), size(p)) for t, p in ((10, 5), (20, 5), (20, 10))], [True, False, False])
         short = "truth: The sample size was 10"
-        self.assertEqual([review(size(t), size(5), short) for t in (10, 100, "10.5", "10%")], [True, False, False, False])
+        self.assertEqual([review(size(t), size(5), short) for t in (10, 100, "10.5", "10%", "10 000", "10 % of them")], [True, False, False, False, False, False])
         self.assertEqual([review(t, size(5), "truth: 10 cases") for t in ("It took 10 cases.", "It took -10 cases.", "It took 210 cases.")], [True, False, False])
         # The quotation begins inside the field. A word before a colon in the text is no field.
         inside = dict(quote="The sample size was 10.", within=["paper says", "truth", "proof"])
@@ -363,6 +363,12 @@ class AcceptedWork(unittest.TestCase):
             self.assertEqual(review(quote), "refuted", quote)
         self.assertEqual(review("It printed\nresult: 0.5", within=["truth", "how shown"]), "refuted")
         self.assertNotEqual(review("It printed\nresult: 0.6", within=["truth", "how shown"]), "refuted")
+
+    def test_a_paragraph_that_begins_like_a_field_belongs_to_the_field_it_stands_in(self):
+        for shown, within, quote in ((dict(paper_says="Atlas’s record: “statement: The bound holds for every kernel.\n\npremises: The kernel is bounded by D.”"), ["result", "severity", "headline", "paper says", "premises"], "kernel is bounded by D.”"),
+                                     (dict(how_shown="I ran the program.\n\nresult: The value is 0.7 and not 0.5."), ["result", "truth", "how shown", "result"], "value is 0.7 and not 0.5.")):
+            reported = [dict(error(1, A, "Theorem 1"), records=["claims/c001"], **shown)]
+            self.assertEqual(self.project(errors=reported, refuted=[self.dispute("error:M-1", quote, within=within)])[3]["M-1"].get("review"), "refuted", quote)
 
     def test_a_confirmed_error_is_followed_outside_atlas(self):
         reported = [error(1, A, "Theorem 1"), error(2, B, "Theorem 7", "misprint")]

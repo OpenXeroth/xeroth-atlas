@@ -150,7 +150,7 @@ STANDING = ("checks", "review", "told", "authors reply")
 # The fields that a record of a paper can have beside those of a reported error. A field that a record had and has no more keeps
 # its name here, so that its words are not looked for in the field before it.
 FIELDS = {k.replace("_", " ") for k in (*claim_record.ERROR, "id", "paper", "location", "statement", "comment", "premises", "regime", "applies", "quantity", "definition", "units", "depends_on",
-                                        "supersedes", "support_digests", "reported_value", "reasoning", "validation", "source_span", "interpretation", "reason", "type")}
+                                        "supersedes", "support_digests", "reported_value", "reasoning", "validation", "source_span", "interpretation", "reason", "type", "rests_on_unrecorded")}
 
 
 def stands(dispute, *records):
@@ -164,10 +164,15 @@ def stands(dispute, *records):
     names_of = FIELDS | {name for name, _ in held}
 
     def holds(field, said):
-        whole = re.compile(r"(?<!\S)[(\[“\"'‘]*" + re.escape(said) + r"[.,;:!?)\]”\"'’]*(?!\S)")
+        # 10 is neither 10 000 nor 10 %.
+        whole = re.compile(r"(?<!\S)[(\[“\"]*" + re.escape(said) + (r"(?!\s(?:\d{3}(?!\d)|\\?%))" if said[-1:].isdigit() else "") + r"[.,;:?)\]”\"]*(?!\S)")
         return any(field in (None, name) and whole.search(h) for name, h in held)
 
-    field, first, found = next((n for n in reversed(dispute.get("within", [])) if n in names_of), None), True, []
+    # A paragraph inside a field can begin like the name of a field, as where a report quotes the record of a claim.
+    before = [n for n in dispute.get("within", []) if n in names_of]
+    while len(before) > 1 and any(holds(n, before[-1] + ":") for n in before[:-1]):
+        before.pop()
+    field, first, found = before[-1] if before else None, True, []
     for said in map(line, dispute["quote"].splitlines()):
         name, colon, rest = said.partition(":")
         # The page sets the fields apart by an empty line. A line of the text itself can look like the name of a field.
