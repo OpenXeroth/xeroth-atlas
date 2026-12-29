@@ -161,6 +161,14 @@ def transaction(db):
         raise
 
 
+def register_claim(r, status):
+    """Whether this is a claim that Atlas imported from its paper register. fromResearchRegister in site/record.mjs is the same rule."""
+    made = r["content"]["provenance"]
+    return r["kind"] == "source" and status["publication"] == "imported_public_record" and (
+        made["origin"] == "migrated_aether" or made.get("tool_version") == "atlas-research/1"
+    )
+
+
 def apply(db, event, records):
     pid = digest(canonical(event))
     if db.execute("SELECT 1 FROM publications WHERE id=?", (pid,)).fetchone():
@@ -183,11 +191,8 @@ def apply(db, event, records):
             raise ValueError("Reviewed base revision conflict")
         # Atlas publishes the current form of a claim of the paper register when new work rests on it. Its revision follows from the
         # claim and from how Atlas sets it out, so it carries no reason. The change row names the form it replaces, as checked above.
-        before = old and db.execute("SELECT kind,json_extract(status,'$.publication') FROM revisions WHERE id=? AND revision=?", (id, old[0])).fetchone()
-        imported = (
-            before and tuple(before) == (r["kind"], row["status"]["publication"]) == ("source", "imported_public_record")
-            and r["content"]["provenance"]["origin"] == "migrated_aether"
-        )
+        before = old and db.execute("SELECT body,status FROM revisions WHERE id=? AND revision=?", (id, old[0])).fetchone()
+        imported = before and register_claim(r, row["status"]) and register_claim(*map(parse, before))
         if old and not imported and not any(
             t["id"] == id and t["revision"] == old[0]
             for t in r["content"]["supersedes"]

@@ -235,39 +235,47 @@ class ArchiveTests(unittest.TestCase):
             ).fetchone()[0],
         )
 
-    def test_only_an_imported_source_is_replaced_without_a_reason(self):
-        """Atlas republishes a paper's claim when its records change. The row names what it replaces, the claim itself does not."""
+    def test_only_a_claim_of_the_paper_register_is_replaced_without_a_reason(self):
+        """Atlas republishes such a claim in its current form. The row names what it replaces, the claim itself does not."""
         self.publish()
-        rows = bundle(self.source)[1]
+        rows = [r for _, r in bundle(self.source)[1]]
 
-        def replace(r, title, base, origin="migrated_aether"):
+        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None):
             content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": []}
-            content["provenance"]["origin"] = origin
+            content["provenance"].update(origin=origin, tool_version=tool)
             new = record(r["kind"], r["id"], content)
             state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
             path = self.root / new["revision"]
-            write_bundle(path, [(new, {**state, "publication": "imported_public_record", "origin": origin})], [], [])
+            write_bundle(path, [(new, {**state, "publication": publication, "origin": origin})], [], [])
             manifest = parse((path / "manifest.json").read_bytes())
-            manifest["changes"][0]["base"] = base
+            manifest["changes"][0]["base"] = base or r["revision"]
             (path / "manifest.json").write_bytes(canonical(manifest))
             self.publish(path)
             return new
 
-        source = next(r for _, r in rows if r["kind"] == "source")
-        new = replace(source, "The claim as it reads now", source["revision"])
+        def refused(*args, **kwargs):
+            with self.assertRaisesRegex(ValueError, "reasoned supersession"):
+                replace(*args, **kwargs)
+
+        source = next(r for r in rows if r["kind"] == "source")
+        first = replace(source, "The claim as it reads now", tool="aether/1")
+        error = replace(first, "The claim after its file changed", "native_atlas")
+        now = replace(error, "The claim after it changed again", "native_atlas")
         head = self.db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone()[0]
-        self.assertEqual(new["revision"], head)
+        self.assertEqual(now["revision"], head)
         with self.assertRaisesRegex(ValueError, "base revision conflict"):
-            replace(source, "A claim that replaces an older one", source["revision"])
-        with self.assertRaisesRegex(ValueError, "reasoned supersession"):
-            replace(new, "A library entry without a reason", new["revision"], "imported_formalpedia")
-        self.db.execute("UPDATE revisions SET status=json_set(status,'$.publication','published_contribution') WHERE revision=?", (new["revision"],))
-        self.db.commit()
-        with self.assertRaisesRegex(ValueError, "reasoned supersession"):
-            replace(new, "A citation of Atlas's own, relabelled", new["revision"])
-        other = next(r for _, r in rows if r["kind"] == "interpretation")
-        with self.assertRaisesRegex(ValueError, "reasoned supersession"):
-            replace(other, "An interpretation without a reason", other["revision"])
+            replace(now, "A claim that replaces an older one", base=source["revision"])
+        refused(now, "A citation made on the desk", "native_atlas", "xeroth-atlas/0.1", "published_contribution")
+        refused(now, "The same citation, relabelled", "native_atlas", "xeroth-atlas/0.1")
+        refused(now, "A library entry", "imported_formalpedia", "xeroth-atlas/0.1")
+        for path, value in (("status", "$.publication"), ("body", "$.content.provenance.tool_version")):
+            kept = self.db.execute(f"SELECT {path} FROM revisions WHERE revision=?", (now["revision"],)).fetchone()[0]
+            self.db.execute(f"UPDATE revisions SET {path}=json_set({path},?,'published_contribution') WHERE revision=?", (value, now["revision"]))
+            self.db.commit()
+            refused(now, "A register claim in the place of something else")
+            self.db.execute(f"UPDATE revisions SET {path}=? WHERE revision=?", (kept, now["revision"]))
+            self.db.commit()
+        refused(next(r for r in rows if r["kind"] == "interpretation"), "An interpretation without a reason")
 
     def test_stale_database_cannot_move_release_pointer(self):
         pid = self.publish()
