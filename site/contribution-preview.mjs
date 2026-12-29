@@ -1,4 +1,5 @@
 import {interfaceText} from "./calculation-replay.mjs";
+import {acceptedReport} from "./error-report.mjs";
 import {processing,submissionPublicity} from "./information.mjs";
 import {dl, esc, form, heading, hidden, link, page, url} from "./views.mjs";
 import {hex, insist} from "./record.mjs";
@@ -27,6 +28,7 @@ export async function savePreview(env, owner, input, result) {
     "Passage disputed": f.error_report?.quote,
     "What is wrong": f.error_report?.statement,
     "Argument for the error": f.error_report?.argument,
+    "If it is accepted": f.error_report && acceptedReport(f.error_report),
     "Finding": f.body || f.statement,
     "Method and assumptions": f.method,
     "Evidence source": f.source,

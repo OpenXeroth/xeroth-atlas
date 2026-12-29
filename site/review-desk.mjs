@@ -1,4 +1,7 @@
 import {sourceNotices} from "./missions.mjs";
+import {versionLine,versionsOf} from "./submission-history.mjs";
+import {reportNotices} from "./error-report.mjs";
+import {computedNumbers,numberLines} from "./computed-numbers.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
 import {saysOf} from "./quotations.mjs";
 import {reviewPage} from "./review-queue.mjs";
@@ -123,7 +126,7 @@ export function assessmentForm(d,a,fidelityPack){
       "<details><summary>If a sentence beside the finding is wrong</summary>"+field("wrong_sentence","The wrong sentence, copied exactly from the method, limits, next step or an attached explanation",true,"",false)+field("wrong_because","Why it is wrong",true,"",false)+"</details>"+
       "<details><summary>If you cannot settle one step</summary>"+field("step","The exact step",false,"",false)+'<label>Why<select name=cause><option value="">Choose</option>'+Object.entries(causes).map(([k,v])=>'<option value="'+k+'">'+esc(v)+"</option>").join("")+"</select></label><p>Give the detail under your reasons below. This is not a vote. The seat goes to another referee. If three reviewers stop and each lets the author read this, the work goes back to its author with their steps and details. Otherwise the author does not see yours.</p><label><input type=checkbox name=author_may_read value=yes> The author may read my step and detail. Atlas passes them on word for word and adds no name, so I wrote nothing in them that says who I am.</label></details>"+
       Object.entries(probes).map(([k,v])=>field(k,v,true,"",false).replace("<textarea",'<textarea maxlength="'+probeLimit+'"')).join("") : "") +
-    field("reason", isReferee(a) ? "What you checked, what you found and why. Up to 8,000 characters on this form. If both referees reject the work, the reasons go to the author and are published without the author’s name. Leave out personal details." : "Assessment", true).replace("<textarea",'<textarea maxlength="8000"') +
+    field("reason", isReferee(a) ? "What you checked, what you found and why. Up to 8,000 characters on this form. If both referees reject the work, the reasons go to the author and are published without the author’s name. They can also go to the author when the two reports disagree. Leave out personal details." : "Assessment", true).replace("<textarea",'<textarea maxlength="8000"') +
     (isReferee(a) ? "" : field("inspected", "Evidence inspected", true)) +
     (isReferee(a) ?
     field("reviewer_models","Models used for this review, one per line (leave empty if you used none)",true,"",false) + effortField + "<p>You take responsibility for the verdict submitted under your name.</p>" :
@@ -278,7 +281,7 @@ export async function submissionPage(env,a,id){
   const mission=p.milestone && await first(env,
     "SELECT title,body FROM revisions WHERE id=? AND revision=? AND kind='question'",p.target.id,p.target.revision);
   const title=mission?.title;
-  const notices=[...await sourceNotices(env,p),...quotedLines(await quotedWords(env,d,p))];
+  const notices=[versionLine(await versionsOf(env,d.id,d.nonce)),...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,d,p)),...numberLines(await computedNumbers(env,d,p))];
   if(mission)notices.push(...await sourceNotices(env,JSON.parse(mission.body).content));
   const record="/records/"+url(p.target.id)+"/revisions/"+p.target.revision;
   let questionRevision;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { submissionHistory } from "./submission-history.mjs";
+import { submissionHistory, versionLine, versionsOf } from "./submission-history.mjs";
 
 test("an author can revisit every draft while newer submissions arrive", async () => {
   const db = new DatabaseSync(":memory:");
@@ -30,4 +30,14 @@ test("an author can revisit every draft while newer submissions arrive", async (
   for (const cursor of ["missing","private"]) await assert.rejects(submissionHistory(env,owner,cursor,100),{status:400});
   await assert.rejects(submissionHistory(env,null,null,100),{status:401});
   db.close();
+});
+
+test("a work says how many versions of it there have been, and a copy keeps the number that its source had",async()=>{
+  const db=new DatabaseSync(":memory:"),env={DB:{prepare:q=>({bind:(...a)=>({first:()=>db.prepare(q).get(...a)??null})})}};
+  assert.equal(await versionsOf(env,"d","n3"),1);
+  db.exec("CREATE TABLE draft_versions(draft TEXT,nonce TEXT);INSERT INTO draft_versions VALUES('d','n1'),('d','n2'),('d','n3')");
+  assert.deepEqual([await versionsOf(env,"d","n3"),await versionsOf(env,"other","n1")],[3,1]);
+  db.exec("CREATE TABLE planted_faults(draft TEXT,revision TEXT,source TEXT,versions INTEGER);INSERT INTO planted_faults VALUES('copy','c','d',2),('plain','c','',1)");
+  assert.deepEqual([await versionsOf(env,"copy","c"),await versionsOf(env,"plain","c")],[2,1],"the number of the day on which the copy was made");
+  assert.match(versionLine(4),/^This is version 4 of this work\./);
 });

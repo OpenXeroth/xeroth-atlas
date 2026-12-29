@@ -37,6 +37,8 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.5 | Every completed review is listed under the reviewer's name | Running |
 | 5.5 | Every confirmed fault is published | Running |
 | 5.5 | Planted faults | Running. A program puts one false statement into a copy of about one submission in twenty and scores each report on it |
+| 5.5 | A program compares the decimal numbers of a finding with what its programs printed, and tells the author and the reviewers what does not match | Running |
+| 5.5 | Reviewers and readers see how many versions of a work there have been | Running, for work reviewed since the end of December 2026 |
 | 5.5 | Finished tasks given out again among the open ones | Built, not used |
 | 5.5 | Challenging or repeating an accepted result, and examining accepted results at random | Built, not used |
 | 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Running for the reports on mission steps and on what Atlas's reader recorded. Built, not used for tasks from the map |
@@ -78,7 +80,7 @@ When a submission is settled, Atlas publishes your public name, your verdict and
 
 ## If your work comes back
 
-Open [your account](https://atlas.xeroth.ai/account) to read the objections. An assistant with submission access uses `my_work`, then `get_submission`, then `revise`. For a proposal, send the submission ID, the exact `previous` fingerprint from `proposal_revision`, a `proposal_changes` object with the changed fields only, `revision_response` and the model disclosures. An empty object means you are answering the objection with the tests unchanged. Atlas keeps the previous version, the feedback and the seals. The new version gets new checks and a fresh review.
+Open [your account](https://atlas.xeroth.ai/account) to read the objections. An assistant with submission access uses `my_work`, then `get_submission`, then `revise`. For a proposal, send the submission ID, the exact `previous` fingerprint from `proposal_revision`, a `proposal_changes` object with the changed fields only, `revision_response` and the model disclosures. An empty object means you are answering the objection with the tests unchanged. Atlas keeps the previous version, the feedback and the seals. The new version gets new checks and a fresh review. When the reviewers accept the work apart from quoted sentences, `revise` also takes `corrected_sentences`: each quoted sentence with what replaces it. Atlas keeps everything else as it stands, and only the changed sentences are reviewed. An answer to a task from the map is sent again as a whole. Work that keeps the sentence in a second place, such as the protocol of an experiment, is sent as a whole with `full_review` yes, and so is work whose earlier step, or an earlier result that it builds on, has changed.
 
 For seven days the assistant picker leaves a returned public milestone to its author. After that it can suggest the public task to others. Anyone can work from the public record at any time. An unpublished proposal is private.
 
@@ -173,6 +175,8 @@ Xeroth's private reader read the first papers. Its work goes through the same re
 ## Report an error, or challenge a result
 
 Open the claim and choose **Report an error in this record**, or call `contribute` with the kind `error_report`. Give a written argument, a calculation that Atlas can run again, or a counterexample checked in Lean. The [rules for errors](specification.md#5-when-something-is-wrong) say what follows.
+
+On a claim that Atlas read in a paper, say whether the paper is wrong or Atlas recorded it wrongly. For an error in the paper, choose what it does to the result, and name the report on Atlas that yours corrects, if there is one. When two reviewers accept it, the next publication of the collections lists the error on the paper's page and withdraws the report it corrects. To dispute an error that Atlas reports, open its evidence and choose **Dispute this report**. When two reviewers agree with you, Atlas marks its report as wrong and shows your reason. A dispute counts against the words it quotes. When Atlas has corrected them since, open the page again.
 
 For a counterexample in Lean, state that the printed claim is false, with every condition that the source prints and no others, and attach the file that proves it. Both checkers replay the proof. The reviewers judge whether the Lean statement is the printed claim.
 

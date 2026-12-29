@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {gunzipSync} from "node:zlib";
 import test from "node:test";
+import {disputedParts} from "./accepted-work.mjs";
 import {collection, findingsPage, paperPage} from "./public.mjs";
 import {dependencies} from "./connections.mjs";
 import {answerLines, oneSentence, publicJob} from "./job-form.mjs";
@@ -57,7 +58,7 @@ test("the record says which errors reviewers confirmed, and a refuted report lea
   const paper=await page(env,"2606.27014");
   assert.match(paper,/Read 1 reported error/);
   assert.doesNotMatch(paper.split("has withdrawn (1)")[0],/A wrong index/,"a refuted report stands only among the withdrawn ones");
-  assert.match(await page(env,"2606.27014",{finding:"M-2"}),/Reported error in Theorem 4\.2, found wrong by two reviewers<\/p>.*A wrong index\..*Atlas was wrong here\.<\/strong> Two reviewers found that this report is wrong\. The index is right\. <a[^>]*>Read the reviewers’ reasons/s);
+  assert.match(await page(env,"2606.27014",{finding:"M-2"}),/Reported error in Theorem 4\.2, found wrong in review<\/p>.*A wrong index\..*Atlas was wrong here\.<\/strong> Two reviewers found that this report is wrong\. The index is right\. <a[^>]*>Read the reviewers’ reasons/s);
   assert.match(await page(env,"2606.27014",{record:"claims/c076"}),/Error reported<\/a><\/li><li><a[^>]*>The reported error was refuted<\/a> · 27 December 2026/);
   assert.match(await read(findingsPage(env,new URLSearchParams())),/Reported errors \(1\)/);
 });
@@ -142,4 +143,25 @@ test("the public record keeps one sentence of a long quotation unless the licenc
   assert.equal(publicJob({...job,licence:"http://arxiv.org/licenses/nonexclusive-distrib/1.0/"}).answer.steps[0].quote.length<420,true);
   const formula="\\begin{align} "+"x_{i} + y_{i} \\leq z \\\\ ".repeat(40)+"\\end{align}";
   assert.ok(formula.startsWith(oneSentence(formula)) && oneSentence(formula).length<=420,"one long formula is cut");
+});
+
+test("a dispute is handed over field by field, in whole words",()=>{
+  const fields=[["paper_says","paper says: ","The truth: The size was 10."],["truth","truth: ","The size was 100.\n\nresult: it is 12 % of 10 000 cases."],["how_shown","how shown: ","Put n = 10.5 in it.\nIt fails."]];
+  const said=quote=>disputedParts(quote,fields)?.map(p=>p.field+": "+p.words);
+  assert.deepEqual(said("size was 100"),["truth: size was 100."]);
+  assert.deepEqual(said("uth: The size was 100."),["truth: The size was 100."]);
+  assert.deepEqual(said("result: it is 12"),["truth: result: it is 12 %"]);
+  assert.deepEqual(said("% of 10"),["truth: % of 10 000"]);
+  assert.deepEqual(said("n = 1"),["how_shown: n = 10.5"]);
+  assert.deepEqual(said("was 10.\n\ntruth: The size"),["paper_says: was 10.","truth: The size"]);
+  assert.deepEqual(said("000 cases.\n\nho"),["truth: 10 000 cases."]);
+  const one=(quote,words)=>disputedParts(quote,[["how_shown","how shown: ",words]])[0].words;
+  assert.equal(one("size 10","size   cost\nsize 10   125\nsize 20   250"),"size 10   125");
+  assert.equal(one("n = 10","use n = 10\n\n200 runs"),"n = 10\n\n200");
+  assert.equal(one("is 12","The loss is 12 \\%"+"x".repeat(200)),"is 12 \\%"+"x".repeat(200));
+  assert.equal(one("300 cases","In 2019 300 cases"),"2019 300 cases");
+  assert.deepEqual(said("was 10.\n\ntruth: "),["paper_says: was 10."]);
+  assert.deepEqual(said(fields.map(([,name,words])=>name+words).join("\n\n")).length,3);
+  assert.deepEqual([said("gone"),said(" "),said("shown: ")],[undefined,undefined,[]]);
+  const began=Date.now();disputedParts("aa",[["a","a: ","b "+"a".repeat(59000)]]);disputedParts("7",[["a","a: ","7 "+"125 ".repeat(20000)]]);assert.ok(Date.now()-began<500);
 });

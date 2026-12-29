@@ -1,7 +1,8 @@
 // What a report has to contain besides its verdict, and the outcome between accepting and rejecting.
-import {all,canonical,demand,first} from "./record.mjs";
+import {all,canonical,demand,first,words} from "./record.mjs";
 import {reviewSeats} from "./paired-review.mjs";
-import {stagedAttachment} from "./attachments.mjs";
+import {attachments,stagedAttachment} from "./attachments.mjs";
+import {fieldLimits} from "./assisted-milestone.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {answerTexts} from "./job-form.mjs";
 
@@ -57,15 +58,15 @@ export async function askedCorrections(env,id,revision){
   return rows.flatMap(r=>JSON.parse(r.body).corrections||[]);
 }
 const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
-export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. To change anything else, send full_review yes, and two full reviews follow.",
+export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
-// The parts of a text outside the quoted sentences, in order. Two reviewers can quote overlapping sentences.
+// The parts of a text outside the quoted sentences, in order. Sentences that overlap, or stand side by side, are one passage.
 function outside(old,sentences){
   const spans=sentences.map(s=>[old.indexOf(s),old.indexOf(s)+s.length]).sort((a,b)=>a[0]-b[0]),merged=[];
   for(const [from,to] of spans){
     const last=merged.at(-1);
-    if(last && from<=last[1])last[1]=Math.max(last[1],to);else merged.push([from,to]);
+    if(last && !old.slice(last[1],from).trim())last[1]=Math.max(last[1],to);else merged.push([from,to]);
   }
   return {merged,kept:[0,...merged.map(m=>m[1])].map((from,i)=>old.slice(from,merged[i]?.[0]))};
 }
@@ -82,9 +83,47 @@ function replaced(old,now,sentences){
   }
   return changes;
 }
+// Where the last or the first sentence of a field is removed, the space beside it goes too.
+function replacedInField(old,now,sentences){
+  const {kept}=outside(old,sentences),tail=kept.at(-1)===""?/\s*$/.exec(kept.at(-2))[0]:"",head=kept[0]===""?/^\s*/.exec(kept[1])[0]:"";
+  return replaced(old,now,sentences)||replaced(old,now+tail,sentences)||replaced(old,head+now,sentences)||replaced(old,head+now+tail,sentences);
+}
 const free=["method","limits","next_inference","artifacts","assistance","author_models","reported_ai","revision_response","sources_opened","text_correction"];
 const rest=p=>p.job ? canonical({target:p.target,field:p.field,id:p.job.id,inputs:p.job.inputs_sha256,answer:answerTexts(p.job).closed}) :
   canonical(Object.fromEntries(Object.entries(p).filter(([k])=>!free.includes(k))));
+// The version that Atlas holds with the quoted sentences replaced and everything else as it stands, so that its author need not send
+// the whole work again.
+export async function withCorrectedSentences(env,owner,was,list,asked){
+  const p=JSON.parse(was);
+  demand(asked.length,"no_quoted_sentence","corrected_sentences",null,409);
+  demand(!p.job,"complete_answer_required","corrected_sentences",null,409);
+  demand(Array.isArray(list) && list.every(x=>typeof x?.sentence==="string" && typeof x.correction==="string"),"corrected_sentences_invalid","corrected_sentences",null);
+  for(const k of ["revision_response","text_correction","reported_ai","author_models"])delete p[k];
+  const files=[],old=[],rest={...p};
+  for(const [key,{text:before}] of await passages(env,owner,p)){
+    const sentences=new Set(asked.filter(c=>c.place===key).map(c=>c.sentence));
+    if(!sentences.size)continue;
+    let now=before;
+    old.push(...sentences);
+    for(const sentence of sentences){
+      const given=list.filter(x=>x.sentence===sentence),parts=now.split(sentence);
+      demand(given.length===1,"quoted_sentence_missing","corrected_sentences",null);
+      // Where two quoted sentences overlap, one correction can take the other with it.
+      demand(parts.length===2,"quoted_sentences_overlap","corrected_sentences",null,409);
+      now=parts.join(given[0].correction);
+    }
+    if(fields[key]){const name=key==="next_inference"?"next":key;words(now,fields[key],fieldLimits[name],name);p[key]=now.trim();delete rest[key];continue;}
+    demand(now.trim(),"explanation_empty","corrected_sentences",null);
+    const [file]=await attachments({attachment1_purpose:"explanation",attachment1_text:now}),at=Number(key.slice(5))-1;
+    old.push(p.artifacts[at].sha256);
+    files.push(file);p.artifacts=p.artifacts.with(at,file.meta);rest.artifacts=p.artifacts;
+  }
+  demand(list.every(x=>asked.some(c=>c.sentence===x.sentence)),"only_quoted_sentences_may_change","corrected_sentences",null,409);
+  // Some kinds of work keep a sentence or the fingerprint of a file a second time, such as the protocol of an experiment.
+  const held=canonical(rest);
+  demand(!old.some(x=>held.includes(canonical(x).slice(1,-1))),"complete_work_required","corrected_sentences",null,409);
+  return {fields:p,files};
+}
 // What changed between the two versions, or a refusal that names the first place where more than a quoted sentence did.
 export async function quotedChanges(env,owner,old,now,files,asked){
   const refuse=where=>demand(false,"only_quoted_sentences_may_change",where,null,409);
@@ -97,7 +136,7 @@ export async function quotedChanges(env,owner,old,now,files,asked){
     const quoted=asked.filter(c=>c.place===key),is=after.get(key)?.text;
     if(is===undefined || !quoted.length && is!==was)refuse(key);
     if(!quoted.length)continue;
-    const found=replaced(was,is,quoted.map(c=>c.sentence));
+    const found=(fields[key]?replacedInField:replaced)(was,is,quoted.map(c=>c.sentence));
     if(!found || found.some(c=>c.before===c.after || c.after.length>10000))refuse(key);
     changes.push(...found.map(c=>({place:key,...c,because:quoted.filter(q=>c.before.includes(q.sentence)).map(q=>q.because).join("\n")})));
   }

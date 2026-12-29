@@ -6,6 +6,7 @@ module places each of those records beside the claims it concerns. Every row it 
 """
 
 from collections import defaultdict
+from pathlib import Path
 import re
 
 import claim_record
@@ -132,10 +133,52 @@ def check(answer):
     return dict(kind="own_assistants" if answer.get("own") else "two_reviewers", detail="")
 
 
-def error(answer, paper_title, **fields):
-    return dict(id="J-" + answer["revision"][:10], kind="error", paper=answer["job"]["paper"], paper_title=paper_title, result=spoken(answer["job"]["result"]),
+def entry(answer, record, paper, paper_title, result, **fields):
+    return dict(id="J-" + record["revision"][:10], kind="error", paper=paper, paper_title=paper_title, result=result,
                 consequences="", admitted=answer["day"], known="", told="No", records=[], checks=[check(answer)],
-                review="own" if answer.get("own") else "confirmed", record=pin(answer), **fields)
+                review="own" if answer.get("own") else "confirmed", record=record, **fields)
+
+
+def error(answer, paper_title, **fields):
+    return entry(answer, pin(answer), answer["job"]["paper"], paper_title, spoken(answer["job"]["result"]), **fields)
+
+
+# What a reported error says of its own standing. It changes with every review, and nobody disputes the error with it.
+STANDING = ("checks", "review", "told", "authors_reply", "newer")
+
+
+def stands(dispute, *records):
+    """Whether the disputed words still stand in a record: each part in the field that it was quoted from, which is as it was
+    or holds the part as whole words.
+
+    The site hands the quotation over field by field. The same words in another field are not what was disputed, and 10 is
+    neither 100 nor 10 %, and 300 not 1 300."""
+    shown = lambda v: "\n".join(map(shown, v)) if isinstance(v, list) else ": ".join(str(v[k]) for k in ("date", "why") if v.get(k)) if isinstance(v, dict) else str(v)
+    parts = [(p["field"], line(p["words"]), line(p["text"])) for p in dispute.get("parts") or [] if p["field"] not in STANDING]
+    whole = lambda words: re.compile((r"(?<![0-9]\s)" if re.match(r"[0-9]{3}(?![0-9])", words) else "") + r"(?<!\S)" + re.escape(words) + (r"(?!\s(?:[0-9]{3}(?![0-9])|\\?%))" if re.search(r"[0-9]$", words) else "") + r"(?!\S)")
+    return bool(parts) and all(any((now := line(shown(r[field]))) == was or whole(words).search(now) for r in records if r.get(field)) for field, words, was in parts)
+
+
+def stands_in(claim, dispute):
+    """Whether the words that this dispute or report quotes still stand in the claim. Its file is the same, or it holds them."""
+    if not claim:
+        return False
+    fields, node = claim["row"].get("fields", {}), claim["node"]
+    kept, remark = claim_record.split_comment(node.get("statement") or "", Path(node["file"]).read_text(encoding="utf-8", errors="replace"))
+    return dispute.get("version") in {claim["row"].get("blob"), claim["row"].get("record", {}).get("revision")} - {None} or stands(dispute, fields, node, dict(statement=kept, comment=remark))
+
+
+def reported(reports, claim_of, version_of, title_of):
+    """The errors in papers that reviewers confirmed on the ordinary form: (error, claim ids)."""
+    for r in reports:
+        version, claim = version_of(r["paper"]), claim_of(r["paper"] + "/" + r["key"])
+        if r.get("fallen") or not version:
+            continue
+        # A record that has other words now, under the same number, is not the one that the reviewers judged.
+        own = r["key"].split("/")[1]
+        tied = [own] if claim and (claim["node"]["id"] != own or stands_in(claim, r)) else []
+        yield entry(r, r["record"], version, title_of(version), label(r["place"]) or cut(r["place"], 80), severity="proof gap only" if r["effect"] == "proof" else "result", outcome="" if r["effect"] == "proof" else r["effect"],
+                    headline=r["title"], paper_says=f"Atlas’s record of the paper, at the disputed words: “{r['quote']}”", truth=r["finding"], how_shown=r["argument"]), tied
 
 
 def found_wrong(answers, title_of):
@@ -184,18 +227,31 @@ def found_wrong(answers, title_of):
 
 
 def found_false(accepted, kind):
-    """What two reviewers found to be wrong in Atlas's own records of one kind: {its number: the fault}."""
-    return {r["job"].split(":")[-1]: r for r in accepted["refuted"] if r["job"].startswith(kind + ":")}
+    """What two reviewers found to be wrong in Atlas's own records of one kind: {its number: the faults}. Those from
+    independent reviewers come first, the newest before the others."""
+    found = defaultdict(list)
+    for r in reversed(sorted(accepted["refuted"], key=lambda r: (not r.get("own"), r["day"]))):
+        if r["job"].startswith(kind + ":"):
+            found[r["job"].split(":")[-1]].append(r)
+    return found
 
 
-def examined(rows, slug, accepted):
+def set_aside(r):
+    print(f"An accepted dispute changed nothing, because the words it quotes have changed since: {r['job']}, {r['record']['revision'][:10]}", flush=True)
+
+
+def examined(rows, slug, accepted, claim_of):
     """Mark the claims that were drawn at random, or named in a report, with what two reviewers made of the record itself."""
     for a in done(accepted["answers"], "claim"):
         if claim_record.paper_slug(a["job"]["paper"]) == slug and (row := rows.get("claims/" + a["job"]["id"].split(":")[-1])):
             row["examined"] = dict(record=pin(a), day=a["day"], **({"own": True} if a.get("own") else {}))
-    for r in accepted["refuted"]:
+    for r in sorted(accepted["refuted"], key=lambda r: (not r.get("own"), r["day"])):
         kind, paper, *rest = r["job"].split(":")
-        if kind == "claim" and claim_record.paper_slug(paper) == slug and (row := rows.get("claims/" + rest[0])) and not row["fields"].get("withdrawal"):
+        if kind != "claim" or claim_record.paper_slug(paper) != slug or not (row := rows.get("claims/" + rest[0])) or row["fields"].get("withdrawal"):
+            continue
+        if "quote" in r and not stands_in(claim_of(f"{slug}/claims/{rest[0]}"), r):
+            set_aside(r)
+        else:
             row["misread"] = dict(record=r["record"], day=r["day"], reasons=r["reasons"], **({"own": True} if r.get("own") else {}))
 
 
@@ -204,7 +260,7 @@ def ruled(accepted):
     return {a["job"]["id"].split(":")[-1]: dict(record=pin(a), own=bool(a.get("own"))) for a in done(accepted["answers"], "link")} | dict.fromkeys(found_false(accepted, "link"))
 
 
-def apply_reviews(errors, accepted, title_of):
+def apply_reviews(errors, accepted, title_of, claim_of, version_of):
     """The reported errors as the reviews leave them.
 
     Returns the list the site shows, the reviews by error id, the claims each reviewed error concerns and the worked
@@ -213,20 +269,49 @@ def apply_reviews(errors, accepted, title_of):
     disputed = {job.split(":", 1)[1] for job, _ in accepted["disputed"] if job.startswith("error:")}
     confirmed = {a["job"]["inputs"]["error"]["id"]: a for a in done(answers, "error")}
     out, tied, worked = [], {}, {}
+
+    def outvoted(e, r):
+        """Whether two independent reviewers confirmed what only the assistants of one person took back."""
+        return bool(r.get("own")) and e.get("review") == "confirmed"
+
+    def judged(e):
+        """An error as a dispute of it leaves it. One that somebody sent on the form counts while the disputed words stand, after a confirmation too."""
+        for r in refuted.get(e["id"], []):
+            if "quote" not in r and e["id"] in confirmed or outvoted(e, r):
+                continue
+            if "quote" not in r or stands(r, {k: e[k] for k in claim_record.ERROR if e.get(k)}):
+                break
+            set_aside(r)
+        else:
+            return e
+        by = "Two assistants of the person who disputed this report found it wrong, and nobody else has reviewed the dispute. " if r.get("own") else "Two reviewers found that this report is wrong. "
+        return {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": by + r["reasons"][0]}
+
     for e in errors:
         a = confirmed.get(e["id"])
         if a:
             e = {**e, "review": "own" if a.get("own") else "confirmed", "record": pin(a), "checks": [*e.get("checks", []), check(a)]}
             tied[e["id"]] = names(a["job"])
-        elif e["id"] in refuted:
-            r = refuted[e["id"]]
-            e = {**e, "review": "refuted", "record": r["record"], "day": r["day"], "withdrawal": "Two reviewers found that this report is wrong. " + r["reasons"][0]}
         elif e["id"] in disputed:
             e = {**e, "review": "disputed"}
-        out.append(dict(e))
+        out.append(dict(judged(e)))
     for e, claims, detail in found_wrong(answers, title_of):
-        out.append(e)
+        out.append(judged(e))
         tied[e["id"]], worked[e["id"]] = claims, detail
+    sent = accepted.get("reports", [])
+    for e, claims in reported(sent, claim_of, version_of, title_of):
+        out.append(judged(e))
+        tied[e["id"]] = claims
+    # A report takes the place of the one it corrects, and of all that this one had replaced, also when it has fallen itself.
+    before, listed = {"J-" + r["record"]["revision"][:10]: r.get("replaces") for r in sent}, {e["id"]: e for e in out}
+    for new in reversed(out):
+        old, seen = not new.get("withdrawal") and before.get(new["id"]), {new["id"]}
+        while old and old not in seen:
+            seen.add(old)
+            e = listed.get(old)
+            if e and not e.get("withdrawal") and not outvoted(e, {"own": new["review"] == "own"}):
+                e.update(day=new["admitted"], withdrawal=f"A corrected report, {new['id']}, has taken its place: {new['headline']}")
+            old = before.get(old)
     for e in out:
         letter = accepted["letters"].get(e["id"])
         if letter:

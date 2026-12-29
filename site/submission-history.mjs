@@ -13,6 +13,15 @@ import { prepareRounds } from "./referee-round.mjs";
 import { checkResult, prepareChecks } from "./submission-check.mjs";
 import { byCheckers } from "./proof-admission.mjs";
 
+// How many versions of a work its author has sent. A copy with a planted fault keeps the number that its
+// source had when it was made: the source can be revised while the copy is open, and a number that changed would give it away.
+export async function versionsOf(env,draft,revision) {
+  const held=async name=>first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name);
+  if(!await held("draft_versions"))return 1;
+  const copy=await held("planted_faults") && await first(env,"SELECT * FROM planted_faults WHERE draft=? AND revision=?",draft,revision);
+  return copy ? copy.versions||1 : 1+(await first(env,"SELECT COUNT(DISTINCT nonce) AS n FROM draft_versions WHERE draft=? AND nonce<>?",draft,revision)).n;
+}
+export const versionLine=n=>n===1 ? "This is the first version of this work." : "This is version "+n+" of this work. See whether the changes repaired what was wrong, and whether they brought in something new.";
 // What a program offers for review stands under the founder's account. It is not his work, and his list leaves it out.
 export const notOffered = async (env, d) => await first(env, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_records'") ? `AND NOT EXISTS(SELECT 1 FROM offered_records o WHERE o.draft=${d}.id)` : "";
 export async function submissionHistory(env, account, after, limit, desk = false) {

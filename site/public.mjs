@@ -51,11 +51,11 @@ function findingCard(f, held, group, single = false, names = new Map()) {
   const claimed = !group ? "" : claims.length ? "<p class=finding-meta>" + (claims[0].basis === "number" ? "Claims from the same numbered result: " : "Claims it concerns: ") +
       claims.map((c, i) => { const name = names.get(c.key), id = c.key.split("/")[1], same = name && claims.some((x, j) => j !== i && names.get(x.key) === name);
         return link("/papers/" + url(group.slug) + "?record=" + url(c.key), !name ? id : same ? name + " (" + id + ")" : name); }).join(", ") +
-      (claims[0].basis === "number" ? ". No reader has yet confirmed which of them it concerns" : "") + ". To dispute this finding, open a claim and choose Report an error.</p>" :
+      (claims[0].basis === "number" ? ". No reader has yet confirmed which of them it concerns" : "") + (f.kind === "error" ? "" : ". To dispute this finding, open a claim and choose Report an error") + ".</p>" :
     "<p class=finding-meta>Atlas has not recorded the passage it concerns as a claim.</p>";
   return '<article class=finding id="' + esc(f.id) + '"><p class=finding-kind data-kind="' + esc(f.kind) + '">'  +
     (f.kind === "error" ? "Reported error" : "Reported result") + (f.result ? " in " + esc(f.result) : "") +
-    (f.withdrawal ? f.review === "refuted" ? ", found wrong by two reviewers" : ", withdrawn by Atlas" : "") + "</p>" +
+    (f.withdrawal ? f.review === "refuted" ? ", found wrong in review" : ", withdrawn by Atlas" : "") + "</p>" +
     (held ? "<h3>" + link(findingPath(f, held), f.paper_title || f.paper || "Read this result") + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
     (f.withdrawal ? "<p class=finding-meta><strong>Atlas was wrong here.</strong> " + mathText(sentence(f.withdrawal)) + (f.review === "refuted" && f.record ? " " + link(exact(f.record), "Read the reviewers’ reasons") : "") + "</p>" :
@@ -72,7 +72,7 @@ function findingCard(f, held, group, single = false, names = new Map()) {
       (f.kind === "error" ? part("Authors told?", mathText(sentence(f.told || "not recorded"))) + part("The authors’ reply", richText(f.authors_reply || "")) : "") +
       "<dt>Recorded checks</dt><dd>" + (f.checks?.length ? "<ul>" + f.checks.map((c) => "<li>By " + esc(CHECKS[c.kind]) + (c.detail ? ": " + mathText(c.detail) : "") + "</li>").join("") + "</ul>" : "Check details unavailable") + "</dd>" + (f.kind === "error" ? part("Reviewed?", esc(REVIEWED[f.review] || REVIEWED.none) + (f.record ? " " + link(exact(f.record), "Read the accepted work") : "")) : "") +
       part("Corrected on Atlas", (f.corrections || []).map((c) => esc(c.date) + ". " + mathText(sentence(c.why))).join("<br>")) + "</dl>" +
-      claimed + "</details>") +
+      claimed + (group && f.kind === "error" && !f.withdrawal ? "<p>" + link("/papers/" + url(group.slug) + "?record=" + url("errors/" + f.id) + "#report", "Dispute this report") + "</p>" : "") + "</details>") +
     (held ? "<p class=finding-meta>" + esc(checkLine(f)) + "</p>" : "") + "</article>";
 }
 const sentence = (t) => { const s = t.trim().replace(/[.;,\s]+$/, ""); return s.charAt(0).toUpperCase() + s.slice(1) + "."; };
@@ -482,7 +482,7 @@ export async function paperRecordPage(env, slug, sp) {
     (r.key.startsWith("results/") ? p.result === id : r.key.startsWith("claims/") && (p.claims || []).includes(id))));
   const f = paperFields(r.fields);
   const [source, claim] = await Promise.all([
-    !pinned && r.blob && (r.path || r.record) ? recordNow(env, g, r, snapshot).then((now) => now.record) : null,
+    !pinned && (r.blob ? r.path || r.record : r.kind === "error" && !f.withdrawal) ? recordNow(env, g, r, snapshot).then((now) => now.record) : null,
     r.kind === "claim" ? claimRecord(env, d, key, pinned ? snapshot : null, feed) : null,
   ]);
   const saved = root + "?record=" + url(key) + "&snapshot=" + snapshot;

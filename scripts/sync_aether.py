@@ -318,7 +318,7 @@ def version_read(pid, rows):
     return next((name + m[1] for m in found if m), None)
 
 
-NOTHING_ACCEPTED = dict(answers=[], refuted=[], disputed=[], letters={})
+NOTHING_ACCEPTED = dict(answers=[], refuted=[], disputed=[], letters={}, reports=[])
 
 
 def project(root, commit, paper_index, store, previous_titles=None, *, errors=(), refresh=None, accepted=NOTHING_ACCEPTED, written=None):
@@ -786,7 +786,14 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     read = claim_record.placements(root / "aether2/error_claims.tsv")
     worked = claim_record.details(root / "aether2/error_details")
     title_of = lambda version: titles.get(version, {}).get("title") or (groups.get(claim_record.paper_slug(version)) or {}).get("title") or version
-    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of)
+
+    def claim_of(key):
+        """The claim that stands at this place now: its record, and the row that is published."""
+        now = record.current(key)
+        node = record.nodes.get(now)
+        return node and dict(node=node, row=rows[now.split("/")[0]].get(now.split("/", 1)[1], {}))
+
+    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of, claim_of, versions.get)
     worked = {k: {**worked.get(k, {}), **answered.get(k, {})} for k in {*worked, *answered}}
     hidden = lambda text: bool(SENSITIVE.search(text) or RESTRICTED_TOPIC.search(text))
     for slug, own in {**accepted_work.shorthands(accepted["answers"]), **connections.shorthands(root)}.items():
@@ -808,7 +815,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
             own=groups[slug].get("shorthands"),
         )
         accepted_work.place(rows[slug], record, slug, accepted["answers"])
-        accepted_work.examined(rows[slug], slug, accepted)
+        accepted_work.examined(rows[slug], slug, accepted, claim_of)
         gaps.settle(rows[slug], [a for a in accepted_work.done(accepted["answers"], "missing") if claim_record.paper_slug(a["job"]["paper"]) == slug])
         gaps.misses(rows[slug])
         if left := gaps.left_out(rows[slug]):
@@ -933,9 +940,9 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
 
 def accepted_pages(accepted, store):
     """The accepted answers fifty to an object, so that a new answer changes one object. The last holds what was refuted, what is
-    disputed and what the authors were told."""
+    disputed, what the authors were told and the errors that researchers reported."""
     answers = accepted["answers"]
-    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"], disputed=accepted["disputed"], letters=accepted["letters"]))]
+    return [*(store(answers[i : i + 50]) for i in range(0, len(answers), 50)), store(dict(refuted=accepted["refuted"], disputed=accepted["disputed"], letters=accepted["letters"], **({"reports": accepted["reports"]} if accepted.get("reports") else {})))]
 
 
 PUBLISHED = "https://archive.atlas.xeroth.ai/collections/aether/"
@@ -1018,7 +1025,7 @@ def service(origin, headers):
 def inputs(head, request):
     """The reported errors, the paper details and the accepted answers that a projection needs besides the research revision."""
     listed, known = json.loads(request("accepted")), {a["revision"]: a for a in published_accepted(head)["answers"]}
-    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"], disputed=listed["disputed"], letters=listed["letters"])
+    accepted = dict(answers=[known.get(revision) or json.loads(request("accepted/" + revision)) for _, revision in listed["answers"]], refuted=listed["refuted"], disputed=listed["disputed"], letters=listed["letters"], reports=listed.get("reports", []))
     try:
         errors = json.loads(request("errors"))["errors"]
     except OSError as err:

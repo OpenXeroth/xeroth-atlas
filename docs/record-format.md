@@ -143,6 +143,8 @@ A `target_disproof` pins the statement and carries `counterexample`: the Lean te
 
 An `error_report` pins one passage of one revision. Its `kind` is `reasoned_argument`, `numerical_recheck` or `lean_counterexample`. The last carries `counterexample`: the Lean statement that the printed claim is false. `referee_round.kernel_replay.error_report` binds the replay of its proof to the report, and `referee_round.error_reviews` gives under `lean` what each reviewer found when they compared the conditions with the source.
 
+Since 30 December 2026 a report on a claim from a paper, or on an error reported in one, also carries `about`: `paper` when the paper is wrong, `atlas` when Atlas's own record is. One about a paper carries `effect` (`fails`, `condition`, `slip`, `proof` or `empty`) and, where it corrects an earlier report, `replaces` with the id of that report. The collections list an accepted one as an error whose id is `J-` and the first ten characters of its revision.
+
 `scientific_challenge` and `replication` name the acceptance they concern. That is `contribution` or `original_contribution` where a certificate was issued. Elsewhere it is `publication` or `original_publication`, and `manifest_sha256` is the SHA-256 of the canonical `uncertified_review` in that publication.
 
 `completed_proof_plan` records that a proof divided into lemmas is complete: the plan, its approval, the accepted lemmas and the final proof. It is published with that proof, and it also completes the step from which the proof was divided. A lemma carries `contribution` only where a certificate was issued for it.

@@ -8,7 +8,7 @@ from .prior_work import verify_omission
 from .records import canonical, digest
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
-PACKS = {digest(canonical(p)): p for p in (json.loads((SCHEMAS / f"error-report-pack-v{n}.json").read_bytes()) for n in (1, 2))}
+PACKS = {digest(canonical(p)): p for p in (json.loads((SCHEMAS / f"error-report-pack-v{n}.json").read_bytes()) for n in (1, 2, 3))}
 
 
 def verify_error_report(db, result, decision, manifest, records, store):
