@@ -93,7 +93,8 @@ export function besideOutput(texts,outputs,given=[]){
       for(const n of wanted){
         const any=p.unsigned || n.unsigned,said=any?Math.abs(n.value):n.value,value=any?Math.abs(p.value):p.value;
         let away=Math.abs(value-said),turned=any?Infinity:Math.abs(value+said);
-        if(p.percent!==n.percent){away=Math.min(away,Math.abs(value/100-said));if(!any)turned=Math.min(turned,Math.abs(value/100+said));}
+        // A finding in percent can stand beside an output that leaves the sign out: 35.4 % and 35.4.
+        if(n.percent && !p.percent){away=Math.min(away,Math.abs(value/100-said));if(!any)turned=Math.min(turned,Math.abs(value/100+said));}
         if(!n.near || away<n.near.away)n.near={away,text:shown,place:p.place,exact:p.exact};
         if(!n.turned && turned<=n.place/2*slack)n.turned=shown;
       }
