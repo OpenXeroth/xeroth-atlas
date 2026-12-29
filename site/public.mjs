@@ -51,11 +51,11 @@ function findingCard(f, held, group, single = false, names = new Map()) {
   const claimed = !group ? "" : claims.length ? "<p class=finding-meta>" + (claims[0].basis === "number" ? "Claims from the same numbered result: " : "Claims it concerns: ") +
       claims.map((c, i) => { const name = names.get(c.key), id = c.key.split("/")[1], same = name && claims.some((x, j) => j !== i && names.get(x.key) === name);
         return link("/papers/" + url(group.slug) + "?record=" + url(c.key), !name ? id : same ? name + " (" + id + ")" : name); }).join(", ") +
-      (claims[0].basis === "number" ? ". No reader has yet confirmed which of them it concerns" : "") + ".</p>" :
+      (claims[0].basis === "number" ? ". No reader has yet confirmed which of them it concerns" : "") + (f.kind === "error" ? "" : ". To dispute this finding, open a claim and choose Report an error") + ".</p>" :
     "<p class=finding-meta>Atlas has not recorded the passage it concerns as a claim.</p>";
   return '<article class=finding id="' + esc(f.id) + '"><p class=finding-kind data-kind="' + esc(f.kind) + '">'  +
     (f.kind === "error" ? "Reported error" : "Reported result") + (f.result ? " in " + esc(f.result) : "") +
-    (f.withdrawal ? f.review === "refuted" ? ", found wrong by two reviewers" : ", withdrawn by Atlas" : "") + "</p>" +
+    (f.withdrawal ? f.review === "refuted" ? ", found wrong in review" : ", withdrawn by Atlas" : "") + "</p>" +
     (held ? "<h3>" + link(findingPath(f, held), f.paper_title || f.paper || "Read this result") + "</h3>" : "") +
     "<p class=finding-headline>" + mathText(f.headline || "") + "</p>" +
     (f.withdrawal ? "<p class=finding-meta><strong>Atlas was wrong here.</strong> " + mathText(sentence(f.withdrawal)) + (f.review === "refuted" && f.record ? " " + link(exact(f.record), "Read the reviewers’ reasons") : "") + "</p>" :

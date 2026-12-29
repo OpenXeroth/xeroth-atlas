@@ -2,6 +2,8 @@ import {founderActive} from "./founding-review.mjs";
 import {priorOmission} from "./prior-work-search.mjs";
 import {fixedTheorem} from "./mission-theorem.mjs";
 import pack from "../schemas/error-report-pack-v3.json" with {type:"json"};
+import {standing} from "./accepted-work.mjs";
+import {aetherRecord} from "./aether.mjs";
 import {everyFinding,slugOf} from "./findings.mjs";
 import {bytes,canonical,first,inPaper,insist,sha,sql,words} from "./record.mjs";
 
@@ -11,9 +13,10 @@ export async function errorReportPack() {
 
 export const effects=pack.effects;
 // Whether the paper or Atlas is wrong, what the error does to the result, and which report on Atlas this one corrects.
-async function concerning(env,form,target) {
+async function concerning(env,form,target,pin) {
   const at=inPaper(target.content);
   if(!at)return {};
+  insist(!(await aetherRecord(env,pin.id,pin.revision))?.changed_since,"This record has changed since. Open its current page and report the error there, if it still stands",409,{code:"record_changed",field:"record",limit:null});
   if(at.key.startsWith("errors/"))return {about:"atlas"};
   const about=form.error_about, effect=form.error_effect || "", replaces=(form.error_replaces || "").trim();
   insist(["paper","atlas"].includes(about),"Say whether the paper is wrong or Atlas recorded it wrongly",422,{code:"error_about",field:"error_about",limit:null});
@@ -24,13 +27,23 @@ async function concerning(env,form,target) {
   insist(Object.hasOwn(effects,effect),"Choose what the error does to the result",422,{code:"error_effect",field:"error_effect",limit:null});
   if(!replaces)return {about,effect};
   const old=(await everyFinding(env))?.find(f=>f.id===replaces);
+  insist(!await first(env,`SELECT 1 FROM revisions v JOIN publications p ON p.seq=v.seq WHERE v.kind='investigation' AND json_extract(v.body,'$.content.error_report.replaces')=? AND ${standing}`,replaces),"An accepted report has replaced this one already. Name the newer one, once it is on the paper’s page",409,{code:"error_replaces",field:"error_replaces",limit:null});
   insist(old?.kind==="error" && !old.withdrawal && slugOf(old.paper)===at.paper,"Name an error that Atlas now reports in this paper, such as M-0123456789",422,{code:"error_replaces",field:"error_replaces",limit:null});
   return {about,effect,replaces};
 }
 
-// What Atlas's page of the paper says once two reviewers have accepted a report.
+// What follows from accepting a report, for the author's preview and for its reviewers.
 export const acceptedReport=e=>e.about==="paper" ? "The paper’s page lists this error, with the title and the finding, and says: "+effects[e.effect]+"."+(e.replaces?" It takes the place of "+e.replaces+", which Atlas withdraws.":"") :
   e.about==="atlas" ? "Atlas marks its own record as wrong, and gives the title as the reason." : null;
+// The same for a reviewer, with the report that would be replaced and a word if the record has changed since it was reported.
+export async function reportNotices(env,p) {
+  const e=p.error_report;
+  if(!e?.about)return [];
+  const old=e.replaces && (await everyFinding(env))?.find(f=>f.id===e.replaces),now=await aetherRecord(env,e.target.id,e.target.revision);
+  return ["IF YOU ACCEPT THIS REPORT: "+acceptedReport(e)+(e.about==="paper" ? " Accept only if that effect is right too." : ""),
+    ...(e.replaces ? ["THE REPORT IT WOULD REPLACE: "+(old ? e.replaces+", "+[old.result+":",old.headline,old.truth].filter(Boolean).join(" ")+(old.withdrawal?" Atlas has withdrawn it since.":"")+" Accept only if the new report covers what is right in it. It stands at https://atlas.xeroth.ai/findings?finding="+e.replaces : e.replaces+" is no longer on Atlas.")] : []),
+    ...(!now ? ["The record that the report disputes is no longer on Atlas."] : now.changed_since ? ["The record that the report disputes has changed since: https://atlas.xeroth.ai"+(now.changed_since.url||"")+" The report counts only while the disputed words stand there."] : [])];
+}
 
 const acceptedTable = "CREATE TABLE IF NOT EXISTS confirmed_error_reports(identity TEXT PRIMARY KEY, publication TEXT UNIQUE NOT NULL REFERENCES publications(id))";
 const refusalTable = table => `CREATE TABLE IF NOT EXISTS ${table}(owner TEXT NOT NULL, identity TEXT NOT NULL, draft TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(owner,identity))`;
@@ -55,7 +68,7 @@ export async function prepareErrorReport(env,form,target,fields,owner,challenge=
   const statement=words(form.error_statement,"the specific claim alleged to be wrong",2000);
   const identity=await sha(canonical([fields.target,field,quote,normalized(statement)]));
   const missing=await priorOmission(env,form,target);
-  const concerned=challenge ? {} : await concerning(env,form,target);
+  const concerned=challenge ? {} : await concerning(env,form,target,fields.target);
   const body={...(missing ? {prior_omission:missing} : {}),target:fields.target,field,quote,offset:bytes(source.slice(0,at)).length,kind,statement,
     argument:words(form.error_argument,"reasoning that establishes the contradiction",6000),...concerned,
     ...(kind==="numerical_recheck"?{numerical_receipt:fields.numerical_receipt}:{}),...(lean?{counterexample:lean}:{}),pack_sha256:contract.sha256,identity};

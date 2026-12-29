@@ -786,7 +786,7 @@ def project(root, commit, paper_index, store, previous_titles=None, *, errors=()
     read = claim_record.placements(root / "aether2/error_claims.tsv")
     worked = claim_record.details(root / "aether2/error_details")
     title_of = lambda version: titles.get(version, {}).get("title") or (groups.get(claim_record.paper_slug(version)) or {}).get("title") or version
-    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of, lambda key: record.nodes.get(record.current(key)))
+    judged, tied, answered = accepted_work.apply_reviews(errors, accepted, title_of, lambda key: record.nodes.get(record.current(key)), versions.get)
     worked = {k: {**worked.get(k, {}), **answered.get(k, {})} for k in {*worked, *answered}}
     hidden = lambda text: bool(SENSITIVE.search(text) or RESTRICTED_TOPIC.search(text))
     for slug, own in {**accepted_work.shorthands(accepted["answers"]), **connections.shorthands(root)}.items():

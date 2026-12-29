@@ -57,7 +57,7 @@ test("the record says which errors reviewers confirmed, and a refuted report lea
   const paper=await page(env,"2606.27014");
   assert.match(paper,/Read 1 reported error/);
   assert.doesNotMatch(paper.split("has withdrawn (1)")[0],/A wrong index/,"a refuted report stands only among the withdrawn ones");
-  assert.match(await page(env,"2606.27014",{finding:"M-2"}),/Reported error in Theorem 4\.2, found wrong by two reviewers<\/p>.*A wrong index\..*Atlas was wrong here\.<\/strong> Two reviewers found that this report is wrong\. The index is right\. <a[^>]*>Read the reviewers’ reasons/s);
+  assert.match(await page(env,"2606.27014",{finding:"M-2"}),/Reported error in Theorem 4\.2, found wrong in review<\/p>.*A wrong index\..*Atlas was wrong here\.<\/strong> Two reviewers found that this report is wrong\. The index is right\. <a[^>]*>Read the reviewers’ reasons/s);
   assert.match(await page(env,"2606.27014",{record:"claims/c076"}),/Error reported<\/a><\/li><li><a[^>]*>The reported error was refuted<\/a> · 27 December 2026/);
   assert.match(await read(findingsPage(env,new URLSearchParams())),/Reported errors \(1\)/);
 });
