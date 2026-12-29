@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {gunzipSync} from "node:zlib";
 import test from "node:test";
-import {disputedWords} from "./accepted-work.mjs";
+import {disputedParts} from "./accepted-work.mjs";
 import {collection, findingsPage, paperPage} from "./public.mjs";
 import {dependencies} from "./connections.mjs";
 import {answerLines, oneSentence, publicJob} from "./job-form.mjs";
@@ -145,15 +145,18 @@ test("the public record keeps one sentence of a long quotation unless the licenc
   assert.ok(formula.startsWith(oneSentence(formula)) && oneSentence(formula).length<=420,"one long formula is cut");
 });
 
-test("a dispute is handed over in whole words, with the names before it",()=>{
-  const text="paper says: The size was 10.\n\ntruth: The size was 100.\n\nProof: it is\n\nhow shown: Put n = 10.5 in it.";
-  assert.deepEqual(disputedWords("size was 100",text),{quote:"size was 100.",within:["paper says","truth"]});
-  assert.deepEqual(disputedWords("uth: The size was 100",text),{quote:"truth: The size was 100.",within:["paper says"]});
-  assert.deepEqual(disputedWords("n = 1",text),{quote:"n = 10.5",within:["paper says","truth","how shown"]});
-  assert.deepEqual(disputedWords(" n = 10.5 ",text).quote," n = 10.5 ");
-  assert.deepEqual(disputedWords(text,text),{quote:text,within:[]});
-  assert.equal(disputedWords("shown: Put n",text).quote,"how shown: Put n");
-  assert.deepEqual(disputedWords("was 100.\n\nProof: it is\n\nho",text),{quote:"was 100.\n\nProof: it is\n\n",within:["paper says","truth"]});
-  const began=Date.now();disputedWords("aa","b "+"a".repeat(59000)+"\n\n"+"c");assert.ok(Date.now()-began<500);
-  assert.deepEqual(disputedWords("gone",text),{quote:"gone"});
+test("a dispute is handed over field by field, in whole words",()=>{
+  const fields=[["paper_says","paper says: ","The truth: The size was 10."],["truth","truth: ","The size was 100.\n\nresult: it is 12 % of 10 000 cases."],["how_shown","how shown: ","Put n = 10.5 in it.\nIt fails."]];
+  const said=quote=>disputedParts(quote,fields)?.map(p=>p.field+": "+p.words);
+  assert.deepEqual(said("size was 100"),["truth: size was 100."]);
+  assert.deepEqual(said("uth: The size was 100."),["truth: The size was 100."]);
+  assert.deepEqual(said("result: it is 12"),["truth: result: it is 12 %"]);
+  assert.deepEqual(said("% of 10"),["truth: % of 10 000"]);
+  assert.deepEqual(said("n = 1"),["how_shown: n = 10.5"]);
+  assert.deepEqual(said("was 10.\n\ntruth: The size"),["paper_says: was 10.","truth: The size"]);
+  assert.deepEqual(said("000 cases.\n\nho"),["truth: 000 cases."]);
+  assert.deepEqual(said("was 10.\n\ntruth: "),["paper_says: was 10."]);
+  assert.deepEqual(said(fields.map(([,name,words])=>name+words).join("\n\n")).length,3);
+  assert.deepEqual([said("gone"),said(" "),said("shown: ")],[undefined,undefined,[]]);
+  const began=Date.now();disputedParts("aa",[["a","a: ","b "+"a".repeat(59000)]]);assert.ok(Date.now()-began<500);
 });

@@ -332,6 +332,9 @@ export async function replacementClaim(env,id,pin){
 }
 // A field in words. A reported error lists its checks and the corrections to its report.
 const inWords = (v) => Array.isArray(v) ? v.map(inWords).join("\n") : v && typeof v === "object" ? [v.date, CHECKS[v.kind] || v.kind, v.why, v.detail].filter(Boolean).join(": ") : v;
+// The fields that the body of a record was made of, in its order. The body alone does not say where a field ends.
+const madeOf = new WeakMap();
+export const fieldsOf = (record) => madeOf.get(record);
 async function sourceView(g, r, snapshot, old = false) {
   const id = sourceId(g, r);
   const f = r.fields;
@@ -350,13 +353,8 @@ async function sourceView(g, r, snapshot, old = false) {
     (atlasResearch ? "xeroth-atlas-research" : "aether") +
     "/git/blobs/" +
     r.blob;
-  const fullBody =
-    Object.entries(f)
-      .map(
-        ([k, v]) =>
-          k.replaceAll("_", " ") + ": " + (old && Array.isArray(v) ? v.join("\n") : inWords(v)),
-      )
-      .join("\n\n") || locator;
+  const parts = Object.entries(f).map(([k, v]) => [k, k.replaceAll("_", " ") + ": ", String(old && Array.isArray(v) ? v.join("\n") : inWords(v))]);
+  const fullBody = parts.map(([, name, words]) => name + words).join("\n\n") || locator;
   const body =
     fullBody.length > 60000
       ? fullBody.slice(0, 60000).toWellFormed() +
@@ -396,6 +394,7 @@ async function sourceView(g, r, snapshot, old = false) {
       assistance: "Recorded by " + owner,
     },
   });
+  madeOf.set(record, parts);
   return {
     record,
     status: {
