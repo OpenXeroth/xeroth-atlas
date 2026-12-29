@@ -15,7 +15,9 @@ const power=end=>new RegExp("(?<spread>(?:\\(\\d{1,4}\\))?(?:"+GAP+"(?:±|\\\\pm
 const POWER=power(END);
 // The same with anything behind it. What stands before a power is no number by itself.
 const SCALED=power("");
-const PERCENT=/\s?\\?%|\s?per ?cent/uy;
+const SIGN="(?:\\\\?%|per ?cent)",PERCENT=new RegExp(GAP+SIGN,"uy");
+// One sign of percent can belong to two numbers: 12.3–15.6%, 12.3 to 15.6% and (12.3 ± 0.4)%. The first is then read both ways.
+const SHARED=new RegExp("(?:"+GAP+"(?:[\\-−–—]{1,3}|to|and|,|±|\\\\pm|\\+/-)"+GAP+"[+\\-−]?\\d[\\d.]*)?(?:"+GAP+"\\))?"+GAP+SIGN,"uy");
 // What reads like a number and is a name: an arXiv paper, a part of a text, a version.
 const NAMES=/\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b|\b(?:Theorem|Lemma|Proposition|Corollary|Definition|Section|Sec\.|Equation|Eq\.|Figure|Fig\.|Table|Algorithm|Appendix|Chapter|version|v|§)\s*[(~]*[A-Z]?\d+(?:\.\d+)*/giu;
 const plain=t=>[...String(t||"").replace(/[−⁻]/g,"-").replace(/⁺/g,"+")].map(c=>raised.includes(c)?raised.indexOf(c):c).join("");
@@ -50,10 +52,11 @@ function* read(text){
       // An uncertainty is a number of its own.
       if(!/±|\\pm|\+\/-/.test(spread))runs.lastIndex=Math.max(runs.lastIndex,end);
       const percent=at(PERCENT,text,end);
+      const either=!percent && Boolean(at(SHARED,text,end));
       if(percent)end+=percent[0].length;
       const sign=signAt(text,from),dash=sign<0?(/[-−]/.test(text[from-1])?text[from-1]:"-"):"";
       const [,units,part=""]=parts,ten=Number(plain(power?.[2]??power?.[3]??0)),value=(sign||1)*Number((units||0)+"."+(part||0)+"e"+ten);
-      if(Number.isFinite(value))yield {text:dash+(spread ? piece+text.slice(from+piece.length+spread.length,end) : text.slice(from,end)).trim(),value:percent?value/100:value,unsigned:!sign,percent:Boolean(percent),place:10**(ten-part.length)/(percent?100:1),digits:(units+part).replace(/^0+/,"").length,exact:!part && !power};
+      if(Number.isFinite(value))yield {text:dash+(spread ? piece+text.slice(from+piece.length+spread.length,end) : text.slice(from,end)).trim(),value:percent?value/100:value,unsigned:!sign,percent:Boolean(percent),either,place:10**(ten-part.length)/(percent?100:1),digits:(units+part).replace(/^0+/,"").length,exact:!part && !power};
     }
   }
 }
@@ -64,8 +67,8 @@ function* printedIn(text){
   const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ").replace(/(\d\.?)[dD]([+\-]\d{1,3})(?!\d)/g,"$1e$2");
   yield* read(all);
   const whole=function*(digits,from,to){
-    const power=at(SCALED,all,to),sign=signAt(all,from);
-    for(const n of read(digits.replace(/\.(?!\d)/,"")+(power?power[0].slice(power.groups.spread.length):"")))yield sign===1?n:{...n,value:sign<0?-n.value:n.value,unsigned:!sign,text:(sign<0?"-":"")+n.text};
+    const power=at(SCALED,all,to),sign=signAt(all,from),end=to+(power?.[0].length||0),percent=!digits.endsWith("%") && at(PERCENT,all,end),either=!digits.endsWith("%") && !percent && Boolean(at(SHARED,all,end));
+    for(const n of read(digits.replace(/\.(?!\d)/,"")+(power?power[0].slice(power.groups.spread.length):"")+(percent?"%":"")))yield sign===1 && !either?n:{...n,either,value:sign<0?-n.value:n.value,unsigned:!sign,text:(sign<0?"-":"")+n.text};
   };
   for(const m of all.matchAll(/\.(\.\d+(?:[eE][+\-−]?\d{1,3})?)/g))if(!at(SCALED,all,m.index+m[0].length))yield* read(m[1]);
   for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* whole(m[0],m.index,m.index+m[0].length);
@@ -81,31 +84,36 @@ export function besideOutput(texts,outputs,given=[]){
   const wanted=[...said.values()].slice(0,compared),output=[...new Set(outputs)];
   if(!wanted.length)return [];
   if([...output,...given].reduce((n,t)=>n+t.length,0)>longest)return [{text:"",check:"too long"}];
-  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=p.value===n.value || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(n.value);
+  // What a number can stand for: itself, and a hundredth of it where a sign of percent may belong to it.
+  const readings=n=>[[n.value,n.place],[n.value/100,n.place/100]];
+  for(const n of wanted){n.all=readings(n);n.many=n.either?2:1;}
+  for(const text of given)for(const p of printedIn(text))for(const n of wanted)n.known||=n.all.slice(0,n.many).some(([v])=>p.value===v || (p.unsigned || n.unsigned) && Math.abs(p.value)===Math.abs(v));
   for(const text of output){
     // A number that was printed before tells nothing new.
     const seen=new Set();
     for(const p of printedIn(text)){
-      const key=p.unsigned?"?"+p.text:p.text;
+      const key=(p.unsigned?"?":"")+(p.either?"%":"")+p.text;
       if(seen.has(key))continue;
       if(seen.size<20000)seen.add(key);
-      const shown=p.text.length>30?p.text.slice(0,30)+"…":p.text;
+      const shown=p.text.length>30?p.text.slice(0,30)+"…":p.text,all=readings(p);
       for(const n of wanted){
-        const any=p.unsigned || n.unsigned,said=any?Math.abs(n.value):n.value,value=any?Math.abs(p.value):p.value;
-        let away=Math.abs(value-said),turned=any?Infinity:Math.abs(value+said);
         // A finding in percent can stand beside an output that leaves the sign out: 35.4 % and 35.4.
-        if(n.percent && !p.percent){away=Math.min(away,Math.abs(value/100-said));if(!any)turned=Math.min(turned,Math.abs(value/100+said));}
-        if(!n.near || away<n.near.away)n.near={away,text:shown,place:p.place,exact:p.exact};
-        if(!n.turned && turned<=n.place/2*slack)n.turned=shown;
+        const any=p.unsigned || n.unsigned,many=p.either || n.percent && !p.percent?2:1;
+        for(let a=0;a<n.many;a++)for(let b=0;b<many;b++){
+          const [said,place]=n.all[a],[value,step]=all[b];
+          const away=(any?Math.abs(Math.abs(value)-Math.abs(said)):Math.abs(value-said))/place;
+          if(!n.near || away<n.near.away)n.near={away,text:shown,step:step/place,exact:p.exact};
+          if(!any && !n.turned && Math.abs(value+said)<=place/2*slack)n.turned=shown;
+        }
       }
     }
   }
-  return wanted.map(({text,place,near,known,turned})=>{
-    if(near && near.away<=place/2*slack)return {text,check:"printed"};
+  return wanted.map(({text,near,known,turned})=>{
+    if(near && near.away<=slack/2)return {text,check:"printed"};
     if(turned)return {text,check:"other sign",nearest:turned};
     if(known)return {text,check:"given"};
-    if(near && !near.exact && near.place>place && near.away<=near.place/2*slack)return {text,check:"fewer digits",nearest:near.text};
-    return {text,check:near && near.away<place*slack ? "rounded otherwise" : "not printed",...(near?{nearest:near.text}:{})};
+    if(near && !near.exact && near.step>1 && near.away<=near.step/2*slack)return {text,check:"fewer digits",nearest:near.text};
+    return {text,check:near && near.away<slack ? "rounded otherwise" : "not printed",...(near?{nearest:near.text}:{})};
   });
 }
 const decode=b=>new TextDecoder().decode(b);
