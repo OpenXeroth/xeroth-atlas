@@ -241,9 +241,12 @@ class ArchiveTests(unittest.TestCase):
         self.publish()
         rows = [r for _, r in bundle(self.source)[1]]
 
-        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None, locator="aether2/records/2208.02814/claims/c063.txt", supersedes=()):
+        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None, locator="aether2/records/2208.02814/claims/c063.txt", supersedes=(), citation=None, source=None):
             content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": list(supersedes)}
             content["provenance"].update(origin=origin, tool_version=tool, locator=locator)
+            if r["kind"] == "source":
+                content["citation"] = citation or locator
+                content["sources"] = [{**s, "locator": source or locator} for s in content["sources"]]
             new = record(r["kind"], r["id"], content)
             state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
             path = self.root / new["revision"]
@@ -270,6 +273,9 @@ class ArchiveTests(unittest.TestCase):
         with sqlite3.connect(fresh) as db:
             self.assertEqual((head,), db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone())
         refused(now, "Another claim in its place", "native_atlas", locator="aether2/records/2208.02814/claims/c064.txt")
+        other = "aether2/records/2208.02814/claims/c047.txt"
+        refused(now, "A claim that cites another", "native_atlas", citation=other)
+        refused(now, "A claim that links to another", "native_atlas", source=other)
         refused(now, "A reason for replacing something else", "native_atlas", supersedes=[{**reason, "revision": "1" * 64}])
         with self.assertRaisesRegex(ValueError, "base revision conflict"):
             replace(now, "A claim that replaces an older one", base=source["revision"])

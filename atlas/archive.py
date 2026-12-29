@@ -163,13 +163,15 @@ def transaction(db):
 
 def register_claim(r, status):
     """The record of the paper register that Atlas imported as this source, or None. sourceView in site/aether.mjs makes these
-    sources, and fromResearchRegister in site/record.mjs is the rule for their provenance. A claim names its file, or its paper and
-    key once a researcher's reading has taken the place of the file."""
+    sources and names the record three times, and fromResearchRegister in site/record.mjs is the rule for their provenance. The
+    name is the file, or the paper and key where there is no file, as with a researcher's reading, a reported error or a table."""
     c = r["content"]
     made = c["provenance"]
     if r["kind"] != "source" or status["publication"] != "imported_public_record":
         return None
     if made["origin"] != "migrated_aether" and made.get("tool_version") != "atlas-research/1":
+        return None
+    if {c.get("citation"), *(s.get("locator") for s in c["sources"])} != {made["locator"]}:
         return None
     return made["locator"].removeprefix("aether2/records/").removesuffix(".txt")
 
