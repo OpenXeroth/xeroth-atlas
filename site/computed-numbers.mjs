@@ -46,6 +46,7 @@ export const numbersIn=text=>[...read(named(text))];
 function* printedIn(text){
   const all=String(text||"").replace(/\barxiv\W{0,3}\d{4}\.\d{4,5}/giu," ");
   yield* read(all);
+  for(const m of all.matchAll(/\.(\.\d+)/g))yield* read(m[1]);
   for(const m of all.matchAll(/(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d+/g))yield* read(m[0]);
   for(const m of all.matchAll(/[+\-−]?(?:\d+\.?\d*|(?<!\.)\.\d+)(?:[eE][+\-−]?\d{1,3})?(?:\s?%)?/gu))yield* read(m[0].replace(/\.(?!\d)/,""));
 }

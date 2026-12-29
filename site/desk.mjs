@@ -492,6 +492,7 @@ export async function action(req, env, path, d, ctx) {
   const proposing = path === "mission-preview" || path === "mission-submit";
   if (proposing) path = path.slice("mission-".length);
   if (path === "preview" || path === "submit") {
+    const short=Boolean(d.corrected_sentences);
     const prior = d.revise
       ? await first(
           env,
@@ -502,7 +503,7 @@ export async function action(req, env, path, d, ctx) {
       : null;
     // When only quoted sentences stood in the way, the new version may change those and nothing else.
     const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
-    const { fields, files } = d.corrected_sentences && prior && !proposing
+    const { fields, files } = short && prior && !proposing
       ? await withCorrectedSentences(env,a.id,prior.proposal,d.corrected_sentences,prior.nonce===d.previous?asked:[])
       : proposing
       ? {
@@ -524,6 +525,11 @@ export async function action(req, env, path, d, ctx) {
     // Published evidence keeps its files, and so does an account of what stopped the work.
     insist(republishes || fields.gap || machineChecked(fields) || !files.some(f=>f.meta.purpose==="proof"),
       "Lean is accepted as the proof of a statement that Atlas has fixed. To fix the statement of a mission step, call contribute with kind lean_statement.");
+    if(short && prior){
+      // The work is not built anew here, so what its acceptance will ask of its target and earlier steps is asked now.
+      const {record}=await submissionTarget(env,fields),step=fields.milestone;
+      insist(!step || fields.gap || canonical(await milestoneDependencies(env,record,step.id,step.prerequisites||[]))===canonical(step.prerequisites||[]),"An earlier step of this work has changed. Send the complete work again.",409);
+    }
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
