@@ -9,7 +9,7 @@ import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
 import {buildsOnRole,earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
-import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes} from "./review-report.mjs";
+import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -492,7 +492,19 @@ export async function action(req, env, path, d, ctx) {
   const proposing = path === "mission-preview" || path === "mission-submit";
   if (proposing) path = path.slice("mission-".length);
   if (path === "preview" || path === "submit") {
-    const { fields, files } = proposing
+    const prior = d.revise
+      ? await first(
+          env,
+          "SELECT * FROM drafts WHERE id=? AND owner=?",
+          d.revise,
+          a.id,
+        )
+      : null;
+    // When only quoted sentences stood in the way, the new version may change those and nothing else.
+    const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
+    const { fields, files } = d.corrected_sentences && prior && !proposing
+      ? await withCorrectedSentences(env,a.id,prior.proposal,d.corrected_sentences,prior.nonce===d.previous?asked:[])
+      : proposing
       ? {
           fields: await proposalFields(env, d, a, resolveTarget, citedSource),
           files: [],
@@ -504,14 +516,6 @@ export async function action(req, env, path, d, ctx) {
     if(report) fields.reported_ai=report;
     const models=declaredModels(d.author_models);
     if (models!==null) fields.author_models=models;
-    const prior = d.revise
-      ? await first(
-          env,
-          "SELECT * FROM drafts WHERE id=? AND owner=?",
-          d.revise,
-          a.id,
-        )
-      : null;
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     // Published evidence stays tied to its record when its author corrects it.
     const republishes=prior && JSON.parse(prior.proposal).republishes;
@@ -520,8 +524,6 @@ export async function action(req, env, path, d, ctx) {
     // Published evidence keeps its files, and so does an account of what stopped the work.
     insist(republishes || fields.gap || machineChecked(fields) || !files.some(f=>f.meta.purpose==="proof"),
       "Lean is accepted as the proof of a statement that Atlas has fixed. To fix the statement of a mission step, call contribute with kind lean_statement.");
-    // When only quoted sentences stood in the way, the new version may change those and nothing else.
-    const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
