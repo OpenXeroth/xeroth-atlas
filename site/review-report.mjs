@@ -61,12 +61,12 @@ const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
 export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
-// The parts of a text outside the quoted sentences, in order. Two reviewers can quote overlapping sentences.
+// The parts of a text outside the quoted sentences, in order. Sentences that overlap, or stand side by side, are one passage.
 function outside(old,sentences){
   const spans=sentences.map(s=>[old.indexOf(s),old.indexOf(s)+s.length]).sort((a,b)=>a[0]-b[0]),merged=[];
   for(const [from,to] of spans){
     const last=merged.at(-1);
-    if(last && from<=last[1])last[1]=Math.max(last[1],to);else merged.push([from,to]);
+    if(last && !old.slice(last[1],from).trim())last[1]=Math.max(last[1],to);else merged.push([from,to]);
   }
   return {merged,kept:[0,...merged.map(m=>m[1])].map((from,i)=>old.slice(from,merged[i]?.[0]))};
 }

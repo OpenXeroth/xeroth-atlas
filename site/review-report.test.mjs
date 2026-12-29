@@ -60,6 +60,9 @@ test("Atlas puts the corrected sentences into the version that it holds",async()
   assert.equal((await quotedChanges(env,"a",JSON.parse(old),end.fields,end.files,asked)).length,2,"the last sentence of a text can go");
   const whole={place:"next_inference",sentence:base.next_inference,because:"It was tried."},start={place:"limits",sentence:"Only n=1 is covered.",because:"n=0 too."};
   assert.deepEqual((await quotedChanges({},"a",base,{...base,limits:"The constant is sharp."},[],[start])).map(c=>c.after),[""]);
+  const three={...base,limits:"Only n=1 is covered. The constant is sharp. It is best."},two=["The constant is sharp.","It is best."].map(sentence=>({place:"limits",sentence,because:"Not shown."}));
+  assert.deepEqual((await quotedChanges({},"a",three,{...three,limits:"Only n=1 is covered."},[],two)).map(c=>c.after),[""],"two sentences side by side can go");
+  assert.deepEqual((await quotedChanges({},"a",three,{...three,limits:"Only n=1 is covered. It may be sharp."},[],two)).map(c=>[c.before,c.after]),[["The constant is sharp. It is best.","It may be sharp."]]);
   await assert.rejects(withCorrectedSentences({},"a",JSON.stringify(base),[{sentence:whole.sentence,correction:""}],[whole]),{code:"next_required"});
   // The sentence or the file can stand in a second place, where it would be published uncorrected.
   const twice=change=>JSON.stringify({...JSON.parse(old),...change});
