@@ -1,7 +1,7 @@
 // What Xeroth's own reader recorded goes through the same review as everyone else's work: the errors it reported, the uses
 // it named between results, and claims drawn at random. A few of each wait at a time, behind the work that people send in.
 import {catalogue, object, paperRows} from "./aether.mjs";
-import {seats, splitOn} from "./accepted-work.mjs";
+import {seats, splitOn, splitRounds} from "./accepted-work.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {founder, preparePhase} from "./founding-review.mjs";
 import {weakReadings} from "./instructions.mjs";
@@ -16,7 +16,7 @@ const waiting={error:8,link:2,claim:2},rounds=3;
 const eachDay={error:Infinity,link:8,claim:4};
 async function next(env,kind,manifest,open){
   // A pair that disagreed is followed by another one, and so is a pair that could not finish.
-  const again=await first(env,`SELECT o.job,o.round+1 AS round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE o.kind=? AND d.status='withdrawn' AND (${splitOn("d")} AND o.round<? OR d.feedback='${unfinished}')
+  const again=await first(env,`SELECT o.job,o.round+1 AS round FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE o.kind=? AND d.status='withdrawn' AND (${splitOn("d")} AND ${splitRounds("o.job")}<? OR d.feedback='${unfinished}')
     AND NOT EXISTS(SELECT 1 FROM offered_records n WHERE n.job=o.job AND n.round>o.round) ORDER BY o.offered LIMIT 1`,kind,rounds);
   if(again)return again;
   if((await first(env,"SELECT COUNT(*) AS n FROM offered_records WHERE kind=? AND round=1 AND offered>=?",kind,now().slice(0,10))).n>=eachDay[kind])return null;
@@ -42,11 +42,13 @@ async function next(env,kind,manifest,open){
   return null;
 }
 // One report is sealed, and the text it rests on is gone, for example because the instructions have changed. Nobody can write the other
-// report, so the record is taken off the desk and offered to a new pair.
+// report, so the record is taken off the desk and offered to a new pair. A copy with a planted fault goes the same way, or it would stand out.
 const unfinished="The text of this review changed after one of the two reports, so the record is reviewed again.";
 export async function dropUnfinished(env,row){
-  if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_records'"))return;
-  await sql(env,`UPDATE drafts AS d SET status='withdrawn',feedback=? WHERE d.id=? AND d.nonce=? AND d.status IN ('received','screening','review') AND d.id IN (SELECT draft FROM offered_records)
+  const has=async name=>first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name);
+  if(!await has("offered_records"))return;
+  const planted=await has("planted_faults") ? `OR d.id IN (SELECT draft FROM planted_faults WHERE work IN (${Object.keys(waiting).map(k=>"'"+k+"'").join(",")}))` : "";
+  await sql(env,`UPDATE drafts AS d SET status='withdrawn',feedback=? WHERE d.id=? AND d.nonce=? AND d.status IN ('received','screening','review') AND (d.id IN (SELECT draft FROM offered_records) ${planted})
     AND (SELECT COUNT(*) FROM ${seats} s WHERE s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL)=1`,unfinished,row.id,row.nonce).run();
 }
 export async function offerRecorded(env,prepared){

@@ -105,7 +105,9 @@ async function argument(env,[paper,label]){
     show:["PAPER: "+a.title+", arXiv "+paper,"RESULT: "+spoken(labelText(label)),...claims.flatMap(claimLines),...(uses.length?["ATLAS HAS RECORDED THAT IT USES",...uses.map(u=>"- "+u)]:[])]};
 }
 export async function reported(env,id){
-  const e=(await findings(env))?.find(f=>f.id===id && f.kind==="error");
+  const list=await findings(env);
+  refuse(list,"errors_unread","task","Atlas cannot read its list of errors just now. Try again in a minute.",503);
+  const e=list.find(f=>f.id===id && f.kind==="error");
   refuse(e,"task_closed","task","This error is no longer reported.",404);
   return JSON.parse(JSON.stringify({id,paper:e.paper,result:e.result,severity:happens(e)||e.severity,needs:note(e)||undefined,headline:e.headline,paper_says:e.paper_says,finding:e.truth,how_shown:e.how_shown,review:e.review}));
 }
@@ -567,8 +569,9 @@ export function comparedNote(job){
 // What a reviewer reads: the task as its author had it, then the answer, then what to test.
 // given holds the lines of a planted record, which stands in no public record. An obstacle has no answer to test.
 const obstacleTest="The author reports what stands in the way, and gives no answer. Look for the missing item yourself, in the paper, its extra files and the sources it cites. Reject if you find it, or if the task can be done without it.";
-export async function jobShown(env,job,fetcher=fetch){
-  const now=await jobInputs(env,job.id,fetcher).catch(()=>null);
+// records.unread says that the inputs could not be read just now, which is no sign that they have changed.
+export async function jobShown(env,job,fetcher=fetch,records={}){
+  const now=await jobInputs(env,job.id,fetcher).catch(e=>{records.unread=!(e instanceof Failure) || e.status>=500;return null;});
   return now?.inputs_sha256===job.inputs_sha256 ? now.show : ["The published inputs of this task have changed since. These are the inputs the author had.",JSON.stringify(job.inputs,null,2)];
 }
 export async function jobReview(env,job,given=null,obstacle=false,fetcher=fetch){

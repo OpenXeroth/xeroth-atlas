@@ -4917,6 +4917,32 @@ test("a paper record whose text changed after one report goes to a new pair",asy
   const [,again]=await open(rows()[1].draft);
   assert.match(again,/TASK error:M-2/);
   assert.doesNotMatch(again,/EARLIER REVIEWERS|Read both places in the source and compared them/,"one report is no disagreement, and nobody is told what it said");
+  // The next pair disagrees. The one after it cannot finish either, and the disagreement stays on record.
+  const {acceptedWork}=await import("./accepted-work.mjs"),report=async(id,verdict)=>{const [tool,text]=await open(id);
+    assert.ok((await tool("submit_review",x.input(text,"claude-opus-4-6",{verdict,reason:"Read both places in the source and compared them, "+verdict+"."}))).structuredContent?.sealed);};
+  db.exec("UPDATE seat_conversations SET taken='2000'");
+  for(const v of ["accept","reject"])await report(rows()[1].draft,v);
+  await processScienceDecisions(env,ctx);await processScienceDecisions(env,ctx);
+  assert.equal(rows().length,3);
+  await report(rows()[2].draft,"accept");
+  // The records cannot be read for a moment. That is no reason to give the pair up.
+  const lines=db.prepare("SELECT * FROM review_records WHERE draft=?").get(rows()[2].draft),{ARCHIVE}=env;
+  db.prepare("DELETE FROM review_records WHERE draft=?").run(lines.draft);
+  const other=published({},{headline:"Published again"}).ARCHIVE,{snapshot}=(await other.head("current.json")).customMetadata;
+  env.ARCHIVE={head:other.head,get:async key=>{if(key.includes(snapshot))return other.get(key);throw new Error("offline");}};
+  const {jobShown}=await import("./jobs.mjs"),unread={},gone={},{job}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(lines.draft).proposal);
+  await jobShown(env,job,fetch,unread);
+  assert.match((await open(lines.draft))[1],/offline/);
+  assert.notEqual(rows()[2].status,"withdrawn");
+  env.ARCHIVE=ARCHIVE;
+  await jobShown(env,{...job,id:"error:M-99"},fetch,gone);
+  assert.deepEqual([unread.unread,gone.unread],[true,false]);
+  packs.error.review=review+" Look again.";
+  assert.equal((await open(lines.draft))[2],"review_evidence_changed");
+  assert.equal(rows()[2].status,"withdrawn");
+  assert.deepEqual((await acceptedWork(env)).disputed,[["error:M-2",1]]);
+  await processScienceDecisions(env,ctx);
+  assert.deepEqual(rows().map(r=>r.round),[1,2,3,4],"only disagreements count towards the limit");
 });
 
 test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at a time, and a disagreement goes to another pair",async t=>{
