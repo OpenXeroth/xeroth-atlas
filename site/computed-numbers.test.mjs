@@ -27,8 +27,16 @@ test("each decimal number of a finding is found in the output, or the reader lea
 test("the output is read in any layout",()=>{
   const missing=(text,output,given=[])=>besideOutput([text],[output],given).filter(n=>n.check!=="printed").map(n=>n.text);
   for(const output of ["[0.6667,1.2731,2.5001]","1,0.6667,1.2731,2.5001","a_0.6667 b=1.27310s;2.50012ms"])assert.deepEqual(missing("Values 0.6667, 1.2731 and 2.5001.",output),[],output);
-  for(const [text,output] of [["35.4 per cent","0.35412"],["0.354","x=.354"],["about .354","0.3541"],["$3.54\\,\\times\\,10^{-5}$","3.54e-05"],["12,345.60","12345.6"],["doi 10.1103/PhysRev.12.345 holds","1"]])assert.deepEqual(missing(text,output),[],text);
+  for(const [text,output] of [["35.4 per cent","0.35412"],["0.354","x=.354"],["about .354","0.3541"],["The energy is 1234.57 at 2101.123","energy 1234.5678 [2101.1234, 5]"],["$3.54\\,\\times\\,10^{-5}$","3.54e-05"],["12,345.60","12345.6"],["doi 10.1103/PhysRev.12.345 holds","1"]])assert.deepEqual(missing(text,output),[],text);
   assert.deepEqual(missing("The value is 0.6067.","0.6667",["# expected 0.6067"]),["0.6067"],"a number that the program only states");
+});
+
+test("neither a long run of digits nor a long output holds a review up",()=>{
+  const began=Date.now(),digits="7".repeat(200000);
+  assert.deepEqual(besideOutput(["The seed is 0.1234, "+digits.slice(0,8000)+"n."],["seed 0.1234\n"+digits+"n\n"+"0."+digits+"E-5001"]),[{text:"0.1234",check:"printed"}]);
+  assert.equal(besideOutput(["The seed is 0.1234."],["0.5 ".repeat(400000)+"0.1234"])[0].check,"printed");
+  assert.ok(Date.now()-began<5000,"it took "+(Date.now()-began)+" ms");
+  assert.match(numberLines(besideOutput(["The seed is 0.1234."],["0.1234 "+"x".repeat(4e6)]))[0],/too long for Atlas/);
 });
 
 test("the numbers of a submission are compared with its saved output and with Atlas's own rerun",async()=>{
