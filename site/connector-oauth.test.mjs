@@ -2268,6 +2268,7 @@ test("an assistant can complete a review that asks for more than a verdict, with
   assert.match(text,/The claim fails at n=2/);
   for(const name of ["error_outcome","error_check","error_alternative","error_prior"])assert.ok(text.includes("- "+name),name+" is listed");
   assert.match(text,/Choose one of: confirmed \| refuted \| unresolved \| duplicate/);
+  assert.ok(!text.includes("- author_may_read"),"it has an argument of its own");
   const send={...formPin(text),verdict:"reject",reason:"Substituted n=2. Both sides agree.",models:"claude-opus-5-6",effort:"high"};
   // Reports that are open or sealed at a release are pinned to exactly these values. Another hidden input in the form must not change them.
   const {canonical,sha}=await import("./record.mjs");
