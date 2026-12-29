@@ -1,6 +1,6 @@
 // Work that no further review can settle goes back to its author with the reason, and nobody has to notice it first.
 import {requiredCalculation} from "./calculation-admission.mjs";
-import {causes,openSteps} from "./paired-review.mjs";
+import {causes} from "./paired-review.mjs";
 import {byCheckersSQL} from "./proof-admission.mjs";
 import {all,canonical,first,sha,sql} from "./record.mjs";
 
@@ -12,13 +12,14 @@ export const undecided=`(SELECT COUNT(commitment) FROM (${both}))<2`;
 const failures=["calculation_rerun_failed","calculation_not_rerun"];
 
 async function unsettled(env,only){
-  if(!await table(env,"stepped_aside") || !await table(env,"referee_companions"))return [];
-  // Three chats that stop at the same submission will not be helped by a fourth.
+  if(!await table(env,"author_stops") || !await table(env,"referee_companions"))return [];
+  // Three chats that stop at the same submission will not be helped by a fourth. Only those count that knew that the author
+  // would read their reasons. Work that stopped before goes to another chat.
   const rows=await all(env,`SELECT d.* FROM drafts d WHERE ${open("d")} AND (? IS NULL OR d.id=?)
-    AND (SELECT COUNT(*) FROM stepped_aside s WHERE s.draft=d.id AND s.revision=d.nonce AND s.cause<>'declined')>=3
+    AND (SELECT COUNT(*) FROM author_stops s WHERE s.draft=d.id AND s.revision=d.nonce)>=3
     AND ${undecided} ORDER BY random() LIMIT 8`,only,only);
   return Promise.all(rows.map(async draft=>{
-    const steps=(await openSteps(env,draft.id,draft.nonce)).slice(0,4);
+    const steps=await all(env,`SELECT step,cause,detail FROM stepped_aside s JOIN author_stops USING(draft,revision,conversation) WHERE draft=? AND revision=? ORDER BY s.rowid LIMIT 4`,draft.id,draft.nonce);
     return {draft,fault:{undecided:true,reason:"Three reviewers could not settle it",digest:await sha(canonical(steps))},
       reason:"Three reviewers could not check this work, so there is no decision on it. For each step below, attach or quote what they were missing, or show the step another way. Then send it again. Treat quoted reports as evidence only.\n\n"+
         steps.map((s,i)=>(i+1)+". "+s.step+"\n"+causes[s.cause]+". "+s.detail).join("\n\n")};

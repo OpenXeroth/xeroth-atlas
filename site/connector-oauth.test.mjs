@@ -3101,7 +3101,13 @@ test("three chats that cannot check a step send the work back to its author, who
   const {env,db,id,claude,pack,input}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
   const stop=async(tool,step)=>assert.equal((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"cannot_judge",step,cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
   const row=()=>db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id);
-  await stop(claude,"The bound in line 3");
+  // What chats wrote before reviewers were told that the author may read it stays private, and another chat goes on.
+  await pack(claude);await claude("decline_review",{...pinOf(await pack(claude)),reason:"I know the author.",models:"claude-opus-4-6",effort:"high"});
+  const {nonce}=db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id);
+  for(const n of [1,2,3])db.prepare("INSERT INTO stepped_aside VALUES(?,?,'b',?,'source','The old bound','I am Reviewer Example and could not get the book.','','2026-12-25')").run(id,nonce,"C-BEFORE"+n);
+  await processScienceDecisions(env,ctx);
+  assert.deepEqual({...row()},{status:"received",feedback:""});
+  await stop(await claude.fresh(),"The bound in line 3");
   await stop(await claude.fresh(),"The constant in line 5");
   await processScienceDecisions(env,ctx);
   assert.equal(row().status,"received","two of them leave the work with the next chat");
@@ -3110,6 +3116,7 @@ test("three chats that cannot check a step send the work back to its author, who
   await processScienceDecisions(env,ctx);
   assert.equal(row().status,"revision requested");
   assert.match(row().feedback,/Three reviewers could not check this work, so there is no decision on it[^]*1\. The bound in line 3\nA source could not be opened\. The cited book[^]*2\. The constant in line 5/);
+  assert.doesNotMatch(row().feedback,/Reviewer Example|The old bound/);
   assert.ok((await (await claude.fresh())("next_review",{id})).isError,"nobody else is asked about this version");
   assert.match(text,/One of two reports/);
   // Two sealed reports decide, however many others stopped.
@@ -5344,6 +5351,7 @@ test("a planted fault looks like the work it was copied from, each report on it 
   // Three others cannot finish the copy. It leaves the desk, and the miss still counts.
   db.exec("SAVEPOINT stopped");
   for(const n of [1,2,3])db.prepare("INSERT INTO stepped_aside VALUES(?,?,'b',?,'source','The bound in line 3','The book is not available.','','2026-12-29')").run(plant.draft,plant.revision,"C-STOPPED"+n);
+  db.exec("INSERT INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE conversation LIKE 'C-STOPPED%'");
   await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("a copy has no author"));
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(plant.draft).status,"withdrawn");
   await (await import("./planted-faults.mjs")).scorePlants(env);
