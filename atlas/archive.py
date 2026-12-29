@@ -164,8 +164,9 @@ def transaction(db):
 def register_claim(r, status):
     """The record of the paper register that Atlas imported as this source, or None. sourceView in site/aether.mjs makes these
     sources, and fromResearchRegister in site/record.mjs is the rule for their provenance. The name is the file, or the paper and
-    key where there is no file, as with a researcher's reading, a reported error or a table. The record gives its name three times,
-    its version three times and once more in the address. All have to agree. The text itself is not compared with the file."""
+    key where there is no file, as with a researcher's reading, a reported error or a table. The record gives its name three times
+    and its version three times, and these have to agree. The address of the source ends in that version, or it is the record's own
+    page on Atlas, or it is the accepted answer that settled a gap which has a file. The text is not compared with the file."""
     c = r["content"]
     made = c["provenance"]
     if r["kind"] != "source" or status["publication"] != "imported_public_record" or len(c["sources"]) != 1:
@@ -176,7 +177,9 @@ def register_claim(r, status):
     name, version, address = made["locator"], made.get("snapshot"), unquote(source["url"])
     if (c.get("citation"), source.get("locator")) != (name, name) or not version or (c.get("version"), source.get("version")) != (version, version):
         return None
-    if address.rsplit("/", 1)[1] != version and address.replace("?record=", "/", 1) != "https://atlas.xeroth.ai/papers/" + name:
+    own_page = address.replace("?record=", "/", 1) == "https://atlas.xeroth.ai/papers/" + name
+    settled = name.startswith("aether2/records/") and re.fullmatch(r"https://atlas\.xeroth\.ai/records/urn:xeroth-atlas:[^/]+/revisions/[0-9a-f]{64}", address)
+    if address.rsplit("/", 1)[1] != version and not own_page and not settled:
         return None
     return name.removeprefix("aether2/records/").removesuffix(".txt")
 

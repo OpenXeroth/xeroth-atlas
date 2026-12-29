@@ -241,13 +241,13 @@ class ArchiveTests(unittest.TestCase):
         self.publish()
         rows = [r for _, r in bundle(self.source)[1]]
 
-        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None, locator="aether2/records/2208.02814/claims/c063.txt", supersedes=(), version="a" * 40, address="https://api.github.com/repos/OpenXeroth/aether/git/blobs/"):
+        def replace(r, title, origin="migrated_aether", tool="atlas-research/1", publication="imported_public_record", base=None, locator="aether2/records/2208.02814/claims/c063.txt", supersedes=(), version="a" * 40, address="https://api.github.com/repos/OpenXeroth/aether/git/blobs/{}"):
             content = {**json.loads(json.dumps(r["content"])), "title": title, "supersedes": list(supersedes)}
             content["provenance"].update(origin=origin, tool_version=tool, locator=locator)
             if r["kind"] == "source":
                 content["provenance"]["snapshot"] = content["version"] = version
                 content["citation"] = locator
-                content["sources"] = [{**content["sources"][0], "url": address + version, "version": version, "locator": locator}]
+                content["sources"] = [{**content["sources"][0], "url": address.format(version), "version": version, "locator": locator}]
             new = record(r["kind"], r["id"], content)
             state = json.loads(self.db.execute("SELECT status FROM revisions WHERE revision=?", (r["revision"],)).fetchone()[0])
             path = self.root / new["revision"]
@@ -266,7 +266,9 @@ class ArchiveTests(unittest.TestCase):
         reason = {"id": source["id"], "revision": source["revision"], "reason": "The claim is taken from the paper register"}
         first = replace(source, "The claim as it reads now", tool="aether-corpus/1", supersedes=[reason])
         changed = replace(first, "The claim after its file changed", "native_atlas", version="b" * 40)
-        now = replace(changed, "The claim as a researcher read it", "native_atlas", version="c" * 64, locator="2208.02814/claims/c063", address="https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/")
+        answer = "https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/" + "e" * 64
+        settled = replace(changed, "A gap that an accepted answer settled", "native_atlas", version="b" * 40, address=answer)
+        now = replace(settled, "The claim as a researcher read it", "native_atlas", version="c" * 64, locator="2208.02814/claims/c063", address="https://atlas.xeroth.ai/records/urn%3Axeroth-atlas%3Ainvestigation%3A1/revisions/{}")
         head = self.db.execute("SELECT revision FROM heads WHERE id=?", (source["id"],)).fetchone()[0]
         self.assertEqual(now["revision"], head)
         fresh = self.root / "fresh"
@@ -293,6 +295,7 @@ class ArchiveTests(unittest.TestCase):
         status = {"publication": "imported_public_record"}
         name = lambda r: archive.register_claim(r, status)
         self.assertEqual("2208.02814/claims/c063", name(first))
+        self.assertEqual("2208.02814/claims/c063", name(settled))
         self.assertEqual("2208.02814/claims/c063", name(now))
         table = json.loads(json.dumps(now))
         table["content"]["sources"][0]["url"] = "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc063"
@@ -302,10 +305,13 @@ class ArchiveTests(unittest.TestCase):
             {"provenance": {**first["content"]["provenance"], "snapshot": "d" * 40}},
             *({"sources": [{**first["content"]["sources"][0], **part}]} for part in (
                 {"locator": "2208.02814/claims/c047"}, {"version": "d" * 40}, {"url": "https://api.github.com/repos/OpenXeroth/aether/git/blobs/" + "d" * 40},
-                {"url": "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc047"})),
+                {"url": "https://atlas.xeroth.ai/papers/2208.02814?record=claims%2Fc047"}, {"url": answer[:-1]})),
         ):
             with self.subTest(wrong=wrong):
                 self.assertIsNone(name({"kind": wrong.get("kind", "source"), "content": {**first["content"], **{k: v for k, v in wrong.items() if k != "kind"}}}))
+        without_file = json.loads(json.dumps(now))
+        without_file["content"]["sources"][0]["url"] = answer
+        self.assertIsNone(name(without_file))
         empty = json.loads(json.dumps(table))
         empty["content"]["version"] = empty["content"]["provenance"]["snapshot"] = empty["content"]["sources"][0]["version"] = None
         self.assertIsNone(name(empty))
