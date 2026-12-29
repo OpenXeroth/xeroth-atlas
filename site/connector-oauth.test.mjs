@@ -5102,7 +5102,7 @@ test("an error reported on a paper's claim, and a report that Atlas got wrong, r
   assert.equal(db.prepare("SELECT revision FROM revisions WHERE id=?").get(pin.id).revision,pin.revision);
   await accept(report,{title:"The planner does not stop",finding:"It goes on.",error_quote:"stops after one step",error_statement:"The planner stops after one step."});
   work_=await acceptedWork(env);
-  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].parts,work_.refuted[0].reasons],[1,1,"error:J-0123456789",[{field:"truth",words:"stops after one step."}],["The planner does not stop"]]);
+  assert.deepEqual([work_.reports.length,work_.refuted.length,work_.refuted[0].job,work_.refuted[0].parts,work_.refuted[0].reasons],[1,1,"error:J-0123456789",[{field:"truth",words:"stops after one step.",text:"It stops after one step."}],["The planner does not stop"]]);
   // A fault found later in the accepted dispute takes it out again.
   const dispute=work_.refuted[0].record;
   db.exec("PRAGMA foreign_keys=OFF");
