@@ -1527,7 +1527,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason}]} : {}),
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.set_aside ? "Two new reports accept it. A report behind the earlier revision was set aside (SHA-256 "+f.republishes.under+"): "+f.republishes.weak : f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,

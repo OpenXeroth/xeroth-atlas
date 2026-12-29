@@ -67,7 +67,7 @@ export async function offerPublishedEvidence(env,prepared){
   if(alone)return offer(env,alone,null,prepared);
   await sql(env,weakTable).run();
   // A step that does not count has been dealt with above, when its turn came.
-  const weakened=await all(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,q.body AS question
+  const weakened=await all(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,w.kind='report' AS set_aside,q.body AS question
     FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w.sha256")}
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
@@ -120,7 +120,7 @@ async function offer(env,row,step,prepared){
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,field:record.field,...namedBeside(was||{},record),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
-    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under}:await whatBecameOf(env,row,before?.status)),...(row.again?{again:row.again}:{})};
+    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under,...(row.set_aside?{set_aside:true}:{})}:await whatBecameOf(env,row,before?.status)),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();
     await stage(env,a.id,held);
     await env.DB.batch([sql(env,"INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')",id,a.id,await sha(canonical(fields)),canonical(fields)),keep(id,null)]);

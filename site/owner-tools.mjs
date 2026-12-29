@@ -2,7 +2,7 @@ import {z} from "zod";
 import {adminRead,admins} from "./admin.mjs";
 import {removeAttempt} from "./attempts.mjs";
 import {founderActive} from "./founding-review.mjs";
-import {markWeak} from "./instructions.mjs";
+import {markWeak,setAsideReport} from "./instructions.mjs";
 import {midReview,workingAssistant} from "./paired-review.mjs";
 import {demand} from "./record.mjs";
 
@@ -40,4 +40,7 @@ export function ownerTools(server,env,researcher,via,{guarded,text,desk}){
   server.registerTool("mark_weak_instructions",{description:"Record that an earlier version of a set of instructions let a fault through. Every result that was made or reviewed under it gets a note. Mission steps, answers to tasks and plain findings go through two new reviews, and the answer lists the others. The version in use cannot be marked: publish a better one first. The sets and their versions are at /instructions.",
     inputSchema:{set:z.string().describe("The last part of its address, such as connection."),version:z.number().int(),because:z.string().max(600).describe("Which fault it let through, for readers.")},annotations:{destructiveHint:false,idempotentHint:true}},
     desk("mark_weak_instructions",async args=>markWeak(env,args)));
+  server.registerTool("set_aside_report",{description:"Set aside one sealed report behind an accepted result, such as one written by the chat that did the work. The result keeps its place, its page gives the reason, and it goes through two new reviews. The published decision of the result lists its reports, each with its commitment.",
+    inputSchema:{report:z.string().regex(/^[a-f0-9]{64}$/).describe("The commitment of the report."),because:z.string().max(600).describe("Why it does not count, for readers.")},annotations:{destructiveHint:false,idempotentHint:true}},
+    desk("set_aside_report",async args=>setAsideReport(env,args)));
 }

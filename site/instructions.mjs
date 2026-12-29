@@ -33,7 +33,7 @@ import {catalogue,object} from "./aether.mjs";
 import {reviewedAgainSQL} from "./founding-review.mjs";
 import {packs} from "./job-form.mjs";
 import {reviewText} from "./review-instructions.mjs";
-import {all,canonical,demand,first,insist,now,sha,sql} from "./record.mjs";
+import {all,canonical,demand,first,hex,insist,now,sha,sql} from "./record.mjs";
 import {esc,heading,link,page,url} from "./views.mjs";
 
 const REVIEWS={"proposal-review":proposalReview,"milestone-review":milestoneReview,"error-review":errorReview,"reading-review":readingReview,"calculation-review":calculationReview,"fidelity-review":fidelityReview,"senior-review":seniorReview,"random-audit":randomAudit,"archive-audit":archiveAudit};
@@ -93,6 +93,17 @@ export async function markWeak(env,{set,version,because}){
   const made=(await under(env,v.sha256)).filter(r=>!r.settled),rest=made.filter(r=>!r.again);
   return {set,version:v.version,because:because.trim(),reviewed_again:made.length-rest.length,not_reviewed_again:rest.map(r=>({title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision})),
     next:"All of these results carry a note. Those counted under reviewed_again go through two new reviews, one at a time. Those listed under not_reviewed_again are kinds that Atlas cannot put through review a second time, such as statements and error reports. Read them yourself, and report what is wrong with one from its page."};
+}
+// One sealed report behind an accepted result that must not count, such as one by the chat that did the work. The result keeps its
+// place, gets a note and goes through two new reviews, as it does where the instructions were weak.
+export async function setAsideReport(env,{report,because}){
+  demand(hex(report) && await first(env,"SELECT 1 FROM revisions v,json_each(v.body,'$.content.referee_round.commitments') r WHERE v.kind='review_decision' AND r.value=?",report),"report_unknown","report",null);
+  demand(because?.trim().length>=20 && because.length<=600,"reason_required","because",600);
+  const made=(await under(env,report)).filter(r=>!r.settled);
+  demand(made.length && made.every(r=>r.again),"report_settles_nothing","report",null,409);
+  await sql(env,weakTable).run();
+  await sql(env,"INSERT OR IGNORE INTO weak_instructions VALUES(?,'report',?,?)",report,because.trim(),now()).run();
+  return {report,because:because.trim(),reviewed_again:made.map(r=>({title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision})),next:"The result carries a note with this reason and goes through two new reviews."};
 }
 // Whether a result was made or judged under one exact text. Two new reviews that were told of the weakness settle it: the
 // revision they accept names the text in its reason, and that is no sign that it was made under it.
