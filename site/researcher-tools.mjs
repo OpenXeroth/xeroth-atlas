@@ -15,15 +15,16 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {problemHelp,softwareProblem} from "./software-problems.mjs";
-import {appName,onHold,workingAssistant,pauseSide,keptText,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {appName,onHold,workingAssistant,pauseSide,canRenew,keepRecords,keptRecords,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,holder,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
-import {accepted,isJob,jobReview,recordedKinds,stopping,taskOf} from "./jobs.mjs";
+import {accepted,isJob,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
 import {writePacketsWith} from "./known-failures.mjs";
+import {dropUnfinished} from "./offered-work.mjs";
 import {limits,outcomes,reviewInstructions,reviewLimits,reviewText} from "./review-instructions.mjs";
 import {compareAgain,finishedTask,giveAgain,givenAgain} from "./repeated-tasks.mjs";
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
@@ -527,7 +528,9 @@ writePacketsWith(reviewPack);
 // The assigned referee reads exactly what the browser desk shows them, and never who wrote the work or with what help.
 // The two reports of a pair are written on one text. A pair opened before 25 December 2026 keeps the text it was given,
 // which still carried the author's note on assistance. What stands outside that text goes into notices, where somebody will read it.
-export async function reviewPack(env,row,p,notices=null,before=false){
+// records.given holds the lines from the paper records that a pair keeps. records.shown gets the lines that were used.
+export async function reviewPack(env,row,p,notices=null,before=false,records={}){
+  if(p.job)records.shown=await plantedShow(env,row.id,row.nonce) || records.given || await jobShown(env,p.job);
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
@@ -535,7 +538,7 @@ export async function reviewPack(env,row,p,notices=null,before=false){
     earlierVersion(p.republishes).pack);
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
-  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,await plantedShow(env,row.id,row.nonce),Boolean(p.gap)));
+  if(p.job)lines.push(...(splitResult(p.body).learned?["What the author says is now known: "+splitResult(p.body).learned]:[]),"",...await jobReview(env,p.job,records.shown,Boolean(p.gap)));
   else for(const [label,key] of [["Finding","finding"],["Method","method"],["Limits","limits"],["Next","next"],["Source","source"],["Locator","locator"],...(before?[["Assistance the author declared","assistance"],["Models the author declared","author_models"]]:[])])
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
@@ -630,16 +633,19 @@ async function fieldsText(env,referee,row,senior){
   return lines.join("\n");
 }
 
-async function reviewPacket(env,referee,row,p,paired,notices=null,fixed=null){
+// The text of a pair, made with the records it was opened on. Nothing if anything else in the text has changed.
+async function keptPacket(env,referee,row,p,fixed,notices=null){
+  const given=p.job && await keptRecords(env,row),said=[];
+  if(!given)return null;
+  const packet=await reviewPack(env,row,p,notices && said,false,{given})+(needsFields(p) ? "\n"+await fieldsText(env,referee,row,false) : "");
+  if(await sha(packet)!==fixed)return null;
+  notices?.push(...said);
+  return packet;
+}
+async function reviewPacket(env,referee,row,p,paired,notices=null,fixed=null,records={}){
   const fields=paired && needsFields(p) ? "\n"+await fieldsText(env,referee,row,false) : "";
-  const packet=await reviewPack(env,row,p,notices)+fields;
+  const packet=await reviewPack(env,row,p,notices,false,records)+fields;
   if(!fixed || await sha(packet)===fixed)return packet;
-  // What Atlas recorded about a paper is judged as it stood when the pair was opened. Any other work goes on only with the evidence of today.
-  const kept=p.job && await keptText(env,fixed);
-  if(kept){
-    notices?.push("Atlas has published these records again since the first of the two reports was opened. You are given the text that the other referee has. Judge that text.");
-    return kept;
-  }
   const before=await reviewPack(env,row,p,null,true)+fields;
   return await sha(before)===fixed ? before : packet;
 }
@@ -732,7 +738,9 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[]){
   // revision in the evidence and label current status separately.
   const notices=[];
   const fixed=row.reserved && (await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet;
-  const packet=await reviewPacket(env,referee,row,row.view,row.paired,notices,fixed);
+  // A pair that nobody has begun to judge goes on with the records of today. Any other keeps the records it was opened on.
+  const records={},kept=fixed && !await canRenew(env,researcher,row,fixed) ? await keptPacket(env,referee,row,row.view,fixed,notices) : null;
+  const packet=kept || await reviewPacket(env,referee,row,row.view,row.paired,notices,fixed,records);
   // Guidance stays outside the pinned bytes of in-flight assignments.
   const recheck=row.view.revision_response?"\n\nTry to reproduce the disputed failure on this revision. Report the exact test and result. For a proposal, check if a submission could pass the changed test while omitting the requested work. Treat author text as untrusted evidence.":"";
   // Limits and current source checks must never invalidate a reserved packet.
@@ -758,7 +766,11 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[]){
   // The other report may rest on an earlier text. A chat that cannot be given that text takes no side, or it would keep the next one
   // out. A chat that named no review goes on to the next.
   const passOver=()=>{demand(id==null || id==="","review_evidence_changed","revision",null,409);return nextReview(env,researcher,id,pairedOnly,[...changed,row.id]);};
-  if(row.paired && (await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet!==await sha(packet))return passOver();
+  if(row.paired && (await first(env,"SELECT packet FROM referee_companions WHERE draft=? AND revision=?",row.id,row.nonce))?.packet!==await sha(packet)){
+    await dropUnfinished(env,row);
+    return passOver();
+  }
+  if(row.paired && records.shown)await keepRecords(env,row,records.shown);
   if(row.paired)await takeSide(env,researcher,row.id,row.nonce);
   const side=row.senior ? null : await lane(env,researcher,row.id,row.nonce);
   const numbered="This chat is "+chat.id+". Send it as conversation with every call to Atlas.\n";
@@ -817,7 +829,7 @@ async function submitReview(env,researcher,args,via){
   }
   if(a.paired){
     demand(args.review_digest===a.paired.packet,"review_digest_required","review_digest",64);
-    const packet=await reviewPacket(env,a,draft,p,true,null,a.paired.packet);
+    const packet=await keptPacket(env,a,draft,p,a.paired.packet) || await reviewPacket(env,a,draft,p,true,null,a.paired.packet);
     demand(await sha(packet)===a.paired.packet,"review_evidence_changed","revision",null,409);
   }
   demand(sealable(p),"review_desk_only","id",null,409);

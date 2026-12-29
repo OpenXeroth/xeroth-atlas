@@ -4858,33 +4858,65 @@ test("an error confirmed in an accepted result is followed to the results that r
   assert.match((await (await x.bea.fresh())("get_task",{task})).content[0].text,/already been accepted|does not rest|TASK still/);
 });
 
-test("the second report on what Atlas recorded rests on the text of the first, whatever has been published since",async t=>{
+test("the second report on a paper record rests on the records of the first, and on nothing else that has changed",async t=>{
+  const x=await foundingSession(),{env,db}=x;
+  await x.phase("on");
+  db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002');DROP TABLE referee_companions;DROP TABLE referee_assignments");
+  const first=published(),later=published({},{severity:"main result",headline:"The first step is missing"});
+  env.ARCHIVE=first.ARCHIVE;arxiv(t);
+  const {processScienceDecisions}=await import("./desk.mjs"),{packs}=await import("./jobs.mjs");
+  await processScienceDecisions(env,ctx);
+  const id=db.prepare("SELECT o.draft FROM offered_records o WHERE o.job='error:M-2'").get().draft;
+  const open=async tool=>{tool||=await x.claude.fresh();await tool("review");const r=await tool("next_review",{id});return [tool,r.content[0].text,r.structuredContent?.code];};
+  const send=(tool,text)=>tool("submit_review",x.input(text,"claude-opus-4-6",{verdict:"accept",reason:"Read both places in the source and compared them."}));
+  const packet=text=>text.slice(text.indexOf("REVIEW OF SUBMISSION")),kept=()=>db.prepare("SELECT shown FROM review_records WHERE draft=?").get(id).shown;
+  // Nobody has judged it and nobody is reading: the next chat reads the records of today.
+  const [,stale]=await open();
+  env.ARCHIVE=later.ARCHIVE;db.exec("UPDATE seat_conversations SET taken='2000'");
+  const before=kept(),[one,today]=await open();
+  assert.notEqual(packet(today),packet(stale));assert.notEqual(kept(),before);
+  // The records change again while the pair is at work. Both chats keep the text of the first.
+  env.ARCHIVE=first.ARCHIVE;
+  const [two,second]=await open();
+  assert.equal(packet(second),packet(today));
+  assert.ok((await send(one,today)).structuredContent?.sealed);
+  const [three,again]=await open(two);
+  assert.equal(packet(again),packet(today));
+  // Other instructions, other lines or no lines at all: the report is refused.
+  const refused=async why=>{assert.equal((await send(three,again)).structuredContent.code,"review_evidence_changed",why);assert.equal((await open())[2],"both_reports_taken");};
+  const {review}=packs.error,lines=kept();
+  packs.error.review=review+" Look again.";await refused("changed instructions");packs.error.review=review;
+  db.prepare("UPDATE review_records SET shown='[\"altered\"]' WHERE draft=?").run(id);await refused("altered lines");
+  db.prepare("DELETE FROM review_records WHERE draft=?").run(id);await refused("no lines");
+  db.prepare("INSERT INTO review_records VALUES(?,(SELECT nonce FROM drafts WHERE id=?),?)").run(id,id,lines);
+  assert.ok((await send(three,again)).structuredContent?.sealed);
+});
+
+test("a paper record whose text changed after one report goes to a new pair",async t=>{
   const x=await foundingSession(),{env,db}=x;
   await x.phase("on");
   db.exec("DELETE FROM drafts;INSERT INTO reviewer_fields VALUES('b','Machine learning theory','human','fixture','2002');DROP TABLE referee_companions;DROP TABLE referee_assignments");
   env.ARCHIVE=published().ARCHIVE;arxiv(t);
-  const {processScienceDecisions}=await import("./desk.mjs");
+  const {processScienceDecisions}=await import("./desk.mjs"),{packs}=await import("./jobs.mjs"),{review}=packs.error;
+  t.after(()=>{packs.error.review=review;});
   await processScienceDecisions(env,ctx);
-  const id=db.prepare("SELECT o.draft FROM offered_records o WHERE o.job='error:M-2'").get().draft,texts=new Map(),old=env.STAGING;
-  env.STAGING={...old,put:async(k,v)=>k.startsWith("review-texts/") ? texts.set(k,v) : old.put(k,v),
-    get:async k=>k.startsWith("review-texts/") ? texts.has(k) ? {arrayBuffer:async()=>new Uint8Array(texts.get(k)).slice().buffer} : null : old.get(k)};
-  const opened=async()=>{const tool=await x.claude.fresh();await tool("review");return [tool,await tool("next_review",{id})];};
-  const send=(tool,text)=>tool("submit_review",x.input(text,"claude-opus-4-6",{verdict:"accept",reason:"Read both places in the source and compared them."}));
-  const packet=text=>text.slice(text.indexOf("REVIEW OF SUBMISSION"));
-  const [one,first]=await opened(),[two,second]=await opened(),before=first.content[0].text;
-  assert.equal(texts.size,1);
-  assert.ok((await send(one,before)).structuredContent?.sealed);
-  // The records behind the task are published again with other words.
-  env.ARCHIVE=published({},{severity:"main result",headline:"The first step is missing"}).ARCHIVE;
-  const held=[...texts];texts.clear();
-  assert.equal((await send(two,second.content[0].text)).structuredContent.code,"review_evidence_changed","without the kept text the report has nothing to rest on");
-  texts.set(held[0][0],new TextEncoder().encode("altered"));
-  assert.equal((await send(two,second.content[0].text)).structuredContent.code,"review_evidence_changed","an altered copy is not used");
-  texts.set(...held[0]);
-  const again=(await two("next_review",{id})).content[0].text;
-  assert.match(again,/CURRENT SOURCE STATUS[^]*published these records again since the first of the two reports was opened/);
-  assert.ok(again.includes(packet(before).split("\n\n"+"CURRENT SOURCE STATUS")[0].slice(0,2000)),"the same text as the first report");
-  assert.ok((await send(two,again)).structuredContent?.sealed);
+  const rows=()=>db.prepare("SELECT o.round,o.draft,d.status FROM offered_records o JOIN drafts d ON d.id=o.draft WHERE o.job='error:M-2' ORDER BY o.round").all().map(r=>({...r}));
+  const open=async id=>{const tool=await x.claude.fresh();await tool("review");const r=await tool("next_review",{id});return [tool,r.content[0].text,r.structuredContent?.code];};
+  const [{draft}]=rows(),[one,text]=await open(draft);
+  // While no report is sealed, the pair only goes on with the new text.
+  packs.error.review=review+" Look again.";db.exec("UPDATE seat_conversations SET taken='2000'");
+  const [two,fresh]=await open(draft);
+  assert.match(fresh,/Look again\./);
+  assert.equal((await one("submit_review",x.input(text,"claude-opus-4-6",{verdict:"accept",reason:"Read both places in the source."}))).isError,true);
+  assert.ok((await two("submit_review",x.input(fresh,"claude-opus-4-6",{verdict:"accept",reason:"Read both places in the source and compared them."}))).structuredContent?.sealed);
+  packs.error.review=review;
+  assert.equal((await open(draft))[2],"review_evidence_changed");
+  assert.deepEqual(rows().map(r=>[r.round,r.status]),[[1,"withdrawn"]]);
+  await processScienceDecisions(env,ctx);
+  assert.deepEqual(rows().map(r=>[r.round,r.status]).map(([n,s])=>[n,s==="withdrawn"]),[[1,true],[2,false]]);
+  const [,again]=await open(rows()[1].draft);
+  assert.match(again,/TASK error:M-2/);
+  assert.doesNotMatch(again,/EARLIER REVIEWERS|Read both places in the source and compared them/,"one report is no disagreement, and nobody is told what it said");
 });
 
 test("what Atlas's own reader recorded is reviewed like anyone's work, a pair at a time, and a disagreement goes to another pair",async t=>{
@@ -5222,6 +5254,10 @@ test("a planted fault in something Atlas recorded shows only the reviewer the al
     assert.ok(!opened.isError,JSON.stringify(opened));
     seen[kind]={plant,text:opened.content[0].text};
     assert.doesNotMatch(seen[kind].text,/have changed since/);
+    // The lines a pair keeps are held for a planted copy too, and the owner's assistant is not shown that they are.
+    assert.ok(db.prepare("SELECT 1 FROM review_records WHERE draft=?").get(plant.draft));
+    const {adminRead}=await import("./admin.mjs"),rows=await (await adminRead(env,new URL(origin+"/admin/data/table/review_records"))).text();
+    assert.ok(!rows.includes(plant.draft.slice(0,8)) && !rows.includes(kind==="link"?"Theorem 4.1, PDF p. 5: Regret is at most B":"at least B"));
   }
   assert.deepEqual([seen.link.plant.kind,seen.link.plant.mark],["wrong result named","Theorem 4.1"]);
   assert.match(seen.link.text,/THE CITED RESULT\n- c075, §4.1, Theorem 4.1, PDF p. 5: Regret is at most B\./);
