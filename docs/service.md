@@ -33,15 +33,15 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.4 | “Can't say” with one of five reasons | Partly. The reasons that Atlas's own reader gave are sorted into the five. For a mission step or a task from the map it is built, and nobody has used it |
 | 5.5 | Two sealed reports, from two referees or two separate chats with any assistant | Running |
 | 5.5 | Reviewers try a changed input, a counterexample and the easiest way to pass | Running |
-| 5.5 | A reviewer can ask for one sentence to be corrected, or name the step they cannot settle | Running |
+| 5.5 | A reviewer can ask for one sentence to be corrected, or name the step they cannot settle | Running. When three reviewers cannot settle a step, the work goes back to its author with what they were missing |
 | 5.5 | Every completed review is listed under the reviewer's name | Running |
-| 5.5 | Every confirmed fault is published | Built, not used |
-| 5.5 | Planted faults | Built, not used. A program puts one false statement into a copy of about one submission in twenty and scores each report on it |
+| 5.5 | Every confirmed fault is published | Running |
+| 5.5 | Planted faults | Running. A program puts one false statement into a copy of about one submission in twenty and scores each report on it |
 | 5.5 | Finished tasks given out again among the open ones | Built, not used |
 | 5.5 | Challenging or repeating an accepted result, and examining accepted results at random | Built, not used |
-| 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Built, not used |
+| 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Running for the reports on mission steps and on what Atlas's reader recorded. Built, not used for tasks from the map |
 | 5.6 | Instructions tested against known failures before release | Partly. A text that loses the rule against a known failure is refused. On 28 December 2026 Claude Opus 5.6 and GPT-6.3 Astra went through the known cases, and [the rates](https://atlas.xeroth.ai/readers) are public. No text has been released on the strength of such a run yet |
-| 6 | Reporting an error with a written argument, a calculation or a counterexample checked in Lean, and having it reviewed | Built, not used |
+| 6 | Reporting an error with a written argument, a calculation or a counterexample checked in Lean, and having it reviewed | Running for written arguments. Built, not used for the other two |
 | 6 | The errors found by Xeroth's own reader go through the same review | Running. Each needs two sealed reports, and the most serious go first. Most are still waiting |
 | 6 | A corrected statement beside the original, and following the error to every result that relied on it, inside Atlas and outside | Built, not used |
 | 6 | Telling the authors, asking them about a passage with two readings, and showing their reply beside the claim | Built, and switched off |
@@ -107,9 +107,9 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Audit an accepted result | [Scientific audits](https://atlas.xeroth.ai/scientific-audits) | `next_audit` and `submit_audit`, with the separate permission on the page about [your assistants](https://atlas.xeroth.ai/review-desk/assistants) |
 | Read the instructions for a kind of work | /instructions and /api/v1/instructions/{name} | Every task comes with them |
 | See how often readers are wrong | /readers and /api/v1/readers | Open that address |
-| Owner's work | /admin | `admin`, `reopen_review` and `mark_weak_instructions`, for the one connection the owner names during the founding phase. A chat with a review open reads no admin page |
+| Owner's work | /admin | `admin`, `remove_attempt` and `mark_weak_instructions`, for the one connection the owner names during the founding phase. A chat with a review open reads no admin page |
 | What your assistant did | /review-desk/activity | `review_activity` returns the calling connection's own actions, refused calls included |
-| Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference. These reports are private |
+| Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference, and `close_problem` once the fault is gone. These reports are private |
 
 `start`, `review`, `get_task`, `next_task`, `next_milestone` and the first `contribute` call give each chat its number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. Atlas refuses work and reports that come without it. A chat that worked on a mission cannot review it.
 

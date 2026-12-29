@@ -73,24 +73,22 @@ const holders=`CREATE TABLE IF NOT EXISTS seat_conversations(
 const quiet=2*3600e3;
 export const sideTable=side=>side?.side===1?"referee_companions":"referee_assignments";
 const sideName=["first","second"];
-// A side that an assistant declined. Rows written before 25 December 2026 name the assistant instead of the side.
-const pausedSide=(row,side)=>`EXISTS(SELECT 1 FROM referee_pair_pauses b WHERE b.draft=${row}.draft AND b.revision=${row}.revision AND b.resumed IS NULL
-  AND ((${side}=0 AND b.provider IN ('first','Claude')) OR (${side}=1 AND b.provider IN ('second','Codex'))))`;
 // A chat that declined, or that could not settle one named step. Neither is a vote, and another chat takes its place.
 const aside=`CREATE TABLE IF NOT EXISTS stepped_aside(
  draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,reviewer TEXT NOT NULL REFERENCES desk_accounts(id),
  conversation TEXT NOT NULL,cause TEXT NOT NULL,step TEXT NOT NULL,detail TEXT NOT NULL,models TEXT NOT NULL,at TEXT NOT NULL,
  PRIMARY KEY(draft,revision,conversation))`;
-const stepAside=(env,draft,a,chat,cause,step,detail,models)=>sql(env,`INSERT OR IGNORE INTO stepped_aside
-  SELECT id,nonce,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM drafts
-  WHERE id=? AND nonce=? AND status IN ('received','screening','review')`,a.id,chat,cause,step,detail,models,draft.id,draft.nonce);
-// Keep a decline scoped to its side and revision. The owner reopens it on the desk or
-// through their working assistant. Both the reason and any seal survive.
+// The chats that said, when they stopped, that the author may read what they were missing. What others wrote stays private.
+// Each is a row beside the pauses of earlier versions, resumed from the start, so that a private copy restores in those versions too.
 const pauses=`CREATE TABLE IF NOT EXISTS referee_pair_pauses(
  id TEXT PRIMARY KEY, draft TEXT NOT NULL REFERENCES drafts(id), revision TEXT NOT NULL,
  reviewer TEXT NOT NULL REFERENCES desk_accounts(id), provider TEXT NOT NULL, reason TEXT NOT NULL,
  paused TEXT NOT NULL, resumed TEXT)`;
-export const pauseIndex=`CREATE UNIQUE INDEX IF NOT EXISTS open_pair_pause ON referee_pair_pauses(draft,revision,provider) WHERE resumed IS NULL`;
+export const authorMayRead=s=>`EXISTS(SELECT 1 FROM referee_pair_pauses t WHERE t.draft=${s}.draft AND t.revision=${s}.revision AND t.provider='author may read' AND t.reason=${s}.conversation)`;
+export const letAuthorRead=`INSERT OR IGNORE INTO referee_pair_pauses SELECT draft||':'||revision||':'||conversation,draft,revision,reviewer,'author may read',conversation,at,at FROM stepped_aside`;
+const stepAside=(env,draft,a,chat,cause,step,detail,models)=>sql(env,`INSERT OR IGNORE INTO stepped_aside
+  SELECT id,nonce,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM drafts
+  WHERE id=? AND nonce=? AND status IN ('received','screening','review')`,a.id,chat,cause,step,detail,models,draft.id,draft.nonce);
 const unsealed=(row,side)=>`CASE ${side} WHEN 0 THEN EXISTS(SELECT 1 FROM referee_assignments q WHERE q.draft=${row}.draft AND q.revision=${row}.revision AND q.seat=0 AND q.commitment IS NULL)
   ELSE EXISTS(SELECT 1 FROM referee_companions q WHERE q.draft=${row}.draft AND q.revision=${row}.revision AND q.commitment IS NULL) END`;
 const openDraft=row=>`EXISTS(SELECT 1 FROM drafts d WHERE d.id=${row}.draft AND d.nonce=${row}.revision AND d.status IN ('received','screening','review'))`;
@@ -99,32 +97,29 @@ export const midReview=async(env,a)=>!!await first(env,"SELECT 1 FROM sqlite_mas
   !!await first(env,`SELECT 1 FROM seat_conversations s WHERE ${a.chat?"s.conversation=?":"s.connection=?"} AND ${openDraft("s")} AND ${unsealed("s","s.side")}`,a.chat?.id||a.agentKey);
 export const leave=(env,draft,side)=>sql(env,`DELETE FROM seat_conversations AS s WHERE s.draft=? AND s.revision=? AND s.conversation=? AND ${unsealed("s","s.side")}`,
   draft.id,draft.nonce,side.conversation);
-export async function pauseSide(env,draft,a,side,reason,models){
-  const id=crypto.randomUUID();
-  await env.DB.batch([sql(env,`INSERT OR IGNORE INTO referee_pair_pauses
-    SELECT ?,s.draft,s.revision,?,?,?,datetime('now'),NULL FROM seat_conversations s
-    WHERE s.draft=? AND s.revision=? AND s.conversation=? AND ${openDraft("s")} AND ${unsealed("s","s.side")}`,
-    id,a.id,sideName[side.side],reason,draft.id,draft.nonce,side.conversation),leave(env,draft,side)]);
-  demand(await first(env,"SELECT 1 FROM referee_pair_pauses WHERE id=?",id),"unsealed_seat_required","id",null,409);
-  await stepAside(env,draft,a,side.conversation,"declined","",reason,models).run();
-  return {status:"paused",report:sideName[side.side],resume:"https://atlas.xeroth.ai/review-desk/assistants"};
+export async function declineSide(env,draft,a,side,reason,models){
+  demand(await first(env,`SELECT 1 FROM referee_companions c WHERE c.draft=? AND c.revision=? AND ${unsealed("c",side.side)}`,draft.id,draft.nonce),"unsealed_seat_required","id",null,409);
+  await env.DB.batch([stepAside(env,draft,a,side.conversation,"declined","",reason,models),leave(env,draft,side)]);
+  return {status:"declined",report:sideName[side.side],next:"Another chat can take this report."};
 }
 export const causes={source:"A source could not be opened",expertise:"The step needs expertise this reviewer lacks",computation:"A stated computation could not be checked"};
-export const openSteps=(env,id,revision)=>all(env,"SELECT step,cause,detail FROM stepped_aside WHERE draft=? AND revision=? AND cause<>'declined' ORDER BY rowid",id,revision);
-export async function leaveUnsettled(env,draft,a,side,{step,cause,detail},models){
-  await env.DB.batch([stepAside(env,draft,a,side?.conversation||a.chat?.id||a.id,cause,step,detail,models),...(side?[leave(env,draft,side)]:[])]);
-  const steps=await openSteps(env,draft.id,draft.nonce);
-  // Three chats that stop at the same submission will not be helped by a fourth.
-  if(side && steps.length>=3)await sql(env,"INSERT OR IGNORE INTO referee_pair_pauses VALUES(?,?,?,?,?,?,datetime('now'),NULL)",crypto.randomUUID(),
-    draft.id,draft.nonce,a.id,sideName[side.side],"Three reviewers could not settle it. "+steps.map(s=>s.step+": "+s.detail).join(" / ").slice(0,3000)).run();
-  return {status:"unsettled",step,next:side?"Another chat can take this report.":"The seat goes to another referee."};
+// A reviewer who wrote the work himself sees only what its author may read. A copy with a planted fault counts as its author's work.
+export async function openSteps(env,id,revision,reader){
+  await env.DB.batch([pauses,...plantTables].map(q=>sql(env,q)));
+  return all(env,`SELECT step,cause,detail FROM stepped_aside s WHERE draft=? AND revision=? AND cause<>'declined'
+    AND (NOT EXISTS(SELECT 1 FROM drafts d WHERE d.id=s.draft AND COALESCE((SELECT p.author FROM planted_faults p WHERE p.draft=d.id AND p.revision=d.nonce),d.owner)=?) OR ${authorMayRead("s")}) ORDER BY rowid`,id,revision,reader??"");
+}
+export async function leaveUnsettled(env,draft,a,side,{step,cause,detail,shown},models){
+  const chat=side?.conversation||a.chat?.id||a.id;
+  await env.DB.batch([stepAside(env,draft,a,chat,cause,step,detail,models),...(shown?[sql(env,letAuthorRead+" WHERE draft=? AND revision=? AND conversation=? AND step=? AND detail=?",draft.id,draft.nonce,chat,step,detail)]:[]),...(side?[leave(env,draft,side)]:[])]);
+  return {status:"unsettled",step,next:(side?"Another chat can take this report.":"The seat goes to another referee.")+(shown?"":" The author does not see your step and reason. A later reviewer of this work sees them after sealing a report.")};
 }
 const stepLimit=300,detailLimit=3000;
 export async function cannotJudge(env,draft,a,d){
   demand(typeof d.step==="string" && d.step.trim().length>=10 && d.step.length<=stepLimit,"step_required","step",stepLimit);
   demand(Object.hasOwn(causes,d.cause),"cause_required","cause",null);
   demand(typeof d.reason==="string" && d.reason.trim().length>=20 && d.reason.length<=detailLimit,"reason_required","reason",detailLimit);
-  const unsettled={step:d.step.trim(),cause:d.cause,detail:d.reason.trim()},models=String(d.reviewer_models||"");
+  const unsettled={step:d.step.trim(),cause:d.cause,detail:d.reason.trim(),shown:d.author_may_read==="yes"},models=String(d.reviewer_models||"");
   demand(["received","screening","review"].includes(draft.status),"already_decided","id",null,409);
   if(!a.paired)await recuse(env,draft,a,"Could not settle one step. "+unsettled.step+": "+unsettled.detail.slice(0,1100));
   return leaveUnsettled(env,draft,a,a.paired,unsettled,models);
@@ -142,7 +137,7 @@ export const plantTables=[
   reviewer TEXT NOT NULL,assistant TEXT NOT NULL,field TEXT NOT NULL,draft TEXT NOT NULL,held TEXT NOT NULL,cleared TEXT,PRIMARY KEY(reviewer,assistant,field,draft))`];
 // A miss stops one assistant of one referee in one subject. Their other assistants go on.
 export const onHold=(reviewer,assistant,field)=>`EXISTS(SELECT 1 FROM assistant_holds k WHERE k.reviewer=${reviewer} AND k.assistant=${assistant} AND k.field=${field} AND k.cleared IS NULL)`;
-export const teamSchema=[companions,agentSchema,pauses,...conversationSchema,holders,aside,...plantTables];
+export const teamSchema=[companions,agentSchema,...conversationSchema,holders,aside,pauses,...plantTables];
 export const teamRules=[conversationIndex,
  `CREATE TRIGGER IF NOT EXISTS release_idle_companion AFTER DELETE ON referee_assignments BEGIN
    DELETE FROM referee_companions WHERE draft=OLD.draft AND revision=OLD.revision AND commitment IS NULL; END`,
@@ -163,24 +158,12 @@ export async function workingAssistant(env,a){
   return !!await first(env,"SELECT 1 FROM working_assistants w WHERE w.account=? AND w.connection=?",a.id,a.agentKey);
 }
 export const heldBy=(row,chat)=>`EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=${row}.draft AND h.revision=${row}.revision AND h.conversation=${chat})`;
-const resume=`UPDATE referee_pair_pauses SET resumed=datetime('now') WHERE reviewer=? AND resumed IS NULL
-  AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=referee_pair_pauses.draft AND d.nonce=referee_pair_pauses.revision
-    AND d.status IN ('received','screening','review'))`;
-// Whoever declined may be asked again once the reason is gone.
-const forgetDecline=(env,a)=>sql(env,`DELETE FROM stepped_aside AS s WHERE s.reviewer=? AND s.cause='declined' AND NOT EXISTS(SELECT 1 FROM referee_pair_pauses b
-  WHERE b.draft=s.draft AND b.revision=s.revision AND b.resumed IS NULL)`,a.id);
-export async function reopenSide(env,a,draft){
-  await env.DB.batch([pauses,pauseIndex,aside].map(q=>sql(env,q)));
-  const [{meta}]=await env.DB.batch([sql(env,resume+" AND draft=?",a.id,draft),forgetDecline(env,a)]);
-  demand(meta.changes,"nothing_paused","id",null,409);
-  return {id:draft,reopened:meta.changes,next:"Ask an assistant to review it in a new chat."};
-}
 export const teamRoute="/review-desk/assistants";
 export async function teamPage(req,env,a){
   insist(isReferee(a)&&!a.agentKey&&!req.headers.has("authorization")&&reviewMode(env)==="human","Sign in as an appointed referee",403);
   await preparePhase(env);
   await prepareDelegations(env);
-  await env.DB.batch([assignmentsTable,grants,pauses,agentSchema,companions,...conversationSchema,holders,aside,...workingSchema,pauseIndex].map(q=>sql(env,q)));
+  await env.DB.batch([assignmentsTable,grants,agentSchema,companions,...conversationSchema,holders,aside,...workingSchema].map(q=>sql(env,q)));
   const connections=await all(env,`SELECT id,label,issued_at FROM contributor_agent_keys WHERE owner=? AND revoked_at IS NULL
     AND label LIKE 'Connector (% + reviews): %' ORDER BY issued_at DESC`,a.id);
   const candidates=connections.filter(k=>k.label.startsWith("Connector (submissions + reviews): "));
@@ -189,9 +172,6 @@ export async function teamPage(req,env,a){
     insist(req.headers.get("origin")===url.origin,"Unrecognised origin",403);
     const data=new URLSearchParams(await req.text());
     if(data.has("phase"))await phaseControl(env,a.id,data.get("phase"),[withdrawWorking(env,a.id)]);
-    else if(data.has("resume")){
-      await env.DB.batch([sql(env,resume+" AND id=?",a.id,data.get("resume")),forgetDecline(env,a)]);
-    }
     else if(data.has("working")){
       if(data.get("working")==="off")await withdrawWorking(env,a.id).run();
       else{
@@ -232,16 +212,13 @@ export async function teamPage(req,env,a){
     FROM referee_companions c JOIN referee_assignments a USING(draft,revision,reviewer)
     JOIN drafts d ON d.id=c.draft AND d.nonce=c.revision WHERE c.reviewer=? AND d.status IN ('received','screening','review')
     ORDER BY c.rowid DESC LIMIT 60`,a.id);
-  const paused=await all(env,`SELECT b.id,b.provider,b.reason,json_extract(d.proposal,'$.title') AS title
-    FROM referee_pair_pauses b JOIN drafts d ON d.id=b.draft AND d.nonce=b.revision
-    WHERE b.reviewer=? AND b.resumed IS NULL AND d.status IN ('received','screening','review') ORDER BY b.rowid`,a.id);
   const state=(r,i)=>r["sealed"+i]?"sealed":r["assistant"+i]?"open with "+esc(r["assistant"+i]):"waiting";
   return page("Reviews by your assistants",'<h1>Reviews by your assistants</h1>'+
     (on?'<p class=lead>This is on. Open a new chat with any connected assistant and ask it to review for Atlas. Each submission needs two reports, from two separate chats.</p>':
       '<p class=lead>Two separate chats with your assistants can write both reports on a submission when no second referee is available.</p>')+
     '<p>Every chat has its own number. A chat that wrote the work, or that has already reported on it, cannot write a report. Neither chat can read the other’s report until both are sealed. If the two disagree, the author is asked to correct the work or answer the objection. Where two referees are available, each takes one seat as usual.</p>'+
     '<p>Atlas publishes which assistant and model wrote each report, with the chat number and the time. Assistants name themselves and their models.</p>'+
-    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>The connection you name here can do what you do on this website. It reads the whole admin section. It can reopen a declined review, settle a remaining split over someone else’s work and publish audits under your name and CC BY 4.0. Any connection of yours that may submit research can already make every kind of contribution. It sees a report only when both are sealed, and a chat that wrote one of them cannot settle the split. You take responsibility for what it does. This ends when you take it away, name another connection or end the founding phase.</p>'+
+    (await founderActive(env,a.id)?'<h2>Your working assistant</h2><p>The connection you name here can do what you do on this website. It reads the whole admin section. It can settle a remaining split over someone else’s work and publish audits under your name and CC BY 4.0. Any connection of yours that may submit research can already make every kind of contribution. It sees a report only when both are sealed, and a chat that wrote one of them cannot settle the split. You take responsibility for what it does. This ends when you take it away, name another connection or end the founding phase.</p>'+
       (named?'<p><strong>Named: '+label(named)+'</strong></p><form method=post><button name=working value=off>Take this away</button></form>':
       candidates.length?'<form method=post><label>Connection'+choose("working",candidates)+'</label><p>Not sure which one you are working with? Ask that assistant for its Atlas connection reference. It reads it with atlas_connection.</p><button>Let it act for me</button></form>':
       '<p>'+link("/assistants","Connect an assistant")+' with submission and review permission first.</p>'):"")+
@@ -250,8 +227,6 @@ export async function teamPage(req,env,a){
     (on?'<form method=post><button name=disable value=yes>Switch off</button></form><p>Sealed reports are kept.</p>':
     connections.length?'<form method=post><label><input required type=checkbox name=accept value=yes> I take responsibility for both reports, including the evidence and any conflicts.</label><button>Switch on</button></form>':"")+
     (pending.length?"<h2>Open reviews</h2><ul>"+pending.map(r=>"<li>"+esc(r.title)+" · first report "+state(r,0)+" · second report "+state(r,1)+"</li>").join("")+"</ul>":"")+
-    (paused.length?"<h2>Waiting for you</h2><p>An assistant stopped here and said why. Reopen the report once the reason is resolved.</p>"+
-      paused.map(b=>'<form method=post><p>'+esc(b.title)+" · "+esc(b.reason)+'</p><button name=resume value="'+esc(b.id)+'">Reopen this report</button></form>').join(""):"")+
     await phaseControl(env,a.id)+
     '<h2>Public audits</h2><p>One connection can draw and publish scientific audits until you revoke access, even while reviews by assistants are off.</p>'+
     (selected?'<p>Enabled for '+label(selected)+'</p><form method=post><button name=audit value=off>Revoke audit permission</button></form>':
@@ -332,7 +307,7 @@ export async function takeSide(env,actor,id,revision){
     SELECT c.draft,c.revision,s.side,?,?,?,? FROM referee_companions c JOIN (SELECT 0 AS side UNION ALL SELECT 1) s
       LEFT JOIN seat_conversations h ON h.draft=c.draft AND h.revision=c.revision AND h.side=s.side
     WHERE c.draft=? AND c.revision=? AND c.reviewer=? AND (h.side IS NULL OR h.taken<=?)
-      AND ${unsealed("c","s.side")} AND NOT ${pausedSide("c","s.side")} AND ${openDraft("c")}
+      AND ${unsealed("c","s.side")} AND ${openDraft("c")}
       AND NOT EXISTS(SELECT 1 FROM seat_conversations m WHERE m.draft=c.draft AND m.revision=c.revision AND m.conversation=?)
       AND NOT EXISTS(SELECT 1 FROM stepped_aside u WHERE u.draft=c.draft AND u.revision=c.revision AND u.conversation=?)
     ORDER BY h.side IS NOT NULL,s.side LIMIT 1
@@ -344,7 +319,7 @@ export async function takeSide(env,actor,id,revision){
 // For each open pair of this referee, what this chat may do with it.
 export async function pairStates(env,actor){
   const rows=await all(env,`SELECT c.draft,c.revision,
-      ${[0,1].map(i=>`${unsealed("c",i)} AS open${i},${pausedSide("c",i)} AS paused${i},
+      ${[0,1].map(i=>`${unsealed("c",i)} AS open${i},
       (SELECT conversation FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.side=${i}) AS chat${i},
       (SELECT taken FROM seat_conversations h WHERE h.draft=c.draft AND h.revision=c.revision AND h.side=${i}) AS taken${i}`).join(",")},
       EXISTS(SELECT 1 FROM stepped_aside u WHERE u.draft=c.draft AND u.revision=c.revision AND u.conversation=?) AS aside
@@ -352,11 +327,9 @@ export async function pairStates(env,actor){
   const before=new Date(Date.now()-quiet).toISOString();
   return new Map(rows.map(r=>{
     const mine=[0,1].find(i=>r["chat"+i]===actor.chat.id);
-    if(mine!==undefined)return [r.draft,r["open"+mine]?(r["paused"+mine]?"paused":"open"):"done"];
+    if(mine!==undefined)return [r.draft,r["open"+mine]?"open":"done"];
     if(r.aside)return [r.draft,"aside"];
-    const sides=[0,1].filter(i=>r["open"+i]);
-    const ready=sides.filter(i=>!r["paused"+i]);
-    return [r.draft,ready.some(i=>!r["chat"+i] || r["taken"+i]<=before)?"open":ready.length?"taken":"paused"];
+    return [r.draft,[0,1].some(i=>r["open"+i] && (!r["chat"+i] || r["taken"+i]<=before))?"open":"taken"];
   }));
 }
 
@@ -367,14 +340,13 @@ export async function lane(env,actor,id,revision){
   demand(reviewMode(env)==="human" && await first(env,"SELECT 1 WHERE "+delegated("?"),actor.id),"reviews_switched_off","review",null,403);
   const held=actor.chat && await mySide(env,id,revision,actor.chat.id);
   demand(held,actor.chat?.known?"open_review_first":"conversation_required",actor.chat?.known?"id":"conversation",null,409);
-  demand(!await first(env,`SELECT 1 FROM referee_companions c WHERE c.draft=? AND c.revision=? AND ${pausedSide("c",held.side)}`,id,revision),"review_paused","id",null,409);
   return {side:held.side,assistant:held.assistant,credit:pair.credit,packet:pair.packet,key:actor.agentKey,conversation:actor.chat.id};
 }
 // The write that seals a side checks again that this chat still holds it.
 export const boundSide=side=>`EXISTS(SELECT 1 FROM referee_companions c JOIN seat_conversations h ON h.draft=c.draft AND h.revision=c.revision AND h.side=${side.side}
   JOIN contributor_agent_keys k ON k.id=? AND k.owner=c.reviewer AND k.revoked_at IS NULL
   WHERE c.draft=${sideTable(side)}.draft AND c.revision=${sideTable(side)}.revision AND c.reviewer=${sideTable(side)}.reviewer
-    AND c.packet=? AND h.conversation=? AND ${delegated("c.reviewer")} AND NOT ${pausedSide("c",side.side)}
+    AND c.packet=? AND h.conversation=? AND ${delegated("c.reviewer")}
     AND NOT EXISTS(SELECT 1 FROM drafts dr JOIN referee_pair_holds o
       ON o.first=min(dr.owner,c.reviewer) AND o.second=max(dr.owner,c.reviewer) WHERE dr.id=c.draft))`;
 

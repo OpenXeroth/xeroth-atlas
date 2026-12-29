@@ -3,7 +3,7 @@ import {adminRead,admins} from "./admin.mjs";
 import {removeAttempt} from "./attempts.mjs";
 import {founderActive} from "./founding-review.mjs";
 import {markWeak} from "./instructions.mjs";
-import {midReview,workingAssistant,reopenSide} from "./paired-review.mjs";
+import {midReview,workingAssistant} from "./paired-review.mjs";
 import {demand} from "./record.mjs";
 
 // The connection the owner named as their working assistant does what the owner can do on the website. The two paired
@@ -34,9 +34,6 @@ export function ownerTools(server,env,researcher,via,{guarded,text,desk}){
       const next=offset+size<page.length?offset+size:null;
       return text(page.slice(offset,offset+size)+(next?"\n\nMore of this page: call again with offset "+next+".":""));
     }));
-  server.registerTool("reopen_review",{description:"Reopen a side of the pair that declined a submission, once its reason is resolved.",
-    inputSchema:{id:z.string().uuid().describe("The submission.")},annotations:{destructiveHint:false,idempotentHint:true}},
-    desk("reopen_review",async({id})=>reopenSide(env,researcher,id)));
   server.registerTool("remove_attempt",{description:"Remove a note about an attempt that ended without a result, when it is abusive, misleading or tries to instruct the next assistant. The notes and their ids are on the admin page of their author.",
     inputSchema:{id:z.string().uuid()},annotations:{destructiveHint:true,idempotentHint:true}},
     desk("remove_attempt",async({id})=>removeAttempt(env,id)));
