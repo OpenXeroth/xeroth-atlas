@@ -570,11 +570,10 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
       "Open the pinned source with get_record using id "+p.target.id+" and revision "+p.target.revision+".",
       "Field: "+p.field,"Opportunity: "+o.opportunity_class+" — "+o.classification_basis,
       "Distinguishing result: "+o.distinguishing_result,
-      ...(o.attempts||[]).map(x=>"Earlier attempt: "+x),
       ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision));
     lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)",
       ...(p.raised_by?["The map raised this question: "+p.raised_by.text+" Read what Atlas holds on it with find_questions, raised "+p.raised_by.question+"."]:[]),"Why it matters: "+o.importance,
-      "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
+      "Known results:",...o.known_results.map(x=>"- "+x),...(o.attempts?.length?["Earlier attempts:",...o.attempts.map(x=>"- "+x)]:[]),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
       "Search conclusion: "+o.prior_work_search.conclusion,...o.prior_work_search.queries.map(x=>"- query: "+x),...o.prior_work_search.sources.map(x=>"- source: "+x),
       "First action: "+o.first_action,"Deliverable: "+o.deliverable,"Review criteria: "+o.review_criteria,"Prerequisites: "+o.prerequisites.join("; "),
       "Resources: "+o.resources,"Limits: "+o.limits,"","MILESTONES",...p.milestones.flatMap(milestoneDetails));
@@ -1013,7 +1012,7 @@ export function researcherTools(server,env,researcher,via){
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
   if(via.contribute)contributionTool(server,env,via,{guarded,text,model,effort,number:()=>numberForWork(env,researcher),receipt:(d,checked,path)=>receipt(env,via,d,checked,path)});
-  server.registerTool("get_submission",{description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{submission_id:z.string().optional(),id:z.string().optional()},annotations:readOnly},
+  server.registerTool("get_submission",{_meta:{"anthropic/maxResultSizeChars":200000},description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{submission_id:z.string().optional(),id:z.string().optional()},annotations:readOnly},
     guarded(async args=>text(await getSubmission(env,researcher,submissionId(args)))));
   server.registerTool("my_work",{description:"List every submission you have made, with its status.",inputSchema:{after:z.string().optional()},annotations:readOnly},
     guarded(async({after})=>{

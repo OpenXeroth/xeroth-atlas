@@ -1369,7 +1369,7 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
 });
 
 const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics",title:"Does the sample claim extend past n=1?",question:"Decide whether the sample claim holds for every n.",
-  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
+  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",attempts:"Bound (d) follows by induction on n.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
   milestone2_title:"Extension",milestone2_task:"Extend milestone 1 to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
@@ -1582,7 +1582,7 @@ test("a mission proposal goes from proposal through two referees' submit_review 
     const next=await referee("next_review");
     assert.ok(!next.isError,JSON.stringify(next));
     const text=next.content[0].text;
-    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
+    for(const part of ["get_record using id "+missionId+" and revision "+missionRevision,"MISSION PROPOSAL","Does the sample claim extend past n=1?","MILESTONES","m1: Base case","done when: Every step is stated.","A proof or a counterexample.","Earlier attempts:\n- Bound (d) follows by induction on n.","query: sample claim induction","source: https://example.org/paper","milestone (one of: m1, m2)"])
       assert.ok(text.includes(part),"the pack holds: "+part);
     assert.doesNotMatch(text,/pack_sha256 none/,"a proposal's pin carries its pack");
     assert.doesNotMatch(text,/Alice/);
@@ -4259,7 +4259,7 @@ test("submission constraints appear before the work and before a review is seale
   const tool=tools.find(t=>t.name==="submit_review");
   assert.match(tool.description,/reason 3000/);
   assert.equal(tool.inputSchema.properties.reason.maxLength,3000);
-  assert.equal(tools.find(t=>t.name==="next_review")._meta["anthropic/maxResultSizeChars"],200000);
+  for(const name of ["next_review","get_submission"])assert.equal(tools.find(t=>t.name===name)._meta["anthropic/maxResultSizeChars"],200000);
   const {bea}=await refereeSession();
   const pack=(await bea("next_review")).content[0].text;
   assert.match(pack,/reason 3000/);
