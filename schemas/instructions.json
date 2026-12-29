@@ -361,12 +361,6 @@
    "date": "2026-12-25",
    "sha256": "156facc77ce37c8c8e34d57483cd01883492e52e7126b1336a2c9b6d9cac2bf0",
    "changed": "First version with a number."
-  },
-  {
-   "version": 2,
-   "date": "2026-12-29",
-   "sha256": "7739c1217a46a1ae664049d00ae1f614075250cca2d847ab0824dd6be7a0f9ab",
-   "changed": "A reviewer who cannot settle a step is told that the author reads the step and the reason once three reviewers have stopped."
   }
  ]
 }

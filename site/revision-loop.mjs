@@ -75,9 +75,9 @@ export async function returnDecision(env,draft) {
 }
 
 // Record the clock together with the guarded decision, never on a read or retry.
-export function returnClock(env,draft,automatic) {
+export function returnClock(env,draft,automatic,guard="") {
   return sql(env,`INSERT OR IGNORE INTO revision_requests(draft,revision,automatic)
-    SELECT id,nonce,? FROM drafts WHERE id=? AND nonce=? AND status=?`,
+    SELECT id,nonce,? FROM drafts d WHERE id=? AND nonce=? AND status=?${guard}`,
     Number(automatic),draft.id,draft.nonce,draft.status);
 }
 

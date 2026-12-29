@@ -167,7 +167,8 @@ export async function scorePlants(env){
     await sql(env,"INSERT OR IGNORE INTO fault_scores(draft,revision,side,reviewer,assistant,model,field,work,kind,caught,scored) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       s.draft,s.revision,s.side,s.reviewer,s.assistant||"",body.assistant_review?.model||body.reported_ai?.map(r=>r.model).join(", ")||"",s.field,s.work,s.kind,plantScore(body,s),now()).run();
   }
-  // A copy can leave the desk with one report, when other reviewers could not finish it. A miss in that report counts all the same.
+  // A copy can leave the desk with one report, because others could not finish it or the work it copies has ended. A miss in that
+  // report counts all the same, whenever it was made.
   await sql(env,`INSERT OR IGNORE INTO assistant_holds(reviewer,assistant,field,draft,held)
     SELECT f.reviewer,f.assistant,f.field,f.draft,? FROM fault_scores f JOIN drafts d ON d.id=f.draft AND d.status='withdrawn' WHERE f.caught=0 AND f.assistant<>''`,now()).run();
   // Both reports are in. The item leaves the desk, and only now does a miss have a consequence.

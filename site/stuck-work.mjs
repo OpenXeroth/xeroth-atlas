@@ -33,7 +33,7 @@ async function failed(env,only){
   for(const {digest,...draft} of rows){
     const error=await requiredCalculation(env,draft,JSON.parse(draft.proposal)).then(()=>null,e=>e);
     if(error && failures.includes(error.code))found.push({draft,fault:{reason:"Submitted calculation failed the execution or output comparison",digest},
-      reason:error.message.split(", so an accept cannot be sealed")[0]+". Atlas runs each attached program without arguments or a network, in a read-only folder that holds only the attached programs. Correct it and send the work again."});
+      reason:error.message.split(/, so an accept cannot be sealed|\. Check both runs/)[0]+". Atlas runs each attached program without arguments or a network, in a read-only folder that holds only the attached programs. Correct it and send the work again."});
   }
   return found;
 }

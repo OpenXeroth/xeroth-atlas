@@ -3114,8 +3114,15 @@ test("three chats that cannot check a step send the work back to its author, who
   assert.match(text,/One of two reports/);
   // Two sealed reports decide, however many others stopped.
   db.exec("SAVEPOINT sealed;DELETE FROM technical_returns;UPDATE drafts SET status='review',feedback='';UPDATE referee_assignments SET body='{}',salt='s',commitment='c1';UPDATE referee_companions SET body='{}',salt='s',commitment='c2'");
-  await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("returned"),id);
-  assert.equal(row().status,"review");
+  const {returnStuck}=await import("./stuck-work.mjs"),{decideDraft}=await import("./desk.mjs");
+  let calls=0;
+  await returnStuck(env,()=>{calls++;},id);
+  assert.deepEqual([row().status,calls],["review",0]);
+  // A second report that is sealed after the work was read changes nothing about that: no return, no clock, no technical fault.
+  db.exec("DELETE FROM revision_requests;UPDATE referee_companions SET body=NULL,salt=NULL,commitment=NULL");
+  await returnStuck(env,async(draft,reason,fault)=>{calls++;db.exec("UPDATE referee_companions SET body='{}',salt='s',commitment='c2'");
+    await assert.rejects(decideDraft(env,draft,{decision:"revision requested",reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"test"},ctx,fault),{code:409,message:"The submission changed"});},id);
+  assert.deepEqual([row().status,row().feedback,calls,db.prepare("SELECT COUNT(*) n FROM revision_requests").get().n,db.prepare("SELECT COUNT(*) n FROM technical_returns").get().n],["review","",1,0,0]);
   db.exec("ROLLBACK TO sealed;RELEASE sealed");
   // Work that Atlas's own program offered has no author who could answer.
   db.exec("DELETE FROM technical_returns;UPDATE drafts SET status='review',feedback='';CREATE TABLE IF NOT EXISTS offered_records(job TEXT,kind TEXT,round INTEGER,draft TEXT,problem TEXT,offered TEXT)");
@@ -3143,7 +3150,13 @@ test("work with a program that fails in Atlas's own rerun goes back at once, wit
   assert.match(row().feedback,/^Atlas reran this calculation and it failed \(exit 1: FileNotFoundError: data\.csv\)\. Atlas runs each attached program without arguments/);
   // A proof of a fixed statement is settled by the two proof checkers, whatever a program beside it does.
   db.exec("DELETE FROM technical_returns;UPDATE drafts SET status='received',feedback='',proposal=json_set(proposal,'$.milestone.evidence_kind','lean_proof','$.milestone.pack.body.fixed_theorem',json('{}'))");
-  await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("returned"),id);
+  let calls=0;
+  const again=()=>import("./stuck-work.mjs").then(m=>m.returnStuck(env,()=>{calls++;},id));
+  await again();
+  assert.equal(calls,0);
+  db.exec("UPDATE drafts SET proposal=json_remove(json_set(proposal,'$.milestone.evidence_kind','calculation'),'$.milestone.pack.body.fixed_theorem')");
+  await again();
+  assert.equal(calls,1,"the same receipt on a calculation");
 });
 
 test("accepted work that names a record which has changed ends with the record's new revision, and waits for one that is only absent",async()=>{

@@ -1138,7 +1138,7 @@ export async function processScienceDecisions(env,ctx,only=null,revision=null){
   }
 }
 
-async function decideDraft(env,draft,d,actor,ctx,fault=null){
+export async function decideDraft(env,draft,d,actor,ctx,fault=null){
   if(draft.status==="accepted" || draft.status==="closed" && d.decision==="closed")
     return {data:await recordedDecision(env,draft.id,draft.nonce)};
   try{
@@ -1205,9 +1205,11 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
   insist(!control || d.decision!=="accepted","Training submission cannot be published",409);
   const reason = words(d.reason, "decision reason",actor.id==="atlas:sealed-review" ? 17000 : 8000);
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
+    // A second report can be sealed while the pass runs. Then nothing is returned, and the two reports decide in the next pass.
+    const guard = fault?.undecided ? " AND " + undecided : "";
     const update = sql(
       env,
-      "UPDATE drafts SET feedback=?,status=? WHERE id=? AND status=? AND nonce=?",
+      "UPDATE drafts AS d SET feedback=?,status=? WHERE id=? AND status=? AND nonce=?" + guard,
       reason,
       d.decision,
       draft.id,
@@ -1217,10 +1219,10 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     const failure=d.decision==="screening" ? null : fault || await technicalReturn(env,draft,d.decision);
     const report=JSON.parse(draft.proposal).error_report;
     const actions=failure ? [sql(env,`INSERT OR IGNORE INTO technical_returns(draft,revision,evidence,reason)
-        SELECT id,nonce,?,? FROM drafts d WHERE id=? AND nonce=? AND status=?${fault?.undecided ? " AND "+undecided : ""}`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
+        SELECT id,nonce,?,? FROM drafts d WHERE id=? AND nonce=? AND status=?${guard}`,failure.digest,failure.reason,draft.id,draft.nonce,draft.status)] : [];
     if(d.decision==="revision requested"){
       await sql(env,revisionTable).run();
-      actions.push(returnClock(env,draft,actor.id==="atlas:sealed-review"));
+      actions.push(returnClock(env,draft,actor.id==="atlas:sealed-review",guard));
     }
     const updateIndex=actions.length;
     actions.push(update);
