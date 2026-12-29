@@ -5362,6 +5362,9 @@ test("a planted fault looks like the work it was copied from, each report on it 
   // Three others cannot finish the copy. It leaves the desk, and the miss still counts.
   db.exec("SAVEPOINT stopped");
   for(const n of [1,2,3])db.prepare("INSERT INTO stepped_aside VALUES(?,?,'b',?,'source','The bound in line 3','The book is not available.','','2026-12-29')").run(plant.draft,plant.revision,"C-STOPPED"+n);
+  // The author of the copied work gets the same receipt for the copy as for the work itself.
+  const {openSteps}=await import("./paired-review.mjs"),{owner}=db.prepare("SELECT owner FROM drafts WHERE id=?").get(original.id);
+  assert.deepEqual([(await openSteps(env,plant.draft,plant.revision,owner)).length,(await openSteps(env,plant.draft,plant.revision,"someone")).length],[0,3]);
   db.exec("INSERT INTO author_stops SELECT draft,revision,conversation FROM stepped_aside WHERE conversation LIKE 'C-STOPPED%'");
   await (await import("./stuck-work.mjs")).returnStuck(env,()=>assert.fail("a copy has no author"));
   assert.equal(db.prepare("SELECT status FROM drafts WHERE id=?").get(plant.draft).status,"withdrawn");

@@ -97,11 +97,11 @@ export async function declineSide(env,draft,a,side,reason,models){
   return {status:"declined",report:sideName[side.side],next:"Another chat can take this report."};
 }
 export const causes={source:"A source could not be opened",expertise:"The step needs expertise this reviewer lacks",computation:"A stated computation could not be checked"};
-// A reviewer who wrote the work himself sees only what its author may read.
+// A reviewer who wrote the work himself sees only what its author may read. A copy with a planted fault counts as its author's work.
 export async function openSteps(env,id,revision,reader){
-  await env.DB.batch([sql(env,authorStops)]);
+  await env.DB.batch([authorStops,...plantTables].map(q=>sql(env,q)));
   return all(env,`SELECT step,cause,detail FROM stepped_aside s WHERE draft=? AND revision=? AND cause<>'declined'
-    AND (NOT EXISTS(SELECT 1 FROM drafts WHERE id=s.draft AND owner=?) OR EXISTS(SELECT 1 FROM author_stops t WHERE t.draft=s.draft AND t.revision=s.revision AND t.conversation=s.conversation)) ORDER BY rowid`,id,revision,reader??"");
+    AND (NOT EXISTS(SELECT 1 FROM drafts d WHERE d.id=s.draft AND COALESCE((SELECT p.author FROM planted_faults p WHERE p.draft=d.id AND p.revision=d.nonce),d.owner)=?) OR EXISTS(SELECT 1 FROM author_stops t WHERE t.draft=s.draft AND t.revision=s.revision AND t.conversation=s.conversation)) ORDER BY rowid`,id,revision,reader??"");
 }
 export async function leaveUnsettled(env,draft,a,side,{step,cause,detail,shown},models){
   const chat=side?.conversation||a.chat?.id||a.id;
