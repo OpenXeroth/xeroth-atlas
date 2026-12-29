@@ -110,7 +110,7 @@ export async function setAsideReport(env,{report,because}){
   return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews by other chats. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
 }
 // Whether the two reports that accepted a result include this one. A result that a ruling settled is left out: the chat of a
-// ruling is only in the private log, and the rule that keeps chats out of new reviews does not read it.
+// ruling is only in the private log, and the rule that keeps chats out of new pairs of reports does not read it.
 const reportSQL=(r,x)=>`EXISTS(SELECT 1 FROM revisions v WHERE v.seq=${r}.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.target.id')=${r}.id AND json_extract(v.body,'$.content.target.revision')=${r}.revision
   AND json_extract(v.body,'$.content.referee_round.senior_commitment') IS NULL AND EXISTS(SELECT 1 FROM json_each(v.body,'$.content.referee_round.commitments') c WHERE c.value=${x}))`;
 // Whether a result was made or judged under one exact text. Two new reviews that were told of the weakness settle it: the
