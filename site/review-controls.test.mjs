@@ -36,7 +36,7 @@ test("a referee who misses a known fault gets no further work until the assessme
     db.prepare("INSERT INTO drafts VALUES(?,'author',?,'received',?,NULL)").run(id,nonce,JSON.stringify({field}));
     if(copied){
       db.prepare("INSERT INTO review_controls VALUES('author',?,?,'monitor','reject',?)").run(nonce,field,"Reference calculation for "+id);
-      db.prepare("INSERT INTO planted_faults VALUES(?,?,'original',?,'finding',?,'changed number','','','',NULL,'2026')").run(id,nonce,copied,field);
+      db.prepare("INSERT INTO planted_faults VALUES(?,?,'original',?,'finding',?,'changed number','','','',NULL,'2026',1)").run(id,nonce,copied,field);
     }
     await drawRounds(env,id);
     return {id,nonce,status:"received"};

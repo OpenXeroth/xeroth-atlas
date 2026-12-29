@@ -37,6 +37,8 @@ What runs today, how to become a referee, and which address or assistant tool do
 | 5.5 | Every completed review is listed under the reviewer's name | Running |
 | 5.5 | Every confirmed fault is published | Running |
 | 5.5 | Planted faults | Running. A program puts one false statement into a copy of about one submission in twenty and scores each report on it |
+| 5.5 | A program compares the decimal numbers of a finding with what its programs printed, and tells the author and the reviewers what does not match | Running |
+| 5.5 | Reviewers and readers see how many versions of a work there have been | Running, for work reviewed since the end of December 2026 |
 | 5.5 | Finished tasks given out again among the open ones | Built, not used |
 | 5.5 | Challenging or repeating an accepted result, and examining accepted results at random | Built, not used |
 | 5.6 | Instructions published with their versions, and every result tied to the version and the model behind it | Running for the reports on mission steps and on what Atlas's reader recorded. Built, not used for tasks from the map |
