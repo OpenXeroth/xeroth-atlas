@@ -20,6 +20,7 @@ import {author,holder,numberForWork,recordWork,reviewer,startConversation,worked
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
+import {computedNumbers,numberLines} from "./computed-numbers.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
 import {accepted,isJob,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
@@ -482,7 +483,7 @@ async function getSubmission(env,researcher,id){
   const submitted={title:proposal.title,...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
     effort:proposal.reported_ai?.map(x=>x.effort).join("\n"),sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
-  const outcome=await refereeOutcome(env,row),quoted=await quotedWords(env,row,proposal);
+  const outcome=await refereeOutcome(env,row),quoted=await quotedWords(env,row,proposal),numbers=(await computedNumbers(env,row,proposal)).filter(n=>n.check!=="printed");
   const latest=revisions.at(-1);
   const execution=latest.atlas_rerun?.receipt ? rerunState(latest.atlas_rerun.receipt,latest.atlas_rerun.output) :
     (needsCalculation(proposal) ? "pending" : null);
@@ -494,6 +495,7 @@ async function getSubmission(env,researcher,id){
     related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
     gemini_check:latest.gemini_check,
+    ...(numbers.length?{numbers_beside_the_output:{compared:numbers,advice:"A program did not find these numbers of your title and finding in what your programs printed. Correct a wrong digit. For any other, say in the method where it comes from."}}:{}),
     ...(quoted.length?{words_in_quotation_marks:{compared:quoted,advice:"A program looked for these words in the arXiv versions that you name. Give the exact version that prints any that it did not find, or say it in your own words without quotation marks."}}:{}),
     referees:{outcome:outcome.verdict,status:outcome.state,note:row.feedback||null},
     certificate:mine ? {owed:true,contribution:mine.contribution,claim:claim && claim.status!=="expired" ? claim.status : "not_started",hold:mine.proof_award_hold||null,claim_at:"/my-certificates"} : {owed:false}};
@@ -544,7 +546,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
     if(p[key]!=null && p[key]!=="")lines.push(label+": "+(Array.isArray(p[key])?p[key].join(", ")||"none":p[key]));
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
-  if(notices)notices.push(...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,row,p)));
+  if(notices)notices.push(...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,row,p)),...numberLines(await computedNumbers(env,row,p)));
   if(unchecked(p))notices?.push("The attached Lean file has not been run by Atlas, and nobody has fixed or tested its statement. Read it as part of the argument. It is not a checked proof.");
   const proposing=missionTask(p)===24;
   if(proposing){

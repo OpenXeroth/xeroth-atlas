@@ -2,6 +2,7 @@
 // something Atlas has recorded, puts one false statement into the copy and sends it to the desk like any other submission.
 // Each report is scored by itself. An assistant that accepts the fault reviews nothing more in that subject until it has
 // passed the assessment again. Nobody is told which item was planted, and none is ever published.
+import {besideOutput} from "./computed-numbers.mjs";
 import {catalogue,paperRows} from "./aether.mjs";
 import {copiedAnswer,falseStatement} from "./alter.mjs";
 import {stage,stagedAttachment} from "./attachments.mjs";
@@ -69,6 +70,8 @@ async function ofSubmission(env,draft){
     }
   }
   delete p.review_round;
+  // A number that Atlas's own program points out would measure that program.
+  if(programs.length && besideOutput([p.title,p.body],outputs.map(f=>f.text),programs.map(f=>f.text)).some(n=>n.check!=="printed" && fault.mark.includes(n.text)))return null;
   return {proposal:p,files:files.map(f=>({meta:f.meta,data:bytes(f.text)})),fault,work:p.job?.kind||p.milestone?.evidence_kind||"finding"};
 }
 const labelIn=text=>/\b(Theorem|Lemma|Proposition|Corollary|Definition|Algorithm)[\s~]+([A-Z]?\d+(?:\.\d+)*)/.exec(text||"")?.slice(1).join(" ");

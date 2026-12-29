@@ -1,5 +1,6 @@
 import {sourceNotices} from "./missions.mjs";
 import {reportNotices} from "./error-report.mjs";
+import {computedNumbers,numberLines} from "./computed-numbers.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
 import {saysOf} from "./quotations.mjs";
 import {reviewPage} from "./review-queue.mjs";
@@ -279,7 +280,7 @@ export async function submissionPage(env,a,id){
   const mission=p.milestone && await first(env,
     "SELECT title,body FROM revisions WHERE id=? AND revision=? AND kind='question'",p.target.id,p.target.revision);
   const title=mission?.title;
-  const notices=[...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,d,p))];
+  const notices=[...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,d,p)),...numberLines(await computedNumbers(env,d,p))];
   if(mission)notices.push(...await sourceNotices(env,JSON.parse(mission.body).content));
   const record="/records/"+url(p.target.id)+"/revisions/"+p.target.revision;
   let questionRevision;
