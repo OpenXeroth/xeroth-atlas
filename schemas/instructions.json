@@ -73,8 +73,8 @@
   {
    "version": 2,
    "date": "2026-12-29",
-   "sha256": "6b11a4abe569c1e2567a300334293a25655e6457557604c66c7865c0529e23fa",
-   "changed": "The settings of a test are conditions of its result and not claims."
+   "sha256": "78c8c301555596bdc05a9141a2b04388b8d1521aa306be3085f554b35f70a5a1",
+   "changed": "The settings of a test are conditions of its result and not claims, unless the paper presents them as its result."
   }
  ],
  "error": [
