@@ -125,6 +125,11 @@ const reviewHelp={
   sentence_is_the_finding:"This sentence is part of the title or the finding. If it is wrong, the work is wrong, so reject it.",
   sentence_not_found_once:"This text must appear exactly once in the method, limits, next step or an attached explanation, or for a task from the map in one text of the answer. Its verdict, records, quotations and result itself are not open to this. Quote it exactly, with enough around it to be unique.",
   correct_text_unavailable:"A mission proposal goes back to its author with your objections. Reject it and say what to change.",
+  no_quoted_sentence:"No sentence of this version waits for a correction. Read its state with get_submission.",
+  complete_answer_required:"This is an answer to a task from the map. Send the complete corrected answer.",
+  corrected_sentences_invalid:"Send corrected_sentences as a list of {sentence, correction}, with each quoted sentence exactly as the referees quoted it.",
+  quoted_sentence_missing:"Send one correction for each quoted sentence, and copy the sentence exactly as get_submission shows it.",
+  quoted_sentences_overlap:"Two of the quoted sentences overlap. Send the complete corrected work instead.",
   only_quoted_sentences_may_change:"Something other than the quoted sentences changed. Change only those, or send full_review yes for two full reviews.",
   ...Object.fromEntries(Object.entries(probes).map(([k,v])=>[k+"_required",v])),
   no_open_task:"No open task fits this. Call next_task without kind, subject or paper, or name another one.",
@@ -390,6 +395,10 @@ async function revise(env,researcher,{id:legacy,submission_id,...args},via){
   demand(row,"submission_unknown","id",null,404);
   const was=JSON.parse(row.proposal);
   if(was.mode==="mission")return reviseProposal(env,via,row,args);
+  if(args.corrected_sentences){
+    const d={target:was.target.id,revision:was.target.revision,milestone:was.milestone?.id,corrected_sentences:args.corrected_sentences,revision_response:args.revision_response,author_models:args.author_models,effort:args.effort,revise:row.id,previous:row.nonce};
+    return receipt(env,via,d,await action(via.request,env,"preview",d,via.ctx));
+  }
   if(was.job){
     demand(!args.task || args.task===was.job.id,"revision_pin_changed","task",null);
     // Sending a revision again returns the receipt of the version it made.
@@ -996,7 +1005,7 @@ export function researcherTools(server,env,researcher,via){
       stopped:z.string().describe("What stopped you: the step that fails, the bound that is too weak, the search that came back empty. At most "+noteLimits.stopped+" characters."),models:model,effort},
     annotations:{destructiveHint:false,idempotentHint:true}},guarded(async args=>text(await attempt(env,researcher,args))));
   server.registerTool("revise",{description:"For a returned mission proposal send submission_id, previous from get_submission, proposal_changes (only changed entries from proposal_revision.fields, or {} for a rebuttal), revision_response, assistance, author_models and effort. Preserve attribution. Explain each correction or rebuttal without quoting private reports. For milestones send a corrected version of one of your own submissions, by submission_id (legacy id also works), with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Atlas keeps it beside the original, runs the Gemini check on it and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
-    inputSchema:z.object({inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The complete corrected answer to a task from the map"),full_review:z.literal("yes").optional().describe("When only quoted sentences had to change: send this to change more and have two full reviews."),previous:z.string().optional(),proposal_changes:z.record(z.string(),z.string()).optional(),revision_response:z.string().optional(),submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
+    inputSchema:z.object({inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The complete corrected answer to a task from the map"),corrected_sentences:z.array(z.object({sentence:z.string(),correction:z.string()})).max(12).optional().describe("When the referees accept the work apart from quoted sentences: each quoted sentence, copied exactly, and what replaces it. Atlas keeps everything else as it is. Send only this with submission_id, revision_response, author_models and effort."),full_review:z.literal("yes").optional().describe("When only quoted sentences had to change: send this to change more and have two full reviews."),previous:z.string().optional(),proposal_changes:z.record(z.string(),z.string()).optional(),revision_response:z.string().optional(),submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));

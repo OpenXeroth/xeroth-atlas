@@ -3034,6 +3034,18 @@ test("a right result with one wrong sentence is published once that sentence, an
   const revised={...work(pin),submission_id:id,limits:"Only n=0 and n=1 are covered."};
   for(const [change,field] of [[{finding:"The claim holds for every n."},"finding"],[{method:"Trust the source."},"method"],[{limits:wrong.sentence},"limits"]])
     assert.deepEqual(Object.values((await author("revise",{...revised,...change})).structuredContent).slice(0,2),["only_quoted_sentences_may_change",field]);
+  // The author can also send the corrected sentence alone. Atlas keeps the rest, byte for byte.
+  const alone=list=>author("revise",{submission_id:id,corrected_sentences:list,revision_response:"The case n=0 is added.",author_models:"claude-opus-4-6",effort:"high"}),good={sentence:wrong.sentence,correction:"Only n=0 and n=1 are covered."};
+  for(const [list,code] of [[[],"quoted_sentence_missing"],[[good,good],"quoted_sentence_missing"],[[{...good,sentence:"Only n=2 is covered."}],"quoted_sentence_missing"],[[good,{sentence:"Trust the source.",correction:"Doubt it."}],"only_quoted_sentences_may_change"],[[{...good,correction:wrong.sentence}],"only_quoted_sentences_may_change"]])
+    assert.equal((await alone(list)).structuredContent.code,code);
+  db.exec("SAVEPOINT alone");
+  const before=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),short=await alone([good]);
+  assert.ok(!short.isError,JSON.stringify(short));
+  const {limits,revision_response,text_correction,reported_ai,author_models,...kept}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),{limits:_,reported_ai:r,author_models:m,...held}=before;
+  assert.deepEqual(kept,held);
+  assert.deepEqual([limits,revision_response,text_correction.changes,status()],["Only n=0 and n=1 are covered.","The case n=0 is added.",[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}],"received"]);
+  assert.equal((await alone([good])).structuredContent.code,"no_quoted_sentence");
+  db.exec("ROLLBACK TO alone;RELEASE alone");
   const receipt=await author("revise",revised);
   assert.ok(!receipt.isError,JSON.stringify(receipt));
   assert.deepEqual((await author("revise",revised)).structuredContent,receipt.structuredContent,"sending it again returns the same receipt");
