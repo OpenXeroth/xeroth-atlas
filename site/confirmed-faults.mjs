@@ -93,8 +93,8 @@ const returnedProposal=(p,found,nonce,authorPair)=>make("fault","urn:xeroth-atla
 // The evidence was already published, and a recorded answer may rest on it. The question opens again, and the earlier decision stays in
 // its history. An answer that Atlas only reads from the accepted steps ends by itself, and what an editor recorded stays.
 async function reopened(env,question,fault,found){
-  const known=await answers(env),now=await first(env,`SELECT qr.revision AS decision,${known.unrefereed} AS unrefereed FROM revisions r JOIN heads USING(id,revision) ${known.join} WHERE r.id=? AND r.revision=?`,
-    ...known.args(Number.MAX_SAFE_INTEGER),question.id,question.revision);
+  const known=await answers(env,Number.MAX_SAFE_INTEGER),now=await first(env,`SELECT qr.revision AS decision,${known.unrefereed} AS unrefereed FROM revisions r JOIN heads USING(id,revision) ${known.join} WHERE r.id=? AND r.revision=?`,
+    ...known.args,question.id,question.revision);
   if(!now?.unrefereed || !now.decision)return [];
   return [await questionReview(env,question,{id:"atlas:sealed-review",credit:"Atlas review desk"},{disposition:"available",previous:now.decision,
     reason:"Two reports found a fault in the evidence behind the proposed answer. The reports are in “"+fault.content.title+"”, record "+fault.id+".",

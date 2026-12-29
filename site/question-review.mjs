@@ -37,14 +37,17 @@ const refereedDecisions = `SELECT d.id||' '||d.revision AS decision FROM revisio
     AND json_extract(d.body,'$.content.referee_round.verdict')='accept' AND ${independent("d")}
   UNION SELECT d.id||' '||d.revision FROM (${completionsSQL}) done
     JOIN revisions ruling ON ruling.seq=done.seq AND ruling.kind='review_decision' AND json_extract(ruling.body,'$.content.target.id')=done.id
-      AND ${independent("ruling")}
-    JOIN relations e ON e.target=done.id AND e.type='requires'
+      AND json_extract(ruling.body,'$.content.target.revision')=done.revision
+      AND json_extract(ruling.body,'$.content.referee_round.verdict')='accept' AND ${independent("ruling")}
+    JOIN relations e ON e.target=done.id AND e.consumed=done.revision AND e.type='requires'
     JOIN revisions d ON d.id=e.id AND d.revision=e.revision AND ${answered}
       AND json_extract(d.body,'$.content.target.id')=done.target AND json_extract(d.body,'$.content.target.revision')=done.consumed`;
+// Apply the same cutoff inside the completion query, including replacements and confirmed errors.
+const asOf = "WITH revisions AS NOT MATERIALIZED (SELECT * FROM main.revisions WHERE seq<=?) ";
 // The missions whose every step has accepted evidence. Those from before there were lists of steps have two.
-async function finishedMissions(env) {
+async function finishedMissions(env, snapshot) {
   const steps = new Map();
-  for (const x of await all(env, `SELECT DISTINCT target,consumed,milestone FROM (${completionsSQL}) WHERE milestone IS NOT NULL`)) {
+  for (const x of await all(env, asOf + `SELECT DISTINCT target,consumed,milestone FROM (${completionsSQL}) WHERE milestone IS NOT NULL`, snapshot)) {
     const key = JSON.stringify([x.target, x.consumed]);
     steps.set(key, (steps.get(key) || new Set()).add(x.milestone));
   }
@@ -59,9 +62,9 @@ async function finishedMissions(env) {
 // A mission whose every step has accepted evidence has an answer, although nobody has recorded one. It is read from the steps
 // each time, so it ends by itself when a step stops counting. What an editor has set aside stays as it is.
 // Which decisions were refereed and which missions are finished is worked out first, because the site's database refuses a query
-// that nests all of this. args(snapshot) are the values for the question marks in the join.
-export async function answers(env) {
-  const [settled, finished] = await Promise.all([all(env, refereedDecisions), finishedMissions(env)]);
+// that nests all of this. args are the values for the question marks in the join.
+export async function answers(env, snapshot) {
+  const [settled, finished] = await Promise.all([all(env, asOf + refereedDecisions, snapshot), finishedMissions(env, snapshot)]);
   const complete = `(finished.mission IS NOT NULL AND coalesce(${recorded},'candidate') IN ('available','being_investigated','candidate'))`;
   const unrefereed = `(${outcome} AND settled.decision IS NULL)`; // Somebody recorded an answer, and no referee has accepted it.
   const disposition = `CASE WHEN ${complete} OR ${unrefereed} THEN 'answer_proposed' ELSE ${recorded} END`;
@@ -74,7 +77,7 @@ export async function answers(env) {
   ORDER BY d.seq DESC LIMIT 1)
   LEFT JOIN (SELECT value AS decision FROM json_each(?)) settled ON settled.decision=qr.id||' '||qr.revision
   LEFT JOIN (SELECT value AS mission FROM json_each(?)) finished ON r.kind='question' AND finished.mission=r.id||' '||r.revision `,
-    args: (snapshot) => [snapshot, JSON.stringify(settled.map(d => d.decision)), JSON.stringify(finished)],
+    args: [snapshot, JSON.stringify(settled.map(d => d.decision)), JSON.stringify(finished)],
     disposition,
     unrefereed,
     status: `CASE WHEN qr.id IS NULL AND coalesce(${outcome},0)=0 AND NOT ${complete} THEN r.status ELSE json_patch(json_set(r.status,'$.question_disposition',${disposition},
