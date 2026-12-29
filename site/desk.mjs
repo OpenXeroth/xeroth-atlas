@@ -531,6 +531,7 @@ export async function action(req, env, path, d, ctx) {
       insist(!step || fields.gap || canonical(await milestoneDependencies(env,record,step.id,step.prerequisites||[]))===canonical(step.prerequisites||[]),"An earlier step of this work has changed. Send the complete work with full_review yes.",409);
       for(const named of fields.builds_on||[])
         await earlierResults(env,[named],(...at)=>resolveTarget(...at,Boolean(fields.republishes))).catch(e=>{
+          insist(e.message!=="Source changed since review" || e.taken,"The earlier result "+named.id+" is in no Atlas collection now. Try again later, or send the complete work without it and with full_review yes.",409);
           insist(!/^(Target|Source) changed since review$/.test(e.message),"The earlier result "+named.id+" has changed. Read what changed, and send the complete work with full_review yes.",409);
           throw e;
         });
