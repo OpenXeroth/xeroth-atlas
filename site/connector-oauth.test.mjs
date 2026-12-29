@@ -3106,6 +3106,21 @@ test("two people who cannot settle different steps both leave their step for who
   assert.deepEqual(await seen(owner),[steps[1]]);
 });
 
+test("on the website a reviewer has to tick that the author may read a step, and is told that it goes on word for word",async()=>{
+  for(const ticked of [false,true]){
+    const {env,id,bea}=await proposalSession();
+    await bea("next_review");
+    const html=await (await deskPageFor(env,"b","/review-desk/submissions/"+id)).text(),form={};
+    const boxes=[...html.matchAll(/<input[^>]*author_may_read[^>]*>/g)].map(m=>m[0]);
+    assert.deepEqual(boxes,['<input type=checkbox name=author_may_read value=yes>']);
+    assert.match(html,/Atlas passes them on word for word and adds no name/);
+    for(const [tag] of html.matchAll(/<input[^>]*type="?hidden"?[^>]*>/g))form[/name="?([\w-]+)/.exec(tag)[1]]=/value="?([^">]*)/.exec(tag)?.[1]||"";
+    await action(new Request(origin,{headers:{cookie:await signedIn(env,0,"b")}}),env,"assess",{...form,draft:id,verdict:"cannot_judge",step:"The second test of the first step",cause:"source",reason:"I could not open the book that it cites.",...(ticked?{author_may_read:"yes"}:{})},ctx);
+    assert.equal(env.db.prepare("SELECT count(*) n FROM stepped_aside").get().n,1);
+    assert.equal(env.db.prepare("SELECT count(*) n FROM referee_pair_pauses WHERE provider='author may read'").get().n,Number(ticked));
+  }
+});
+
 test("three chats that cannot check a step send the work back to its author, who learns what was missing",async()=>{
   const {env,db,id,claude,pack,input}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
   const stop=async(tool,step,more={author_may_read:"yes"})=>assert.equal((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"cannot_judge",step,...more,cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
