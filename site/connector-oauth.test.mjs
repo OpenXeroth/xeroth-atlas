@@ -4932,6 +4932,7 @@ test("a paper record whose text changed after one report goes to a new pair",asy
   env.ARCHIVE={head:other.head,get:async key=>{if(key.includes(snapshot))return other.get(key);throw new Error("offline");}};
   const {jobShown}=await import("./jobs.mjs"),unread={},gone={},{job}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(lines.draft).proposal);
   await jobShown(env,job,fetch,unread);
+  assert.deepEqual(unread,{unread:true});
   assert.match((await open(lines.draft))[1],/offline/);
   assert.notEqual(rows()[2].status,"withdrawn");
   env.ARCHIVE=ARCHIVE;

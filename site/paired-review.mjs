@@ -302,9 +302,10 @@ export async function renewPair(env,actor,row,fixed,packet){
 // changes the text and stops the report.
 const recordsTable=`CREATE TABLE IF NOT EXISTS review_records(
  draft TEXT NOT NULL REFERENCES drafts(id),revision TEXT NOT NULL,shown TEXT NOT NULL,PRIMARY KEY(draft,revision))`;
-export async function keepRecords(env,row,shown){
+export async function keepRecords(env,row,packet,shown){
   await sql(env,recordsTable).run();
-  await sql(env,`INSERT INTO review_records VALUES(?,?,?) ON CONFLICT(draft,revision) DO UPDATE SET shown=excluded.shown WHERE shown<>excluded.shown`,row.id,row.nonce,JSON.stringify(shown)).run();
+  await sql(env,`INSERT INTO review_records SELECT c.draft,c.revision,? FROM referee_companions c WHERE c.draft=? AND c.revision=? AND c.packet=?
+    ON CONFLICT(draft,revision) DO UPDATE SET shown=excluded.shown WHERE shown<>excluded.shown`,JSON.stringify(shown),row.id,row.nonce,packet).run();
 }
 export async function keptRecords(env,row){
   if(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_records'"))return null;
