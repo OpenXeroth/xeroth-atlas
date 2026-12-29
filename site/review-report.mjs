@@ -58,7 +58,7 @@ export async function askedCorrections(env,id,revision){
   return rows.flatMap(r=>JSON.parse(r.body).corrections||[]);
 }
 const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
-export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. A connected assistant can send each new sentence alone, with revise and corrected_sentences. To change anything else, send full_review yes, and two full reviews follow.",
+export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences. ")+"To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
 // The parts of a text outside the quoted sentences, in order. Two reviewers can quote overlapping sentences.
@@ -94,11 +94,12 @@ export async function withCorrectedSentences(env,owner,was,list,asked){
   demand(!p.job,"complete_answer_required","corrected_sentences",null,409);
   demand(Array.isArray(list) && list.every(x=>typeof x?.sentence==="string" && typeof x.correction==="string"),"corrected_sentences_invalid","corrected_sentences",null);
   for(const k of ["revision_response","text_correction","reported_ai","author_models"])delete p[k];
-  const files=[];
+  const files=[],old=[],rest={...p};
   for(const [key,{text:before}] of await passages(env,owner,p)){
     const sentences=new Set(asked.filter(c=>c.place===key).map(c=>c.sentence));
     if(!sentences.size)continue;
     let now=before;
+    old.push(...sentences);
     for(const sentence of sentences){
       const given=list.filter(x=>x.sentence===sentence),parts=now.split(sentence);
       demand(given.length===1,"quoted_sentence_missing","corrected_sentences",null);
@@ -106,11 +107,16 @@ export async function withCorrectedSentences(env,owner,was,list,asked){
       demand(parts.length===2,"quoted_sentences_overlap","corrected_sentences",null,409);
       now=parts.join(given[0].correction);
     }
-    if(fields[key]){const name=key==="next_inference"?"next":key;p[key]=words(now,fields[key],fieldLimits[name],name);continue;}
-    const [file]=await attachments({attachment1_purpose:"explanation",attachment1_text:now});
-    files.push(file);p.artifacts[Number(key.slice(5))-1]=file.meta;
+    if(fields[key]){const name=key==="next_inference"?"next":key;words(now,fields[key],fieldLimits[name],name);p[key]=now;delete rest[key];continue;}
+    demand(now.trim(),"corrected_sentences_invalid","corrected_sentences",null);
+    const [file]=await attachments({attachment1_purpose:"explanation",attachment1_text:now}),at=Number(key.slice(5))-1;
+    old.push(p.artifacts[at].sha256);
+    files.push(file);p.artifacts=p.artifacts.with(at,file.meta);rest.artifacts=p.artifacts;
   }
   demand(list.every(x=>asked.some(c=>c.sentence===x.sentence)),"only_quoted_sentences_may_change","corrected_sentences",null,409);
+  // Some kinds of work keep a sentence or the fingerprint of a file a second time, such as the protocol of an experiment.
+  const held=canonical(rest);
+  demand(!old.some(x=>held.includes(canonical(x).slice(1,-1))),"complete_work_required","corrected_sentences",null,409);
   return {fields:p,files};
 }
 // What changed between the two versions, or a refusal that names the first place where more than a quoted sentence did.

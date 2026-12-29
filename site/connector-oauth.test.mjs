@@ -3038,7 +3038,12 @@ test("a right result with one wrong sentence is published once that sentence, an
   const alone=list=>author("revise",{submission_id:id,corrected_sentences:list,revision_response:"The case n=0 is added.",author_models:"claude-opus-4-6",effort:"high"}),good={sentence:wrong.sentence,correction:"Only n=0 and n=1 are covered."};
   for(const [list,code] of [[[],"quoted_sentence_missing"],[[good,good],"quoted_sentence_missing"],[[{...good,sentence:"Only n=2 is covered."}],"quoted_sentence_missing"],[[good,{sentence:"Trust the source.",correction:"Doubt it."}],"only_quoted_sentences_may_change"],[[{...good,correction:wrong.sentence}],"only_quoted_sentences_may_change"]])
     assert.equal((await alone(list)).structuredContent.code,code);
-  db.exec("SAVEPOINT alone");
+  assert.equal((await author("revise",{submission_id:id,corrected_sentences:[good],method:"Another method.",author_models:"claude-opus-4-6",effort:"high"})).structuredContent.code,"corrected_sentences_alone");
+  // A mission that has changed since would refuse the work at its acceptance, so the correction is refused at once.
+  db.exec("SAVEPOINT moved;UPDATE heads SET revision='"+"9".repeat(64)+"' WHERE id='"+missionId+"'");
+  assert.ok((await alone([good])).isError);
+  assert.equal(status(),"revision requested");
+  db.exec("ROLLBACK TO moved;RELEASE moved;SAVEPOINT alone");
   const before=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),short=await alone([good]);
   assert.ok(!short.isError,JSON.stringify(short));
   const {limits,revision_response,text_correction,reported_ai,author_models,...kept}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),{limits:_,reported_ai:r,author_models:m,...held}=before;
