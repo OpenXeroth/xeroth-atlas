@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {DatabaseSync} from "node:sqlite";
@@ -102,10 +103,16 @@ test("an accepted result can be quoted from its method, its limits and its next 
     assert.equal((await read(quote))[0].check,"found",quote);
   const wrong="Three extensions would make the result usable for simulated snapshots.";
   await assert.rejects(read(wrong),{code:"quotation_not_found"});
-  // A refusal that was kept while only the title and the body were compared does not stand.
-  db.prepare("UPDATE quotation_checks SET result=?").run(JSON.stringify({check:"not found",apart:[],left_out:[],changed:[]}));
+  // The end of one text and the start of the next make no quotation, whatever stands between them.
+  const across=["The distance is at most 0.0089. Equal signal-to-noise within each group","Closure phases of four stations The distance is at most","Closure phases of four stations … Five stations are not covered"];
+  for(const quote of across)await assert.rejects(read(quote),{code:"quotation_not_found"},quote);
+  // No verdict on a record is kept, and one from another version of the site is not used.
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM quotation_checks").get().n,0);
+  const verdict=db.prepare("INSERT INTO quotation_checks VALUES(?,?,?,'2026-12-29')"),sha=t=>createHash("sha256").update(t).digest("hex");
+  verdict.run(source,sha(content.limits),JSON.stringify({check:"not found",apart:[],left_out:[],changed:[]}));
+  verdict.run(source,sha(across[0]),JSON.stringify({check:"found",apart:[],left_out:[],changed:[]}));
   assert.equal((await read(content.limits))[0].check,"found");
-  await assert.rejects(read(wrong),{code:"quotation_not_found"});
+  await assert.rejects(read(across[0]),{code:"quotation_not_found"});
 });
 
 test("each quotation names its version and place, and is checked once",async()=>{
