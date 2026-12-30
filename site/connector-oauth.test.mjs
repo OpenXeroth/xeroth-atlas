@@ -3215,6 +3215,11 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.ok(!(await only({corrected_sentences:[{sentence:next,correction:"Substitute n=0 and n=1."}],author_models:"claude-sonnet-4-5"})).isError);
   assert.deepEqual((await author("get_submission",{id})).structuredContent.revisions.at(-1).corrected_by,[{model:"claude-sonnet-4-5",effort:"high"}]);
 
+  // A referee's queue shows what was corrected and not by whom.
+  const {reviewPage}=await import("./review-queue.mjs");
+  const [listed]=(await reviewPage(env,{id:"b",role:"contributor",referee:true},true)).results.filter(r=>r.id===id);
+  assert.deepEqual(Object.keys(listed.proposal.text_correction).sort(),["changes","previous"]);
+
   // Two new chats check the last change, because the first two reported on an older version. Their reports need not repeat the tests of the work.
   for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]]){
     const text=await pack(tool);
