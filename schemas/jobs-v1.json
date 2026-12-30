@@ -250,7 +250,7 @@
     "done_when": "Every theorem, numbered equation and table in this part belongs to a claim or has a reason, and every claim has its exact words.",
     "instructions": [
       "Read the whole part before you write anything. The definitions and conditions it uses may stand in an earlier part. Call read_paper to see them.",
-      "A claim is a result that the paper presents as its own: a numbered theorem, proposition, lemma or corollary, a final formula, a number it reports, or a conclusion it draws. Background, other people's results, definitions, motivation and intermediate algebra are not claims. The settings of a test are not claims either: its sample, instrument, time window, weather, number of runs. Give them in premises of the result that they belong to, even where the paper prints their values.",
+      "A claim is a result that the paper presents as its own: a numbered theorem, proposition, lemma or corollary, a final formula, a number it reports, or a conclusion it draws. Background, other people's results, definitions, motivation and intermediate algebra are not claims.",
       "Write one claim for one result. A table is one claim. Do not write one claim for each cell.",
       "In statement, say what the paper claims, in plain words, and nothing else. Do not strengthen, weaken or tidy it. If you think it is wrong, record it as printed and say so in comment.",
       "In premises, give every condition the claim needs, including those stated once at the head of a section. In regime, give the range in which the paper says it holds.",
