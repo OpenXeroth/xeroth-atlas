@@ -538,18 +538,21 @@ export async function action(req, env, path, d, ctx) {
           throw e;
         });
     }
+    let made=[];
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
       fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(short && report ? {by:report} : {})};
-      const before=correctionsMade(JSON.parse(was.proposal).text_correction);
-      if(before.length)fields.text_correction.earlier=before;
+      made=correctionsMade(JSON.parse(was.proposal).text_correction);
     }
     const preview = await sha(
       canonical(
         d.revise ? { fields, revise: d.revise, previous: d.previous } : fields,
       ),
     );
+    // The rounds before this one follow from the version it corrects. They are no part of the fingerprint, so that a correction
+    // which was first sent before they were kept has the same receipt when it is sent again.
+    if(made.length)fields.text_correction.earlier=made;
     if (d.revise) {
       insist(prior, "Unknown draft", 404);
       if (prior.nonce === preview)

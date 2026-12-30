@@ -3212,8 +3212,26 @@ test("a right result with one wrong sentence is published once that sentence, an
     assert.ok((await tool("submit_review",input(await pack(tool),model,verdict))).structuredContent?.sealed);
   await processScienceDecisions(env,ctx,id);
   assert.equal(status(),"revision requested");
+  // A second correction that was stored before Atlas kept the earlier rounds has the same receipt when it is sent again.
+  db.exec("SAVEPOINT stored");
+  const version=()=>db.prepare("SELECT nonce,(SELECT count(*) FROM draft_versions WHERE draft=d.id) AS versions FROM drafts d WHERE id=?").get(id),whole={...revised,method:"Substitute n=0 and n=1."};
+  const stored=await author("revise",whole),held2=version();
+  assert.ok(!stored.isError,JSON.stringify(stored));
+  const {earlier:rounds,...former}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).text_correction;
+  assert.equal(rounds.length,1);
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.text_correction',json(?)) WHERE id=?").run(JSON.stringify(former),id);
+  const {canonical}=await import("./record.mjs"),stands=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  assert.equal(await sha(canonical({fields:stands,revise:id,previous:former.previous})),held2.nonce,"the fingerprint is the one that the earlier release gave");
+  assert.deepEqual((await author("revise",whole)).structuredContent,stored.structuredContent);
+  assert.deepEqual(version(),held2);
+  db.exec("ROLLBACK TO stored;RELEASE stored");
   assert.ok(!(await only({corrected_sentences:[{sentence:next,correction:"Substitute n=0 and n=1."}],author_models:"claude-sonnet-4-5"})).isError);
   assert.deepEqual((await author("get_submission",{id})).structuredContent.revisions.at(-1).corrected_by,[{model:"claude-sonnet-4-5",effort:"high"}]);
+
+  // A third time is refused before anything is stored.
+  const twice=version();
+  assert.equal((await only({corrected_sentences:[{sentence:"Substitute n=0 and n=1.",correction:"Substitute both."}]})).structuredContent.code,"corrected_twice");
+  assert.deepEqual(version(),twice);
 
   // A referee's queue shows what was corrected and not by whom.
   const {reviewPage}=await import("./review-queue.mjs");
