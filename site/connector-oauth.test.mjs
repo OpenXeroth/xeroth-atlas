@@ -1939,7 +1939,9 @@ test("get_submission shows Atlas's own rerun of each revision and why it did not
   const row=env.db.prepare("SELECT nonce FROM drafts WHERE id=?").get(id);
   env.db.exec("CREATE TABLE IF NOT EXISTS milestone_calculation_receipts(draft TEXT NOT NULL, revision TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, excerpts TEXT NOT NULL, PRIMARY KEY(draft,revision))");
   const waiting=(await author("get_submission",{id})).structuredContent.revisions[0].atlas_rerun;
-  assert.equal(waiting.status,"not received");
+  assert.equal(waiting.status,"no program","work without a program waits for no rerun");
+  env.db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.artifacts',json('[{\"purpose\":\"calculation\",\"sha256\":\"'||?||'\"}]')) WHERE id=?").run("f".repeat(64),id);
+  assert.equal((await author("get_submission",{id})).structuredContent.revisions[0].atlas_rerun.status,"not received");
   const file="f".repeat(64);
   env.db.prepare("INSERT INTO milestone_calculation_receipts VALUES(?,?,?,?,?)").run(id,row.nonce,JSON.stringify({checks:[{file,status:"did_not_run"}]}),"d".repeat(64),JSON.stringify({[file]:{detail:"JavaScript is not Python"}}));
   const seen=(await author("get_submission",{id})).structuredContent.revisions[0].atlas_rerun;
@@ -4885,6 +4887,7 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   const refusals=[
     [{answer:{verdict:"follows",steps:[{...steps[0],quote:"By Theorem 9 every step is bounded"}]}},"quotation_not_found"],
     [{answer:{verdict:"fails",steps}},"answer_incomplete"],
+    [{author_models:"Claude Opus 5.6 (claude-opus-5-6)"},"author_models_invalid"],
     [{answer:{verdict:"follows",steps,score:10}},"answer_invalid"],
     [{inputs_sha256:"0".repeat(64)},"inputs_changed"],
     [{learned:""},"learned_required"],
@@ -4896,6 +4899,9 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   }
   const sent=await author("submit",send);
   assert.ok(!sent.isError,JSON.stringify(sent));
+  assert.match((await author("submit",{...send,author_models:"Opus (5.6)"})).content[0].text,/no brackets/);
+  assert.match((await author("get_submission",{id:sent.structuredContent.submission_id})).structuredContent.quotations,/^A program found every quotation in the paper’s source\.$/);
+  assert.ok((await author("get_problem",{})).content.every(c=>!/OPEN QUESTION/.test(c.text||"")));
   assert.doesNotMatch(await task("next_task",{kind:"argument"}),/Theorem-4\.2/,"work in review is not handed out again");
   const [read]=await settle("accept");
   for(const part of ["What the author says is now known: The printed argument for Theorem 4.2 follows","TASK argument:2606.27014v2:Theorem-4.2","a program found every quotation in the paper’s source","Step 1","HOW TO TEST IT","Repeat at least one step that carries weight"])
@@ -4953,13 +4959,15 @@ test("two chats of one person get two tasks, one answer at a time is reviewed, a
 test("a rejected answer publishes its fault, and the next person at the task is told of it",async t=>{
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("get_task",{task:"connection:2701.00001v1:2606.27014v2"});
+  assert.match((await author("read_paper",{paper:"2606.27014"})).content[0].text,/Name the version\. Atlas has read 2606\.27014v2/);
   for(const part of ["PASSAGES","1. (in c001) Apply Theorem 4.2 of Author et al. [2606.27014] to $\\loss$.","2. Planning was studied by Author et al. [2606.27014].","RESULTS OF 2606.27014v2","- c076, §4.1, Theorem 4.2: Regret over T steps."])assert.ok(text.includes(part),"the task says: "+part);
   const use={passages:[1],kind:"requires",from:["c001"],from_result:"Theorem 7",to:["c076"],to_result:"Theorem 4.2",how:"Safety follows from the bound over all steps."};
   const send={...pins(text),learned:"Theorem 7 requires Theorem 4.2.",answer:{uses:[use]},...who};
   const refused=(await author("submit",send)).structuredContent;
   assert.deepEqual([refused.code,/no entry: 2\./.test(refused.message)],["answer_incomplete",true],"every passage needs a verdict");
   assert.equal((await author("submit",{...send,answer:{uses:[{...use,to:["c999"]}]}})).structuredContent.code,"record_unknown");
-  const uses=[use,{passages:[2],kind:"cites",how:"It only names the earlier study."}];
+  assert.match((await author("submit",{...send,answer:{uses:[{...use,passages:[1,2],to:undefined,to_result:undefined,how:"Safety follows from a bound over all steps."}]}})).content[0].text,/write that in how: “The paper does not name the result\.”/);
+  const uses=[use,{passages:[2],kind:"requires",from:["c001"],how:"It names no particular result."}];
   const sent=await author("submit",{...send,answer:JSON.stringify({uses})});
   assert.ok(!sent.isError,JSON.stringify(sent));
   await settle("reject",{reason:"Theorem 7 uses the bound of one step only, which is Theorem 4.1."});
@@ -4978,9 +4986,9 @@ test("an assistant looks for what a paper leaves out, and every item gets a verd
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("next_task",{kind:"missing"});
   for(const part of ["TASK missing:2606.27014v2: Find what a paper leaves out","1. Table 1, 1 result. The paper does not print the data that a check needs. The scores of set B are not published.","2. The paper, 1 result. A step, definition or condition is missing."])assert.ok(text.includes(part),"the task says: "+part);
-  const found={items:[1],verdict:"found",address:"https://example.org/scores-v1.csv",holds:"The scores of both sets, one line for each case.",searched:"The authors’ page and Zenodo."},none={items:[2],verdict:"not given",searched:"The paper, its appendix and the two papers it cites."};
+  const found={items:[1],verdict:"found",address:"https://example.org/scores-v1.csv",holds:"The scores of both sets, one line for each case.",searched:"The authors’ page and Zenodo."},none={items:[2],verdict:"not given",holds:"The proof for one step is in the appendix.",searched:"The paper, its appendix and the two papers it cites."};
   const send={...pins(text),learned:"The scores of set B are public.",...who};
-  for(const [entries,say] of [[[found],/belong to no entry: 2/],[[found,{...none,items:[1,2]}],/belong to two entries: 1/],[[{...found,address:undefined},none],/give the exact address/],[[found,{...none,items:[3]}],/no listed passage 3|no listed item 3|There is no listed/]]){
+  for(const [entries,say] of [[[found],/belong to no entry: 2/],[[found,{...none,items:[1,2]}],/belong to two entries: 1/],[[found,{...none,address:"https://example.org/part"}],/say in holds what there is and where/],[[{...found,address:undefined},none],/give the exact address/],[[found,{...none,items:[3]}],/no listed passage 3|no listed item 3|There is no listed/]]){
     const r=(await author("submit",{...send,answer:{entries}})).structuredContent;
     assert.match(r.message,say);
   }
@@ -4990,7 +4998,7 @@ test("an assistant looks for what a paper leaves out, and every item gets a verd
   assert.match(read,/Open every address\./);
   const c=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body).content;
   assert.match(c.body,/- Table 1: found at https:\/\/example\.org\/scores-v1\.csv\. The scores of both sets/);
-  assert.match(c.body,/- The paper: neither the paper nor its sources state it\./);
+  assert.match(c.body,/- The paper: neither the paper nor its sources state it\. What there is of it: The proof for one step is in the appendix\./);
 });
 
 test("a printed number is read whole, however the paper sets it",async()=>{
@@ -5204,7 +5212,7 @@ test("an error confirmed in an accepted result is followed to the results that r
 
   // The result that rests on it becomes a task.
   const author=await x.bea.fresh(),text=(await author("next_task",{kind:"still"})).content[0].text,task="still:"+later.id.split(":").at(-1)+":"+report.split(":").at(-1);
-  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold after the confirmed error in something it relied on?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)"])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
+  for(const part of ["TASK "+task,"QUESTION: Does the result “The general case” of Atlas still hold after the confirmed error in something it relied on?","WHAT WAS FOUND WRONG\n- The base case fails","  At n=1 the two sides differ by 2.","(requires, earlier result this evidence builds on)","read it with get_record, not read_paper","WHAT THE RESULT NAMES\nThe error may have reached it through one of these."])assert.ok(text.includes(part),"the task says: "+part+"\n"+text.slice(0,1500));
   const send={task,inputs_sha256:/inputs_sha256 ([a-f0-9]{64})/.exec(text)[1],learned:"The general case has lost its base case.",assistance:"An assistant followed the induction.",author_models:"Claude Sonnet 5.5",effort:"high",
     answer:{verdict:"falls",quote:"by induction from the base case",because:"The induction starts at n=1, where the two sides differ. No other start is given in the record.",case:"n=1: the two sides differ by 2."}};
   assert.match((await author("submit",{...send,answer:{...send.answer,quote:"by induction from another case"}})).structuredContent.message,/not in the source/);
@@ -5477,7 +5485,7 @@ test("a paper is asked for, read in parts, and every item of a part has a claim 
   assert.equal((await author("submit",{...send,answer:{claims:[{...claims[0],covers:["R1-R4"]}]}})).structuredContent.code,"item_unknown");
   const sent=await author("submit",{...send,answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}],gaps:[{location:"Table 1",reason:"The columns of the table are not named.",items:["T1"]}]}});
   assert.ok(!sent.isError,JSON.stringify(sent));
-  assert.doesNotMatch(JSON.stringify(sent),/outside the indexed versions/,"Atlas took the version from arXiv itself");
+  assert.doesNotMatch(JSON.stringify(sent),/not a version that Atlas has read/,"Atlas took the version from arXiv itself");
   await settle("accept");
   const job=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE kind='investigation'").get().body).content.job;
   assert.equal(job.answer.claims[0].quote.startsWith("If the power"),true,"Atlas's marks are not stored in a quotation");
