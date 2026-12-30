@@ -1157,7 +1157,7 @@ test("a fault in one step of a finished mission ends the answer read from its st
 });
 
 test("a mission step whose report was set aside counts on while chats that never reported on it review it again",async()=>{
-  const {env,db,base,claude,codex,open,pass,pack,input}=await answeredSession(),{setAsideReport}=await import("./instructions.mjs"),because="The chat that did the work wrote it.",seated=[];
+  const {env,db,base,claude,codex,bea,open,pass,pack,input,configure,grant}=await answeredSession(),{setAsideReport}=await import("./instructions.mjs"),because="The chat that did the work wrote it.",seated=[];
   db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
   const round=async()=>{
     for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]]){
@@ -1180,6 +1180,21 @@ test("a mission step whose report was set aside counts on while chats that never
     assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes.weak],["m1",because]);
     await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"result_offered_already"});
     for(const [tool,model] of seated)assert.equal((await tool("next_review",{id:again.id,models:model,effort:"high"})).structuredContent.code,"new_chat_needed");
+    if(!n){
+      // With pairs switched off the review is an ordinary seat. The earlier chats get neither the text nor a seal there.
+      await configure({disable:"yes"});
+      const fresh=await claude.fresh();
+      await fresh("review");
+      const text=await pack(fresh);
+      assert.match(text,/One of the reports behind it does not count/);
+      for(const [tool,model] of seated)for(const [name,args] of [["next_review",{id:again.id,models:model,effort:"high"}],["submit_review",verdict(pinOf(text),{models:model})]])
+        assert.equal((await tool(name,args)).structuredContent.code,"new_chat_needed",name);
+      // A chat that does not say which one it is could be one of them.
+      assert.equal((await claude("submit_review",verdict(pinOf(text),{models:"claude-opus-4-6"}))).structuredContent.code,"conversation_required");
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM referee_assignments WHERE draft=? AND commitment IS NOT NULL").get(again.id).n,0);
+      await configure(grant);
+      for(const [tool,model] of seated)assert.equal((await tool("submit_review",verdict(pinOf(text),{models:model}))).isError,true);
+    }
     const m1=(await (await worker.fetch(new Request(origin+"/api/v1/missions/"+encodeURIComponent(missionId)),env,ctx)).json()).milestones.find(m=>m.id==="m1");
     assert.deepEqual([m1.state,m1.accepted_evidence.length],["evidence accepted",1],"the step counts while it is reviewed again");
     reports=await round();
@@ -1197,6 +1212,9 @@ test("a mission step whose report was set aside counts on while chats that never
   for(const [tool,model] of seated)assert.equal((await tool("next_review",{id:last.id,models:model,effort:"high"})).structuredContent.code,"new_chat_needed");
   await round();
   assert.equal(open().length,0);
+  // Nor can one whose two chats Atlas does not know: it could not keep them out.
+  db.exec("DELETE FROM seat_conversations");
+  await assert.rejects(setAsideReport(env,{report:JSON.parse(db.prepare("SELECT v.body FROM revisions v JOIN heads h ON h.id=? JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE v.seq=r.seq AND v.kind='review_decision'").get(base.id).body).content.referee_round.commitments[0],because}),{code:"report_chats_unknown"});
   // A result that a ruling settled cannot be put through this.
   const decision=db.prepare("SELECT v.seq,v.body FROM revisions v JOIN heads h ON h.id=? JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE v.seq=r.seq AND v.kind='review_decision'").get(base.id),body=JSON.parse(decision.body);
   const report=body.content.referee_round.commitments[0];body.content.referee_round.senior_commitment="b".repeat(64);

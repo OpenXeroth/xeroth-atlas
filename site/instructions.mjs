@@ -103,6 +103,9 @@ export async function setAsideReport(env,{report,because}){
   demand(made.length===1,"report_unknown","report",null);
   const [r]=made;
   demand(r.again && !r.settled,"report_settles_nothing","report",null,409);
+  // Other chats can be promised only where Atlas knows which chats wrote the two reports.
+  demand((await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'")) && (await first(env,`SELECT COUNT(DISTINCT h.conversation) AS n FROM revisions r JOIN publications u ON u.seq=r.seq
+    JOIN drafts x ON x.publication=u.id JOIN seat_conversations h ON h.draft=x.id AND h.revision=x.nonce WHERE r.id=? AND r.revision=?`,r.id,r.revision)).n===2,"report_chats_unknown","report",null,409);
   // A revision is offered once.
   demand(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_evidence'") || !await first(env,"SELECT 1 FROM offered_evidence WHERE record=? AND revision=?",r.id,r.revision),"result_offered_already","report",null,409);
   await sql(env,weakTable).run();
@@ -110,7 +113,7 @@ export async function setAsideReport(env,{report,because}){
   return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews by other chats. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
 }
 // Whether the two reports that accepted a result include this one. A result that a ruling settled is left out: the chat of a
-// ruling is only in the private log, and the rule that keeps chats out of new pairs of reports does not read it.
+// ruling is only in the private log, and the rule that keeps chats out of new reviews does not read it.
 const reportSQL=(r,x)=>`EXISTS(SELECT 1 FROM revisions v WHERE v.seq=${r}.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.target.id')=${r}.id AND json_extract(v.body,'$.content.target.revision')=${r}.revision
   AND json_extract(v.body,'$.content.referee_round.senior_commitment') IS NULL AND EXISTS(SELECT 1 FROM json_each(v.body,'$.content.referee_round.commitments') c WHERE c.value=${x}))`;
 // Whether a result was made or judged under one exact text. Two new reviews that were told of the weakness settle it: the

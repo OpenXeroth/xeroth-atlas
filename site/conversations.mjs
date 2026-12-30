@@ -89,3 +89,9 @@ export const workedOn=(chat,draft)=>`EXISTS(WITH me(id) AS (SELECT ${chat}) SELE
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft JOIN publications u ON u.id=x.publication JOIN revisions v ON v.seq=u.seq
     WHERE h.conversation=me.id AND v.id=json_extract(${draft}.proposal,'$.republishes.id'))
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN planted_faults p ON (p.draft=h.draft AND p.source=${draft}.id) OR (p.source=h.draft AND p.draft=${draft}.id) WHERE h.conversation=me.id))`;
+// For a review that is no side of a pair, on a result whose earlier report was set aside. A chat that has not said which one it is may be
+// one of the earlier chats on the same connection. Its number settles that.
+export async function otherChat(env,a,id,chat){
+  demand(!await first(env,`SELECT 1 FROM drafts d WHERE d.id=? AND ${workedOn("?","d")}`,id,chat.id),"new_chat_needed","conversation",null,409);
+  demand(chat.known || !await first(env,`SELECT 1 FROM seat_conversations e JOIN drafts d ON d.id=? WHERE e.connection=? AND ${workedOn("e.conversation","d")}`,id,a.agentKey),"conversation_required","conversation",null,409);
+}
