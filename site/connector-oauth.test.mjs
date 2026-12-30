@@ -4980,6 +4980,7 @@ test("a rejected answer publishes its fault, and the next person at the task is 
   const text=await task("get_task",{task:"connection:2701.00001v1:2606.27014v2"});
   assert.match((await author("read_paper",{paper:"2606.27014"})).content[0].text,/Name the version\. Atlas has read 2606\.27014v2/);
   assert.equal((await author("read_collection",{slug:"2606.27014v2",paper:"2606.27014v2"})).structuredContent?.group?.slug,"2606.27014","the number with its version finds the paper");
+  assert.equal((await author("read_collection",{slug:"2606.27014v2",paper:"2606.27014v2",record:"claims/c076"})).structuredContent.record?.key,"claims/c076");
   assert.match((await author("read_collection",{slug:"2606.27014v9",paper:"2606.27014v9"})).content[0].text,/Atlas holds 2606\.27014v2 and not this version/);
   for(const part of ["PASSAGES","1. (in c001) Apply Theorem 4.2 of Author et al. [2606.27014] to $\\loss$.","2. Planning was studied by Author et al. [2606.27014].","RESULTS OF 2606.27014v2","- c076, §4.1, Theorem 4.2: Regret over T steps."])assert.ok(text.includes(part),"the task says: "+part);
   const use={passages:[1],kind:"requires",from:["c001"],from_result:"Theorem 7",to:["c076"],to_result:"Theorem 4.2",how:"Safety follows from the bound over all steps."};
@@ -5498,7 +5499,7 @@ test("a paper is asked for, read in parts, and every item of a part has a claim 
   assert.equal(asked[0],"paper:a","a part of a paper is fetched under the same limit as a paper");
   const text=await task("get_task",{task:added.parts[0].task});
   delete env.INTAKE_LIMIT;
-  for(const part of ["PART 1 OF 1: Results","- E1: Equation (power)","- R1: Theorem (range)","- T1: Table, “Range by power”","Another 1 numbered equation stands inside proofs","⟦R1⟧\\begin{theorem}","\\newtheorem{theorem}{Theorem}"])assert.ok(text.includes(part),"the task says: "+part);
+  for(const part of ["PART 1 OF 1, which begins with “Results”","- E1: Equation (power)","- R1: Theorem (range)","- T1: Table, “Range by power”","Another 1 numbered equation stands inside proofs","⟦R1⟧\\begin{theorem}","\\newtheorem{theorem}{Theorem}"])assert.ok(text.includes(part),"the task says: "+part);
   const claims=[{location:"Section 1, Theorem 1",kind:"theorem",statement:"A target seen with power at least P0 is no farther than the fourth root of k over P0.",quote:"⟦R1⟧If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$.",premises:"The power follows P = k/R^4.",covers:["R1"]}];
   const send={...pins(text),learned:"The paper bounds the range by the least visible power.",answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}]},...who};
   const refused=(await author("submit",send)).structuredContent;

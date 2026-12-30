@@ -197,7 +197,7 @@ async function reading(env,[paper,number],fetcher){
   const macros=shorthandsFor(head,part.text),own=commandsIn(part.text,commandsDefined(macros)),request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
   return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members,references:opened.references}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items,...(own?{shorthands:own}:{})},words:{part:number+" of "+parts.length},
-    show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?": "+part.title:""),
+    show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?", which begins with “"+part.title+"” and can hold several sections":""),
       "",items.length?"ITEMS TO ACCOUNT FOR":"This part has no numbered result, equation or table.",...items.map(i=>"- "+i.id+": "+i.what+(i.label?" ("+i.label+")":"")+", “"+i.starts+"”"),
       ...(part.steps?["Another "+part.steps+" numbered equation"+(part.steps===1?" stands":"s stand")+" inside proofs. They count as steps of those proofs. If one is a result of its own, record it as a claim."]:[]),
       ...(macros?["","THE PAPER’S OWN SHORTHANDS",macros]:[]),"",...(pdf?["arXiv holds only a PDF of this paper. This is its text, in which formulas are often broken. Read them at https://arxiv.org/pdf/"+paper+". ⟦P2⟧ stands where page 2 begins."]:[]),
@@ -254,7 +254,7 @@ export async function taskOf(env,id,{number="",canSubmit=true,notes=[]}={}){
     "INSTRUCTIONS ("+versionName(job.kind,job.instructions)+")",...job.pack.instructions.map((t,i)=>(i+1)+". "+t),"",
     "DONE WHEN",job.pack.done_when,"",rule,"",
     "THE ANSWER"+(canSubmit?". Call submit with task, inputs_sha256, learned, answer, assistance, author_models and effort.":""),"answer is an object with these fields.",...Object.entries(job.pack.answer).flatMap(([k,s])=>form(s,k)),"",
-    ...(canSubmit && takesPrograms(id)?["If the answer rests on a calculation, send its Python program too, with attachment1_purpose=calculation and the exact text in attachment1_text, and what it printed as another pair with purpose output, up to pair 6. Atlas does not run it. The reviewers read and run it, so keep it short, print only what the answer uses and send all files again with a revision.",""]:[]),
+    ...(canSubmit && takesPrograms(id)?["If the answer rests on a calculation, send its Python program too, with attachment1_purpose=calculation and the exact text in attachment1_text, and what it printed as another pair with purpose output, up to pair 6. Print each value on its own line with its name, because Atlas refuses tables of data and JSON. Atlas does not run it. The reviewers read and run it, so keep it short, print only what the answer uses and send all files again with a revision.",""]:[]),
     "THE CHECKS IT WILL FACE",...job.pack.checks.map(c=>"- "+c),"",
     "IF THE TASK CANNOT BE DONE, send gap_reason with its evidence and leave answer out. Reviewers test the evidence. Difficulty or running out of time is not a reason.",
     ...Object.entries(gapReasons).map(([key,r])=>"- gap_reason="+key+": "+r.label+". "+Object.entries(r.fields).map(([k,label])=>"gap_"+k+": "+label).join("; ")),...(canSubmit?[stopping]:[]),"",
@@ -473,7 +473,7 @@ const describe={
     limits:"It covers these "+one(a.searches.length,"search").replace(/searchs$/,"searches")+" on the day they were run. A search that finds nothing does not prove that a result is new.",next:a.verdict==="not found"?"Search again before the result is called new in print.":"Cite the earlier work beside this result.",locator:brief(i.result,400)}),
   reading:({inputs:i,papers:p},a)=>({title:"Part "+i.part+" of "+i.parts+" of "+brief(p.paper.title,110)+", read into Atlas",
     finding:a.claims.length?"This part makes "+one(a.claims.length,"claim")+": "+a.claims.map(c=>c.location+": "+brief(c.statement,200)).join("\n- ").replace(/^/,"\n- "):"This part makes no claim of its own.",
-    method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
+    method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", which begins with “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
     next:"Read the next part, and connect the claims to the results they use.",locator:"Part "+i.part+" of "+i.parts}),
   error:({inputs:i,papers:p})=>({title:capital(named(i))+" of "+brief(p.paper.title,90)+": "+brief(i.error.headline,80),finding:i.error.finding||i.error.headline,method:i.error.how_shown||"The report gives its evidence in the finding.",
     limits:"It concerns "+named(i)+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
@@ -566,7 +566,7 @@ async function obstacles(env,id){
 export function comparedNote(job){
   const left=job.not_compared||[],partly=left.filter(p=>job.found_in?.[p]),none=left.filter(p=>!job.found_in?.[p]),found=Object.keys(job.found_in||{}).length-partly.length;
   if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source. It does not hold the printed number, which stands inside a picture. Open the paper and read it there";
-  if(!left.length)return found ? "a program found every quotation in the "+(job.answer.works?"source of the arXiv paper it comes from":"paper’s source") : "";
+  if(!left.length)return found ? "a program found every quotation in the "+(job.answer.works?"source of the arXiv paper it comes from":job.inputs?.finding && job.kind==="still"?"text of the record":"paper’s source") : "";
   return [found?"a program found "+one(found,"quotation")+" in the arXiv papers they name":"",
     partly.length?"a program found "+partly.join(", ")+" except for a number or a few words. Compare those with the page":"",
     none.length?"No program has compared "+none.join(", ")+": open those works and compare the words yourself":""].filter(Boolean).join(". ");

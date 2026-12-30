@@ -534,7 +534,7 @@ export async function corpus(env, params, slug) {
   // A paper is held in one version. Its number with that version finds it too.
   const g = m.groups.find((x) => x.slug === slug && isPaper(x)) || m.groups.find((x) => x.slug === slug.replace(/v\d+$/, "") && isPaper(x));
   insist(g, "Unknown collection", 404);
-  insist(g.slug === slug || groupInfo(g).paper_version === slug, "Atlas holds " + groupInfo(g).paper_version + " and not this version", 404);
+  insist(g.slug === slug || groupInfo(g).paper_version?.replaceAll("/", "_") === slug, "Atlas holds " + groupInfo(g).paper_version + " and not this version", 404);
   const common = {
     available: true,
     snapshot,
@@ -584,7 +584,7 @@ export async function corpus(env, params, slug) {
           ? {
               live_proofs: await proofsForSource(
                 env,
-                slug,
+                g.slug,
                 key,
                 row.fields.paper?.replace(/^arXiv:/, ""),
               ),

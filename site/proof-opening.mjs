@@ -92,9 +92,10 @@ export function statementFault(check) {
     check.blind_readback?.status==="unusable_response" ? "A reader who saw only the Lean could not say what "+check.theorem+" states. Shorten it, or use the library's own definitions." : null;
 }
 // How far the tests of a submission's Lean statements are, for its author. The blind reading itself is left to the reviewers.
-export async function statementTests(env,draft,revision) {
+export async function statementTests(env,{id,nonce,status},stated) {
   await sql(env,table).run();
-  const row=await first(env,"SELECT body FROM mission_proof_openings WHERE draft=? AND revision=?",draft,revision);
+  const row=await first(env,"SELECT body FROM mission_proof_openings WHERE draft=? AND revision=?",id,nonce);
+  if(!row && (!["received","review","screening"].includes(status) || stated.some(m=>!m.formal_challenge.example)))return {status:"not tested",detail:"Atlas did not test this revision."};
   if(!row)return {status:"waiting",detail:"Atlas compiles the statement and its example, tries standard automation on it, and has a model read it without the claim. No result has arrived yet. Reviewers start when all of these have passed."};
   const faults=JSON.parse(row.body).map(statementFault).filter(Boolean);
   return faults.length ? {status:"failed",detail:faults.join("\n\n")} : {status:"passed",detail:"Lean reads the statement, the example shows that its assumptions can hold at once, standard automation does not prove it, and a reader could say what it states. Reviewers now compare it with the claim."};

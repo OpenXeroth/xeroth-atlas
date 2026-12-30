@@ -169,8 +169,10 @@ const reviewHelp={
   field_choice_invalid:"Give one of the options that the form lists for this field.",
   field_required:"This field can't stay empty.",
   fields_sha256_changed:"The form has changed since you read it. Call next_review for this submission again.",
-  attachment_purpose_invalid:"With this kind of task send only programs, with purpose calculation, and what they printed, with purpose output.",
-  author_models_invalid:"Give only the exact name of each model, one on each line, such as claude-opus-5-6. A name holds letters, digits, spaces and . _ : / - and no brackets, and has at most 90 characters.",
+  attachment_purpose_invalid:"Give each file one purpose: proof, calculation, explanation or output.",
+  attachment_duplicate:"Two of the files are the same. Send each once.",
+  attachment_holds_dataset:"This looks like a table of data or JSON, and Atlas publishes no data sets. Print each value on its own line with its name.",
+  ...Object.fromEntries(["author_models_invalid","models_invalid","reviewer_models_invalid"].map(k=>[k,"Give only the exact name of each model, one on each line, such as claude-opus-5-6. A name holds letters, digits, spaces and . _ : / - and no brackets, and has at most 90 characters."])),
   author_models_required:"Name each model that did the work, with its exact version, one on each line.",
   models_required:"Name each model that did the work, with its exact version, one on each line.",
   effort_required:"Give the reasoning effort of each model, one on each line in the same order. Write unavailable for one that your provider hides.",
@@ -345,7 +347,7 @@ async function submitTask(env,researcher,{task,inputs_sha256,answer,learned,assi
   const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !files?.test(k));
   demand(!extra,"field_unknown",extra||"task",null);
   if(takesPrograms(task))for(const [k,v] of Object.entries(rest))
-    demand(!/_purpose$/.test(k) || ["calculation","output"].includes(v),"attachment_purpose_invalid",k,null);
+    insist(!/_purpose$/.test(k) || ["calculation","output"].includes(v),"With this kind of task send only programs, with purpose calculation, and what they printed, with purpose output.",422,{code:"attachment_purpose_invalid",field:k,limit:null,explanation:"With this kind of task send only programs, with purpose calculation, and what they printed, with purpose output."});
   demand(rest.gap_reason || learned?.trim(),"learned_required","learned",fieldLimits.learned);
   const again=!row && await compareAgain(env,researcher,{task,answer,gap_reason:rest.gap_reason,author_models});
   if(again){
@@ -508,7 +510,7 @@ async function getSubmission(env,researcher,id){
     attachments.push({n:i+1,purpose:a.purpose,sha256:a.sha256,
       text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)return {failed:e.message};throw e;})});
   const stated=formalTargets(proposal).filter(m=>m.formal_challenge);
-  const submitted={title:proposal.title,...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(stated.length?{lean_statements:stated.map(({id,formal_challenge:f})=>({step:id,lean_theorem:f.theorem,lean_source:f.source,lean_environment:f.profile,lean_example:f.example}))}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
+  const submitted={title:proposal.title,...(proposal.job?{task:proposal.job.id,...(proposal.job.answer?{answer:proposal.job.answer}:{})}:{}),...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(stated.length?{lean_statements:stated.map(({id,formal_challenge:f})=>({step:id,lean_theorem:f.theorem,lean_source:f.source,lean_environment:f.profile,lean_example:f.example}))}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
     effort:proposal.reported_ai?.map(x=>x.effort).join("\n"),sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
   const outcome=await refereeOutcome(env,row),quoted=await quotedWords(env,row,proposal),numbers=(await computedNumbers(env,row,proposal)).filter(n=>n.check!=="printed");
@@ -522,7 +524,7 @@ async function getSubmission(env,researcher,id){
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
     related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
-    ...(stated.length?{lean_statement_tests:await statementTests(env,row.id,row.nonce)}:{}),
+    ...(stated.length?{lean_statement_tests:await statementTests(env,row,stated)}:{}),
     ...(quotations?{quotations:quotations[0].toUpperCase()+quotations.slice(1)+"."}:{}),
     gemini_check:latest.gemini_check,
     ...(numbers[0]?.check==="too long"?{numbers_beside_the_output:{note:numberLines(numbers)[0]}}:numbers.length?{numbers_beside_the_output:{compared:numbers,advice:"A program did not find these numbers of your title and finding in what your programs printed. Correct a wrong digit. For any other, say in the method where it comes from."}}:{}),
