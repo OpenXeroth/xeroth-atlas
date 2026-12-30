@@ -195,11 +195,14 @@ async function reading(env,[paper,number],fetcher){
   const opened=await source(paper,fetcher),{head,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const macros=shorthandsFor(head,part.text),own=commandsIn(part.text,commandsDefined(macros)),request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
+  // A command whose definition is empty makes its whole argument disappear.
+  const erased=[...macros.matchAll(/\\(?:(?:re)?newcommand\*?\s*\{?|def\s*)(\\[a-zA-Z]+)\}?\s*(?:\[1\]|#1)\s*\{\s*\}/g)].map(m=>m[1]);
   return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members,references:opened.references}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items,...(own?{shorthands:own}:{})},words:{part:number+" of "+parts.length},
     show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?", which begins with “"+part.title+"” and can hold several sections":""),
       "",items.length?"ITEMS TO ACCOUNT FOR":"This part has no numbered result, equation or table.",...items.map(i=>"- "+i.id+": "+i.what+(i.label?" ("+i.label+")":"")+", “"+i.starts+"”"),
       ...(part.steps?["Another "+part.steps+" numbered equation"+(part.steps===1?" stands":"s stand")+" inside proofs. They count as steps of those proofs. If one is a result of its own, record it as a claim."]:[]),
+      ...(erased.length?["The paper does not print what stands inside "+erased.join(" or ")+". Skip an item in there and give that as the reason."]:[]),
       ...(macros?["","THE PAPER’S OWN SHORTHANDS",macros]:[]),"",...(pdf?["arXiv holds only a PDF of this paper. This is its text, in which formulas are often broken. Read them at https://arxiv.org/pdf/"+paper+". ⟦P2⟧ stands where page 2 begins."]:[]),
       "TEXT (the marks ⟦R1⟧ are Atlas’s and are not part of the paper)",marked(part),"END OF THE TEXT"]};
 }
@@ -465,8 +468,8 @@ const describe={
     limits:"It says what could be found on the day of the search for arXiv "+i.paper+"."+(a.notes?"\n\n"+a.notes:""),next:a.entries.some(e=>e.verdict==="found")?"Check the results that the found material makes checkable.":"Ask the authors when Atlas opens that route, or measure the quantity again.",locator:"The whole paper"}),
   number:({inputs:i,papers:p},a)=>({title:brief(a.quantity,70)+" in "+brief(i.result,40)+" of "+brief(p.paper.title,50)+": "+"the printed value "+a.verdict,
     finding:"From the inputs the paper gives, "+a.quantity+" is "+a.computed+(a.unit==="1"?"":" "+a.unit)+". The paper prints "+a.printed+"."+({follows:" The two agree to the last printed digit.","holds as a bound":" The printed value is a bound, and the computed value respects it.\n\n"+a.because,"does not follow":" The two do not agree. Best supported reason: "+a.cause+".\n\n"+a.because})[a.verdict],
-    method:"A program computes the number from the inputs below. Atlas ran it again without a network.\n\nInputs: "+a.inputs+"\n\nConditions: "+a.conditions+"\n\nChanged input: "+a.control,
-    limits:"It tests whether the number follows from what arXiv "+i.paper+" states. It does not test whether nature or another experiment gives the same number.",next:a.verdict!=="does not follow"?"Compare the number with an independent measurement.":"Correct the printed value or the stated input, and check what rests on it.",locator:brief(i.result,400)}),
+    method:"A program computes the number from the inputs below. Atlas runs it again without a network before the answer can be accepted.\n\nInputs: "+a.inputs+"\n\nConditions: "+a.conditions+"\n\nChanged input: "+a.control,
+    limits:"It tests whether the number follows from what arXiv "+i.paper+" states. It does not test whether nature or another experiment gives the same number.",next:a.verdict==="holds as a bound"?"Check what rests on this bound.":a.verdict==="follows"?"Compare the number with an independent measurement or calculation.":"Correct the printed value or the stated input, and check what rests on it.",locator:brief(i.result,400)}),
   earlier:({inputs:i},a)=>({title:({known:"Known before: ","known in part":"Known in part before: ","not found":"No earlier work found for: "})[a.verdict]+brief(i.result,130),
     finding:({known:"An earlier work states this result or something stronger.","known in part":"An earlier work states a weaker or a special case of this result.","not found":"No search found an earlier statement of this result. The closest work is named below."})[a.verdict]+"\n\n"+a.works.map(w=>"- "+w.source+", "+w.place+": “"+brief(w.quote,400)+"” "+w.compared).join("\n"),
     method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+(s.found||"nothing")).join("\n"),
@@ -474,7 +477,7 @@ const describe={
   reading:({inputs:i,papers:p},a)=>({title:"Part "+i.part+" of "+i.parts+" of "+brief(p.paper.title,110)+", read into Atlas",
     finding:a.claims.length?"This part makes "+one(a.claims.length,"claim")+": "+a.claims.map(c=>c.location+": "+brief(c.statement,200)).join("\n- ").replace(/^/,"\n- "):"This part makes no claim of its own.",
     method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", which begins with “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
-    next:"Read the next part, and connect the claims to the results they use.",locator:"Part "+i.part+" of "+i.parts}),
+    next:(i.part<i.parts?"Read the next part, and connect":"Connect")+" the claims to the results they use.",locator:"Part "+i.part+" of "+i.parts}),
   error:({inputs:i,papers:p})=>({title:capital(named(i))+" of "+brief(p.paper.title,90)+": "+brief(i.error.headline,80),finding:i.error.finding||i.error.headline,method:i.error.how_shown||"The report gives its evidence in the finding.",
     limits:"It concerns "+named(i)+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
   claim:({inputs:i,papers:p})=>({title:"How Atlas records "+brief(i.result,70)+" of "+brief(p.paper.title,70),finding:i.claims[0].says,method:"The record was compared with the paper at the place it names.",

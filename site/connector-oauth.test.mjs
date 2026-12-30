@@ -4845,11 +4845,13 @@ Planning was studied by Author et al. \cite{author}. We apply Theorem 4.2 of Aut
 This holds for every horizon, and the rest of this section says the same thing again in other words until the text is long enough to be read as a paper. It does not say more than that, and it does not need to say more than that for this purpose.
 It ends here, after one more sentence that has no other use than its length.
 \end{document}`;
-const radar=String.raw`\documentclass{article}\newtheorem{theorem}{Theorem}\begin{document}\section{Results}
+const radar=String.raw`\documentclass{article}\newcommand{\eat}[1]{}
+\newtheorem{theorem}{Theorem}\begin{document}\section{Results}
 We observe a radar echo of power $P$ at range $R$.
 \begin{equation}\label{power} P = k / R^4 \end{equation}
 \begin{theorem}\label{range} If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$. \end{theorem}
 \begin{proof} We solve for the range. \begin{equation} R^4 = k / P \end{equation} \end{proof}
+\eat{An old draft.}
 \begin{table}\caption{Range by power} 1 & 2 \\ 3 & 4 \end{table}
 The measured range was 41 km for the first target, and the text goes on so that it is long enough to be read as a paper of its own, with the same few words said again and again in this place.
 \end{document}`;
@@ -5499,7 +5501,7 @@ test("a paper is asked for, read in parts, and every item of a part has a claim 
   assert.equal(asked[0],"paper:a","a part of a paper is fetched under the same limit as a paper");
   const text=await task("get_task",{task:added.parts[0].task});
   delete env.INTAKE_LIMIT;
-  for(const part of ["PART 1 OF 1, which begins with “Results”","- E1: Equation (power)","- R1: Theorem (range)","- T1: Table, “Range by power”","Another 1 numbered equation stands inside proofs","⟦R1⟧\\begin{theorem}","\\newtheorem{theorem}{Theorem}"])assert.ok(text.includes(part),"the task says: "+part);
+  for(const part of ["PART 1 OF 1, which begins with “Results”","- E1: Equation (power)","- R1: Theorem (range)","- T1: Table, “Range by power”","Another 1 numbered equation stands inside proofs","⟦R1⟧\\begin{theorem}","The paper does not print what stands inside \\eat. Skip an item in there","\\newtheorem{theorem}{Theorem}"])assert.ok(text.includes(part),"the task says: "+part);
   const claims=[{location:"Section 1, Theorem 1",kind:"theorem",statement:"A target seen with power at least P0 is no farther than the fourth root of k over P0.",quote:"⟦R1⟧If the power $P$ is at least $P_0$, then the range $R$ is at most $(k/P_0)^{1/4}$.",premises:"The power follows P = k/R^4.",covers:["R1"]}];
   const send={...pins(text),learned:"The paper bounds the range by the least visible power.",answer:{claims,skipped:[{items:"E1",why:"It defines the model of the echo."}]},...who};
   const refused=(await author("submit",send)).structuredContent;
