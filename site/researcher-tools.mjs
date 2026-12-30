@@ -16,7 +16,7 @@ import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {closeProblem,problemHelp,softwareProblem} from "./software-problems.mjs";
 import {appName,onHold,workingAssistant,declineSide,canRenew,keepRecords,keptRecords,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
-import {author,holder,numberForWork,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
+import {author,holder,numberForWork,otherChat,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
@@ -97,6 +97,11 @@ const reviewHelp={
   conversation_unknown:"This is not a number Atlas gave to this account. Call review to get this chat's number.",
   assistant_on_hold:"This assistant accepted work with a known fault in it, so it reviews nothing more in that subject until it has passed the assessment again. Ask it in a new chat to do your Atlas assessment. Your other assistants can go on.",
   report_first:"This chat has a review open, or has not said which chat it is while one is open on this connection. A reviewer judges the work on its packet alone. Seal the report first, or use another chat: call start there for its number and send that as conversation.",
+  report_unknown:"No current result was accepted by two reports of which one has this SHA-256. The decision of a result lists its reports, each with its commitment. A result that a ruling settled cannot be put through this.",
+  result_offered_already:"The result that this report accepted has been offered for new reviews already. The admin page of reviews shows where that stands.",
+  report_chats_unknown:"Atlas does not know which two chats wrote the reports on this result, so it cannot promise that other chats review it again. Report what is wrong with the result from its page instead.",
+  report_settles_nothing:"The result that this report accepted has been reviewed again since, no longer counts for its step, or is of a kind that Atlas cannot put through review a second time.",
+  report_set_aside_already:"The other report on this result was set aside already. Both new reports come from other chats, so nothing more is needed.",
   instructions_unknown:"There is no such set of instructions, or no such version of it. The sets and their versions are at https://atlas.xeroth.ai/instructions.",
   instructions_in_use:"This is the version in use. Release a better one first, so that the work can be reviewed under it.",
   new_chat_needed:"This chat has already worked on this mission, read another answer to the same task or reported on an earlier version, so it cannot review this submission. Ask for the review in a new chat.",
@@ -485,7 +490,7 @@ async function getSubmission(env,researcher,id){
   const revisions=[];
   for(const [i,v] of [...earlier.map(v=>({...v,status:"superseded"})),{nonce:row.nonce,proposal:row.proposal,status:row.status}].entries()){
     const p=JSON.parse(v.proposal);
-    revisions.push({revision:i+1,feedback:v.feedback||undefined,response:p.revision_response,task_pack:p.milestone?.pack,received_at:times.get(v.nonce),reported_ai:p.reported_ai,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
+    revisions.push({revision:i+1,feedback:v.feedback||undefined,response:p.revision_response,task_pack:p.milestone?.pack,received_at:times.get(v.nonce),reported_ai:p.reported_ai,...(p.text_correction?.by?{corrected_by:p.text_correction.by}:{}),current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
       atlas_rerun:await atlasRerun(env,row.id,v.nonce)});
   }
   // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.
@@ -551,7 +556,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
-  if(p.republishes)lines.push(p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
+  if(p.republishes)lines.push(...(p.republishes.set_aside ? ["One of the two reports behind this published result does not count: "+p.republishes.set_aside.because] : []),p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
     earlierVersion(p.republishes).pack);
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
@@ -729,7 +734,8 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[],unread=f
     const p=await reviewView(r);
     if(!sealable(p) || r.owner===researcher.id && !pairable(p))continue;
     const paired=Boolean(r.reserved || !r.senior && r.candidate && pairable(p));
-    if((paired || r.senior) && r.own_work){wrote||=asked(r);continue;}
+    // Where a report was set aside, other chats were promised. That holds for an ordinary seat as well.
+    if((paired || r.senior || p.republishes?.set_aside) && r.own_work){wrote||=asked(r);continue;}
     if(paired && r.on_hold){onhold||=asked(r);continue;}
     if(paired && !r.reserved){
       // Reserving before a check arrives would freeze an incomplete packet.
@@ -756,6 +762,7 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[],unread=f
   if(id==null || id==="")demand(open.length,unread?"records_unread":changed.length?"review_evidence_changed":"no_review_waiting","assignment",null,changed.length?409:404);
   const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
   demand(row,"assignment_unknown","id",null,404);
+  if(row.view.republishes?.set_aside)await otherChat(env,researcher,row.id,chat);
   // A live catalogue warning can change between seals. Keep the exact cited
   // revision in the evidence and label current status separately.
   const notices=[];
@@ -857,6 +864,7 @@ async function submitReview(env,researcher,args,via){
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
   demand(draft,"revision_changed","revision",null,409);
   const p=await reviewView(draft),step=p.milestone,proposing=missionTask(p)===24;
+  if(p.republishes?.set_aside)await otherChat(env,a,draft.id,chat);
   if(!a.paired && !ruling && pairable(p) && reviewMode(env)==="human"){
     a.guardPair=true;
     demand(!await pendingPair(env,researcher,draft),"review_digest_required","review_digest",64);

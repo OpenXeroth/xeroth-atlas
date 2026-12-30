@@ -53,7 +53,7 @@ test("Atlas puts the corrected sentences into the version that it holds",async()
   const {fields,files}=await correct(list);
   assert.equal(fields.limits,"Only n=1 is covered. Whether $& is sharp is open.");
   assert.deepEqual([files.length,new TextDecoder().decode(files[0].data),fields.artifacts[1].sha256],[1,"First we compare.\r\nThis holds for n = 1.\n",files[0].meta.sha256]);
-  assert.deepEqual([fields.artifacts[0],fields.method,fields.body,"reported_ai" in fields,"revision_response" in fields],[proof.meta,base.method,base.body,false,false]);
+  assert.deepEqual([fields.artifacts[0],fields.method,fields.body,fields.reported_ai,"revision_response" in fields],[proof.meta,base.method,base.body,[{model:"m"}],false]);
   assert.equal((await quotedChanges(env,"a",JSON.parse(old),fields,files,asked)).length,2,"it passes the comparison of the two versions");
   const end=await correct([{sentence:sharp.sentence,correction:""},list[1]]);
   assert.equal(end.fields.limits,"Only n=1 is covered.");
