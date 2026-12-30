@@ -636,7 +636,7 @@ def restore(store, path, release=None):
                         expected = round_["commitments"] + ([round_["senior_commitment"]] if round_.get("senior_commitment") else [])
                         if [r["commitment"] for r in round_.get("calculation_reviews",[])] != expected:
                             raise ValueError("Missing independent code comparisons")
-                        verify_reproduction(db, result, calculation)
+                        verify_reproduction(db, result, calculation, records)
                     printed = {(row["stdout_sha256"], row["stdout_bytes"]) for row in calculation["checks"]} if calculation else set()
                     if any(a["purpose"] != "output" or (a["sha256"], a["bytes"]) not in printed for a in decision["artifacts"]):
                         raise ValueError("A file beside the decision is not what its programs printed")
