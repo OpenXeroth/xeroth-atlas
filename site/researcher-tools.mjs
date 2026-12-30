@@ -34,7 +34,7 @@ import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {paperGroups} from "./aether.mjs";
 import {statementTests} from "./proof-opening.mjs";
-import {contributionTool} from "./contribution-tool.mjs";
+import {contributionTool,withinReach} from "./contribution-tool.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { sourceLine } from "./atlas-copy.mjs";
@@ -244,6 +244,7 @@ async function taskText(env,{record,revision,milestone},canSubmit,researcher,cho
     ...Object.entries(fieldLimits).map(([k,v])=>"- "+k+": at most "+v+(k==="author_models"?" in total, one model per line, at most 8 lines":"")),
     "- evidence: a public HTTPS link, or omit for original attached work and identify the file in locator",
     "- attachment1_purpose and attachment1_text up to attachment"+attachmentLimits.count+": at most "+attachmentLimits.count+" files of "+attachmentLimits.bytes+" bytes each; purpose is one of "+attachmentLimits.purposes.join(", ")+"; put each file's exact text in its text field",
+    "- "+withinReach,
     "- Numerical collections and datasets are not accepted in any field. Keep them at an external archive and cite them.","",
     (canSubmit ? "PIN FOR submit: target " : "DRAFT FOR ")+m.id+", revision "+m.revision+", milestone "+step.id);
   if(!canSubmit) lines.push("Return the draft, the pack fingerprint, the sources you checked and any remaining uncertainty. Leave submission to the researcher.");
@@ -1102,13 +1103,18 @@ export function researcherTools(server,env,researcher,via){
   if(via.owner)ownerTools(server,env,researcher,via,{guarded,text,desk});
   if(via.audit){
     const auditor=()=>appointedReferee(env,researcher);
-    server.registerTool("next_audit",{description:"Draw or resume a public audit. Open both pinned records with get_record. Report only what you checked.",
+    server.registerTool("next_audit",{description:"Draw or resume a public audit of one accepted result, chosen at random. Open both pinned records with get_record. Test the statement on which the result rests by a way of your own, such as a program you write or the source itself, and report only what you checked.",
       inputSchema:{models:model,effort},annotations:{destructiveHint:false}},
-      desk("next_audit",async()=>({...await drawAudit(env,await auditor(),{}),pack:await auditPack(env)})));
-    server.registerTool("submit_audit",{description:"Publish the assigned report under your referee’s public name under CC BY 4.0. Use the assigned id, subject, target revision and manifest. Confirm independence only if you had no prior involvement. Self-audits are labelled.",
+      desk("next_audit",async args=>{
+        modelReport(args.models,args.effort,"models",true);
+        return {...await drawAudit(env,await auditor(),{}),pack:await auditPack(env)};
+      }));
+    server.registerTool("submit_audit",{description:"Publish the assigned report under your referee’s public name under CC BY 4.0. Use the assigned id, subject, target revision and manifest. A published report cannot be changed or sent again. It takes no files, so say in audit_method what your program computed and from which data. Self-audits are labelled.",
       inputSchema:{assignment:z.string().uuid(),subject:z.string(),revision:z.string(),manifest_sha256:z.string(),
-        audit_evidence:z.string(),audit_method:z.string(),audit_limits:z.string(),audit_finding:z.string(),
-        outcome:z.enum(["supported","challenge_warranted","insufficient_evidence"]),independent:z.boolean(),models:model,effort},annotations:{destructiveHint:true}},
+        audit_evidence:z.string().describe("What you opened, with its exact version. At most 2400 characters."),audit_method:z.string().describe("What you did. At most 2400 characters."),
+        audit_limits:z.string().describe("What you did not check. At most 2000 characters."),audit_finding:z.string().describe("What you found. At most 3000 characters."),
+        outcome:z.enum(["supported","challenge_warranted","insufficient_evidence"]).describe("supported: your check bears out the main finding. challenge_warranted: you found an objection that could change it. insufficient_evidence: what is public does not let you decide."),
+        independent:z.boolean().describe("false where the assignment says self_audit, which goes by the account: another chat of the account that wrote or reviewed the result is not independent."),models:model,effort},annotations:{destructiveHint:true}},
       desk("submit_audit",async args=>{
         modelReport(args.models,args.effort,"models",true);
         return submitAudit(env,await auditor(),{...args,licence:"yes",independent:args.independent?"yes":"no",

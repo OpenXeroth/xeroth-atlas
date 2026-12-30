@@ -1197,16 +1197,16 @@ test("a mission step whose report was set aside counts on while chats that never
   // As if the first two reports had been on an ordinary submission, so that only what it was published as leads to their chats.
   db.exec("UPDATE drafts SET proposal=json_remove(proposal,'$.republishes') WHERE status='accepted'");
   for(let n=0;n<2;n++){
-    await setAsideReport(env,{report:reports[0],because:"A reason with a slip in it."});
-    assert.equal((await setAsideReport(env,{report:reports[0],because})).because,because);
-    await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"report_set_aside_already"});
-    // The second time its instructions have turned out to be weak as well. The new reviewers and the record are told of both.
-    const weak="Reviewers passed a step without its condition.";
     if(n){
       // The other report is from before chats had numbers. Its chat can't be recognised, and everything else goes as before.
       db.prepare("DELETE FROM seat_conversations WHERE side=(SELECT EXISTS(SELECT 1 FROM referee_companions WHERE commitment=?)) AND draft=(SELECT draft FROM referee_companions WHERE commitment IN (?,?))").run(reports[1],...reports);
       assert.ok(seated.pop());
     }
+    await setAsideReport(env,{report:reports[0],because:"A reason with a slip in it."});
+    assert.equal((await setAsideReport(env,{report:reports[0],because})).because,because);
+    await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:n?"report_chats_unknown":"report_set_aside_already"});
+    // The second time its instructions have turned out to be weak as well. The new reviewers and the record are told of both.
+    const weak="Reviewers passed a step without its condition.";
     if(n)db.prepare("INSERT INTO weak_instructions VALUES('holds by direct substitution','review',?,'2026-12-26')").run(weak);
     await pass();
     const [again]=open();
@@ -3790,6 +3790,7 @@ test("founding self-audit and subsequent independent audit preserve the archived
   const model={models:"claude-opus-4-6",effort:"high"};
   await assert.rejects(configure({...permission,licence:"no"}),{status:422});
   assert.equal((await configure(permission)).status,303);
+  assert.equal((await claude("next_audit",{...model,models:"Claude Opus 4.6 (claude-opus-4-6)"})).isError,true,"a name that the report would not take is refused before the draw");
   const draw=await claude("next_audit",model);
   assert.deepEqual(draw.structuredContent?.assignment,r,JSON.stringify(draw));
   assert.equal((await codex("atlas_connection")).structuredContent.tools.includes("submit_audit"),false);
