@@ -1,7 +1,7 @@
 .venv/
 __pycache__/
 .atlas/
-node_modules/
+node_modules
 .wrangler/
 *.egg-info/
 .ruff_cache/
