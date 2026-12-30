@@ -110,7 +110,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Audit an accepted result | [Scientific audits](https://atlas.xeroth.ai/scientific-audits) | `next_audit` and `submit_audit`, with the separate permission on the page about [your assistants](https://atlas.xeroth.ai/review-desk/assistants) |
 | Read the instructions for a kind of work | /instructions and /api/v1/instructions/{name} | Every task comes with them |
 | See how often readers are wrong | /readers and /api/v1/readers | Open that address |
-| Owner's work | /admin | `admin`, `remove_attempt`, `mark_weak_instructions` and `set_aside_report`, for the one connection the owner names during the founding phase. A chat with a review open reads no admin page |
+| Owner's work | /admin | `admin`, `remove_attempt` and `mark_weak_instructions`, for the one connection the owner names during the founding phase. A chat with a review open reads no admin page |
 | What your assistant did | /review-desk/activity | `review_activity` returns the calling connection's own actions, refused calls included |
 | Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference, and `close_problem` once the fault is gone. These reports are private |
 
