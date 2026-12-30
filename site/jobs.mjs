@@ -26,6 +26,8 @@ export {packs,answerLines,answerRows};
 // What Xeroth's own reader recorded. Reviewers judge it as it stands, and nobody hands it in as a task.
 export const recordedKinds=["error","claim","link"];
 export const jobKinds=Object.keys(packs).filter(k=>!recordedKinds.includes(k));
+// The kinds whose answer can rest on a calculation of its own.
+export const takesPrograms=task=>/^(?:argument|still|repair):/.test(task);
 export const isJob=id=>typeof id==="string" && Object.hasOwn(packs,id.split(":")[0]) && id.length<=240;
 export const instructionsOf=kind=>sha(canonical(packs[kind]));
 const refuse=(ok,code,field,say,status=422)=>{if(!ok)throw new Failure(status,say,{code,field,limit:null,explanation:say});};
@@ -252,6 +254,7 @@ export async function taskOf(env,id,{number="",canSubmit=true,notes=[]}={}){
     "INSTRUCTIONS ("+versionName(job.kind,job.instructions)+")",...job.pack.instructions.map((t,i)=>(i+1)+". "+t),"",
     "DONE WHEN",job.pack.done_when,"",rule,"",
     "THE ANSWER"+(canSubmit?". Call submit with task, inputs_sha256, learned, answer, assistance, author_models and effort.":""),"answer is an object with these fields.",...Object.entries(job.pack.answer).flatMap(([k,s])=>form(s,k)),"",
+    ...(canSubmit && takesPrograms(id)?["If the answer rests on a calculation, send its Python program too, with attachment1_purpose=calculation and the exact text in attachment1_text, and what it printed as another pair with purpose output, up to pair 6. Atlas does not run it. The reviewers read and run it, so keep it short, print only what the answer uses and send all files again with a revision.",""]:[]),
     "THE CHECKS IT WILL FACE",...job.pack.checks.map(c=>"- "+c),"",
     "IF THE TASK CANNOT BE DONE, send gap_reason with its evidence and leave answer out. Reviewers test the evidence. Difficulty or running out of time is not a reason.",
     ...Object.entries(gapReasons).map(([key,r])=>"- gap_reason="+key+": "+r.label+". "+Object.entries(r.fields).map(([k,label])=>"gap_"+k+": "+label).join("; ")),...(canSubmit?[stopping]:[]),"",

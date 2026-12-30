@@ -183,6 +183,7 @@ export function checkSummary(d){
   }
   if(d.proof_replay)return d.proof_replay.objections?.length?{ok:false,text:"Lean proof failed"}:{ok:true,text:"Lean proof checked"};
   if(d.proof_opening)return {ok:null,text:"Lean statement checks ready"};
+  if(d.proposal.job && !d.proposal.printed_number && d.proposal.artifacts?.length)return {ok:null,text:"Atlas has not run the attached programs"};
   if((d.proposal.artifacts||[]).some(x=>x.purpose==="calculation")||d.proposal.proof_review_version)return {ok:null,text:"Atlas check pending"};
   if((d.proposal.artifacts||[]).some(x=>x.purpose==="proof"))return {ok:null,text:"The Lean file has not been run"};
   return {ok:null,text:"None needed"};

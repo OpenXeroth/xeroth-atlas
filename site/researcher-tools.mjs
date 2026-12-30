@@ -22,7 +22,7 @@ import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
 import {computedNumbers,numberLines} from "./computed-numbers.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
-import {accepted,comparedNote,isJob,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
+import {accepted,comparedNote,isJob,takesPrograms,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
 import {writePacketsWith} from "./known-failures.mjs";
 import {reportNotices} from "./error-report.mjs";
@@ -33,6 +33,7 @@ import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {paperGroups} from "./aether.mjs";
+import {statementTests} from "./proof-opening.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
@@ -168,6 +169,7 @@ const reviewHelp={
   field_choice_invalid:"Give one of the options that the form lists for this field.",
   field_required:"This field can't stay empty.",
   fields_sha256_changed:"The form has changed since you read it. Call next_review for this submission again.",
+  attachment_purpose_invalid:"With this kind of task send only programs, with purpose calculation, and what they printed, with purpose output.",
   author_models_invalid:"Give only the exact name of each model, one on each line, such as claude-opus-5-6. A name holds letters, digits, spaces and . _ : / - and no brackets, and has at most 90 characters.",
   author_models_required:"Name each model that did the work, with its exact version, one on each line.",
   models_required:"Name each model that did the work, with its exact version, one on each line.",
@@ -338,9 +340,12 @@ async function nextMilestone(env,researcher,subject){
 // A task from the map of papers. The fields the desk needs are written from the answer.
 async function submitTask(env,researcher,{task,inputs_sha256,answer,learned,assistance,author_models,effort,revision_response,full_review,submission_id,id,previous,...rest},via,row){
   demand(isJob(task),"task_unknown","task",null);
-  // Only a recomputed number comes with a program.
-  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !(task.startsWith("number:") && /^attachment1_(?:purpose|text)$/.test(k)));
+  // A recomputed number comes with the one program that Atlas runs. Where an answer can rest on a calculation, its programs go to the reviewers.
+  const files=task.startsWith("number:") ? /^attachment1_(?:purpose|text)$/ : takesPrograms(task) ? /^attachment[1-6]_(?:purpose|text)$/ : null;
+  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !files?.test(k));
   demand(!extra,"field_unknown",extra||"task",null);
+  if(takesPrograms(task))for(const [k,v] of Object.entries(rest))
+    demand(!/_purpose$/.test(k) || ["calculation","output"].includes(v),"attachment_purpose_invalid",k,null);
   demand(rest.gap_reason || learned?.trim(),"learned_required","learned",fieldLimits.learned);
   const again=!row && await compareAgain(env,researcher,{task,answer,gap_reason:rest.gap_reason,author_models});
   if(again){
@@ -469,7 +474,7 @@ function progress(status,rerun,check,referees){
 async function atlasRerun(env,draft,revision,p=null){
   if(!await tableExists(env,"milestone_calculation_receipts"))return null;
   const r=await first(env,"SELECT digest,body,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft,revision);
-  if(!r)return p && !p.artifacts?.some(a=>a.purpose==="calculation") ? {status:"no program",detail:"This work has no program for Atlas to run again."} : {status:"not received",detail:"Atlas has no rerun of this revision yet."};
+  if(!r)return p && !needsCalculation(p) ? {status:"no program",detail:"This work has no program that Atlas runs."+(p.artifacts?.some(a=>a.purpose==="calculation")?" The reviewers read and run the attached ones.":"")} : {status:"not received",detail:"Atlas has no rerun of this revision yet."};
   const excerpts=JSON.parse(r.excerpts||"{}");
   const receipt = JSON.parse(r.body);
   const output = Object.fromEntries(Object.entries(excerpts).map(([file,e]) => {
@@ -502,7 +507,8 @@ async function getSubmission(env,researcher,id){
   for(const [i,a] of (proposal.artifacts||[]).entries())
     attachments.push({n:i+1,purpose:a.purpose,sha256:a.sha256,
       text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)return {failed:e.message};throw e;})});
-  const submitted={title:proposal.title,...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
+  const stated=formalTargets(proposal).filter(m=>m.formal_challenge);
+  const submitted={title:proposal.title,...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(stated.length?{lean_statements:stated.map(({id,formal_challenge:f})=>({step:id,lean_theorem:f.theorem,lean_source:f.source,lean_environment:f.profile,lean_example:f.example}))}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
     effort:proposal.reported_ai?.map(x=>x.effort).join("\n"),sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
   const outcome=await refereeOutcome(env,row),quoted=await quotedWords(env,row,proposal),numbers=(await computedNumbers(env,row,proposal)).filter(n=>n.check!=="printed");
@@ -516,6 +522,7 @@ async function getSubmission(env,researcher,id){
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
     related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
+    ...(stated.length?{lean_statement_tests:await statementTests(env,row.id,row.nonce)}:{}),
     ...(quotations?{quotations:quotations[0].toUpperCase()+quotations.slice(1)+"."}:{}),
     gemini_check:latest.gemini_check,
     ...(numbers[0]?.check==="too long"?{numbers_beside_the_output:{note:numberLines(numbers)[0]}}:numbers.length?{numbers_beside_the_output:{compared:numbers,advice:"A program did not find these numbers of your title and finding in what your programs printed. Correct a wrong digit. For any other, say in the method where it comes from."}}:{}),

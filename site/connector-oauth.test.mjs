@@ -3993,10 +3993,14 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
   // A statement that fails its tests goes back at once, with what Lean said.
   const first=(await state(square,{lean_example:"fun h => h 0 (by decide)"})).structuredContent.submission_id;
   assert.ok(first);
+  const tests=async()=>(await author("get_submission",{id:first})).structuredContent;
+  assert.equal((await tests()).lean_statement_tests.status,"waiting");
+  assert.equal((await tests()).submitted.lean_statements[0].lean_source,square.formal_challenge.source);
   assert.match(await task(),/A statement is waiting for its reviews/);
   assert.match(await page(),/The Lean statement comes first\.[^<]*<\/strong>[^<]*One is under review\./);
   const report=await checkerReport("square","m1"),{exampleFiles}=await import("./lean-statement.mjs"),bad=exampleFiles(square.formal_challenge.source,"fun h => h 0 (by decide)");
   await receiveOpening(env,{draft:first,revision:row(first).nonce,results:[{...report,worked_instance:{...report.worked_instance,status:"unverified",receipt:undefined,solution_sha256:await sha(bad.solution),detail:"decide proved that 0 < 0 is false"}}]});
+  assert.deepEqual([(await tests()).lean_statement_tests.status,/0 < 0 is false/.test((await tests()).lean_statement_tests.detail)],["failed",true]);
   assert.equal(await settle(first),"revision requested");
   assert.match(row(first).feedback,/worked example does not prove[\s\S]*0 < 0 is false/);
   assert.equal(db.prepare("SELECT count(*) n FROM referee_companions WHERE draft=?").get(first).n,0,"no reviewer spent time on it");
@@ -4006,6 +4010,8 @@ test("a mission step is stated, tested and reviewed first, and then its proof is
   assert.ok(!revised.isError,text(revised));
   assert.equal((await claude("next_review",{id:first,models:"unavailable",effort:"unavailable"})).structuredContent.code,"review_checks_pending");
   await receiveOpening(env,{draft:first,revision:row(first).nonce,results:[report]});
+  assert.equal((await tests()).lean_statement_tests.status,"passed");
+  assert.doesNotMatch(JSON.stringify(await tests()),/d1 adds up the first n odd numbers/,"the blind reading is for the reviewers");
   await reviewed(first,faithful,["THE LEAN STATEMENT OddSum.eq_square","It stands for step m1 of the mission “A sample mission”: Base case","The step: Prove the base case n=1.","Atlas records that the definition is the same as the one in "+linked.id,"THE WORKED EXAMPLE","THE BLIND READING","d1 adds up the first n odd numbers","fidelity_confirmed"]);
   const [statement]=bodies(),fixed={id:statement.id,revision:statement.revision};
   const releases=[],keep=()=>{const {id,payload}=db.prepare("SELECT id,payload FROM publications ORDER BY seq DESC LIMIT 1").get();releases.push({release_id:id,event:JSON.parse(payload),records:bodies()});};
@@ -4905,6 +4911,9 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
     const r=await author("submit",{...send,...change});
     assert.equal(r.structuredContent?.code,code,JSON.stringify(r));
   }
+  assert.match(text,/send its Python program too, with attachment1_purpose=calculation/);
+  Object.assign(send,{attachment1_purpose:"calculation",attachment1_text:"print(2 + 2)\n",attachment2_purpose:"output",attachment2_text:"4\n"});
+  assert.equal((await author("submit",{...send,attachment2_purpose:"proof"})).structuredContent.code,"attachment_purpose_invalid");
   const sent=await author("submit",send);
   assert.ok(!sent.isError,JSON.stringify(sent));
   assert.match((await author("submit",{...send,author_models:"Opus (5.6)"})).content[0].text,/no brackets/);
@@ -4914,10 +4923,12 @@ test("an assistant checks a printed argument, two reviewers accept it, and the t
   const [read]=await settle("accept");
   for(const part of ["What the author says is now known: The printed argument for Theorem 4.2 follows","TASK argument:2606.27014v2:Theorem-4.2","a program found every quotation in the paper’s source","Step 1","HOW TO TEST IT","Repeat at least one step that carries weight"])
     assert.ok(read.includes(part),"the reviewer reads: "+part);
+  assert.match(read,/ATTACHED FILE \(calculation, 13 bytes[^\n]*\nprint\(2 \+ 2\)/,"the reviewer reads the program");
   assert.ok(!read.includes("Alice") && !read.includes(who.assistance),"the reviewer does not learn whose work it is");
   const {id,revision,body}=env.db.prepare("SELECT id,revision,body FROM revisions WHERE kind='investigation'").get(),c=JSON.parse(body).content;
   assert.deepEqual([c.job.kind,c.job.id,c.job.answer.verdict,c.job.found_in],["argument","argument:2606.27014v2:Theorem-4.2","follows",{"answer.steps[1].quote":"@source.tex"}]);
   assert.match(c.body,/^What is now known: The printed argument/);
+  assert.deepEqual(c.artifacts.map(a=>a.purpose),["calculation","output"],"the program is published with the answer");
   assert.equal(env.db.prepare("SELECT kind FROM accepted_jobs WHERE job=?").get(c.job.id).kind,"argument");
   assert.equal((await author("submit",{...send,learned:"Once more."})).structuredContent.code,"task_closed");
   // The job that publishes the collections reads the answer from its public record.
@@ -4968,6 +4979,8 @@ test("a rejected answer publishes its fault, and the next person at the task is 
   const {env,author,task,pins,who,settle}=await mapSession(t);
   const text=await task("get_task",{task:"connection:2701.00001v1:2606.27014v2"});
   assert.match((await author("read_paper",{paper:"2606.27014"})).content[0].text,/Name the version\. Atlas has read 2606\.27014v2/);
+  assert.equal((await author("read_collection",{slug:"2606.27014v2",paper:"2606.27014v2"})).structuredContent?.group?.slug,"2606.27014","the number with its version finds the paper");
+  assert.match((await author("read_collection",{slug:"2606.27014v9",paper:"2606.27014v9"})).content[0].text,/Atlas holds 2606\.27014v2 and not this version/);
   for(const part of ["PASSAGES","1. (in c001) Apply Theorem 4.2 of Author et al. [2606.27014] to $\\loss$.","2. Planning was studied by Author et al. [2606.27014].","RESULTS OF 2606.27014v2","- c076, §4.1, Theorem 4.2: Regret over T steps."])assert.ok(text.includes(part),"the task says: "+part);
   const use={passages:[1],kind:"requires",from:["c001"],from_result:"Theorem 7",to:["c076"],to_result:"Theorem 4.2",how:"Safety follows from the bound over all steps."};
   const send={...pins(text),learned:"Theorem 7 requires Theorem 4.2.",answer:{uses:[use]},...who};
