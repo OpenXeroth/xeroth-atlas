@@ -100,6 +100,8 @@ export async function withCorrectedSentences(env,owner,was,list,asked){
   demand(Array.isArray(list) && list.every(x=>typeof x?.sentence==="string" && typeof x.correction==="string"),"corrected_sentences_invalid","corrected_sentences",null);
   for(const k of ["revision_response","text_correction"])delete p[k];
   const files=[],old=[],rest={...p};
+  // The list of declared models is no second place of a sentence.
+  delete rest.reported_ai;delete rest.author_models;
   for(const [key,{text:before}] of await passages(env,owner,p)){
     const sentences=new Set(asked.filter(c=>c.place===key).map(c=>c.sentence));
     if(!sentences.size)continue;

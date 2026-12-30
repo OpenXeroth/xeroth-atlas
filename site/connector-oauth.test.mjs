@@ -4526,7 +4526,7 @@ test("the owner's working assistant reads the admin section, and the pair cannot
   await configure({working:beaKey});
   delete env.ADMIN_ACCOUNTS;
   for(const other of [claude,codex,author,spare,await assistantFor(env,"b",{review:true})])
-    for(const name of ["admin","remove_attempt","next_audit"]){assert.ok(!await has(other,name));assert.ok((await other(name,{id})).isError);}
+    for(const name of ["admin","remove_attempt","set_aside_report","next_audit"]){assert.ok(!await has(other,name));assert.ok((await other(name,{id})).isError);}
   const page=(await bea("admin")).content[0].text;
   assert.match(page,/^Everything happening in Atlas/);
   assert.match(page,/\/admin\/submissions/);
@@ -4551,6 +4551,9 @@ test("the owner's working assistant reads the admin section, and the pair cannot
   assert.ok((await spare("remove_attempt",{id:writer.id})).isError);
   assert.equal((await bea("remove_attempt",{id:writer.id})).structuredContent.removed,true);
   assert.equal((await bea("remove_attempt",{id:writer.id})).structuredContent.code,"note_unknown");
+  const aside={report:"a".repeat(64),because:"The chat that did the work wrote it."};
+  assert.ok((await spare("set_aside_report",aside)).isError);
+  assert.equal((await bea("set_aside_report",aside)).structuredContent.code,"report_unknown");
   assert.doesNotMatch((await taking("get_task",pin)).content[0].text,/give up on this mission/);
   // A chat of the same connection that has a review open reads no admin page. Another chat does.
   const reading=await bea.fresh();await reading("review");
