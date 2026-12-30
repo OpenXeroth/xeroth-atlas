@@ -10,8 +10,7 @@ from google.oauth2.id_token import fetch_id_token
 import requests
 
 app = Flask(__name__)
-origins = {"production": "https://atlas.xeroth.ai",
-           "preview": "https://xeroth-atlas-preview.graham-8a8.workers.dev"}
+origins = {"production": "https://atlas.xeroth.ai"}
 api = "https://aiplatform.googleapis.com/v1/projects/aether-xeroth/locations/global/interactions"
 model = "gemini-4-hydrogen"
 max_attempts = 3  # fresh Vertex interactions tried before a check is saved as failed

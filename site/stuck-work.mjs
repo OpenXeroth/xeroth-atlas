@@ -27,12 +27,13 @@ async function unsettled(env,only){
 }
 // The only seat. Atlas draws again just before it returns the work, and a second reviewer who is found then keeps it on the desk.
 export const oneSeat=`(SELECT COUNT(*) FROM (SELECT seat FROM referee_assignments s WHERE s.draft=d.id AND s.revision=d.nonce UNION ALL SELECT 1 FROM referee_companions s WHERE s.draft=d.id AND s.revision=d.nonce))=1`;
-// One report alone, on a seat given more than a week ago, with no second reviewer in sight. Until 24 December 2026 one chat could write such a report outside
+// One report alone, on a seat given more than a week ago, with no second reviewer in sight and none who stepped down within the week. Until 24 December 2026 one chat could write such a report outside
 // a pair, and no chat can be added to it afterwards. A new version goes to two. What Atlas offered itself has its own way back.
 async function alone(env,only){
   if(!await table(env,"referee_assignments") || !await table(env,"referee_companions"))return [];
   const rows=await all(env,`SELECT d.*,s.commitment FROM drafts d JOIN referee_assignments s ON s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
     WHERE ${open("d")} AND (? IS NULL OR d.id=?) AND s.assigned_at<? AND ${oneSeat} AND NOT ${byCheckersSQL("d")}
+    ${await table(env,"review_recusals")?"AND NOT EXISTS(SELECT 1 FROM review_recusals x WHERE x.draft=d.id AND x.revision=d.nonce AND x.recused_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days'))":""}
     ${await table(env,"offered_records")?"AND NOT EXISTS(SELECT 1 FROM offered_records o WHERE o.draft=d.id)":""} ORDER BY random() LIMIT 8`,only,only,new Date(Date.now()-7*86400e3).toISOString());
   return rows.map(({commitment,...draft})=>({draft,fault:{undecided:true,alone:true,reason:"No second reviewer in a week",digest:commitment},
     reason:"One reviewer has reported, and in a week no second one could be found, so there is no decision. Send the work again, with any improvement you have made since. Two new reviewers then judge it."}));
@@ -56,7 +57,7 @@ export async function returnStuck(env,giveBack,only=null){
   for(const name of ["offered_records","planted_faults"])if(await table(env,name))programs.push(`EXISTS(SELECT 1 FROM ${name} o WHERE o.draft=d.id)`);
   for(const {draft,reason,fault} of [...await unsettled(env,only),...await alone(env,only),...await failed(env,only)])
     try{
-      const own=programs.length && (await sql(env,`UPDATE drafts AS d SET status='withdrawn',feedback=? WHERE d.id=? AND d.nonce=? AND ${open("d")}${fault.undecided ? " AND "+undecided : ""} AND (${programs.join(" OR ")})`,reason,draft.id,draft.nonce).run()).meta.changes;
+      const own=programs.length && (await sql(env,`UPDATE drafts AS d SET status='withdrawn',feedback=? WHERE d.id=? AND d.nonce=? AND ${open("d")}${fault.undecided ? " AND "+undecided : ""}${fault.alone ? " AND "+oneSeat : ""} AND (${programs.join(" OR ")})`,reason,draft.id,draft.nonce).run()).meta.changes;
       if(!own)await giveBack(draft,reason,fault);
     }catch(error){
       // The log names no submission, because its reviews are private.
