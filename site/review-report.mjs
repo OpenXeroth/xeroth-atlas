@@ -142,5 +142,7 @@ export async function quotedChanges(env,owner,old,now,files,asked){
   }
   return changes;
 }
+// Every sentence that was corrected in this round and the ones before it, with who corrected it where that was named.
+export const correctionsMade=c=>c ? [...(c.earlier||[]),...c.changes.map(x=>({...x,...(c.by?{corrected_by:c.by}:{})}))] : [];
 export const correctionNote=c=>["TEXT CORRECTION","Two reports accepted the previous version, apart from the sentences below. Atlas compared the two versions, and nothing else has changed. Check that each new sentence is true and that nothing else in the work rested on the old one.",
   ...c.changes.map(x=>"In "+place(x.place)+"\nWas: "+x.before+"\nObjection: "+x.because+"\nNow: "+(x.after.trim()||"(removed)"))].join("\n\n");

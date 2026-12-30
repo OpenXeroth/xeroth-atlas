@@ -112,6 +112,7 @@ export async function reviewPage(env, account, desk = false, after = "", limit =
       delete proposal.assistance;
       delete proposal.author_models;
       delete proposal.reported_ai;
+      if(proposal.text_correction)proposal.text_correction={previous:proposal.text_correction.previous,changes:proposal.text_correction.changes};
       delete row.owner_credit;
       delete row.owner_role;
       delete row.feedback;

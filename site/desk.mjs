@@ -9,7 +9,7 @@ import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
 import {buildsOnRole,earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
-import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
+import {askedCorrections,correctionRequest,correctionsMade,hasProbes,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -503,7 +503,8 @@ export async function action(req, env, path, d, ctx) {
       : null;
     // When only quoted sentences stood in the way, the new version may change those and nothing else.
     const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
-    const { fields, files } = short && prior && !proposing
+    demand(!short || prior && !proposing,"no_quoted_sentence","corrected_sentences",null,409);
+    const { fields, files } = short
       ? await withCorrectedSentences(env,a.id,prior.proposal,d.corrected_sentences,prior.nonce===d.previous?asked:[])
       : proposing
       ? {
@@ -526,7 +527,7 @@ export async function action(req, env, path, d, ctx) {
     // Published evidence keeps its files, and so does an account of what stopped the work.
     insist(republishes || fields.gap || machineChecked(fields) || !files.some(f=>f.meta.purpose==="proof"),
       "Lean is accepted as the proof of a statement that Atlas has fixed. To fix the statement of a mission step, call contribute with kind lean_statement.");
-    if(short && prior){
+    if(short){
       // The work is not built anew here, so what its acceptance will ask of its target and earlier steps is asked now.
       const {record}=await submissionTarget(env,fields),step=fields.milestone;
       insist(!step || fields.gap || canonical(await milestoneDependencies(env,record,step.id,step.prerequisites||[]))===canonical(step.prerequisites||[]),"An earlier step of this work has changed. Send the complete work with full_review yes.",409);
@@ -540,7 +541,9 @@ export async function action(req, env, path, d, ctx) {
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
-      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(short && models?.length ? {models} : {})};
+      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(short && report ? {by:report} : {})};
+      const before=correctionsMade(JSON.parse(was.proposal).text_correction);
+      if(before.length)fields.text_correction.earlier=before;
     }
     const preview = await sha(
       canonical(
@@ -1295,7 +1298,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     round.assistant_pair=pair;
   }
   const f = JSON.parse(draft.proposal);
-  if(f.text_correction)round.text_corrections=f.text_correction.changes.map(c=>({...c,...(f.text_correction.models?{corrected_by:f.text_correction.models}:{})}));
+  if(f.text_correction)round.text_corrections=correctionsMade(f.text_correction);
   const opening = await openingForAcceptance(env,draft,f);
   await checkMissionAwardLimits(env,draft,f);
   if (opening) {

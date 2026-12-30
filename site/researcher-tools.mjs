@@ -490,7 +490,7 @@ async function getSubmission(env,researcher,id){
   const revisions=[];
   for(const [i,v] of [...earlier.map(v=>({...v,status:"superseded"})),{nonce:row.nonce,proposal:row.proposal,status:row.status}].entries()){
     const p=JSON.parse(v.proposal);
-    revisions.push({revision:i+1,feedback:v.feedback||undefined,response:p.revision_response,task_pack:p.milestone?.pack,received_at:times.get(v.nonce),reported_ai:p.reported_ai,current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
+    revisions.push({revision:i+1,feedback:v.feedback||undefined,response:p.revision_response,task_pack:p.milestone?.pack,received_at:times.get(v.nonce),reported_ai:p.reported_ai,...(p.text_correction?.by?{corrected_by:p.text_correction.by}:{}),current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
       atlas_rerun:await atlasRerun(env,row.id,v.nonce)});
   }
   // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.

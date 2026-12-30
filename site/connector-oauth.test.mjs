@@ -1216,6 +1216,14 @@ test("a mission step whose report was set aside counts on while chats that never
       for(const [tool,model] of seated)for(const [name,args] of [["next_review",{id:again.id,models:model,effort:"high"}],["submit_review",verdict(pinOf(text),{models:model})]])
         assert.equal((await tool(name,args)).structuredContent.code,"new_chat_needed",name);
       await unnamed(again,text);
+      // An earlier chat that names no review goes on to another one that is open.
+      db.exec("SAVEPOINT another");
+      const columns=db.prepare("PRAGMA table_info(referee_assignments)").all().map(c=>c.name).filter(c=>!["draft","revision"].includes(c)).join(",");
+      db.prepare("INSERT INTO drafts(id,owner,contact,nonce,proposal,status) SELECT 'other',owner,contact,'"+"f".repeat(64)+"',json_remove(json_set(proposal,'$.title','Another piece','$.target.id','urn:xeroth-atlas:question:another'),'$.republishes'),status FROM drafts WHERE id=?").run(again.id);
+      db.exec("INSERT INTO referee_assignments(draft,revision,"+columns+") SELECT 'other','"+"f".repeat(64)+"',"+columns+" FROM referee_assignments WHERE draft='"+again.id+"'");
+      const went=await seated[0][0]("next_review",{models:seated[0][1],effort:"high"});
+      assert.match(went.content[0].text,/REVIEW OF SUBMISSION other/);
+      db.exec("ROLLBACK TO another;RELEASE another");
       assert.equal(db.prepare("SELECT COUNT(*) n FROM referee_assignments WHERE draft=? AND commitment IS NOT NULL").get(again.id).n,0);
       await configure(grant);
       await unnamed(again,text);
@@ -3137,6 +3145,8 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.doesNotMatch(note,/Objection 1/);
 
   const pin={record:missionId,revision:missionRevision,milestone:"m1"};
+  // A new submission has nothing to correct. The field is refused there, so that no declared model gets lost with it.
+  assert.equal((await author("submit",{...work(pin),pack_sha256:JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).milestone.pack.sha256,title:"Another result",corrected_sentences:"none"})).structuredContent.code,"no_quoted_sentence");
   const revised={...work(pin),submission_id:id,limits:"Only n=0 and n=1 are covered."};
   for(const [change,field] of [[{finding:"The claim holds for every n."},"finding"],[{method:"Trust the source."},"method"],[{limits:wrong.sentence},"limits"]])
     assert.deepEqual(Object.values((await author("revise",{...revised,...change})).structuredContent).slice(0,2),["only_quoted_sentences_may_change",field]);
@@ -3185,7 +3195,7 @@ test("a right result with one wrong sentence is published once that sentence, an
   const {limits,revision_response,text_correction,reported_ai,author_models,...kept}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),{limits:_,reported_ai:r,author_models:m,...held}=before;
   assert.deepEqual(kept,held);
   assert.deepEqual([author_models,reported_ai.map(r=>r.model+" "+r.effort)],[m,r.map(r=>r.model+" "+r.effort)],"the models that did the work stay on the record");
-  assert.deepEqual(text_correction.models,["claude-haiku-4-5"]);
+  assert.deepEqual(text_correction.by,[{model:"claude-haiku-4-5",effort:"low"}]);
   assert.deepEqual([limits,revision_response,text_correction.changes,status()],["Only n=0 and n=1 are covered.","The case n=0 is added.",[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}],"received"]);
   assert.equal((await alone([good])).structuredContent.code,"no_quoted_sentence");
   db.exec("ROLLBACK TO alone;RELEASE alone");
@@ -3196,18 +3206,28 @@ test("a right result with one wrong sentence is published once that sentence, an
   db.exec("ROLLBACK TO whole;RELEASE whole");
   assert.ok(!(await only({author_models:"claude-haiku-4-5",effort:"low"})).isError);
 
-  // The two chats that reported may check the change, and their report need not repeat the tests of the work.
-  for(const [tool,model] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
+  // One of them quotes another sentence, and another model corrects that. The record keeps both corrections and who made them.
+  const next=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).method,second={sentence:next,because:"It leaves out n=0."};
+  for(const [tool,model,verdict] of [[claude,"claude-opus-4-6",{}],[codex,"GPT-5.4",{verdict:"correct_text",corrections:[second]}]])
+    assert.ok((await tool("submit_review",input(await pack(tool),model,verdict))).structuredContent?.sealed);
+  await processScienceDecisions(env,ctx,id);
+  assert.equal(status(),"revision requested");
+  assert.ok(!(await only({corrected_sentences:[{sentence:next,correction:"Substitute n=0 and n=1."}],author_models:"claude-sonnet-4-5"})).isError);
+  assert.deepEqual((await author("get_submission",{id})).structuredContent.revisions.at(-1).corrected_by,[{model:"claude-sonnet-4-5",effort:"high"}]);
+
+  // Two new chats check the last change, because the first two reported on an older version. Their reports need not repeat the tests of the work.
+  for(const [tool,model] of [[await claude.fresh(),"claude-opus-4-6"],[await codex.fresh(),"GPT-5.4"]]){
     const text=await pack(tool);
     assert.match(text,/TEXT CORRECTION\n\nTwo reports accepted the previous version/);
-    assert.ok(text.includes("Was: Only n=1 is covered.\nObjection: The same substitution also settles n=0.\nNow: Only n=0 and n=1 are covered."),text);
+    assert.ok(text.includes("Was: "+next+"\nObjection: It leaves out n=0.\nNow: Substitute n=0 and n=1."),text);
     const report=await tool("submit_review",input(text,model,{changed_input:undefined,counterexample:undefined,easiest_pass:undefined}));
     assert.ok(report.structuredContent?.sealed,JSON.stringify(report));
   }
   await processScienceDecisions(env,ctx,id);
   assert.equal(status(),"accepted");
   const round=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round;
-  assert.deepEqual(round.text_corrections,[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because,corrected_by:["claude-haiku-4-5"]}]);
+  assert.deepEqual(round.text_corrections,[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because,corrected_by:[{model:"claude-haiku-4-5",effort:"low"}]},
+    {place:"method",before:next,after:"Substitute n=0 and n=1.",because:second.because,corrected_by:[{model:"claude-sonnet-4-5",effort:"high"}]}]);
 });
 
 test("an author who wants to change more than the quoted sentence asks for two full reviews",async()=>{
@@ -5786,7 +5806,7 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   const {setAsideReport}=await import("./instructions.mjs"),decided=JSON.parse(of("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY seq DESC LIMIT 1").body).content.referee_round.commitments;
   await assert.rejects(setAsideReport(env,{report:"a".repeat(64),because:"The chat that did the work wrote it."}),{code:"report_unknown"});
   assert.equal((await setAsideReport(env,{report:decided[1],because:"The chat that did the work wrote it."})).result.url.includes(head),true);
-  assert.match(await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+head),env,ctx)).text(),/A report behind this result does not count\.<\/strong> The chat that did the work wrote it\. Two other chats/);
+  assert.match(await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+head),env,ctx)).text(),/A report behind this result does not count\.<\/strong> The chat that did the work wrote it\. Two other chats review it again/);
   await pass();
   const redo=of("SELECT d.id,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1");
   assert.deepEqual([JSON.parse(redo.proposal).republishes.revision,JSON.parse(redo.proposal).republishes.set_aside],[head,{report:decided[1],because:"The chat that did the work wrote it."}]);
