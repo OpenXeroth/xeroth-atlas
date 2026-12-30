@@ -3,12 +3,11 @@
 // it found. It settles nothing by itself.
 import {stagedAttachment} from "./attachments.mjs";
 import {byCheckers} from "./proof-admission.mjs";
-import {compared,differs,doubtful,exceptFor,letters,marks,readerOf,sourceText,whole} from "./quotations.mjs";
+import {compared,differs,doubtful,exceptFor,letters,marks,readerOf,sourceText,strings,whole} from "./quotations.mjs";
 import {Failure,first,sql} from "./record.mjs";
 
 const table="CREATE TABLE IF NOT EXISTS quoted_words(draft TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(draft,revision))";
 const version=/\b(?:[a-z-]+(?:\.[A-Z]{2})?\/\d{7}|\d{4}\.\d{4,5})v\d+\b/g;
-const strings=v=>typeof v==="string"?[v]:v && typeof v==="object"?Object.values(v).flatMap(strings):[];
 const most=20,papers=3,patience=12000;
 const decode=b=>new TextDecoder().decode(b);
 

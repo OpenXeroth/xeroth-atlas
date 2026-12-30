@@ -276,6 +276,7 @@ export function readerOf({text,tex,references=""}){
 const table="CREATE TABLE IF NOT EXISTS quotation_checks(source TEXT NOT NULL,quote TEXT NOT NULL,result TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(source,quote))";
 const paperOf=source=>/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#]+?)(?:\.pdf)?$/.exec(source)?.[1];
 const recordOf=source=>/^https:\/\/atlas\.xeroth\.ai\/records\/([^/]+)\/revisions\/([a-f0-9]{64})$/.exec(source);
+export const strings=v=>typeof v==="string"?[v]:v && typeof v==="object"?Object.values(v).flatMap(strings):[];
 export async function sourceText(env,source,fetcher){
   const paper=paperOf(source),record=recordOf(source);
   if(paper && versionedPaper.test(paper)){
@@ -285,7 +286,8 @@ export async function sourceText(env,source,fetcher){
   if(record){
     const id=decodeURIComponent(record[1]),stored=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",id,record[2]);
     const r=stored ? JSON.parse(stored.body) : (await aetherRecord(env,id,record[2]))?.record;
-    if(r)return {tex:false,text:[r.content.title,r.content.body].join("\n")};
+    // Its page prints the method, the limits and the next question beside the body, and any of them can be quoted.
+    if(r)return {tex:false,text:strings(r.content).join("\n")};
   }
   return null;
 }
@@ -310,6 +312,8 @@ export async function readQuotations(env,text,fetcher=fetch){
   for(const q of quotes){
     const key=await sha(q.text),before=await first(env,"SELECT result FROM quotation_checks WHERE source=? AND quote=?",q.source,key);
     let check=before?.result.startsWith("{") ? JSON.parse(before.result) : null;
+    // Before 30 December 2026 only the title and the body of an Atlas record were compared.
+    if(check?.check==="not found" && recordOf(q.source))check=null;
     if(!check){
       const source=await open(q.source);
       check=source ? source.read(q.text) : {check:"source text not available",apart:[],left_out:[],changed:[]};
