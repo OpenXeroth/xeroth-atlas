@@ -3155,7 +3155,10 @@ test("a right result with one wrong sentence is published once that sentence, an
   for(const [list,code] of [[[],"quoted_sentence_missing"],[[good,good],"quoted_sentence_missing"],[[{...good,sentence:"Only n=2 is covered."}],"quoted_sentence_missing"],[[good,{sentence:"Trust the source.",correction:"Doubt it."}],"only_quoted_sentences_may_change"],[[{...good,correction:wrong.sentence}],"only_quoted_sentences_may_change"]])
     assert.equal((await alone(list)).structuredContent.code,code);
   assert.equal((await author("revise",{submission_id:id,corrected_sentences:[good],method:"Another method.",author_models:"claude-opus-4-6",effort:"high"})).structuredContent.code,"corrected_sentences_alone");
-  const only=change=>author("revise",{submission_id:id,corrected_sentences:[good],revision_response:"The case n=0 is added.",author_models:"claude-opus-4-6",effort:"high",...change});
+  // The tool for sentences alone takes no other field and changes no other sentence.
+  const only=change=>author("correct_sentences",{submission_id:id,corrected_sentences:[good],revision_response:"The case n=0 is added.",author_models:"claude-opus-4-6",effort:"high",...change});
+  for(const extra of [{method:"Another method."},{full_review:"yes"},{answer:{}},{proposal_changes:{}},{corrected_sentences:[]},{revision_response:" "},{revision_response:""}])assert.ok((await only(extra)).isError,JSON.stringify(extra));
+  assert.equal((await only({corrected_sentences:[good,{sentence:"Trust the source.",correction:"Doubt it."}]})).structuredContent.code,"only_quoted_sentences_may_change");
   assert.equal(status(),"revision requested");
   // A mission that has changed since would refuse the work at its acceptance, so the correction is refused at once.
   const newer="e".repeat(64);
@@ -3191,9 +3194,8 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.ok(!short.isError,JSON.stringify(short));
   const {limits,revision_response,text_correction,reported_ai,author_models,...kept}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),{limits:_,reported_ai:r,author_models:m,...held}=before;
   assert.deepEqual(kept,held);
-  // The release before this one would show the referees who corrected a sentence, and publish it without that. So this one begins no such work.
-  assert.match(JSON.stringify(author_models),/claude-haiku-4-5/);
-  assert.deepEqual([reported_ai.map(r=>r.model).join(),Object.keys(text_correction).sort()],["claude-haiku-4-5",["changes","previous"]]);
+  assert.deepEqual([author_models,reported_ai.map(r=>r.model+" "+r.effort)],[m,r.map(r=>r.model+" "+r.effort)],"the models that did the work stay on the record");
+  assert.deepEqual(text_correction.by,[{model:"claude-haiku-4-5",effort:"low"}]);
   assert.deepEqual([limits,revision_response,text_correction.changes,status()],["Only n=0 and n=1 are covered.","The case n=0 is added.",[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}],"received"]);
   assert.equal((await alone([good])).structuredContent.code,"no_quoted_sentence");
   db.exec("ROLLBACK TO alone;RELEASE alone");
@@ -3203,8 +3205,6 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.deepEqual((await author("revise",revised)).structuredContent,receipt.structuredContent,"sending it again returns the same receipt");
   db.exec("ROLLBACK TO whole;RELEASE whole");
   assert.ok(!(await only({author_models:"claude-haiku-4-5",effort:"low"})).isError);
-  // As the next release stores it: the models that did the work stay, and who corrected it stands with the correction. This one goes on with that.
-  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.author_models',json(?),'$.reported_ai',json(?),'$.text_correction.by',json(?)) WHERE id=?").run(JSON.stringify(m),JSON.stringify(r),JSON.stringify([{model:"claude-haiku-4-5",effort:"low"}]),id);
 
   // One of them quotes another sentence, and another model corrects that. The record keeps both corrections and who made them.
   const next=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).method,second={sentence:next,because:"It leaves out n=0."};
@@ -3228,8 +3228,10 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.ok(!(await only({corrected_sentences:[{sentence:next,correction:"Substitute n=0 and n=1."}],author_models:"claude-sonnet-4-5"})).isError);
   assert.deepEqual((await author("get_submission",{id})).structuredContent.revisions.at(-1).corrected_by,[{model:"claude-sonnet-4-5",effort:"high"}]);
 
-  const corrected=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
-  assert.deepEqual([corrected.author_models,corrected.reported_ai,corrected.text_correction.earlier.length],[m,r,1],"the models that did the work stay on the record");
+  // A third time is refused before anything is stored.
+  const twice=version();
+  assert.equal((await only({corrected_sentences:[{sentence:"Substitute n=0 and n=1.",correction:"Substitute both."}]})).structuredContent.code,"corrected_twice");
+  assert.deepEqual(version(),twice);
 
   // A referee's queue shows what was corrected and not by whom.
   const {reviewPage}=await import("./review-queue.mjs");

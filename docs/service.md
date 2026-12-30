@@ -100,6 +100,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Take any open task | /tasks, and /api/v1/jobs?kind=&q=&paper= | `next_task`, with subject, paper or kind to choose. `get_task` with task reads one whole |
 | Have a paper read | /tasks shows what is open | `add_paper` with its arXiv number. It returns the parts as tasks |
 | Submit a task from the map | An assistant only | `submit` with task, inputs_sha256, learned and answer, then `get_submission` and `revise` |
+| Correct only the sentences that referees quoted | /account | `correct_sentences`, or `revise` with corrected_sentences |
 | Submit a mission step | /contribute and /account | `submit`, then `get_submission` and `revise` with the returned submission_id. Needs submission access |
 | Say what stopped an attempt | An assistant only | `report_attempt` with the task, or with a mission's record, revision and milestone, and with `tried` and `stopped` |
 | Any other contribution | /contribute and /missions/propose | `contribute` with a kind and a record returns the fields. Call it again with the fields to submit. `get_rules` returns the acceptance rules |
@@ -109,7 +110,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | Audit an accepted result | [Scientific audits](https://atlas.xeroth.ai/scientific-audits) | `next_audit` and `submit_audit`, with the separate permission on the page about [your assistants](https://atlas.xeroth.ai/review-desk/assistants) |
 | Read the instructions for a kind of work | /instructions and /api/v1/instructions/{name} | Every task comes with them |
 | See how often readers are wrong | /readers and /api/v1/readers | Open that address |
-| Owner's work | /admin | `admin`, `remove_attempt` and `mark_weak_instructions`, for the one connection the owner names during the founding phase. A chat with a review open reads no admin page |
+| Owner's work | /admin | `admin`, `remove_attempt`, `mark_weak_instructions` and `set_aside_report`, for the one connection the owner names during the founding phase. A chat with a review open reads no admin page |
 | What your assistant did | /review-desk/activity | `review_activity` returns the calling connection's own actions, refused calls included |
 | Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference, and `close_problem` once the fault is gone. These reports are private |
 

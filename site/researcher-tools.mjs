@@ -130,6 +130,7 @@ const reviewHelp={
   sentence_is_the_finding:"This sentence is part of the title or the finding. If it is wrong, the work is wrong, so reject it.",
   sentence_not_found_once:"This text must appear exactly once in the method, limits, next step or an attached explanation, or for a task from the map in one text of the answer. Its verdict, records, quotations and result itself are not open to this. Quote it exactly, with enough around it to be unique.",
   correct_text_unavailable:"A mission proposal goes back to its author with your objections. Reject it and say what to change.",
+  corrected_twice:"Sentences of this work were corrected twice already, so this tool does not take a third correction. Its author reads the whole work again and sends it with revise.",
   no_quoted_sentence:"No sentence of this version waits for a correction. Read its state with get_submission.",
   corrected_sentences_alone:"Send corrected_sentences only with submission_id, revision_response, author_models and effort. To change more, send the complete work with full_review yes.",
   complete_work_required:"This work keeps the quoted sentence or file in a second place. Send the complete corrected work with full_review yes.",
@@ -1025,6 +1026,16 @@ export function researcherTools(server,env,researcher,via){
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
+  // revise can change a whole work. A client that may correct quoted sentences and nothing else is given this tool in its place.
+  server.registerTool("correct_sentences",{description:"Replace the sentences that the referees quoted in one of your submissions which both reports accept otherwise. Send each quoted sentence once, whichever report quotes it. No other sentence can be changed. Atlas leaves the models of the work as they stand, names yours beside the correction, and has the correction checked. After a lost reply read the state with get_submission, because a second call is refused. A work can be corrected in this way twice. Answers to tasks from the map and mission proposals cannot be corrected here. Work that needs any other change has to go back to its author.",
+    inputSchema:z.object({submission_id:z.string(),corrected_sentences:z.array(z.object({sentence:z.string().describe("Exactly as quoted."),correction:z.string()})).min(1).max(12),revision_response:z.string().max(4000).regex(/\S/),author_models:model,effort}).strict(),annotations:{destructiveHint:false,idempotentHint:true}},
+    guarded(async({submission_id,corrected_sentences,revision_response,author_models,effort})=>{
+      // A work whose sentences were corrected twice needs a look at the whole of it. This is asked before anything is stored.
+      const made=await first(env,`SELECT count(*) AS n FROM (SELECT d.proposal FROM drafts d WHERE d.id=? AND d.owner=? UNION ALL
+        SELECT v.proposal FROM draft_versions v JOIN drafts d ON d.id=v.draft WHERE d.id=? AND d.owner=?) WHERE json_type(proposal,'$.text_correction')='object'`,submission_id,researcher.id,submission_id,researcher.id);
+      demand(made.n<2,"corrected_twice","submission_id",null,409);
+      return text(await revise(env,researcher,{submission_id,corrected_sentences,revision_response,author_models,effort},via));
+    }));
   if(via.contribute)contributionTool(server,env,via,{guarded,text,model,effort,number:()=>numberForWork(env,researcher),receipt:(d,checked,path)=>receipt(env,via,d,checked,path)});
   server.registerTool("get_submission",{_meta:{"anthropic/maxResultSizeChars":200000},description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{submission_id:z.string().optional(),id:z.string().optional()},annotations:readOnly},
     guarded(async args=>text(await getSubmission(env,researcher,submissionId(args)))));
