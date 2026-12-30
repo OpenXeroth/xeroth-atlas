@@ -3109,6 +3109,11 @@ test("a right result with one wrong sentence is published once that sentence, an
   for(const [list,code] of [[[],"quoted_sentence_missing"],[[good,good],"quoted_sentence_missing"],[[{...good,sentence:"Only n=2 is covered."}],"quoted_sentence_missing"],[[good,{sentence:"Trust the source.",correction:"Doubt it."}],"only_quoted_sentences_may_change"],[[{...good,correction:wrong.sentence}],"only_quoted_sentences_may_change"]])
     assert.equal((await alone(list)).structuredContent.code,code);
   assert.equal((await author("revise",{submission_id:id,corrected_sentences:[good],method:"Another method.",author_models:"claude-opus-4-6",effort:"high"})).structuredContent.code,"corrected_sentences_alone");
+  // The tool for sentences alone takes no other field and changes no other sentence.
+  const only=change=>author("correct_sentences",{submission_id:id,corrected_sentences:[good],revision_response:"The case n=0 is added.",author_models:"claude-opus-4-6",effort:"high",...change});
+  for(const extra of [{method:"Another method."},{full_review:"yes"},{answer:{}},{proposal_changes:{}},{corrected_sentences:[]}])assert.ok((await only(extra)).isError,JSON.stringify(extra));
+  assert.equal((await only({corrected_sentences:[good,{sentence:"Trust the source.",correction:"Doubt it."}]})).structuredContent.code,"only_quoted_sentences_may_change");
+  assert.equal(status(),"revision requested");
   // A mission that has changed since would refuse the work at its acceptance, so the correction is refused at once.
   const newer="e".repeat(64);
   db.exec("SAVEPOINT moved");
