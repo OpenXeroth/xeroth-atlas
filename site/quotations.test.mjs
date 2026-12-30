@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {DatabaseSync} from "node:sqlite";
@@ -88,6 +89,30 @@ test("a title can be quoted from the list of works, and nothing else that only t
     assert.equal(read(title.replace("hurt","help")).check,"not found");
     assert.equal(read("We show that examples near the boundary slow the learner down").check,"not found");
   }
+});
+
+test("an accepted result can be quoted from its method, its limits and its next question",async()=>{
+  const db=new DatabaseSync(":memory:"),env={DB:{prepare:q=>({bind:(...a)=>({first:()=>db.prepare(q).get(...a),run:()=>db.prepare(q).run(...a),all:()=>({results:db.prepare(q).all(...a)})})})}};
+  const id="urn:xeroth-atlas:investigation:98a836ba-5964-4f20-96b4-74c4cd142687",revision="3".repeat(64),source="https://atlas.xeroth.ai/records/"+encodeURIComponent(id)+"/revisions/"+revision;
+  const content={title:"Closure phases of four stations",body:"The distance is at most 0.0089.",method:"Equal signal-to-noise within each group is needed to combine the first-order terms.",limits:"Five stations are not covered.",
+    next_inference:"Two extensions would make the result usable for real snapshots.",milestone:{id:"m2",pack:{body:{task:"Bound the distance for every array with one strong station."}}}};
+  db.exec("CREATE TABLE revisions(id TEXT,revision TEXT,body TEXT)");
+  db.prepare("INSERT INTO revisions VALUES(?,?,?)").run(id,revision,JSON.stringify({content}));
+  const read=quote=>readQuotations(env,quote+" | "+source+" | the record",async()=>{throw new Error("no network");});
+  for(const quote of [content.title,content.body,content.method,content.limits,content.next_inference,content.milestone.pack.body.task])
+    assert.equal((await read(quote))[0].check,"found",quote);
+  const wrong="Three extensions would make the result usable for simulated snapshots.";
+  await assert.rejects(read(wrong),{code:"quotation_not_found"});
+  // The end of one text and the start of the next make no quotation, whatever stands between them.
+  const across=["The distance is at most 0.0089. Equal signal-to-noise within each group","Closure phases of four stations The distance is at most","Closure phases of four stations … Five stations are not covered"];
+  for(const quote of across)await assert.rejects(read(quote),{code:"quotation_not_found"},quote);
+  // No verdict on a record is kept, and one from another version of the site is not used.
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM quotation_checks").get().n,0);
+  const verdict=db.prepare("INSERT INTO quotation_checks VALUES(?,?,?,'2026-12-29')"),sha=t=>createHash("sha256").update(t).digest("hex");
+  verdict.run(source,sha(content.limits),JSON.stringify({check:"not found",apart:[],left_out:[],changed:[]}));
+  verdict.run(source,sha(across[0]),JSON.stringify({check:"found",apart:[],left_out:[],changed:[]}));
+  assert.equal((await read(content.limits))[0].check,"found");
+  await assert.rejects(read(across[0]),{code:"quotation_not_found"});
 });
 
 test("each quotation names its version and place, and is checked once",async()=>{

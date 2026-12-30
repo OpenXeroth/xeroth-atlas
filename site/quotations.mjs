@@ -262,7 +262,15 @@ export const whole=r=>r.check==="found" && !r.apart.length && !r.left_out.length
 const printedWorks=t=>[...t.split(/(?=\\bibitem\b)/).filter(p=>p.startsWith("\\bibitem")).map(p=>p.split("\\end{thebibliography}")[0].replace(/\\newblock(?![A-Za-z])/g," ")),
   ...[...t.matchAll(/(?<![A-Za-z])title\s*=\s*(\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|"[^"]*")/gi)].map(m=>m[1])].join("\n");
 // Compares a quotation with a paper: first with its text, then with its list of works, which a title can be quoted from.
-export function readerOf({text,tex,references=""}){
+export function readerOf({text,tex,references="",passages}){
+  // One passage has to hold the whole quotation. Words from two of them make a sentence that the record does not print.
+  const readers=passages?.map(p=>compared(p,false));
+  if(readers)return quote=>{
+    let best=null;
+    const worth=r=>whole(r)?4:r.check==="found"?3:r.changed.length?2:r.check==="formulas only"?1:0;
+    for(const reader of readers){const r=reader(quote);if(!best || worth(r)>worth(best))best=r;if(worth(best)===4)break;}
+    return best || {check:"not found",apart:[],left_out:[],changed:[]};
+  };
   const read=compared(text,tex,references);let list;
   return quote=>{
     const r=read(quote);
@@ -276,6 +284,7 @@ export function readerOf({text,tex,references=""}){
 const table="CREATE TABLE IF NOT EXISTS quotation_checks(source TEXT NOT NULL,quote TEXT NOT NULL,result TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(source,quote))";
 const paperOf=source=>/^https:\/\/arxiv\.org\/(?:abs|pdf|src|html)\/([^?#]+?)(?:\.pdf)?$/.exec(source)?.[1];
 const recordOf=source=>/^https:\/\/atlas\.xeroth\.ai\/records\/([^/]+)\/revisions\/([a-f0-9]{64})$/.exec(source);
+export const strings=v=>typeof v==="string"?[v]:v && typeof v==="object"?Object.values(v).flatMap(strings):[];
 export async function sourceText(env,source,fetcher){
   const paper=paperOf(source),record=recordOf(source);
   if(paper && versionedPaper.test(paper)){
@@ -285,7 +294,8 @@ export async function sourceText(env,source,fetcher){
   if(record){
     const id=decodeURIComponent(record[1]),stored=await first(env,"SELECT body FROM revisions WHERE id=? AND revision=?",id,record[2]);
     const r=stored ? JSON.parse(stored.body) : (await aetherRecord(env,id,record[2]))?.record;
-    if(r)return {tex:false,text:[r.content.title,r.content.body].join("\n")};
+    // Its page prints the method, the limits and the next question beside the body, and any of them can be quoted.
+    if(r)return {tex:false,passages:strings(r.content)};
   }
   return null;
 }
@@ -308,13 +318,14 @@ export async function readQuotations(env,text,fetcher=fetch){
   const open=source=>{if(!opened.has(source))opened.set(source,sourceText(env,source,fetcher).then(t=>t && {read:readerOf(t)}).catch(e=>{if(e.status && e.status<600)return null;throw e;}));return opened.get(source);};
   const checked=[];
   for(const q of quotes){
-    const key=await sha(q.text),before=await first(env,"SELECT result FROM quotation_checks WHERE source=? AND quote=?",q.source,key);
-    let check=before?.result.startsWith("{") ? JSON.parse(before.result) : null;
+    // An Atlas record is at hand, so it is compared each time and no verdict on it is kept. Each version of the site then judges for itself.
+    const kept=!recordOf(q.source),key=await sha(q.text),before=kept && await first(env,"SELECT result FROM quotation_checks WHERE source=? AND quote=?",q.source,key);
+    let check=before?.result?.startsWith("{") ? JSON.parse(before.result) : null;
     if(!check){
       const source=await open(q.source);
       check=source ? source.read(q.text) : {check:"source text not available",apart:[],left_out:[],changed:[]};
       // Before 25 December 2026 a result was one word, and numbers were not compared.
-      if(source)await sql(env,"INSERT OR REPLACE INTO quotation_checks VALUES(?,?,?,?)",q.source,key,JSON.stringify(check),new Date().toISOString()).run();
+      if(source && kept)await sql(env,"INSERT OR REPLACE INTO quotation_checks VALUES(?,?,?,?)",q.source,key,JSON.stringify(check),new Date().toISOString()).run();
     }
     refuse(!check.changed.length,"quotation_not_found","The source at "+q.source+" prints these words with "+differs(check.changed)+": “"+q.text.slice(0,200)+"”. Copy them exactly.",409);
     refuse(check.check!=="not found","quotation_not_found","These words are not in the source at "+q.source+": “"+q.text.slice(0,200)+"”. Copy them exactly, or take off the quotation marks and say it in your own words.",409);
