@@ -23,6 +23,7 @@ const table = {
   "Representation learning theory": "Machine learning theory",
   "Reinforcement learning theory": "Machine learning theory",
   "Computer vision and open-set recognition": "Machine learning theory",
+  "Metric geometry and reinforcement learning theory": "Machine learning theory",
 
   "Signals, optics and imaging": "Signals, optics and imaging",
   "Astronomical instrumentation and high-contrast imaging": "Signals, optics and imaging",
@@ -67,11 +68,13 @@ export const fieldAdvice = covered => (covered.length ? "Referees cover " + cove
   ". Add detail after a colon, for example Statistics: multiple testing. Work in a field without a referee waits until it has one.";
 
 // Three missions came in on 29 November 2026 with the name of a collection, "Papers", in place of a subject, so no
-// referee was ever drawn for the work on them. Their records keep that label. Atlas reads the subject from here.
+// referee was ever drawn for the work on them. A result about a clock model came in with "Source references".
+// Their records keep that label. Atlas reads the subject from here.
 const subjects = {
   "urn:xeroth-atlas:question:6c2e1e44-828f-882b-abab-6b520a5c4119": "Machine learning theory",
   "urn:xeroth-atlas:question:e40f55b5-002c-8ebd-a26d-248a74069666": "Statistics",
   "urn:xeroth-atlas:question:f4fae21a-966d-83fc-aa7d-4cc45bfa14f1": "Machine learning theory",
+  "urn:xeroth-atlas:source:4a2dd91a-e03e-5870-05c8-3b978a6789b9": "Physics",
 };
 export const fieldOf = (id, label) => subjects[id] ?? label;
 

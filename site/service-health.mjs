@@ -2,6 +2,8 @@
 // health check both read it, so a job that fails on its own at night is noticed by something that is awake.
 import {all,first} from "./record.mjs";
 import {notice} from "./outcomes.mjs";
+import {broadFields,draftField} from "./referee-fields.mjs";
+import {byCheckersSQL} from "./proof-admission.mjs";
 
 const hour=3600e3;
 // How often a schedule fires, from the plain cron forms Atlas uses.
@@ -47,6 +49,13 @@ async function deskProblems(env,now){
     n=>count(n,"submission has","submissions have")+" waited more than six hours for the automatic check.");
   await look(["offered_evidence"],"SELECT COUNT(*) AS n FROM offered_evidence WHERE problem IS NOT NULL",[],
     n=>count(n,"published result","published results")+" could not be offered to referees.");
+  if(["drafts","reviewer_fields","revisions"].every(t=>tables.has(t))){
+    // Nobody can be drawn for this work, however long it waits. A label of the author's own is not repeated on a public page.
+    const waiting=await all(env,`SELECT ${draftField} AS field,COUNT(*) AS n FROM drafts d WHERE d.status IN ('received','screening','review') AND NOT ${byCheckersSQL("d")}
+      AND NOT EXISTS(SELECT 1 FROM reviewer_fields f WHERE f.field=${draftField}) GROUP BY 1 ORDER BY 1`),other=waiting.filter(w=>!broadFields.includes(w.field)).reduce((n,w)=>n+w.n,0);
+    for(const {field,n} of [...waiting.filter(w=>broadFields.includes(w.field)),...(other?[{n:other}]:[])])
+      problems.push({what:"review desk",since:null,detail:count(n,"submission waits","submissions wait")+(field?" for a referee in "+field+". Nobody":" under a subject that is not on Atlas's list. Nobody")+" is appointed there."});
+  }
   return problems;
 }
 // A paper that Atlas has judged can be corrected by its authors. Merlin asks arXiv every day and Crossref every week, and

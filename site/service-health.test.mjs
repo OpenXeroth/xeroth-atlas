@@ -64,3 +64,16 @@ test("a paper that its authors changed is listed once with every finding that ju
   ledger.papers={a:{arxiv_at:ago(1)},b:{arxiv_at:ago(4)},c:{arxiv_at:ago(5)},"doi-10.1/x":{doi:"10.1/x"}};
   assert.deepEqual((await serviceHealth(env,now)).problems,[{what:"arXiv look-ups",since:ago(5),detail:"arXiv has not answered for 2 papers that Atlas judges for more than three days."}]);
 });
+
+test("work in a subject without a referee is listed, and an author's own label is not repeated",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE drafts(id,status,proposal);CREATE TABLE reviewer_fields(reviewer,field,mode);CREATE TABLE revisions(id,revision,body);INSERT INTO reviewer_fields VALUES('a','Statistics','human')");
+  const add=(field,status="received",more={})=>db.prepare("INSERT INTO drafts VALUES('x',?,?)").run(status,JSON.stringify({field,target:{id:"new"},...more}));
+  for(const f of ["Statistics: betting","Mathematics","Mathematics: graphs","My private idea"])add(f);
+  add("Physics","accepted");
+  add("Physics","received",{milestone:{evidence_kind:"lean_proof",pack:{body:{fixed_theorem:{}}}}});
+  const statement=(q,args=[])=>({bind:(...a)=>statement(q,a),first:async()=>db.prepare(q).get(...args)||null,all:async()=>({results:db.prepare(q).all(...args)})});
+  const env={STAGING:{get:async k=>k.endsWith("runs.json")?{uploaded:new Date(now),text:async()=>'{"jobs":[]}'}:null},DB:{prepare:q=>statement(q)}};
+  assert.deepEqual((await serviceHealth(env,now)).problems.map(p=>p.detail),["2 submissions wait for a referee in Mathematics. Nobody is appointed there.",
+    "1 submission waits under a subject that is not on Atlas's list. Nobody is appointed there."]);
+});
