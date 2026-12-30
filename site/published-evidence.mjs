@@ -10,7 +10,7 @@ import {attachmentLimits} from "./assisted-milestone.mjs";
 import {stage,stagedAttachment} from "./attachments.mjs";
 import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
-import {weakSQL,weakTable} from "./instructions.mjs";
+import {weakFor,weakSQL,weakTable} from "./instructions.mjs";
 import {brokenBy} from "./accepted-work.mjs";
 import {restsOnError,turnedAway} from "./mission-award-limits.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
@@ -67,7 +67,7 @@ export async function offerPublishedEvidence(env,prepared){
   if(alone)return offer(env,alone,null,prepared);
   await sql(env,weakTable).run();
   // A step that does not count has been dealt with above, when its turn came.
-  const weakened=await all(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},w.because,w.sha256 AS under,w.kind='report' AS set_aside,q.body AS question
+  const weakened=await all(env,`SELECT r.id,r.revision,r.body,p.id AS publication,e.target AS mission,e.consumed AS mission_revision,COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AS step,e.type,${lastOffer},1 AS marked,q.body AS question
     FROM weak_instructions w JOIN revisions r ON r.kind='investigation' AND ${weakSQL("r","w")}
       JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
       JOIN relations e ON e.id=r.id AND e.revision=r.revision AND e.type IN ('explores','answers') AND e.role='revision investigated'
@@ -120,7 +120,9 @@ async function offer(env,row,step,prepared){
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,field:record.field,...namedBeside(was||{},record),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
-    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(row.because?{weak:row.because,under:row.under,...(row.set_aside?{set_aside:true}:{})}:await whatBecameOf(env,row,before?.status)),...(row.again?{again:row.again}:{})};
+    // Both marks can be on one result, and a step whose report was set aside can have lost its place since.
+    const report=await weakFor(env,row.id,row.revision,"report"),marks={report,weak:row.marked ? await weakFor(env,row.id,row.revision,"instructions") : null};
+    fields.republishes={id:row.id,revision:row.revision,type:row.type,...(marks.weak?{weak:marks.weak.because,under:marks.weak.sha256}:row.marked?{earlier:"set_aside"}:await whatBecameOf(env,row,before?.status)),...(marks.report?{set_aside:{report:marks.report.sha256,because:marks.report.because}}:{}),...(row.again?{again:row.again}:{})};
     const id=crypto.randomUUID();
     await stage(env,a.id,held);
     await env.DB.batch([sql(env,"INSERT INTO drafts(id,owner,contact,nonce,proposal,status) VALUES(?,?,'',?,?,'received')",id,a.id,await sha(canonical(fields)),canonical(fields)),keep(id,null)]);
@@ -142,6 +144,7 @@ const earlier={
     reason:"Two reports accept this evidence. The earlier revision was published before referees had read it."},
   error:{pack:"This result was accepted before, in this version or an earlier one. An error in it, or in something it relied on, was confirmed later, and the text below may still contain it. Hold it to the same test as new work.",
     reason:"Two reports accept this version. The earlier revision had been accepted, and an error in it, or in something it relied on, was confirmed later."},
+  set_aside:{pack:"This result is already on the public record. Hold it to the same test as new work.",reason:"Two new reports accept it."},
   dependent:{pack:"This result was accepted before, in this version or an earlier one. An error was then confirmed in an earlier step that it relies on. Hold it to the same test as new work.",
     reason:"Two new reports accept this evidence. The earlier revision had been accepted, and an error was then confirmed in an earlier step that it relies on."},
 };

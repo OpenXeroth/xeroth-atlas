@@ -514,9 +514,11 @@ export async function action(req, env, path, d, ctx) {
     // Older service keys have queued previews without effort. Keep those fingerprints stable.
     // All interactive connectors and newly issued agent keys require a complete report.
     const report=a.legacyProducer && !d.effort ? null : modelReport(d.author_models,d.effort,"author_models",!!a.agentKey);
-    if(report) fields.reported_ai=report;
+    // A corrected sentence leaves the models that did the work on the record, with the one that corrected it beside them.
+    const beside=(before,added)=>[...new Map([...(short && before || []),...added].map(x=>[canonical(x),x])).values()];
+    if(report) fields.reported_ai=beside(fields.reported_ai,report);
     const models=declaredModels(d.author_models);
-    if (models!==null) fields.author_models=models;
+    if (models!==null) fields.author_models=beside(fields.author_models,models);
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     // Published evidence stays tied to its record when its author corrects it.
     const republishes=prior && JSON.parse(prior.proposal).republishes;
@@ -1527,7 +1529,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.set_aside ? "Two new reports accept it. A report behind the earlier revision was set aside (SHA-256 "+f.republishes.under+"): "+f.republishes.weak : f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason}]} : {}),
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:(f.republishes.set_aside ? "A report behind the earlier revision was set aside (SHA-256 "+f.republishes.set_aside.report+"): "+f.republishes.set_aside.because.replace(/([^.!?])$/,"$1.")+" " : "")+(f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason)}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,

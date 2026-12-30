@@ -555,7 +555,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
-  if(p.republishes)lines.push(p.republishes.set_aside ? "This result is already on the public record. One of the reports behind it does not count: "+p.republishes.weak+" Hold it to the same test as new work." : p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
+  if(p.republishes)lines.push(...(p.republishes.set_aside ? ["One of the two reports behind this published result does not count: "+p.republishes.set_aside.because] : []),p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
     earlierVersion(p.republishes).pack);
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
@@ -761,7 +761,7 @@ async function nextReview(env,researcher,id,pairedOnly=false,changed=[],unread=f
   if(id==null || id==="")demand(open.length,unread?"records_unread":changed.length?"review_evidence_changed":"no_review_waiting","assignment",null,changed.length?409:404);
   const row=id==null || id==="" ? open[0] : open.find(r=>r.id===id);
   demand(row,"assignment_unknown","id",null,404);
-  if(!row.paired && row.view.republishes?.set_aside)await otherChat(env,researcher,row.id,chat);
+  if(row.view.republishes?.set_aside)await otherChat(env,researcher,row.id,chat);
   // A live catalogue warning can change between seals. Keep the exact cited
   // revision in the evidence and label current status separately.
   const notices=[];
@@ -863,8 +863,7 @@ async function submitReview(env,researcher,args,via){
   const draft=await first(env,"SELECT * FROM drafts WHERE id=? AND nonce=?",args.id,args.revision);
   demand(draft,"revision_changed","revision",null,409);
   const p=await reviewView(draft),step=p.milestone,proposing=missionTask(p)===24;
-  // The pair can have been switched off since the review was opened.
-  if(!a.paired && p.republishes?.set_aside)await otherChat(env,a,draft.id,chat);
+  if(p.republishes?.set_aside)await otherChat(env,a,draft.id,chat);
   if(!a.paired && !ruling && pairable(p) && reviewMode(env)==="human"){
     a.guardPair=true;
     demand(!await pendingPair(env,researcher,draft),"review_digest_required","review_digest",64);
@@ -1025,9 +1024,9 @@ export function researcherTools(server,env,researcher,via){
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
-  // revise can change a whole work. A client that is to correct quoted sentences and nothing else is given this tool in its place.
-  server.registerTool("correct_sentences",{description:"Replace sentences that both referees quoted in one of your submissions which they accept otherwise. This tool can change nothing else: Atlas keeps the rest as it is, refuses any other sentence, and has the correction checked. Send every quoted sentence once.",
-    inputSchema:z.object({submission_id:z.string(),corrected_sentences:z.array(z.object({sentence:z.string().describe("Exactly as quoted."),correction:z.string()})).min(1).max(12),revision_response:z.string().max(4000),author_models:model,effort}).strict(),annotations:{destructiveHint:false,idempotentHint:true}},
+  // revise can change a whole work. A client that may correct quoted sentences and nothing else is given this tool in its place.
+  server.registerTool("correct_sentences",{description:"Replace the sentences that the referees quoted in one of your submissions which both reports accept otherwise. Send each quoted sentence once, whichever report quotes it. No other sentence can be changed. Atlas adds the model that you name to the models of the work and has the correction checked. After a lost reply read the state with get_submission, because a second call is refused. Answers to tasks from the map and mission proposals cannot be corrected here. Work that needs any other change has to go back to its author.",
+    inputSchema:z.object({submission_id:z.string(),corrected_sentences:z.array(z.object({sentence:z.string().describe("Exactly as quoted."),correction:z.string()})).min(1).max(12),revision_response:z.string().max(4000).regex(/\S/),author_models:model,effort}).strict(),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async({submission_id,corrected_sentences,revision_response,author_models,effort})=>text(await revise(env,researcher,{submission_id,corrected_sentences,revision_response,author_models,effort},via))));
   if(via.contribute)contributionTool(server,env,via,{guarded,text,model,effort,number:()=>numberForWork(env,researcher),receipt:(d,checked,path)=>receipt(env,via,d,checked,path)});
   server.registerTool("get_submission",{_meta:{"anthropic/maxResultSizeChars":200000},description:"Read one of your submissions: the fields and attached files you submitted in the current revision, status, the Gemini check with its objections, every revision with its own check, the referees' outcome and any certificate owed.",inputSchema:{submission_id:z.string().optional(),id:z.string().optional()},annotations:readOnly},

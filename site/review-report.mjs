@@ -58,7 +58,7 @@ export async function askedCorrections(env,id,revision){
   return rows.flatMap(r=>JSON.parse(r.body).corrections||[]);
 }
 const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
-export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
+export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with correct_sentences, or with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
 // The parts of a text outside the quoted sentences, in order. Sentences that overlap, or stand side by side, are one passage.
@@ -98,7 +98,7 @@ export async function withCorrectedSentences(env,owner,was,list,asked){
   demand(asked.length,"no_quoted_sentence","corrected_sentences",null,409);
   demand(!p.job,"complete_answer_required","corrected_sentences",null,409);
   demand(Array.isArray(list) && list.every(x=>typeof x?.sentence==="string" && typeof x.correction==="string"),"corrected_sentences_invalid","corrected_sentences",null);
-  for(const k of ["revision_response","text_correction","reported_ai","author_models"])delete p[k];
+  for(const k of ["revision_response","text_correction"])delete p[k];
   const files=[],old=[],rest={...p};
   for(const [key,{text:before}] of await passages(env,owner,p)){
     const sentences=new Set(asked.filter(c=>c.place===key).map(c=>c.sentence));

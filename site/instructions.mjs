@@ -126,8 +126,8 @@ export const weakSQL=(r,w)=>`(CASE ${w}.kind WHEN 'report' THEN ${reportSQL(r,w+
 const under=(env,sha256)=>all(env,`SELECT DISTINCT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again,${settledSQL("r","t.x")} AS settled FROM (SELECT ? AS x) t JOIN revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
   WHERE r.kind='investigation' AND ${underSQL("r","t.x")} ORDER BY r.seq DESC LIMIT 200`,sha256);
 // The reason why a result is examined again, for its page and for its new reviewers.
-export const weakFor=async(env,id,revision)=>await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='weak_instructions'") ? first(env,`SELECT w.kind,w.because,w.found,w.sha256,${reviewedAgainSQL("r")} AS again FROM weak_instructions w JOIN revisions r ON r.id=? AND r.revision=?
-  WHERE ${weakSQL("r","w")} ORDER BY w.kind='report' DESC,w.found LIMIT 1`,id,revision) : null;
+export const weakFor=async(env,id,revision,only=null)=>await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='weak_instructions'") ? first(env,`SELECT w.kind,w.because,w.found,w.sha256,${reviewedAgainSQL("r")} AS again FROM weak_instructions w JOIN revisions r ON r.id=? AND r.revision=?
+  WHERE ${weakSQL("r","w")} AND (? IS NULL OR (w.kind='report')=(?='report')) ORDER BY w.kind='report' DESC,w.found LIMIT 1`,id,revision,only,only) : null;
 
 // ---- The pages and the data ----
 
