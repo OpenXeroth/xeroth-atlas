@@ -101,7 +101,7 @@ const reviewHelp={
   report_first:"This chat has a review open, or has not said which chat it is while one is open on this connection. A reviewer judges the work on its packet alone. Seal the report first, or use another chat: call start there for its number and send that as conversation.",
   report_unknown:"No current result was accepted by two reports of which one has this SHA-256. The decision of a result lists its reports, each with its commitment. A result that a ruling settled cannot be put through this.",
   result_offered_already:"The result that this report accepted has been offered for new reviews already. The admin page of reviews shows where that stands.",
-  report_chats_unknown:"Atlas does not know which two chats wrote the reports on this result, so it cannot promise that other chats review it again. Report what is wrong with the result from its page instead.",
+  report_chats_unknown:"Atlas does not know which chat wrote this report, so it cannot keep that chat out of the new reviews. Report what is wrong with the result from its page instead.",
   report_settles_nothing:"The result that this report accepted has been reviewed again since, no longer counts for its step, or is of a kind that Atlas cannot put through review a second time.",
   report_set_aside_already:"The other report on this result was set aside already. Both new reports come from other chats, so nothing more is needed.",
   instructions_unknown:"There is no such set of instructions, or no such version of it. The sets and their versions are at https://atlas.xeroth.ai/instructions.",
@@ -476,7 +476,7 @@ function progress(status,rerun,check,referees){
 async function atlasRerun(env,draft,revision,p=null){
   if(!await tableExists(env,"milestone_calculation_receipts"))return null;
   const r=await first(env,"SELECT digest,body,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft,revision);
-  if(!r)return p && !needsCalculation(p) ? {status:"no program",detail:"This work has no program that Atlas runs."+(p.artifacts?.some(a=>a.purpose==="calculation")?" The reviewers read and run the attached ones.":"")} : {status:"not received",detail:"Atlas has no rerun of this revision yet."};
+  if(!r)return p && !needsCalculation(p) ? {status:"no program",detail:"This work has no program that Atlas runs."+(p.artifacts?.some(a=>a.purpose==="calculation")?" The reviewers read the attached ones and may run them.":"")} : {status:"not received",detail:"Atlas has no rerun of this revision yet."};
   const excerpts=JSON.parse(r.excerpts||"{}");
   const receipt = JSON.parse(r.body);
   const output = Object.fromEntries(Object.entries(excerpts).map(([file,e]) => {
@@ -579,6 +579,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
   if(p.body && p.body!==p.finding && !p.job)lines.push("Text: "+p.body);
   for(const a of p.artifacts||[])lines.push("","ATTACHED FILE ("+a.purpose+", "+a.bytes+" bytes, sha256 "+a.sha256+"; the exact text follows):",new TextDecoder("utf-8",{ignoreBOM:true}).decode(await stagedAttachment(env,row.owner,a)));
   if(notices)notices.push(versionLine(await versionsOf(env,row.id,row.nonce)),...await reportNotices(env,p),...await sourceNotices(env,p),...quotedLines(await quotedWords(env,row,p)),...numberLines(await computedNumbers(env,row,p)));
+  if(p.job && !p.printed_number && p.artifacts?.length)notices?.push("Atlas has not run the attached programs. What they printed is as the author sent it.");
   if(unchecked(p))notices?.push("The attached Lean file has not been run by Atlas, and nobody has fixed or tested its statement. Read it as part of the argument. It is not a checked proof.");
   const proposing=missionTask(p)===24;
   if(proposing){

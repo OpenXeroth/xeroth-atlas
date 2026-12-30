@@ -1259,7 +1259,13 @@ test("a mission step whose report was set aside counts on while chats that never
   for(const [tool,model] of seated)assert.equal((await tool("next_review",{id:last.id,models:model,effort:"high"})).structuredContent.code,"new_chat_needed");
   await round();
   assert.equal(open().length,0);
-  // Nor can one whose two chats Atlas does not know: it could not keep them out.
+  // Nor can one whose chat Atlas does not know: it could not keep it out. The chat of the other report may be unknown.
+  const [ours,theirs]=JSON.parse(db.prepare("SELECT v.body FROM revisions v JOIN heads h ON h.id=? JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE v.seq=r.seq AND v.kind='review_decision'").get(base.id).body).content.referee_round.commitments;
+  db.exec("SAVEPOINT known");
+  db.prepare("DELETE FROM seat_conversations WHERE EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=seat_conversations.draft AND c.commitment IN (?,?)) AND side<>(SELECT EXISTS(SELECT 1 FROM referee_companions WHERE commitment=?))").run(ours,theirs,ours);
+  await assert.rejects(setAsideReport(env,{report:theirs,because}),{code:"report_chats_unknown"});
+  assert.equal((await setAsideReport(env,{report:ours,because})).report,ours);
+  db.exec("ROLLBACK TO known;RELEASE known");
   db.exec("DELETE FROM seat_conversations");
   await assert.rejects(setAsideReport(env,{report:JSON.parse(db.prepare("SELECT v.body FROM revisions v JOIN heads h ON h.id=? JOIN revisions r ON r.id=h.id AND r.revision=h.revision WHERE v.seq=r.seq AND v.kind='review_decision'").get(base.id).body).content.referee_round.commitments[0],because}),{code:"report_chats_unknown"});
   // A result that a ruling settled cannot be put through this.
@@ -5861,7 +5867,7 @@ test("a result reviewed under instructions that turned out to be weak goes throu
   const {setAsideReport}=await import("./instructions.mjs"),decided=JSON.parse(of("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY seq DESC LIMIT 1").body).content.referee_round.commitments;
   await assert.rejects(setAsideReport(env,{report:"a".repeat(64),because:"The chat that did the work wrote it."}),{code:"report_unknown"});
   assert.equal((await setAsideReport(env,{report:decided[1],because:"The chat that did the work wrote it."})).result.url.includes(head),true);
-  assert.match(await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+head),env,ctx)).text(),/A report behind this result does not count\.<\/strong> The chat that did the work wrote it\. Two other chats review it again/);
+  assert.match(await (await worker.fetch(new Request(origin+"/records/"+encodeURIComponent(id)+"/revisions/"+head),env,ctx)).text(),/A report behind this result does not count\.<\/strong> The chat that did the work wrote it\. It goes through two new reviews/);
   await pass();
   const redo=of("SELECT d.id,d.proposal FROM drafts d JOIN offered_evidence o ON o.draft=d.id ORDER BY o.offered DESC,d.rowid DESC LIMIT 1");
   assert.deepEqual([JSON.parse(redo.proposal).republishes.revision,JSON.parse(redo.proposal).republishes.set_aside],[head,{report:decided[1],because:"The chat that did the work wrote it."}]);

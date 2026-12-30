@@ -33,6 +33,7 @@ import {catalogue,object} from "./aether.mjs";
 import {completionsSQL} from "./completions.mjs";
 import {reviewedAgainSQL} from "./founding-review.mjs";
 import {packs} from "./job-form.mjs";
+import {reviewSeats} from "./paired-review.mjs";
 import {reviewText} from "./review-instructions.mjs";
 import {all,canonical,demand,first,hex,insist,now,sha,sql} from "./record.mjs";
 import {esc,heading,link,page,url} from "./views.mjs";
@@ -96,7 +97,7 @@ export async function markWeak(env,{set,version,because}){
     next:"All of these results carry a note. Those counted under reviewed_again go through two new reviews, one at a time. Those listed under not_reviewed_again are kinds that Atlas cannot put through review a second time, such as statements and error reports. Read them yourself, and report what is wrong with one from its page."};
 }
 // One sealed report behind an accepted result that must not count, such as one by the chat that did the work. The result keeps its
-// place, gets a note and goes through two new reviews by other chats, as it does where the instructions were weak.
+// place, gets a note and goes through two new reviews, as it does where the instructions were weak.
 export async function setAsideReport(env,{report,because}){
   demand(because?.trim().length>=20 && because.length<=600,"reason_required","because",600);
   const made=hex(report) ? await all(env,`SELECT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again,${settledSQL("r","t.x")} AS settled,
@@ -105,16 +106,18 @@ export async function setAsideReport(env,{report,because}){
   demand(made.length===1,"report_unknown","report",null);
   const [r]=made;
   demand(r.again && !r.settled && r.counts,"report_settles_nothing","report",null,409);
-  // Other chats can be promised only where Atlas knows which chats wrote the two reports.
-  demand((await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'")) && (await first(env,`SELECT COUNT(DISTINCT h.conversation) AS n FROM revisions r JOIN publications u ON u.seq=r.seq
-    JOIN drafts x ON x.publication=u.id JOIN seat_conversations h ON h.draft=x.id AND h.revision=x.nonce WHERE r.id=? AND r.revision=?`,r.id,r.revision)).n===2,"report_chats_unknown","report",null,409);
+  // The chat behind this report can be kept out of the new reviews only where Atlas knows which one it was. The other report still counts.
+  // Its chat is not on record where it was sealed before chats had numbers.
+  demand((await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'")) && await first(env,`SELECT 1 FROM revisions r JOIN publications u ON u.seq=r.seq JOIN drafts x ON x.publication=u.id
+    JOIN seat_conversations h ON h.draft=x.id AND h.revision=x.nonce AND EXISTS(SELECT 1 FROM ${reviewSeats} s WHERE s.draft=h.draft AND s.revision=h.revision AND s.seat=h.side AND s.commitment=?)
+    WHERE r.id=? AND r.revision=?`,report,r.id,r.revision),"report_chats_unknown","report",null,409);
   // A revision is offered once.
   demand(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_evidence'") || !await first(env,"SELECT 1 FROM offered_evidence WHERE record=? AND revision=?",r.id,r.revision),"result_offered_already","report",null,409);
   await sql(env,weakTable).run();
   const earlier=await weakFor(env,r.id,r.revision,"report");
   demand(!earlier || earlier.sha256===report,"report_set_aside_already","report",null,409);
   await sql(env,"INSERT INTO weak_instructions VALUES(?,'report',?,?) ON CONFLICT(sha256) DO UPDATE SET because=excluded.because",report,because.trim(),now()).run();
-  return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews by other chats. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
+  return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews. The chat that wrote this report cannot write either of them. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
 }
 // Whether the two reports that accepted a result include this one. A result that a ruling settled is left out: the chat of a
 // ruling is only in the private log, and the rule that keeps chats out of new reviews does not read it.

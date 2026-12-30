@@ -135,7 +135,7 @@ export async function raisedPage(env,id,params){
   if(id){
     const q=await raisedQuestion(env,id);
     return page(RAISED[q.kind].title,"<p class=dim>"+link("/missions/questions","Questions that the map raises")+" · "+esc(q.field)+"</p>"+heading(q.question)+
-      "<p>"+(q.missions.length?q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+" works on this.":(q.proposed?q.proposed:"No mission works on this yet.")+" "+link("/missions/propose?question="+url(id),"Propose one")+".")+"</p><h2>What Atlas holds</h2><pre class=task>"+esc(q.text)+"</pre><p>"+
+      "<p>"+(q.missions.length?q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+" works on this.":(q.proposed?q.proposed:"No mission works on this yet.")+" "+link("/missions/propose?question="+url(id),q.proposed?"Propose another":"Propose one")+".")+"</p><h2>What Atlas holds</h2><pre class=task>"+esc(q.text)+"</pre><p>"+
       q.papers.map(v=>link("/papers/"+url(slugOf(v)),"arXiv "+v)).join(" · ")+" · "+link("/api/v1/raised-questions/"+url(id),"This question as data")+"</p>");
   }
   const kind=raisedKinds.includes(params.get("kind"))?params.get("kind"):null,q=(params.get("q")||"").trim().slice(0,120),list=await raised(env,{subject:q||undefined,...(kind?{kind}:{})});
