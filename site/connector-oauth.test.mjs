@@ -1369,7 +1369,7 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
 });
 
 const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics",title:"Does the sample claim extend past n=1?",question:"Decide whether the sample claim holds for every n.",
-  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",attempts:"Bound (d) follows by induction on n.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
+  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",attempts:"Bound (d) follows by\u0085induction on n.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
   milestone2_title:"Extension",milestone2_task:"Extend milestone 1 to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",

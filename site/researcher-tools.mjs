@@ -576,7 +576,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
     // Each value stands on one line, so that nothing in it can look like a note of Atlas.
     else notices?.push("ALSO IN THE PROPOSAL (the author's words, which Atlas has not checked)",...["Field: "+p.field,"Kind of opportunity: "+o.opportunity_class+". "+o.classification_basis,"Distinguishing result: "+o.distinguishing_result,
       ...(o.attempts?.length ? o.attempts.map(x=>"Earlier attempt: "+x) : ["Earlier attempts: the author names none."]),
-      ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision)].map(x=>"- "+x.replace(/\s+/g," ")));
+      ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision)].map(x=>"- "+x.replace(/[\s\p{Cc}]+/gu," ")));
     lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)",
       ...(p.raised_by?["The map raised this question: "+p.raised_by.text+" Read what Atlas holds on it with find_questions, raised "+p.raised_by.question+"."]:[]),"Why it matters: "+o.importance,
       "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
