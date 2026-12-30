@@ -1,4 +1,5 @@
 import {checkList} from "./claim-check.mjs";
+import {withinReach} from "./review-instructions.mjs";
 import {missionFaults} from "./confirmed-faults.mjs";
 import gapReasons from "../schemas/gap-reasons-v1.json" with {type:"json"};
 import {fileNotices,missionFiles} from "./mission-files.mjs";
@@ -1060,6 +1061,7 @@ export function assistantMilestonePage(m, id, contracts=[]) {
     ...(step.calculation_interface?["For calculation submissions only",interfaceText(step.calculation_interface)]:[]),
     ...contracts.map(c=>c.body.evidence_kind+" — "+c.body.instructions+" Pack fingerprint: "+c.sha256),
     "Prepare one kind of evidence. Include the matching pack’s top-level sha256 as pack_sha256.",
+    withinReach,
     "Return the draft here with your sources, corrections, unresolved limits and anything you could not check. Leave submission to me."
   ].join("\n\n");
   return page("Work on " + step.title, heading(step.title) +

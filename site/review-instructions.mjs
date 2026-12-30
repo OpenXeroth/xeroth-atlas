@@ -7,6 +7,8 @@ export const limits={reason:3000};
 export const outcomes=["TWO MORE OUTCOMES","- correct_text: the work passes its test, but a sentence beside the finding is wrong. Quote each wrong sentence in corrections. The author may change only those sentences, and the change is checked on its own.",
   "- cannot_judge: you cannot settle one named step. Send step, cause and reason. It is not a vote, and another chat takes over. Never choose accept or reject because you are unsure.",
   "WHAT YOUR REPORT MUST SHOW (published with the decision if the work is accepted)",...Object.entries(probes).map(([k,v])=>"- "+k+": "+v)].join("\n");
+// Three reviewers in a row may stop at the same line of code or the same figure, and the work then goes back without a decision.
+export const withinReach="A reviewer may be able to open only Atlas and the text of the papers it reads, and no code repository, website or figure. Quote every line of code or other passage from elsewhere on which your result rests, with its version and place.";
 export const reviewLimits="submit_review limits in characters: reason "+limits.reason+", gap_test 3000, models and effort 720 each. On a field refusal correct that field in this session. Stop at the first sealed receipt.";
 export const reviewInstructions=[
   reviewLimits,

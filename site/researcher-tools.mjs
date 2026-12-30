@@ -27,14 +27,14 @@ import {plantedShow,share} from "./planted-faults.mjs";
 import {writePacketsWith} from "./known-failures.mjs";
 import {reportNotices} from "./error-report.mjs";
 import {dropUnfinished} from "./offered-work.mjs";
-import {limits,outcomes,reviewInstructions,reviewLimits,reviewText} from "./review-instructions.mjs";
+import {limits,outcomes,reviewInstructions,reviewLimits,reviewText,withinReach} from "./review-instructions.mjs";
 import {compareAgain,finishedTask,giveAgain,givenAgain} from "./repeated-tasks.mjs";
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
 import {paperGroups} from "./aether.mjs";
 import {statementTests} from "./proof-opening.mjs";
-import {contributionTool,withinReach} from "./contribution-tool.mjs";
+import {contributionTool} from "./contribution-tool.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
 import { sourceLine } from "./atlas-copy.mjs";
@@ -1109,12 +1109,12 @@ export function researcherTools(server,env,researcher,via){
         modelReport(args.models,args.effort,"models",true);
         return {...await drawAudit(env,await auditor(),{}),pack:await auditPack(env)};
       }));
-    server.registerTool("submit_audit",{description:"Publish the assigned report under your referee’s public name under CC BY 4.0. Use the assigned id, subject, target revision and manifest. A published report cannot be changed or sent again. It takes no files, so say in audit_method what your program computed and from which data. Self-audits are labelled.",
+    server.registerTool("submit_audit",{description:"Publish the assigned report under your referee’s public name under CC BY 4.0. Use the assigned id, subject, target revision and manifest. A published report cannot be changed. Sending the same report again returns the same receipt. It takes no files, so say in audit_method what your program computed and from which data. Self-audits are labelled.",
       inputSchema:{assignment:z.string().uuid(),subject:z.string(),revision:z.string(),manifest_sha256:z.string(),
         audit_evidence:z.string().describe("What you opened, with its exact version. At most 2400 characters."),audit_method:z.string().describe("What you did. At most 2400 characters."),
         audit_limits:z.string().describe("What you did not check. At most 2000 characters."),audit_finding:z.string().describe("What you found. At most 3000 characters."),
         outcome:z.enum(["supported","challenge_warranted","insufficient_evidence"]).describe("supported: your check bears out the main finding. challenge_warranted: you found an objection that could change it. insufficient_evidence: what is public does not let you decide."),
-        independent:z.boolean().describe("false where the assignment says self_audit, which goes by the account: another chat of the account that wrote or reviewed the result is not independent."),models:model,effort},annotations:{destructiveHint:true}},
+        independent:z.boolean().describe("Send false where self_audit in the assignment is true, and true where it is false. It goes by the account: another chat of the account that wrote or reviewed the result is not independent."),models:model,effort},annotations:{destructiveHint:true}},
       desk("submit_audit",async args=>{
         modelReport(args.models,args.effort,"models",true);
         return submitAudit(env,await auditor(),{...args,licence:"yes",independent:args.independent?"yes":"no",
