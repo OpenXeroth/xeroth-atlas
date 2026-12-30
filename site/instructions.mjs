@@ -30,6 +30,7 @@ import seniorReview from "../schemas/senior-review-pack-v1.json" with {type:"jso
 import sourceClaim from "../schemas/source-claim-pack-v1.json" with {type:"json"};
 import targetDisproof from "../schemas/target-disproof-pack-v2.json" with {type:"json"};
 import {catalogue,object} from "./aether.mjs";
+import {completionsSQL} from "./completions.mjs";
 import {reviewedAgainSQL} from "./founding-review.mjs";
 import {packs} from "./job-form.mjs";
 import {reviewText} from "./review-instructions.mjs";
@@ -98,17 +99,20 @@ export async function markWeak(env,{set,version,because}){
 // place, gets a note and goes through two new reviews by other chats, as it does where the instructions were weak.
 export async function setAsideReport(env,{report,because}){
   demand(because?.trim().length>=20 && because.length<=600,"reason_required","because",600);
-  const made=hex(report) ? await all(env,`SELECT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again,${settledSQL("r","t.x")} AS settled FROM (SELECT ? AS x) t JOIN revisions r ON r.kind='investigation' AND ${reportSQL("r","t.x")}
+  const made=hex(report) ? await all(env,`SELECT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again,${settledSQL("r","t.x")} AS settled,
+    json_type(r.body,'$.content.milestone') IS NULL OR EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.id=r.id AND c.revision=r.revision) AS counts FROM (SELECT ? AS x) t JOIN revisions r ON r.kind='investigation' AND ${reportSQL("r","t.x")}
     JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1`,report) : [];
   demand(made.length===1,"report_unknown","report",null);
   const [r]=made;
-  demand(r.again && !r.settled,"report_settles_nothing","report",null,409);
+  demand(r.again && !r.settled && r.counts,"report_settles_nothing","report",null,409);
   // Other chats can be promised only where Atlas knows which chats wrote the two reports.
   demand((await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_conversations'")) && (await first(env,`SELECT COUNT(DISTINCT h.conversation) AS n FROM revisions r JOIN publications u ON u.seq=r.seq
     JOIN drafts x ON x.publication=u.id JOIN seat_conversations h ON h.draft=x.id AND h.revision=x.nonce WHERE r.id=? AND r.revision=?`,r.id,r.revision)).n===2,"report_chats_unknown","report",null,409);
   // A revision is offered once.
   demand(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_evidence'") || !await first(env,"SELECT 1 FROM offered_evidence WHERE record=? AND revision=?",r.id,r.revision),"result_offered_already","report",null,409);
   await sql(env,weakTable).run();
+  const earlier=await weakFor(env,r.id,r.revision,"report");
+  demand(!earlier || earlier.sha256===report,"report_set_aside_already","report",null,409);
   await sql(env,"INSERT INTO weak_instructions VALUES(?,'report',?,?) ON CONFLICT(sha256) DO UPDATE SET because=excluded.because",report,because.trim(),now()).run();
   return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews by other chats. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
 }

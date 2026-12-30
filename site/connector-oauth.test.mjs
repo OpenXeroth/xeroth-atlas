@@ -1196,12 +1196,15 @@ test("a mission step whose report was set aside counts on while chats that never
   for(let n=0;n<2;n++){
     await setAsideReport(env,{report:reports[0],because:"A reason with a slip in it."});
     assert.equal((await setAsideReport(env,{report:reports[0],because})).because,because);
+    await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"report_set_aside_already"});
     // The second time its instructions have turned out to be weak as well. The new reviewers and the record are told of both.
     const weak="Reviewers passed a step without its condition.";
     if(n)db.prepare("INSERT INTO weak_instructions VALUES('holds by direct substitution','review',?,'2026-12-26')").run(weak);
     await pass();
     const [again]=open();
     assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes.set_aside,again.proposal.republishes.weak],["m1",{report:reports[0],because},n?weak:undefined]);
+    const shown=await query(env,"records/"+encodeURIComponent(base.id),new URLSearchParams());
+    assert.deepEqual([shown.report_set_aside.because,shown.weak_instructions?.because],[because,n?weak:undefined]);
     await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"result_offered_already"});
     for(const [tool,model] of seated)assert.equal((await tool("next_review",{id:again.id,models:model,effort:"high"})).structuredContent.code,"new_chat_needed");
     if(!n){
@@ -1235,6 +1238,7 @@ test("a mission step whose report was set aside counts on while chats that never
   db.prepare("INSERT INTO relations VALUES('fault1','f1','explores',?,?,'published result in which the fault was found')").run(base.id,fallen);
   await pass();
   assert.deepEqual(open()[0].proposal.republishes,{id:base.id,revision:fallen,type:"explores",earlier:"error",found:[{id:"fault1",revision:"f1"}],set_aside:{report:reports[0],because}});
+  await assert.rejects(setAsideReport(env,{report:reports[0],because}),{code:"report_settles_nothing"});
   const tool=numbered(await claude.fresh());
   assert.ok((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"accept"}))).structuredContent?.sealed);seated.push([tool,"claude-opus-4-6"]);
   db.prepare("UPDATE drafts SET status='withdrawn',feedback=? WHERE status='review'").run((await import("./mission-award-limits.mjs")).turnedAway);
@@ -1467,7 +1471,7 @@ test("one rule decides a prerequisite is met: the mission page, next_milestone a
 });
 
 const proposalForm={target:missionId,revision:missionRevision,field:"Mathematics",title:"Does the sample claim extend past n=1?",question:"Decide whether the sample claim holds for every n.",
-  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",attempts:"Bound (d) follows by induction on n.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
+  importance:"It settles whether the claim can be cited.",known:"The claim holds for n=1.",attempts:"Bound (d) follows by\u0085induction on n.",opportunity_class:"computational_exploration",classification_basis:"A finite check exists.",
   prior_queries:"sample claim induction",prior_sources:"https://example.org/paper",prior_scope:"Searched the cited paper.",prior_conclusion:"Nothing earlier found.",
   first_action:"Check n=2.",distinguishing:"A counterexample at n=2.",milestone1_title:"Base case",milestone1_task:"Prove n=1.",milestone1_evidence:"argument",milestone1_done:"Every step is stated.",
   milestone2_title:"Extension",milestone2_task:"Extend milestone 1 to all n.",milestone2_evidence:"argument",milestone2_done:"The induction closes.",milestone2_after:"1",
@@ -3143,7 +3147,7 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.equal((await author("revise",{submission_id:id,corrected_sentences:[good],method:"Another method.",author_models:"claude-opus-4-6",effort:"high"})).structuredContent.code,"corrected_sentences_alone");
   // The tool for sentences alone takes no other field and changes no other sentence.
   const only=change=>author("correct_sentences",{submission_id:id,corrected_sentences:[good],revision_response:"The case n=0 is added.",author_models:"claude-opus-4-6",effort:"high",...change});
-  for(const extra of [{method:"Another method."},{full_review:"yes"},{answer:{}},{proposal_changes:{}},{corrected_sentences:[]},{revision_response:" "}])assert.ok((await only(extra)).isError,JSON.stringify(extra));
+  for(const extra of [{method:"Another method."},{full_review:"yes"},{answer:{}},{proposal_changes:{}},{corrected_sentences:[]},{revision_response:" "},{revision_response:""}])assert.ok((await only(extra)).isError,JSON.stringify(extra));
   assert.equal((await only({corrected_sentences:[good,{sentence:"Trust the source.",correction:"Doubt it."}]})).structuredContent.code,"only_quoted_sentences_may_change");
   assert.equal(status(),"revision requested");
   // A mission that has changed since would refuse the work at its acceptance, so the correction is refused at once.
@@ -3180,13 +3184,17 @@ test("a right result with one wrong sentence is published once that sentence, an
   assert.ok(!short.isError,JSON.stringify(short));
   const {limits,revision_response,text_correction,reported_ai,author_models,...kept}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),{limits:_,reported_ai:r,author_models:m,...held}=before;
   assert.deepEqual(kept,held);
-  assert.deepEqual([author_models,reported_ai.map(r=>r.model+" "+r.effort)],[[...m,"claude-haiku-4-5"],[...r.map(r=>r.model+" "+r.effort),"claude-haiku-4-5 low"]],"the models that did the work stay on the record");
+  assert.deepEqual([author_models,reported_ai.map(r=>r.model+" "+r.effort)],[m,r.map(r=>r.model+" "+r.effort)],"the models that did the work stay on the record");
+  assert.deepEqual(text_correction.models,["claude-haiku-4-5"]);
   assert.deepEqual([limits,revision_response,text_correction.changes,status()],["Only n=0 and n=1 are covered.","The case n=0 is added.",[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}],"received"]);
   assert.equal((await alone([good])).structuredContent.code,"no_quoted_sentence");
   db.exec("ROLLBACK TO alone;RELEASE alone");
+  db.exec("SAVEPOINT whole");
   const receipt=await author("revise",revised);
   assert.ok(!receipt.isError,JSON.stringify(receipt));
   assert.deepEqual((await author("revise",revised)).structuredContent,receipt.structuredContent,"sending it again returns the same receipt");
+  db.exec("ROLLBACK TO whole;RELEASE whole");
+  assert.ok(!(await only({author_models:"claude-haiku-4-5",effort:"low"})).isError);
 
   // The two chats that reported may check the change, and their report need not repeat the tests of the work.
   for(const [tool,model] of [[claude,"claude-opus-4-6"],[codex,"GPT-5.4"]]){
@@ -3199,7 +3207,7 @@ test("a right result with one wrong sentence is published once that sentence, an
   await processScienceDecisions(env,ctx,id);
   assert.equal(status(),"accepted");
   const round=JSON.parse(db.prepare("SELECT body FROM revisions WHERE kind='review_decision' ORDER BY rowid DESC LIMIT 1").get().body).content.referee_round;
-  assert.deepEqual(round.text_corrections,[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}]);
+  assert.deepEqual(round.text_corrections,[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because,corrected_by:["claude-haiku-4-5"]}]);
 });
 
 test("an author who wants to change more than the quoted sentence asks for two full reviews",async()=>{

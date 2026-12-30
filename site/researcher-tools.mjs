@@ -100,7 +100,8 @@ const reviewHelp={
   report_unknown:"No current result was accepted by two reports of which one has this SHA-256. The decision of a result lists its reports, each with its commitment. A result that a ruling settled cannot be put through this.",
   result_offered_already:"The result that this report accepted has been offered for new reviews already. The admin page of reviews shows where that stands.",
   report_chats_unknown:"Atlas does not know which two chats wrote the reports on this result, so it cannot promise that other chats review it again. Report what is wrong with the result from its page instead.",
-  report_settles_nothing:"The result that this report accepted has been reviewed again since, or is of a kind that Atlas cannot put through review a second time.",
+  report_settles_nothing:"The result that this report accepted has been reviewed again since, no longer counts for its step, or is of a kind that Atlas cannot put through review a second time.",
+  report_set_aside_already:"The other report on this result was set aside already. Both new reports come from other chats, so nothing more is needed.",
   instructions_unknown:"There is no such set of instructions, or no such version of it. The sets and their versions are at https://atlas.xeroth.ai/instructions.",
   instructions_in_use:"This is the version in use. Release a better one first, so that the work can be reviewed under it.",
   new_chat_needed:"This chat has already worked on this mission, read another answer to the same task or reported on an earlier version, so it cannot review this submission. Ask for the review in a new chat.",
@@ -580,7 +581,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
     // Each value stands on one line, so that nothing in it can look like a note of Atlas.
     else notices?.push("ALSO IN THE PROPOSAL (the author's words, which Atlas has not checked)",...["Field: "+p.field,"Kind of opportunity: "+o.opportunity_class+". "+o.classification_basis,"Distinguishing result: "+o.distinguishing_result,
       ...(o.attempts?.length ? o.attempts.map(x=>"Earlier attempt: "+x) : ["Earlier attempts: the author names none."]),
-      ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision)].map(x=>"- "+x.replace(/\s+/g," ")));
+      ...(p.related||[]).map(x=>"Related Atlas record: "+x.id+" revision "+x.revision)].map(x=>"- "+x.replace(/[\s\p{Cc}]+/gu," ")));
     lines.push("","MISSION PROPOSAL (judge whether it is a checkable mission; it has no evidence yet)",
       ...(p.raised_by?["The map raised this question: "+p.raised_by.text+" Read what Atlas holds on it with find_questions, raised "+p.raised_by.question+"."]:[]),"Why it matters: "+o.importance,
       "Known results:",...o.known_results.map(x=>"- "+x),"Prior-work search ("+o.prior_work_search.searched_at+"): "+o.prior_work_search.scope,
@@ -1025,7 +1026,7 @@ export function researcherTools(server,env,researcher,via){
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
   // revise can change a whole work. A client that may correct quoted sentences and nothing else is given this tool in its place.
-  server.registerTool("correct_sentences",{description:"Replace the sentences that the referees quoted in one of your submissions which both reports accept otherwise. Send each quoted sentence once, whichever report quotes it. No other sentence can be changed. Atlas adds the model that you name to the models of the work and has the correction checked. After a lost reply read the state with get_submission, because a second call is refused. Answers to tasks from the map and mission proposals cannot be corrected here. Work that needs any other change has to go back to its author.",
+  server.registerTool("correct_sentences",{description:"Replace the sentences that the referees quoted in one of your submissions which both reports accept otherwise. Send each quoted sentence once, whichever report quotes it. No other sentence can be changed. Atlas leaves the models of the work as they stand, names yours beside the correction, and has the correction checked. After a lost reply read the state with get_submission, because a second call is refused. Answers to tasks from the map and mission proposals cannot be corrected here. Work that needs any other change has to go back to its author.",
     inputSchema:z.object({submission_id:z.string(),corrected_sentences:z.array(z.object({sentence:z.string().describe("Exactly as quoted."),correction:z.string()})).min(1).max(12),revision_response:z.string().max(4000).regex(/\S/),author_models:model,effort}).strict(),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async({submission_id,corrected_sentences,revision_response,author_models,effort})=>text(await revise(env,researcher,{submission_id,corrected_sentences,revision_response,author_models,effort},via))));
   if(via.contribute)contributionTool(server,env,via,{guarded,text,model,effort,number:()=>numberForWork(env,researcher),receipt:(d,checked,path)=>receipt(env,via,d,checked,path)});

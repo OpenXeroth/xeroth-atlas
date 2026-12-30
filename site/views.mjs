@@ -361,7 +361,7 @@ export function showRecord(v) {
     (c.referee_round?.reviewer_checks ? "<h2>What the reviewers tested</h2>"+c.referee_round.reviewer_checks.map((r,i)=>
       "<details><summary>Report "+(i+1)+"</summary>"+Object.entries(reportLabels).filter(([k])=>r[k]).map(([k,label])=>"<h3>"+esc(label)+"</h3><div class=line>"+richText(r[k])+"</div>").join("")+"</details>").join("") : "")+
     (c.referee_round?.text_corrections ? "<h2>Corrected before publication</h2>"+c.referee_round.text_corrections.map(x=>
-      "<blockquote>"+esc(x.before)+"</blockquote><p>"+esc(x.because)+"</p><p><strong>Now:</strong> "+esc(x.after.trim()||"removed")+"</p>").join("") : "")+
+      "<blockquote>"+esc(x.before)+"</blockquote><p>"+esc(x.because)+"</p><p><strong>Now:</strong> "+esc(x.after.trim()||"removed")+"</p>"+(x.corrected_by?"<p>Corrected by "+esc(x.corrected_by.join(", "))+"</p>":"")).join("") : "")+
     (c.referee_round?.decided_by ? "<h2>Accepted by the two proof checkers</h2><p>The statement was fixed, tested and reviewed before anybody proved it. Lean and Nanoda then compared the proof with that statement and accepted every step, so no reviewer was asked. "+
       link("/records/"+url(c.referee_round.prior_proof_qualification.statement.id)+"/revisions/"+c.referee_round.prior_proof_qualification.statement.revision,"Read where the statement was fixed")+"</p>" :
       "") +

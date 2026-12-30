@@ -97,6 +97,6 @@ export async function otherChat(env,a,id,chat){
   if(chat.given || !await first(env,`SELECT 1 FROM conversations c JOIN drafts d ON d.id=? WHERE c.account=? AND ${workedOn("c.id","d")}
     AND c.id IN (SELECT conversation FROM seat_conversations UNION SELECT conversation FROM conversation_work)`,id,a.id))return;
   throw new Failure(409,"conversation_required",{code:"conversation_required",field:"conversation",limit:null,
-    explanation:"Another chat of this account reported on this result before, and may not review it again. If Atlas already gave this chat a number, send that one as conversation. If not, this chat's number is "+
+    explanation:"Another chat of this account reported on this result or worked on its mission, and may not review it. If Atlas already gave this chat a number, send that one as conversation. If not, this chat's number is "+
       chat.id+". Nothing was stored. Send the same call again with the number. If your Atlas tools have no conversation field, reconnect to Atlas first."});
 }

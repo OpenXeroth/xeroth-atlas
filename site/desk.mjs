@@ -514,11 +514,10 @@ export async function action(req, env, path, d, ctx) {
     // Older service keys have queued previews without effort. Keep those fingerprints stable.
     // All interactive connectors and newly issued agent keys require a complete report.
     const report=a.legacyProducer && !d.effort ? null : modelReport(d.author_models,d.effort,"author_models",!!a.agentKey);
-    // A corrected sentence leaves the models that did the work on the record, with the one that corrected it beside them.
-    const beside=(before,added)=>[...new Map([...(short && before || []),...added].map(x=>[canonical(x),x])).values()];
-    if(report) fields.reported_ai=beside(fields.reported_ai,report);
+    // A corrected sentence leaves the models that did the work as they stand. Who corrected it is kept with the correction.
+    if(report && !short) fields.reported_ai=report;
     const models=declaredModels(d.author_models);
-    if (models!==null) fields.author_models=beside(fields.author_models,models);
+    if (models!==null && !short) fields.author_models=models;
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     // Published evidence stays tied to its record when its author corrects it.
     const republishes=prior && JSON.parse(prior.proposal).republishes;
@@ -541,7 +540,7 @@ export async function action(req, env, path, d, ctx) {
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
-      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked)};
+      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(short && models?.length ? {models} : {})};
     }
     const preview = await sha(
       canonical(
@@ -1296,7 +1295,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     round.assistant_pair=pair;
   }
   const f = JSON.parse(draft.proposal);
-  if(f.text_correction)round.text_corrections=f.text_correction.changes;
+  if(f.text_correction)round.text_corrections=f.text_correction.changes.map(c=>({...c,...(f.text_correction.models?{corrected_by:f.text_correction.models}:{})}));
   const opening = await openingForAcceptance(env,draft,f);
   await checkMissionAwardLimits(env,draft,f);
   if (opening) {
