@@ -9,7 +9,7 @@ import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
 import {buildsOnRole,earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
-import {askedCorrections,correctionRequest,correctionsMade,hasProbes,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
+import {askedCorrections,correctionRequest,correctionsMade,hasProbes,namesCorrector,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -515,10 +515,13 @@ export async function action(req, env, path, d, ctx) {
     // Older service keys have queued previews without effort. Keep those fingerprints stable.
     // All interactive connectors and newly issued agent keys require a complete report.
     const report=a.legacyProducer && !d.effort ? null : modelReport(d.author_models,d.effort,"author_models",!!a.agentKey);
-    // A corrected sentence leaves the models that did the work as they stand. Who corrected it is kept with the correction.
-    if(report && !short) fields.reported_ai=report;
+    // A corrected sentence leaves the models that did the work as they stand, and who corrected it is kept with the correction. The
+    // release before this one cannot read that, so this one goes on in this way only with work that the next one has begun.
+    const kept=short && namesCorrector(prior.proposal);
+    if(short && !kept){delete fields.reported_ai;delete fields.author_models;}
+    if(report && !kept) fields.reported_ai=report;
     const models=declaredModels(d.author_models);
-    if (models!==null && !short) fields.author_models=models;
+    if (models!==null && !kept) fields.author_models=models;
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     // Published evidence stays tied to its record when its author corrects it.
     const republishes=prior && JSON.parse(prior.proposal).republishes;
@@ -542,8 +545,8 @@ export async function action(req, env, path, d, ctx) {
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
-      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(short && report ? {by:report} : {})};
-      made=correctionsMade(JSON.parse(was.proposal).text_correction);
+      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(kept && report ? {by:report} : {})};
+      if(namesCorrector(was.proposal))made=correctionsMade(JSON.parse(was.proposal).text_correction);
     }
     const preview = await sha(
       canonical(

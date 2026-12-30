@@ -676,7 +676,7 @@ async function correspondence(env, q) {
 export {logMail} from "./mail.mjs";
 
 // Keep only request categories. Even a caller-supplied tool name can contain private text.
-const connectorTools=new Set(["report_attempt","atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","correct_sentences","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
+const connectorTools=new Set(["report_attempt","atlas_connection","contribute","read_paper","start","next_milestone","get_task","submit","revise","get_submission","my_work","get_assessment","draft_assessment","review","next_review","submit_review"]);
 export async function logConnector(env, researcher, req) {
   try {
     const body = await req.json().catch(() => null);

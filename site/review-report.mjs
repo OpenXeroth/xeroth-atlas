@@ -58,7 +58,7 @@ export async function askedCorrections(env,id,revision){
   return rows.flatMap(r=>JSON.parse(r.body).corrections||[]);
 }
 const place=p=>fields[p]||(p.startsWith("answer")?p:"Attached "+p);
-export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with correct_sentences, or with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
+export const correctionRequest=list=>["Both reports accept the work. Correct the quoted sentences before it is published. Change only these sentences: Atlas compares the two versions, and the correction is then checked on its own. "+(list.some(c=>c.place.startsWith("answer"))?"":"A connected assistant can send each new sentence alone, with revise and corrected_sentences, and Atlas says so where a work needs more. ")+"To change anything else, send full_review yes, and two full reviews follow.",
   ...list.map((c,i)=>(i+1)+". In "+place(c.place)+": “"+c.sentence+"”\nObjection: "+c.because)].join("\n\n");
 
 // The parts of a text outside the quoted sentences, in order. Sentences that overlap, or stand side by side, are one passage.
@@ -144,5 +144,7 @@ export async function quotedChanges(env,owner,old,now,files,asked){
 }
 // Every sentence that was corrected in this round and the ones before it, with who corrected it where that was named.
 export const correctionsMade=c=>c ? [...(c.earlier||[]),...c.changes.map(x=>({...x,...(c.by?{corrected_by:c.by}:{})}))] : [];
+// Whether the corrections of this version say who made them, or lead back to ones that do.
+export const namesCorrector=proposal=>{const c=JSON.parse(proposal).text_correction;return Boolean(c?.by || c?.earlier);};
 export const correctionNote=c=>["TEXT CORRECTION","Two reports accepted the previous version, apart from the sentences below. Atlas compared the two versions, and nothing else has changed. Check that each new sentence is true and that nothing else in the work rested on the old one.",
   ...c.changes.map(x=>"In "+place(x.place)+"\nWas: "+x.before+"\nObjection: "+x.because+"\nNow: "+(x.after.trim()||"(removed)"))].join("\n\n");
