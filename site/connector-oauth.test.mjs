@@ -3352,7 +3352,19 @@ test("work with one report and no second reviewer in a week goes back to its aut
   db.exec("DELETE FROM seat_conversations;DELETE FROM referee_companions");
   seal(6);await pass();
   assert.equal(row().status,"review");
-  seal(8);await pass();
+  seal(8);
+  // Another referee is drawn in the moment before the work would go back.
+  db.exec("SAVEPOINT drawn");
+  const {returnStuck}=await import("./stuck-work.mjs"),{decideDraft}=await import("./desk.mjs");
+  let refused;
+  await returnStuck(env,async(draft,reason,fault)=>{
+    db.exec("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at) SELECT draft,revision,1,'c','2026-12-30' FROM referee_assignments");
+    refused=await decideDraft(env,draft,{decision:"revision requested",reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"test"},ctx,fault).catch(e=>e);
+  },id);
+  assert.equal(refused?.message,"The submission changed");
+  assert.equal(row().status,"review");
+  db.exec("ROLLBACK TO drawn;RELEASE drawn");
+  await pass();
   assert.equal(row().status,"revision requested");
   assert.match(row().feedback,/^One reviewer has reported, and in a week no second one could be found, so there is no decision\. Send the work again/);
 });

@@ -25,14 +25,16 @@ async function unsettled(env,only){
         steps.map((s,i)=>(i+1)+". "+s.step+"\n"+causes[s.cause]+". "+s.detail).join("\n\n")};
   }));
 }
-// One report alone, sealed a week ago with no second reviewer in sight. Until 24 December 2026 one chat could write such a report outside
-// a pair, and no chat can be added to it afterwards. A new version goes to two.
+// The only seat. Atlas draws again just before it returns the work, and a second reviewer who is found then keeps it on the desk.
+export const oneSeat=`(SELECT COUNT(*) FROM (SELECT seat FROM referee_assignments s WHERE s.draft=d.id AND s.revision=d.nonce UNION ALL SELECT 1 FROM referee_companions s WHERE s.draft=d.id AND s.revision=d.nonce))=1`;
+// One report alone, on a seat given more than a week ago, with no second reviewer in sight. Until 24 December 2026 one chat could write such a report outside
+// a pair, and no chat can be added to it afterwards. A new version goes to two. What Atlas offered itself has its own way back.
 async function alone(env,only){
   if(!await table(env,"referee_assignments") || !await table(env,"referee_companions"))return [];
   const rows=await all(env,`SELECT d.*,s.commitment FROM drafts d JOIN referee_assignments s ON s.draft=d.id AND s.revision=d.nonce AND s.commitment IS NOT NULL
-    WHERE ${open("d")} AND (? IS NULL OR d.id=?) AND s.assigned_at<? AND NOT EXISTS(SELECT 1 FROM referee_companions c WHERE c.draft=d.id AND c.revision=d.nonce)
-    AND (SELECT COUNT(*) FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce)=1 ORDER BY random() LIMIT 8`,only,only,new Date(Date.now()-7*86400e3).toISOString());
-  return rows.map(({commitment,...draft})=>({draft,fault:{undecided:true,reason:"No second reviewer in a week",digest:commitment},
+    WHERE ${open("d")} AND (? IS NULL OR d.id=?) AND s.assigned_at<? AND ${oneSeat} AND NOT ${byCheckersSQL("d")}
+    ${await table(env,"offered_records")?"AND NOT EXISTS(SELECT 1 FROM offered_records o WHERE o.draft=d.id)":""} ORDER BY random() LIMIT 8`,only,only,new Date(Date.now()-7*86400e3).toISOString());
+  return rows.map(({commitment,...draft})=>({draft,fault:{undecided:true,alone:true,reason:"No second reviewer in a week",digest:commitment},
     reason:"One reviewer has reported, and in a week no second one could be found, so there is no decision. Send the work again, with any improvement you have made since. Two new reviewers then judge it."}));
 }
 // Atlas takes no accepting report on a program that failed in its own rerun.
