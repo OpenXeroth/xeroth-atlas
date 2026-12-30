@@ -98,7 +98,7 @@ export async function withCorrectedSentences(env,owner,was,list,asked){
   demand(asked.length,"no_quoted_sentence","corrected_sentences",null,409);
   demand(!p.job,"complete_answer_required","corrected_sentences",null,409);
   demand(Array.isArray(list) && list.every(x=>typeof x?.sentence==="string" && typeof x.correction==="string"),"corrected_sentences_invalid","corrected_sentences",null);
-  for(const k of ["revision_response","text_correction","reported_ai","author_models"])delete p[k];
+  for(const k of ["revision_response","text_correction"])delete p[k];
   const files=[],old=[],rest={...p};
   for(const [key,{text:before}] of await passages(env,owner,p)){
     const sentences=new Set(asked.filter(c=>c.place===key).map(c=>c.sentence));
@@ -142,5 +142,9 @@ export async function quotedChanges(env,owner,old,now,files,asked){
   }
   return changes;
 }
+// Every sentence that was corrected in this round and the ones before it, with who corrected it where that was named.
+export const correctionsMade=c=>c ? [...(c.earlier||[]),...c.changes.map(x=>({...x,...(c.by?{corrected_by:c.by}:{})}))] : [];
+// Whether the corrections of this version say who made them, or lead back to ones that do.
+export const namesCorrector=proposal=>{const c=JSON.parse(proposal).text_correction;return Boolean(c?.by || c?.earlier);};
 export const correctionNote=c=>["TEXT CORRECTION","Two reports accepted the previous version, apart from the sentences below. Atlas compared the two versions, and nothing else has changed. Check that each new sentence is true and that nothing else in the work rested on the old one.",
   ...c.changes.map(x=>"In "+place(x.place)+"\nWas: "+x.before+"\nObjection: "+x.because+"\nNow: "+(x.after.trim()||"(removed)"))].join("\n\n");

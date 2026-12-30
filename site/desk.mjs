@@ -9,7 +9,7 @@ import {acceptJob,accepted,numberToRun,prepareJob} from "./jobs.mjs";
 import {offerRecorded} from "./offered-work.mjs";
 import {plantFaults,scorePlants} from "./planted-faults.mjs";
 import {buildsOnRole,earlierVersion,offerPublishedEvidence} from "./published-evidence.mjs";
-import {askedCorrections,correctionRequest,hasProbes,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
+import {askedCorrections,correctionRequest,correctionsMade,hasProbes,namesCorrector,quotedChanges,readCorrections,readProbes,withCorrectedSentences} from "./review-report.mjs";
 import {validateEntryPoint} from "./python-source.mjs";
 import {replaySpec} from "./calculation-replay.mjs";
 import {completedPlans} from "./plan-completion.mjs";
@@ -503,7 +503,8 @@ export async function action(req, env, path, d, ctx) {
       : null;
     // When only quoted sentences stood in the way, the new version may change those and nothing else.
     const asked=prior && hex(d.previous) && d.full_review!=="yes" ? await askedCorrections(env,prior.id,d.previous) : [];
-    const { fields, files } = short && prior && !proposing
+    demand(!short || prior && !proposing,"no_quoted_sentence","corrected_sentences",null,409);
+    const { fields, files } = short
       ? await withCorrectedSentences(env,a.id,prior.proposal,d.corrected_sentences,prior.nonce===d.previous?asked:[])
       : proposing
       ? {
@@ -514,9 +515,13 @@ export async function action(req, env, path, d, ctx) {
     // Older service keys have queued previews without effort. Keep those fingerprints stable.
     // All interactive connectors and newly issued agent keys require a complete report.
     const report=a.legacyProducer && !d.effort ? null : modelReport(d.author_models,d.effort,"author_models",!!a.agentKey);
-    if(report) fields.reported_ai=report;
+    // A corrected sentence leaves the models that did the work as they stand, and who corrected it is kept with the correction. The
+    // release before this one cannot read that, so this one goes on in this way only with work that the next one has begun.
+    const kept=short && namesCorrector(prior.proposal);
+    if(short && !kept){delete fields.reported_ai;delete fields.author_models;}
+    if(report && !kept) fields.reported_ai=report;
     const models=declaredModels(d.author_models);
-    if (models!==null) fields.author_models=models;
+    if (models!==null && !kept) fields.author_models=models;
     if(prior && d.revision_response)fields.revision_response=words(d.revision_response,"response to reviewers",4000);
     // Published evidence stays tied to its record when its author corrects it.
     const republishes=prior && JSON.parse(prior.proposal).republishes;
@@ -525,7 +530,7 @@ export async function action(req, env, path, d, ctx) {
     // Published evidence keeps its files, and so does an account of what stopped the work.
     insist(republishes || fields.gap || machineChecked(fields) || !files.some(f=>f.meta.purpose==="proof"),
       "Lean is accepted as the proof of a statement that Atlas has fixed. To fix the statement of a mission step, call contribute with kind lean_statement.");
-    if(short && prior){
+    if(short){
       // The work is not built anew here, so what its acceptance will ask of its target and earlier steps is asked now.
       const {record}=await submissionTarget(env,fields),step=fields.milestone;
       insist(!step || fields.gap || canonical(await milestoneDependencies(env,record,step.id,step.prerequisites||[]))===canonical(step.prerequisites||[]),"An earlier step of this work has changed. Send the complete work with full_review yes.",409);
@@ -536,16 +541,21 @@ export async function action(req, env, path, d, ctx) {
           throw e;
         });
     }
+    let made=[];
     if(asked.length){
       const was=prior.nonce===d.previous ? prior : await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",prior.id,d.previous);
       insist(was,"The previous submission or decision changed",409);
-      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked)};
+      fields.text_correction={previous:d.previous,changes:await quotedChanges(env,a.id,JSON.parse(was.proposal),fields,files,asked),...(kept && report ? {by:report} : {})};
+      if(namesCorrector(was.proposal))made=correctionsMade(JSON.parse(was.proposal).text_correction);
     }
     const preview = await sha(
       canonical(
         d.revise ? { fields, revise: d.revise, previous: d.previous } : fields,
       ),
     );
+    // The rounds before this one follow from the version it corrects. They are no part of the fingerprint, so that a correction
+    // which was first sent before they were kept has the same receipt when it is sent again.
+    if(made.length)fields.text_correction.earlier=made;
     if (d.revise) {
       insist(prior, "Unknown draft", 404);
       if (prior.nonce === preview)
@@ -1294,7 +1304,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     round.assistant_pair=pair;
   }
   const f = JSON.parse(draft.proposal);
-  if(f.text_correction)round.text_corrections=f.text_correction.changes;
+  if(f.text_correction)round.text_corrections=correctionsMade(f.text_correction);
   const opening = await openingForAcceptance(env,draft,f);
   await checkMissionAwardLimits(env,draft,f);
   if (opening) {
@@ -1527,7 +1537,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
     f.republishes?.id || "urn:xeroth-atlas:investigation:" + id(),
     {
       ...c,
-      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason}]} : {}),
+      ...(f.republishes ? {supersedes:[{id:f.republishes.id,revision:f.republishes.revision,reason:(f.republishes.set_aside ? "A report behind the earlier revision was set aside (SHA-256 "+f.republishes.set_aside.report+"): "+f.republishes.set_aside.because.replace(/([^.!?])$/,"$1.")+" " : "")+(f.republishes.weak ? "Two new reports accept it. The earlier revision was made or reviewed under instructions that were later found weak (SHA-256 "+f.republishes.under+")." : earlierVersion(f.republishes).reason)}]} : {}),
       artifacts: (f.artifacts||[]).map(a=>(calculation?.receipt.saved_outputs?.includes(a.sha256) || calculation?.receipt.unverified_output_reports?.includes(a.sha256))?{...a,purpose:"output"}:a),
       method: f.method,
       outcome: f.body,

@@ -28,14 +28,15 @@ export async function startConversation(env,a){
   return (await bound(env,a))?.id || id;
 }
 
-// Who is asking. known says that this is not a chat Atlas is meeting for the first time in this very request.
+// Who is asking. known says that this is not a chat Atlas is meeting for the first time in this very request, and given that it
+// stated its number itself.
 export async function whichConversation(env,a,given){
   if(!a?.agentKey)return null;
   if(given){
     await prepare(env);
     const row=await first(env,"SELECT id FROM conversations WHERE id=? AND account=?",String(given).trim().toUpperCase(),a.id);
     demand(row,"conversation_unknown","conversation",null,422);
-    return {id:row.id,known:true};
+    return {id:row.id,known:true,given:true};
   }
   if(!a.transport)return null;
   await prepare(env);
@@ -77,12 +78,25 @@ export async function recordWork(env,a,draft){
 }
 
 // A reviewer comes to the work with no stake in it. A chat that has worked on the mission, or that reported on an
-// earlier version, does not review this one. When only quoted sentences have changed, the chats that reported on the
-// version before may check the change. A chat that has read one answer to a task does not judge another. No chat reads a piece of work and a copy of it with a planted fault.
+// earlier version, does not review this one. That holds for a published result that is reviewed again, and for an earlier offer of it
+// that ended without a decision. When only quoted sentences have changed, the chats that reported on the version before may check the change. A chat that has read one answer to a task does not judge another. No chat reads a piece of work and a copy of it with a planted fault.
 export const workedOn=(chat,draft)=>`EXISTS(WITH me(id) AS (SELECT ${chat}) SELECT 1 FROM me WHERE
   EXISTS(SELECT 1 FROM conversation_work w JOIN drafts x ON x.id=w.draft WHERE w.conversation=me.id
     AND (x.id=${draft}.id OR json_extract(x.proposal,'$.target.id')=json_extract(${draft}.proposal,'$.target.id')))
   OR EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=${draft}.id AND h.revision<>${draft}.nonce AND h.conversation=me.id
     AND h.revision IS NOT json_extract(${draft}.proposal,'$.text_correction.previous'))
-  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft WHERE h.conversation=me.id AND x.id<>${draft}.id AND json_extract(x.proposal,'$.job.id')=json_extract(${draft}.proposal,'$.job.id'))
+  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft WHERE h.conversation=me.id AND x.id<>${draft}.id AND (json_extract(x.proposal,'$.job.id')=json_extract(${draft}.proposal,'$.job.id')
+    OR json_extract(x.proposal,'$.republishes.id')=json_extract(${draft}.proposal,'$.republishes.id')))
+  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft JOIN publications u ON u.id=x.publication JOIN revisions v ON v.seq=u.seq
+    WHERE h.conversation=me.id AND v.id=json_extract(${draft}.proposal,'$.republishes.id'))
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN planted_faults p ON (p.draft=h.draft AND p.source=${draft}.id) OR (p.source=h.draft AND p.draft=${draft}.id) WHERE h.conversation=me.id))`;
+// For a result whose earlier report was set aside: other chats were promised, in a pair, an ordinary seat and a ruling. Where a chat of
+// the same account is kept out, one that does not state its number could be that chat. An app's session is no proof, since it can be new.
+export async function otherChat(env,a,id,chat){
+  demand(!await first(env,`SELECT 1 FROM drafts d WHERE d.id=? AND ${workedOn("?","d")}`,id,chat.id),"new_chat_needed","conversation",null,409);
+  if(chat.given || !await first(env,`SELECT 1 FROM conversations c JOIN drafts d ON d.id=? WHERE c.account=? AND ${workedOn("c.id","d")}
+    AND c.id IN (SELECT conversation FROM seat_conversations UNION SELECT conversation FROM conversation_work)`,id,a.id))return;
+  throw new Failure(409,"conversation_required",{code:"conversation_required",field:"conversation",limit:null,
+    explanation:"Another chat of this account reported on this result or worked on its mission, and may not review it. If Atlas already gave this chat a number, send that one as conversation. If not, this chat's number is "+
+      chat.id+". Nothing was stored. Send the same call again with the number. If your Atlas tools have no conversation field, reconnect to Atlas first."});
+}

@@ -113,7 +113,7 @@ For seven days the assistant picker leaves a returned public milestone to its au
 | What your assistant did | /review-desk/activity | `review_activity` returns the calling connection's own actions, refused calls included |
 | Report a problem with Atlas | [GitHub issues](https://github.com/OpenXeroth/xeroth-atlas/issues) | `report_problem`, then `get_problem` with the reference, and `close_problem` once the fault is gone. These reports are private |
 
-`start`, `review`, `get_task`, `next_task`, `next_milestone` and the first `contribute` call give each chat its number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. Atlas refuses work and reports that come without it. A chat that worked on a mission cannot review it.
+`start`, `review`, `get_task`, `next_task`, `next_milestone` and the first `contribute` call give each chat its number. The assistant sends it as `conversation` with every call, unless its app keeps one session per chat. Where a report on a result was set aside, a chat has to send its number in either case. Atlas refuses work and reports that come without it. A chat that worked on a mission cannot review it.
 
 Name the exact model and reasoning effort, one per line, in `models` and `effort`, or `author_models` when submitting. Use `unavailable` only for a value the app hides. Atlas cannot check these.
 
