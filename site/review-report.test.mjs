@@ -68,6 +68,10 @@ test("Atlas puts the corrected sentences into the version that it holds",async()
   const twice=change=>JSON.stringify({...JSON.parse(old),...change});
   for(const change of [{experiment:{uncertainty:"Exact. The constant is sharp."}},{scientific_correction:{scope:base.limits}},{metadata_correction:{evidence_sha256:note.meta.sha256}}])
     await assert.rejects(correct(list,twice(change)),{code:"complete_work_required"});
+  // The name of a declared model is no second place.
+  const named={...base,method:"Substitute n=1. Claude Sonnet 5.5",reported_ai:[{model:"Claude Sonnet 5.5"}],author_models:["Claude Sonnet 5.5"]},name={place:"method",sentence:"Claude Sonnet 5.5",because:"A slip."};
+  const unnamed=(await withCorrectedSentences({},"a",JSON.stringify(named),[{sentence:name.sentence,correction:""}],[name])).fields;
+  assert.deepEqual([unnamed.method,unnamed.reported_ai,unnamed.author_models],["Substitute n=1.",named.reported_ai,named.author_models]);
   const only=await file("This holds for all n."),lone=JSON.stringify(attached(base,[only]));
   await assert.rejects(withCorrectedSentences(store([only]),"a",lone,[{sentence:"This holds for all n.",correction:" "}],[{...asked[2],place:"file 1"}]),{code:"explanation_empty"});
   for(const [l,code,was,a] of [[list.slice(1),"quoted_sentence_missing"],[[...list,list[0]],"quoted_sentence_missing"],["The constant is sharp.","corrected_sentences_invalid"],[[...list,{sentence:"Try n=2.",correction:"Try n=3."}],"only_quoted_sentences_may_change"],
