@@ -98,7 +98,7 @@ export async function statementTests(env,{id,nonce,status},stated) {
   if(!row && (!["received","review","screening"].includes(status) || stated.some(m=>!m.formal_challenge.example)))return {status:"not tested",detail:"Atlas did not test this revision."};
   if(!row)return {status:"waiting",detail:"Atlas compiles the statement and its example, tries standard automation on it, and has a model read it without the claim. No result has arrived yet. Reviewers start when all of these have passed."};
   const faults=JSON.parse(row.body).map(statementFault).filter(Boolean);
-  return faults.length ? {status:"failed",detail:faults.join("\n\n")} : {status:"passed",detail:"Lean reads the statement, the example shows that its assumptions can hold at once, standard automation does not prove it, and a reader could say what it states. Reviewers now compare it with the claim."};
+  return faults.length ? {status:"failed",detail:faults.join("\n\n")} : {status:"passed",detail:"Lean reads the statement, the example shows that its assumptions can hold at once, standard automation does not prove it, and a reader could say what it states."+(["received","review","screening"].includes(status)?" Reviewers now compare it with the claim.":"")};
 }
 export async function openingFaults(env,draft) {
   const row=await first(env,"SELECT body FROM mission_proof_openings WHERE draft=? AND revision=?",draft.id,draft.nonce);

@@ -196,7 +196,9 @@ async function reading(env,[paper,number],fetcher){
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const macros=shorthandsFor(head,part.text),own=commandsIn(part.text,commandsDefined(macros)),request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
   // A command whose definition is empty makes its whole argument disappear.
-  const erased=[...macros.matchAll(/\\(?:(?:re)?newcommand\*?\s*\{?|def\s*)(\\[a-zA-Z]+)\}?\s*(?:\[1\]|#1)\s*\{\s*\}/g)].map(m=>m[1]);
+  const defined=name=>macros.split("\n").filter(l=>new RegExp("(?:command\\*?\\s*\\{?|def\\s*)\\"+name+"(?![a-zA-Z])").test(l)).length;
+  const empty=[...macros.matchAll(/\\(?:(?:re)?newcommand\*?\s*\{?|def\s*)(\\[a-zA-Z]+)\}?\s*(?:\[1\]|#1)\s*\{\s*\}/g)].map(m=>m[1]);
+  const erased=[...new Set(empty)].filter(n=>empty.filter(x=>x===n).length===defined(n));
   return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members,references:opened.references}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items,...(own?{shorthands:own}:{})},words:{part:number+" of "+parts.length},
     show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?", which begins with “"+part.title+"” and can hold several sections":""),
@@ -565,11 +567,13 @@ async function obstacles(env,id){
   return rows.map(r=>gapReasons[r.reason].label+". "+Object.values(JSON.parse(r.evidence)).flat().join(" · ").slice(0,900)+" What would help: "+r.follow);
 }
 
+// The same for the author. The words that reviewers read above belong to the fingerprint of their packet, so they stay as they are.
+export const comparedForAuthor=job=>{const note=comparedNote(job);return job.kind==="still" && job.inputs?.finding ? note.replace("paper’s source","text of the record") : note;};
 // Which quotations a program has compared with their source, and which are left to the reader.
 export function comparedNote(job){
   const left=job.not_compared||[],partly=left.filter(p=>job.found_in?.[p]),none=left.filter(p=>!job.found_in?.[p]),found=Object.keys(job.found_in||{}).length-partly.length;
   if(left.includes("answer.printed"))return "a program found the quotation in the paper’s source. It does not hold the printed number, which stands inside a picture. Open the paper and read it there";
-  if(!left.length)return found ? "a program found every quotation in the "+(job.answer.works?"source of the arXiv paper it comes from":job.inputs?.finding && job.kind==="still"?"text of the record":"paper’s source") : "";
+  if(!left.length)return found ? "a program found every quotation in the "+(job.answer.works?"source of the arXiv paper it comes from":"paper’s source") : "";
   return [found?"a program found "+one(found,"quotation")+" in the arXiv papers they name":"",
     partly.length?"a program found "+partly.join(", ")+" except for a number or a few words. Compare those with the page":"",
     none.length?"No program has compared "+none.join(", ")+": open those works and compare the words yourself":""].filter(Boolean).join(". ");
