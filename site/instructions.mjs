@@ -138,8 +138,13 @@ export const weakFor=async(env,id,revision,only=null)=>await first(env,"SELECT 1
 const day=d=>new Date(d+"T00:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
 const result=t=>esc(t.model)+(t.effort && t.effort!=="default" ? " ("+esc(t.effort)+")" : "")+": found "+t.found+" of "+t.faults+" known faults"+(t.sound?" and returned "+(t.sound-t.passed)+" of "+t.sound+" sound pieces":"")+" ("+esc(day(t.date))+")";
 // What a reader of the first figures has to know. It goes with them wherever they are shown.
-export const noteOn=tests=>tests.some(t=>t.date==="2026-12-28") ? "The set was corrected on 28 December 2026, after the first replies to it had been read. Seven pieces were taken out: the replies had shown that six called sound had a fault of their own, and the seventh was built on one of the six. Three pieces were given a passage that they lacked, and one lost a claim that had nothing to do with it. Two correct answers had been scored as wrong, and the scoring was changed. The figures of that day come from the corrected set, so they are likely to flatter the models." : "";
-const caution=tests=>noteOn(tests)?"<p>The set was corrected on 28 December 2026 after the first replies to it had been read, so the figures of that day are likely to flatter the models. "+link("/readers","What was changed")+".</p>":"";
+const notes={
+  "2026-12-28":"The set was corrected on 28 December 2026, after the first replies to it had been read. Seven pieces were taken out: the replies had shown that six called sound had a fault of their own, and the seventh was built on one of the six. Three pieces were given a passage that they lacked, and one lost a claim that had nothing to do with it. Two correct answers had been scored as wrong, and the scoring was changed. The figures of that day come from the corrected set, so they are likely to flatter the models.",
+  "2026-12-30":"Known faults and their scoring were changed again on 30 December 2026, after replies to them had been read. In the reviews one piece called sound was taken out, because the replies had shown a false sentence in it, and two were given conditions that they lacked. For reading a paper some correct answers had been scored as wrong, because a quotation differed from the paper in a comma, a capital letter or the name of a LaTeX environment, or because a word was not in the form that was looked for. The scoring was changed, and the same answers were judged again. Both runs are listed with their first and their corrected figures. The present text for reading was written after replies to these same pieces had been read. The figures of that day show whether the known faults are prevented. They are likely to flatter the models and say little about other papers.",
+};
+export const noteOn=tests=>Object.keys(notes).filter(d=>tests.some(t=>t.date===d)).map(d=>notes[d]).join(" ");
+const caution=tests=>{const days=Object.keys(notes).filter(d=>tests.some(t=>t.date===d)).map(day);
+  return days.length?"<p>Some sets of known faults were corrected on "+esc(days.join(" and "))+" after replies to them had been read, so the figures of "+(days.length>1?"those days":"that day")+" are likely to flatter the models. "+link("/readers","What was changed")+".</p>":"";};
 const testedShort=s=>{const t=s.tests.filter(t=>t.sha256===s.versions.at(-1).sha256);return t.length ? t.map(result).join("<br>") : "Not yet";};
 export async function instructionsPage(env,id){
   const list=await sets(env);
@@ -160,7 +165,7 @@ export async function instructionsPage(env,id){
       "<br><span class=dim>SHA-256 "+esc(x.sha256)+"</span></li>");
   }
   return page(s.title,"<p class=dim>"+link("/instructions","Instructions")+" · "+esc(s.group)+"</p>"+heading(s.title)+"<p class=lead>Version "+v.version+", "+esc(day(v.date))+".</p><pre class=task>"+esc(s.text())+"</pre>"+
-    "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>Version "+(s.versions.find(x=>x.sha256===t.sha256)?.version||"?")+", "+result(t)+"</li>").join("")+"</ul>"+caution(s.tests):"<p>This text has not been tested yet.</p>")+
+    "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>"+((v=>v ? "Version "+v.version : "A draft that was not released")(s.versions.find(x=>x.sha256===t.sha256)))+", "+result(t)+"</li>").join("")+"</ul>"+caution(s.tests):"<p>This text has not been tested yet.</p>")+
     "<h2>Versions</h2><ul>"+rows.join("")+"</ul>"+(s.folders?"<p class=dim>Atlas has taken its own machine’s folder names out of this copy. The SHA-256 is that of the full text.</p>":""));
 }
 export async function instructionsApi(env,id){
