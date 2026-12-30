@@ -140,7 +140,7 @@ When the format gains a part, release the site first, then the recovery job, the
 
 The recovery job does this after its own refresh when it runs with `--outside NUMBER`, the number that Zenodo gives to the record as a whole. A new version is due when the site runs other software, and once a week when the record has changed. The job then downloads what it published, compares every SHA-256 and rebuilds the record from it. If that fails, the run fails, and `/api/v1/health` names the job.
 
-To begin, put a token of the owner’s Zenodo account with the scopes `deposit:write` and `deposit:actions` into Secret Manager, mount it as `ZENODO_TOKEN`, and run the job once with `--outside new`. Its result gives the number for the schedule. Give the job memory for the archive twice over. Try a change to this script with `ZENODO=https://sandbox.zenodo.org` first.
+The record is [25797980](https://zenodo.org/records/25797980), and the job runs daily with that number. Its key is one of the Atlas account at Zenodo, with the scopes `deposit:write` and `deposit:actions`. It is held in Secret Manager as `atlas-zenodo-token` and mounted as `ZENODO_TOKEN`. `--outside new` would publish a second, separate record, so it isn’t run again. Give the job memory for the archive twice over. Try a change to this script with `ZENODO=https://sandbox.zenodo.org` first.
 
 ## Rebuild the record without Xeroth
 
