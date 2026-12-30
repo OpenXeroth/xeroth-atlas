@@ -117,7 +117,7 @@ const notes={
 };
 export const noteOn=tests=>Object.keys(notes).filter(d=>tests.some(t=>t.date===d)).map(d=>notes[d]).join(" ");
 const caution=tests=>{const days=Object.keys(notes).filter(d=>tests.some(t=>t.date===d)).map(day);
-  return days.length?"<p>The set was corrected on "+esc(days.join(" and "))+" after replies to it had been read, so the figures of "+(days.length>1?"those days":"that day")+" are likely to flatter the models. "+link("/readers","What was changed")+".</p>":"";};
+  return days.length?"<p>Some sets of known faults were corrected on "+esc(days.join(" and "))+" after replies to them had been read, so the figures of "+(days.length>1?"those days":"that day")+" are likely to flatter the models. "+link("/readers","What was changed")+".</p>":"";};
 const testedShort=s=>{const t=s.tests.filter(t=>t.sha256===s.versions.at(-1).sha256);return t.length ? t.map(result).join("<br>") : "Not yet";};
 export async function instructionsPage(env,id){
   const list=await sets(env);
@@ -138,7 +138,7 @@ export async function instructionsPage(env,id){
       "<br><span class=dim>SHA-256 "+esc(x.sha256)+"</span></li>");
   }
   return page(s.title,"<p class=dim>"+link("/instructions","Instructions")+" · "+esc(s.group)+"</p>"+heading(s.title)+"<p class=lead>Version "+v.version+", "+esc(day(v.date))+".</p><pre class=task>"+esc(s.text())+"</pre>"+
-    "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>Version "+(s.versions.find(x=>x.sha256===t.sha256)?.version||"?")+", "+result(t)+"</li>").join("")+"</ul>"+caution(s.tests):"<p>This text has not been tested yet.</p>")+
+    "<h2>Tested on work whose faults are known</h2>"+(s.tests.length?"<ul>"+s.tests.map(t=>"<li>"+((v=>v ? "Version "+v.version : "A draft that was not released")(s.versions.find(x=>x.sha256===t.sha256)))+", "+result(t)+"</li>").join("")+"</ul>"+caution(s.tests):"<p>This text has not been tested yet.</p>")+
     "<h2>Versions</h2><ul>"+rows.join("")+"</ul>"+(s.folders?"<p class=dim>Atlas has taken its own machine’s folder names out of this copy. The SHA-256 is that of the full text.</p>":""));
 }
 export async function instructionsApi(env,id){
