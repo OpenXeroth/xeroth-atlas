@@ -46,7 +46,7 @@ import {prepareMeasurement,measurementReview,measurementReviews,measurementAward
 import {prepareExplanation,readExplanation,explanationAward} from "./record-explanation.mjs";
 import {technicalReturn} from "./technical-return.mjs";
 import {versionsOf} from "./submission-history.mjs";
-import {returnStuck,undecided} from "./stuck-work.mjs";
+import {oneSeat,returnStuck,undecided} from "./stuck-work.mjs";
 import {resolutionFields,confirmResolution,retainParties,refutationWrites} from "./gap-resolution.mjs";
 import {gapReturn,reviewedGap} from "./gap-return.mjs";
 import {needsComparison,priorQualification,provedBefore} from "./statement-checks.mjs";
@@ -1230,7 +1230,7 @@ async function writeDecision(env,draft,d,actor,ctx,fault=null){
   const reason = words(d.reason, "decision reason",actor.id==="atlas:sealed-review" ? 17000 : 8000);
   if (["revision requested", "closed", "screening"].includes(d.decision)) {
     // A second report can be sealed while the pass runs. Then nothing is returned, and the two reports decide in the next pass.
-    const guard = fault?.undecided ? " AND " + undecided : "";
+    const guard = fault?.undecided ? " AND " + undecided + (fault.alone ? " AND " + oneSeat : "") : "";
     const update = sql(
       env,
       "UPDATE drafts AS d SET feedback=?,status=? WHERE id=? AND status=? AND nonce=?" + guard,

@@ -3341,6 +3341,34 @@ test("on the website a reviewer has to tick that the author may read a step, and
   }
 });
 
+test("work with one report and no second reviewer in a week goes back to its author, and nothing else does",async()=>{
+  const {env,db,id,claude,pack}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
+  await pack(claude);
+  const row=()=>({...db.prepare("SELECT status,feedback FROM drafts WHERE id=?").get(id)}),pass=()=>processScienceDecisions(env,ctx);
+  const seal=days=>db.prepare("UPDATE referee_assignments SET body='{\"verdict\":\"reject\"}',salt='s',commitment='c1',assigned_at=? WHERE draft=?").run(new Date(Date.now()-days*86400e3).toISOString(),id);
+  db.exec("UPDATE drafts SET status='review'");
+  seal(8);await pass();
+  assert.equal(row().status,"review","the second side of a pair is open to another chat");
+  db.exec("DELETE FROM seat_conversations;DELETE FROM referee_companions");
+  seal(6);await pass();
+  assert.equal(row().status,"review");
+  seal(8);
+  // Another referee is drawn in the moment before the work would go back.
+  db.exec("SAVEPOINT drawn");
+  const {returnStuck}=await import("./stuck-work.mjs"),{decideDraft}=await import("./desk.mjs");
+  let refused;
+  await returnStuck(env,async(draft,reason,fault)=>{
+    db.exec("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at) SELECT draft,revision,1,'c','2026-12-30' FROM referee_assignments");
+    refused=await decideDraft(env,draft,{decision:"revision requested",reason},{id:"atlas:sealed-review",credit:"Atlas review desk",role:"test"},ctx,fault).catch(e=>e);
+  },id);
+  assert.equal(refused?.message,"The submission changed");
+  assert.equal(row().status,"review");
+  db.exec("ROLLBACK TO drawn;RELEASE drawn");
+  await pass();
+  assert.equal(row().status,"revision requested");
+  assert.match(row().feedback,/^One reviewer has reported, and in a week no second one could be found, so there is no decision\. Send the work again/);
+});
+
 test("three chats that cannot check a step send the work back to its author, who learns what was missing",async()=>{
   const {env,db,id,claude,pack,input}=await pairedSession(),{processScienceDecisions}=await import("./desk.mjs");
   const stop=async(tool,step,more={author_may_read:"yes"})=>assert.equal((await tool("submit_review",input(await pack(tool),"claude-opus-4-6",{verdict:"cannot_judge",step,...more,cause:"source",reason:"The cited book is not available to me."}))).structuredContent.status,"unsettled");
