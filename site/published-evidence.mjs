@@ -122,8 +122,12 @@ async function offer(env,row,step,prepared){
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,field:record.field,...namedBeside(was||{},record),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
     // The new offer holds the sentences that were corrected in the earlier one, and is reviewed as a whole. So who corrected them is among its models.
+    // Both lists name a model once and have to stay in step. The record publishes author_models.
     for(const by of correctionsMade(was?.text_correction).flatMap(c=>c.corrected_by||[]))
-      if(!fields.reported_ai?.some(m=>m.model===by.model && m.effort===by.effort))fields.reported_ai=[...(fields.reported_ai||[]),by];
+      if(!fields.reported_ai?.some(m=>m.model===by.model)){
+        fields.reported_ai=[...(fields.reported_ai||[]),by];
+        if(Array.isArray(fields.author_models) && !fields.author_models.includes(by.model))fields.author_models=[...fields.author_models,by.model];
+      }
     // Both marks can be on one result, and a step whose report was set aside can have lost its place since.
     const report=await weakFor(env,row.id,row.revision,"report"),marks={report,weak:row.marked ? await weakFor(env,row.id,row.revision,"instructions") : null};
     fields.republishes={id:row.id,revision:row.revision,type:row.type,...(marks.weak?{weak:marks.weak.because,under:marks.weak.sha256}:row.marked?{earlier:"set_aside"}:await whatBecameOf(env,row,before?.status)),...(marks.report?{set_aside:{report:marks.report.sha256,because:marks.report.because}}:{}),...(row.again?{again:row.again}:{})};
