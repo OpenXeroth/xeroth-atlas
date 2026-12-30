@@ -1202,13 +1202,18 @@ test("a mission step whose report was set aside counts on while chats that never
     await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"report_set_aside_already"});
     // The second time its instructions have turned out to be weak as well. The new reviewers and the record are told of both.
     const weak="Reviewers passed a step without its condition.";
+    if(n){
+      // The other report is from before chats had numbers. Its chat can't be recognised, and everything else goes as before.
+      db.prepare("DELETE FROM seat_conversations WHERE side=(SELECT EXISTS(SELECT 1 FROM referee_companions WHERE commitment=?)) AND draft=(SELECT draft FROM referee_companions WHERE commitment IN (?,?))").run(reports[1],...reports);
+      assert.ok(seated.pop());
+    }
     if(n)db.prepare("INSERT INTO weak_instructions VALUES('holds by direct substitution','review',?,'2026-12-26')").run(weak);
     await pass();
     const [again]=open();
     assert.deepEqual([again.proposal.milestone.id,again.proposal.republishes.set_aside,again.proposal.republishes.weak],["m1",{report:reports[0],because},n?weak:undefined]);
     const shown=await query(env,"records/"+encodeURIComponent(base.id),new URLSearchParams());
     assert.deepEqual([shown.report_set_aside.because,shown.weak_instructions?.because],[because,n?weak:undefined]);
-    await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:"result_offered_already"});
+    await assert.rejects(setAsideReport(env,{report:reports[1],because}),{code:n?"report_chats_unknown":"result_offered_already"});
     for(const [tool,model] of seated)assert.equal((await tool("next_review",{id:again.id,models:model,effort:"high"})).structuredContent.code,"new_chat_needed");
     if(!n){
       // With pairs switched off the review is an ordinary seat. The earlier chats get neither the text nor a seal there.
