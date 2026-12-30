@@ -289,7 +289,7 @@ export function showRecord(v) {
         "</p>"
       : "") +
     (v.changed_since ? "<p><strong>Atlas has changed this record since.</strong> " + (v.changed_since.url ? link(v.changed_since.url, "Read it as it stands now") : "It is not in the collection now.") + "</p>" : "") +
-    (v.report_set_aside ? "<p><strong>A report behind this result does not count.</strong> "+esc(v.report_set_aside.because)+" Two other chats review it again. If they accept it, a new version of this record says so.</p>" : "") +
+    (v.report_set_aside ? "<p><strong>A report behind this result does not count.</strong> "+esc(v.report_set_aside.because)+" It goes through two new reviews, and the chat behind that report cannot write either of them. If both accept it, a new version of this record says so.</p>" : "") +
     (v.weak_instructions ? "<p><strong>The instructions behind this result were later found weak.</strong> "+esc(v.weak_instructions.because)+(v.weak_instructions.reviewed_again?" It goes through two new reviews.":"")+"</p>" : "") +
     (v.confirmed_faults?.length ? '<p><strong>Reviewers found a fault in this result.</strong> '+v.confirmed_faults.map(f=>link("/records/"+url(f.id)+"/revisions/"+f.revision,"Read their reasons")+" ("+esc(f.found.slice(0,10))+")").join(" · ")+"</p>" : "") +
     (v.authors_asked ? "<p><strong>Put to the authors?</strong> "+esc(v.authors_asked.told)+"</p>"+(v.authors_asked.reply?"<blockquote>"+esc(v.authors_asked.reply)+"</blockquote>":"") : "") +
