@@ -1079,7 +1079,8 @@ test("published evidence that passed and was turned away by an uncounted accepta
   const [offered]=open();
   // Until December 2026 the submission behind the evidence held the step, although no referee had read it. Its author had corrected this one.
   const numbers={method:"fisher-exact/v1",counts:"3 1\n1 3",reported:"<0.05",rule:"greater",expected:"incompatible"},earlier=[{id:general.id,revision:general.revision}];
-  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.method','Substitute, compare and state the scope.','$.builds_on',json(?),'$.numerical_input',json(?)) WHERE id=?").run(JSON.stringify(earlier),JSON.stringify(numbers),offered.id);
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.method','Substitute, compare and state the scope.','$.builds_on',json(?),'$.numerical_input',json(?),'$.text_correction',json(?)) WHERE id=?")
+    .run(JSON.stringify(earlier),JSON.stringify(numbers),JSON.stringify({previous:offered.nonce,changes:[{place:"method",before:"a",after:"b",because:"c"}],by:[{model:"claude-haiku-4-5",effort:"low"}],earlier:[]}),offered.id);
   db.prepare("UPDATE drafts SET status='withdrawn',feedback=? WHERE id=?").run(turnedAway,offered.id);
   // Nothing is offered before the last publication is archived, or while another answer counts for the step, be it on an earlier
   // revision of the mission. That holds as well for a result whose instructions turned out to be weak.
@@ -1103,6 +1104,7 @@ test("published evidence that passed and was turned away by an uncounted accepta
   assert.equal(others.length,0);
   assert.deepEqual(again.proposal.republishes,{id:base.id,revision:base.revision,type:"explores",earlier:"passed",again:offered.id});
   assert.deepEqual([again.proposal.method,again.proposal.builds_on,again.proposal.numerical_input],["Substitute, compare and state the scope.",earlier,numbers]);
+  assert.deepEqual([again.proposal.text_correction,again.proposal.reported_ai.at(-1)],[undefined,{model:"claude-haiku-4-5",effort:"low"}],"who corrected the earlier offer");
   assert.deepEqual(again.proposal.artifacts.map(a=>a.purpose),["proof","checker_receipt"]);
   // The earlier result gets a new version while the review is open. The evidence keeps the one that its reviewers saw.
   const at=db.prepare("SELECT max(seq)+1 AS n FROM publications").get().n;
@@ -3195,7 +3197,7 @@ test("a right result with one wrong sentence is published once that sentence, an
   const {limits,revision_response,text_correction,reported_ai,author_models,...kept}=JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal),{limits:_,reported_ai:r,author_models:m,...held}=before;
   assert.deepEqual(kept,held);
   assert.deepEqual([author_models,reported_ai.map(r=>r.model+" "+r.effort)],[m,r.map(r=>r.model+" "+r.effort)],"the models that did the work stay on the record");
-  assert.deepEqual(text_correction.by,[{model:"claude-haiku-4-5",effort:"low"}]);
+  assert.deepEqual([text_correction.by,text_correction.earlier],[[{model:"claude-haiku-4-5",effort:"low"}],[]]);
   assert.deepEqual([limits,revision_response,text_correction.changes,status()],["Only n=0 and n=1 are covered.","The case n=0 is added.",[{place:"limits",before:wrong.sentence,after:"Only n=0 and n=1 are covered.",because:wrong.because}],"received"]);
   assert.equal((await alone([good])).structuredContent.code,"no_quoted_sentence");
   db.exec("ROLLBACK TO alone;RELEASE alone");

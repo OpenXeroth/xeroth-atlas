@@ -11,6 +11,7 @@ import {stage,stagedAttachment} from "./attachments.mjs";
 import {founder,plainSQL,preparePhase,reviewedAgainSQL} from "./founding-review.mjs";
 import {reviewMode} from "./contribution-certificates.mjs";
 import {weakFor,weakSQL,weakTable} from "./instructions.mjs";
+import {correctionsMade} from "./review-report.mjs";
 import {brokenBy} from "./accepted-work.mjs";
 import {restsOnError,turnedAway} from "./mission-award-limits.mjs";
 import {all,canonical,first,insist,now,sha,sql} from "./record.mjs";
@@ -120,6 +121,9 @@ async function offer(env,row,step,prepared){
       ...(step?{milestone:row.step,evidence_kind:step.evidence.includes(kind)?kind:step.evidence[0]}:{}),title:c.title,...(learned?{learned}:{}),finding,method:c.method,limits:c.limits,next:c.next_inference,
       evidence:c.sources[0].url,locator:c.sources[0].locator,assistance,field:record.field,...namedBeside(was||{},record),...files},a,c.job ? {again:c.job} : false);
     for(const k of ["reported_ai","author_models","sources_opened"])if(was?.[k])fields[k]=was[k];
+    // The new offer holds the sentences that were corrected in the earlier one, and is reviewed as a whole. So who corrected them is among its models.
+    for(const by of correctionsMade(was?.text_correction).flatMap(c=>c.corrected_by||[]))
+      if(!fields.reported_ai?.some(m=>m.model===by.model && m.effort===by.effort))fields.reported_ai=[...(fields.reported_ai||[]),by];
     // Both marks can be on one result, and a step whose report was set aside can have lost its place since.
     const report=await weakFor(env,row.id,row.revision,"report"),marks={report,weak:row.marked ? await weakFor(env,row.id,row.revision,"instructions") : null};
     fields.republishes={id:row.id,revision:row.revision,type:row.type,...(marks.weak?{weak:marks.weak.because,under:marks.weak.sha256}:row.marked?{earlier:"set_aside"}:await whatBecameOf(env,row,before?.status)),...(marks.report?{set_aside:{report:marks.report.sha256,because:marks.report.because}}:{}),...(row.again?{again:row.again}:{})};
