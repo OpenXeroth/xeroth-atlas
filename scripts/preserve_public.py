@@ -11,7 +11,7 @@ import sqlite3
 import tarfile
 import tempfile
 from urllib.parse import unquote
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from google.cloud import storage
 import outside_copy
@@ -54,7 +54,8 @@ def due(made, software, record, now):
 def outside(objects, found, number, token):
     """Publish a new version outside Xeroth's accounts when one is due, and rebuild the record from what arrived there.
     `number` is the record at Zenodo. None makes the first one, so only a person asks for that, once."""
-    with urlopen("https://atlas.xeroth.ai/api/v1/software", timeout=60) as reply:
+    # The site refuses a request that carries Python's own name.
+    with urlopen(Request("https://atlas.xeroth.ai/api/v1/software", headers={"User-Agent": outside_copy.AGENT}), timeout=60) as reply:
         software = json.load(reply)["software_commit"]
     made = None
     with tempfile.TemporaryDirectory() as tmp:

@@ -69,6 +69,12 @@
    "date": "2026-12-25",
    "sha256": "b1a5d38664314f569e21302ba3b444ff1ce6a447145f24fa207b0f958e3796e1",
    "changed": "First version."
+  },
+  {
+   "version": 2,
+   "date": "2026-12-30",
+   "sha256": "f986d31a8f406b0f3927f35311226bdfd661dd0ca3ac74ed0183d74623356a5a",
+   "changed": "The settings of a test are conditions of its result and not claims, and neither is a standard identity on the way to a result."
   }
  ],
  "error": [

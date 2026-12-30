@@ -77,6 +77,9 @@ test("the site says how often each model misses a fault, and gives planted fault
   assert.match((await readers(corrected)).note,/corrected on 28 December 2026.*flatter the models/);
   for(const shown of [await readersPage(corrected),await instructionsPage(corrected),await instructionsPage(corrected,"claim")])assert.match(await shown.text(),/likely to flatter the models/);
   assert.match((await instructionsApi(corrected,"claim")).note,/flatter/);
+  const later={...env,ARCHIVE:published({},{},put=>({measured:put([...tests.map(t=>({...t,date:"2026-12-28"})),...tests.map(t=>({...t,date:"2026-12-30"}))])})).ARCHIVE};
+  assert.match((await readers(later)).note,/corrected on 28 December 2026.*changed again on 30 December 2026.*say little about other papers/);
+  assert.match(await (await instructionsPage(later)).text(),/corrected on 28 December 2026 and 30 December 2026 after replies to them had been read, so the figures of those days are likely to flatter/);
   for(const q of [...plantTables,repeatedTable])db.exec("PRAGMA foreign_keys=OFF;"+q);
   const score=(n,caught)=>db.prepare("INSERT INTO fault_scores VALUES(?,?,0,'b','Claude','m','Statistics','claim','changed number',?,?)").run("d"+n,"r",caught,"2026-12-25T00:00:"+String(n).padStart(2,"0"));
   for(let n=0;n<9;n++)score(n,1);

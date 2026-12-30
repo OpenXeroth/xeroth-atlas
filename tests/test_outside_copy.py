@@ -210,7 +210,11 @@ class OutsideCopy(unittest.TestCase):
                 records.execute("INSERT INTO revisions VALUES(?)", (body,))
             return dict(release="one", collections=3, records=7)
 
-        with mock.patch.object(preserve_public, "verify", checked), mock.patch.object(preserve_public, "urlopen", lambda *_, **__: io.BytesIO(json.dumps({"software_commit": "a" * 40}).encode())):
+        def site(request, **_):
+            self.assertEqual(getattr(request, "headers", {}).get("User-agent"), outside_copy.AGENT, "the site refuses Python's own name")
+            return io.BytesIO(json.dumps({"software_commit": "a" * 40}).encode())
+
+        with mock.patch.object(preserve_public, "verify", checked), mock.patch.object(preserve_public, "urlopen", site):
             run = lambda *args: preserve_public.recover(bucket, False, *args).get("outside")
             self.assertIsNone(run("", TOKEN), "a token alone publishes nothing")
             self.assertEqual([n for n in sent[0] if n.endswith(("txt", "gz"))], sorted(["objects/one.txt", "objects/" + key(earlier), "objects/" + key(part)]),
