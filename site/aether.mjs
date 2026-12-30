@@ -531,8 +531,10 @@ export async function corpus(env, params, slug) {
       next: offset + 35 < groups.length ? offset + 35 : null,
     };
   }
-  const g = m.groups.find((x) => x.slug === slug && isPaper(x));
+  // A paper is held in one version. Its number with that version finds it too.
+  const g = m.groups.find((x) => x.slug === slug && isPaper(x)) || m.groups.find((x) => x.slug === slug.replace(/v\d+$/, "") && isPaper(x));
   insist(g, "Unknown collection", 404);
+  insist(g.slug === slug || groupInfo(g).paper_version?.replaceAll("/", "_") === slug, "Atlas holds " + groupInfo(g).paper_version + " and not this version", 404);
   const common = {
     available: true,
     snapshot,
@@ -542,7 +544,7 @@ export async function corpus(env, params, slug) {
   if (params.has("record")) {
     const key = params.get("record");
     const row = await rowAt(env, g, (await sha(key)).slice(0, 8));
-    insist(row && row.key === key, "Unknown source record", 404);
+    insist(row && row.key === key, "Unknown source record. Send its whole key, such as claims/c001", 404);
     const paper = sourceLink(g);
     const linked = {};
     if (row.kind === "claim" || row.evidence?.length) {
@@ -582,7 +584,7 @@ export async function corpus(env, params, slug) {
           ? {
               live_proofs: await proofsForSource(
                 env,
-                slug,
+                g.slug,
                 key,
                 row.fields.paper?.replace(/^arXiv:/, ""),
               ),

@@ -557,7 +557,7 @@ test("withdrawn support is caught even without a URL and historical criticism st
   assert.match((await sourceNotices(env,{target:ref},true))[0],/Superseded source/);
   await assert.rejects(sourceNotices(env,{related:[{id,revision:"0".repeat(64)}]},true),/catalogue revision/);
   const missing=await sourceNotices(env,{body:"arXiv:2011.03506v2 and https://arxiv.org/abs/1234.56789"});
-  assert.match(missing.join(" "),/outside the indexed versions.*Unversioned/);
+  assert.match(missing.join(" "),/not a version that Atlas has read.*Unversioned/);
   db.close();
 });
 

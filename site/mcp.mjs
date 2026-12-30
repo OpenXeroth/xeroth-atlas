@@ -122,7 +122,7 @@ export async function mcp(req, env, researcher, via) {
       "library",
     ],
     search_atlas: [{ q, kind: q, field: q, ...cataloguePage }, "records"],
-    find_questions: [{ q, disposition: q, raised:z.string().max(240).optional().describe("The id of a question that the map raises"), ...cataloguePage }, "questions"],
+    find_questions: [{ q, disposition: q.describe("Such as open or answered, or raised for the questions that no mission has taken up"), raised:z.string().max(240).optional().describe("The id of a question that the map raises"), ...cataloguePage }, "questions"],
     get_record: [{id, revision:fingerprint.optional(), corpus_snapshot:fingerprint.optional(), import_snapshot:z.string().regex(/^[a-f0-9]{40}$/).optional()}, "records/:id"],
     list_confirmed_error_impacts: [{record:id,revision:fingerprint,snapshot:position,after:fingerprint.optional()}, "confirmed-error-impacts"],
     list_scientific_corrections: [{record:id,revision:fingerprint,snapshot:position,before:position}, "scientific-corrections"],
@@ -144,8 +144,8 @@ export async function mcp(req, env, researcher, via) {
     read_collection:"Read one paper's collection: its claims, reported errors, results, programs and proofs. Send record for one of them. A claim comes with its whole record: source, what it says, conditions, what it rests on, what was found, where the proof fails, the corrected statement, what relied on it and its history. kind=error lists the reported errors.",
     find_proof_returns:"List theorem targets with their proof status, by topic, paper or status.",
     get_latest_exported_theorem:"Read one theorem from the newest Formalpedia export by its full name.",
-    search_current_formal_names:"Search theorem and definition names in the newest Formalpedia export.",
-    search_formalpedia:"Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions.",
+    search_current_formal_names:"Find theorems and definitions in the newest Formalpedia export by the beginning of their full name, such as Nat.add. It does not hold Mathlib: search that at https://loogle.lean-lang.org.",
+    search_formalpedia:"Browse the completed historical metadata import. Check generated_at and use search_current_formal_names for recent additions. It does not hold Mathlib.",
     search_atlas:"Search everything in Atlas by words: missions and results, and under published the claims, reported errors and checks of every paper. Send the paper or key of a match to read_collection.",
     find_questions:"List research questions by topic and disposition. Under raised it lists what the map asks and no mission has taken up. Send raised with one of their ids for everything Atlas holds on it. Use next_milestone for work you can start.",
     get_record:"Read an Atlas record. Supply its revision SHA-256 to retrieve exactly the cited version.",
@@ -221,8 +221,8 @@ export async function mcp(req, env, researcher, via) {
                       new URLSearchParams(args),
                     );
         if (value.record?.file) value.record.file = filePart(value.record.file, args.offset);
-        if (name === "find_questions" && !args.raised && !args.after && !args.disposition)
-          value.raised = (await raised(env, { subject: args.q })).filter((x) => !x.missions.length).slice(0, 12).map(({ id, question, field }) => ({ id, question, field }));
+        if (name === "find_questions" && !args.raised && !args.after && (!args.disposition || args.disposition==="raised"))
+          value.raised = (await raised(env, { subject: args.q })).filter((x) => !x.missions.length).slice(0, args.disposition==="raised" ? args.limit || 50 : 12).map(({ id, question, field, proposed }) => ({ id, question, field, ...(proposed ? { proposed } : {}) }));
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
         if (name==="search_atlas" && !args.after) {

@@ -26,6 +26,8 @@ export {packs,answerLines,answerRows};
 // What Xeroth's own reader recorded. Reviewers judge it as it stands, and nobody hands it in as a task.
 export const recordedKinds=["error","claim","link"];
 export const jobKinds=Object.keys(packs).filter(k=>!recordedKinds.includes(k));
+// The kinds whose answer can rest on a calculation of its own.
+export const takesPrograms=task=>/^(?:argument|still|repair):/.test(task);
 export const isJob=id=>typeof id==="string" && Object.hasOwn(packs,id.split(":")[0]) && id.length<=240;
 export const instructionsOf=kind=>sha(canonical(packs[kind]));
 const refuse=(ok,code,field,say,status=422)=>{if(!ok)throw new Failure(status,say,{code,field,limit:null,explanation:say});};
@@ -128,7 +130,7 @@ async function stillNative(env,[id,report]){
   return {target:{id:r.id,revision:r.revision},field:r.c.field,papers:{paper:{version:"the record of this result",members:new Map([["the record",text]]),title:r.c.title,group:{}}},
     inputs:{result:r.c.title,finding:JSON.parse(JSON.stringify({id:r.id,revision:r.revision,known:learned,finding,method:r.c.method,limits:r.c.limits})),error:{id:e.id,revision:e.revision,result:e.c.title,quote:x.quote,statement:x.statement,argument:x.argument}},
     words:{result:"the result “"+brief(r.c.title,160)+"”",paper:"Atlas",other_result:"something it relied on",review:"confirmed"},
-    show:["RESULT: "+r.c.title,"The whole record: "+path(r),...(learned?["WHAT IT SAYS IS KNOWN: "+learned]:[]),"",finding,"","HOW IT WAS REACHED",r.c.method||"",...(r.c.limits?["ITS LIMITS: "+r.c.limits]:[]),"","WHAT WAS FOUND WRONG","- "+e.c.title+", "+path(e),"  It concerns: “"+x.quote+"”","  "+x.statement,"  "+x.argument,...(uses.length?["","WHAT THE RESULT NAMES",...uses.map(u=>"- "+u)]:[])]};
+    show:["RESULT: "+r.c.title,"The whole record, with its files: "+path(r)+". This is work on Atlas, so read it with get_record, not read_paper. Take the quotation from the text printed here, because a program compares it with that text and not with the files.",...(learned?["WHAT IT SAYS IS KNOWN: "+learned]:[]),"",finding,"","HOW IT WAS REACHED",r.c.method||"",...(r.c.limits?["ITS LIMITS: "+r.c.limits]:[]),"","WHAT WAS FOUND WRONG","- "+e.c.title+", "+path(e),"  It concerns: “"+x.quote+"”","  "+x.statement,"  "+x.argument,...(uses.length?["","WHAT THE RESULT NAMES","The error may have reached it through one of these.",...uses.map(u=>"- "+u)]:[])]};
 }
 async function still(env,[paper,label,id]){
   if(id===undefined)return stillNative(env,[paper,label]);
@@ -193,11 +195,16 @@ async function reading(env,[paper,number],fetcher){
   const opened=await source(paper,fetcher),{head,pdf,parts}=partsOf(opened.members),part=parts[Number(number)-1];
   refuse(part,"task_unknown","task","This paper has "+parts.length+" parts.",404);
   const macros=shorthandsFor(head,part.text),own=commandsIn(part.text,commandsDefined(macros)),request=await requested(env,paper),title=request?.title||paper,items=part.items.map(({at,...i})=>i);
+  // A command whose definition is empty makes its whole argument disappear.
+  const defined=name=>macros.split("\n").filter(l=>new RegExp("(?:command\\*?\\s*\\{?|def\\s*)\\"+name+"(?![a-zA-Z])").test(l)).length;
+  const empty=[...macros.matchAll(/\\(?:(?:re)?newcommand\*?\s*\{?|def\s*)(\\[a-zA-Z]+)\}?\s*(?:\[1\]|#1)\s*\{\s*\}/g)].map(m=>m[1]);
+  const erased=[...new Set(empty)].filter(n=>empty.filter(x=>x===n).length===defined(n));
   return {papers:{paper:{version:paper,title,group:{category:request?.category,licence:request?.licence},members:opened.members,references:opened.references}},items:new Set(items.map(i=>i.id)),
     inputs:{paper,part:Number(number),parts:parts.length,title:part.title,archive_sha256:opened.archive,text_sha256:await sha(part.text),items,...(own?{shorthands:own}:{})},words:{part:number+" of "+parts.length},
-    show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?": "+part.title:""),
+    show:["PAPER: "+title+", arXiv "+paper,"PART "+number+" OF "+parts.length+(part.title?", which begins with “"+part.title+"” and can hold several sections":""),
       "",items.length?"ITEMS TO ACCOUNT FOR":"This part has no numbered result, equation or table.",...items.map(i=>"- "+i.id+": "+i.what+(i.label?" ("+i.label+")":"")+", “"+i.starts+"”"),
       ...(part.steps?["Another "+part.steps+" numbered equation"+(part.steps===1?" stands":"s stand")+" inside proofs. They count as steps of those proofs. If one is a result of its own, record it as a claim."]:[]),
+      ...(erased.length?["The paper does not print what stands inside "+erased.join(" or ")+". Skip an item in there and give that as the reason."]:[]),
       ...(macros?["","THE PAPER’S OWN SHORTHANDS",macros]:[]),"",...(pdf?["arXiv holds only a PDF of this paper. This is its text, in which formulas are often broken. Read them at https://arxiv.org/pdf/"+paper+". ⟦P2⟧ stands where page 2 begins."]:[]),
       "TEXT (the marks ⟦R1⟧ are Atlas’s and are not part of the paper)",marked(part),"END OF THE TEXT"]};
 }
@@ -252,6 +259,7 @@ export async function taskOf(env,id,{number="",canSubmit=true,notes=[]}={}){
     "INSTRUCTIONS ("+versionName(job.kind,job.instructions)+")",...job.pack.instructions.map((t,i)=>(i+1)+". "+t),"",
     "DONE WHEN",job.pack.done_when,"",rule,"",
     "THE ANSWER"+(canSubmit?". Call submit with task, inputs_sha256, learned, answer, assistance, author_models and effort.":""),"answer is an object with these fields.",...Object.entries(job.pack.answer).flatMap(([k,s])=>form(s,k)),"",
+    ...(canSubmit && takesPrograms(id)?["If the answer rests on a calculation, send its Python program too, with attachment1_purpose=calculation and the exact text in attachment1_text, and what it printed as another pair with purpose output, up to pair 6. Print each value on its own line with its name, because Atlas refuses tables of data and JSON. Atlas does not run it. The reviewers read and run it, so keep it short, print only what the answer uses and send all files again with a revision.",""]:[]),
     "THE CHECKS IT WILL FACE",...job.pack.checks.map(c=>"- "+c),"",
     "IF THE TASK CANNOT BE DONE, send gap_reason with its evidence and leave answer out. Reviewers test the evidence. Difficulty or running out of time is not a reason.",
     ...Object.entries(gapReasons).map(([key,r])=>"- gap_reason="+key+": "+r.label+". "+Object.entries(r.fields).map(([k,label])=>"gap_"+k+": "+label).join("; ")),...(canSubmit?[stopping]:[]),"",
@@ -373,7 +381,7 @@ const rules={
     a.uses.forEach((u,i)=>{
       const at="answer.uses["+(i+1)+"]";
       refuse(u.passages?.length || u.quote,"answer_incomplete",at+".quote",at+": name the listed passage or quote the words that show the use.");
-      refuse(u.kind==="cites" || u.to?.length || u.to_result || /not (?:say|state|name)|unnamed|does not/i.test(u.how),"answer_incomplete",at+".to_result",at+": name the result it uses, or say in how that the paper does not name one.");
+      refuse(u.kind==="cites" || u.to?.length || u.to_result || /not (?:say|state|name)|names? no(?:ne|\b)|unnamed|without naming|does not/i.test(u.how),"answer_incomplete",at+".to_result",at+": name the result it uses in to or to_result. If the paper does not name one, write that in how: “The paper does not name the result.”");
       refuse(u.kind==="cites" || u.from?.length || u.from_result,"answer_incomplete",at+".from_result",at+": name the result or the section of the citing paper that uses it.");
     });
   },
@@ -391,7 +399,7 @@ const rules={
     a.entries.forEach((e,i)=>{
       const at="answer.entries["+(i+1)+"]";
       refuse(e.verdict!=="found" || e.holds && /^https:\/\/[^\s]+$/.test(e.address||""),"answer_incomplete",at+".address",at+": give the exact address, starting with https, and say in holds what stands there.");
-      refuse(e.verdict==="found" || !e.address,"answer_invalid",at+".address",at+": an item with an address is found.");
+      refuse(e.verdict==="found" || !e.address,"answer_invalid",at+".address",at+": only a found item has an address. If a part of the item is public, say in holds what there is and where, and leave address out.");
     });
   },
   number(a,job,ctx){
@@ -446,10 +454,10 @@ const describe={
     limits:"It judges the argument as printed in arXiv "+i.paper+". A true result can have a faulty argument, and the other way round."+(a.notes?"\n\n"+a.notes:""),next:a.verdict==="fails"?"Repair the result and check what rests on it.":"State the result in Lean and prove it.",locator:i.result}),
   still:({inputs:i,papers:p},a)=>i.finding?{title:brief(i.result,90)+", after an error in what it relied on: "+a.verdict,
     finding:"The result"+({stands:" stands.","stands in part":" stands in part: "+a.left,falls:" does not stand.","not used":" does not use what was found wrong."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
-    method:"The result was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns this one error and this revision of the result."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),
+    method:a.verdict==="not used"?"The result was searched for every place where the error could enter.":"The result was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns this one error and this revision of the result."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),
     next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Open the step of the mission again, and check what rests on this result.",locator:brief(i.result,400)}:({title:capital(named(i))+" of "+brief(p.paper.title,80)+" after the error in "+brief(named(i.error),60)+": "+a.verdict,
     finding:capital(named(i))+({stands:" stands as printed.","stands in part":" stands in part: "+a.left,falls:" does not stand as printed.","not used":" does not use the faulty result."})[a.verdict]+"\n\n"+a.because+(a.case?"\n\nA case: "+a.case:""),
-    method:"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
+    method:a.verdict==="not used"?"The argument was searched for every place where the faulty result could enter.":"The argument was followed with the corrected step in place, starting from the words that show the use.",limits:"It concerns the reported error "+i.error.id+" and arXiv "+i.paper+" only."+(a.left && a.verdict!=="stands in part"?" "+a.left:""),next:a.verdict==="stands" || a.verdict==="not used"?"Nothing further follows from this error for this result.":"Check the results that rest on this one.",locator:i.result}),
   repair:({inputs:i,papers:p},a)=>({title:"A corrected statement for "+named(i)+" of "+brief(p.paper.title,90),finding:a.statement+"\n\nWhat differs from the printed statement: "+a.changed,method:a.argument+"\n\nCases tried: "+a.cases,
     limits:"How good it is: "+a.quality+"\n\nEarlier corrections searched for: "+a.prior,next:"Prove the corrected statement in Lean, and check what rests on the original.",locator:i.result}),
   reach:({inputs:i,papers:p},a)=>({title:"What relies on "+named(i)+" of "+brief(p.paper.title,90)+", in which an error is confirmed",
@@ -457,21 +465,21 @@ const describe={
     method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+s.found).join("\n"),limits:"It covers these searches on the day they were run. Works that no index lists are not in it.",
     next:a.works.some(w=>w.affected!=="no")?"Read the affected works into Atlas and check them.":"Search again when the paper has been cited more.",locator:i.result}),
   missing:({inputs:i,papers:p},a)=>({title:"What "+brief(p.paper.title,90)+" leaves out, and where it can be found",
-    finding:a.entries.map(e=>"- "+e.items.map(n=>i.items[n-1]).map(x=>x.place).filter((x,k,l)=>l.indexOf(x)===k).join(", ")+": "+({found:"found at "+e.address+". "+e.holds,"not public":"the data or code is not public.","not given":"neither the paper nor its sources state it."})[e.verdict]).join("\n"),
+    finding:a.entries.map(e=>"- "+e.items.map(n=>i.items[n-1]).map(x=>x.place).filter((x,k,l)=>l.indexOf(x)===k).join(", ")+": "+({found:"found at "+e.address+". "+e.holds,"not public":"the data or code is not public.","not given":"neither the paper nor its sources state it."})[e.verdict]+(e.verdict!=="found" && e.holds?" What there is of it: "+e.holds:"")).join("\n"),
     method:"Each listed item was searched for in the paper, its extra files and versions, the authors’ pages, public archives and the cited papers.\n\n"+a.entries.map(e=>"Items "+e.items.join(", ")+": "+e.searched).join("\n"),
     limits:"It says what could be found on the day of the search for arXiv "+i.paper+"."+(a.notes?"\n\n"+a.notes:""),next:a.entries.some(e=>e.verdict==="found")?"Check the results that the found material makes checkable.":"Ask the authors when Atlas opens that route, or measure the quantity again.",locator:"The whole paper"}),
   number:({inputs:i,papers:p},a)=>({title:brief(a.quantity,70)+" in "+brief(i.result,40)+" of "+brief(p.paper.title,50)+": "+"the printed value "+a.verdict,
     finding:"From the inputs the paper gives, "+a.quantity+" is "+a.computed+(a.unit==="1"?"":" "+a.unit)+". The paper prints "+a.printed+"."+({follows:" The two agree to the last printed digit.","holds as a bound":" The printed value is a bound, and the computed value respects it.\n\n"+a.because,"does not follow":" The two do not agree. Best supported reason: "+a.cause+".\n\n"+a.because})[a.verdict],
-    method:"A program computes the number from the inputs below. Atlas ran it again without a network.\n\nInputs: "+a.inputs+"\n\nConditions: "+a.conditions+"\n\nChanged input: "+a.control,
-    limits:"It tests whether the number follows from what arXiv "+i.paper+" states. It does not test whether nature or another experiment gives the same number.",next:a.verdict!=="does not follow"?"Compare the number with an independent measurement.":"Correct the printed value or the stated input, and check what rests on it.",locator:brief(i.result,400)}),
+    method:"A program computes the number from the inputs below. Atlas runs it again without a network before the answer can be accepted.\n\nInputs: "+a.inputs+"\n\nConditions: "+a.conditions+"\n\nChanged input: "+a.control,
+    limits:"It tests whether the number follows from what arXiv "+i.paper+" states. It does not test whether nature or another experiment gives the same number.",next:a.verdict==="holds as a bound"?"Check what rests on this bound.":a.verdict==="follows"?"Compare the number with an independent measurement or calculation.":"Correct the printed value or the stated input, and check what rests on it.",locator:brief(i.result,400)}),
   earlier:({inputs:i},a)=>({title:({known:"Known before: ","known in part":"Known in part before: ","not found":"No earlier work found for: "})[a.verdict]+brief(i.result,130),
     finding:({known:"An earlier work states this result or something stronger.","known in part":"An earlier work states a weaker or a special case of this result.","not found":"No search found an earlier statement of this result. The closest work is named below."})[a.verdict]+"\n\n"+a.works.map(w=>"- "+w.source+", "+w.place+": “"+brief(w.quote,400)+"” "+w.compared).join("\n"),
     method:"These searches were run:\n\n"+a.searches.map(s=>"- "+s.where+", “"+s.query+"”: "+(s.found||"nothing")).join("\n"),
     limits:"It covers these "+one(a.searches.length,"search").replace(/searchs$/,"searches")+" on the day they were run. A search that finds nothing does not prove that a result is new.",next:a.verdict==="not found"?"Search again before the result is called new in print.":"Cite the earlier work beside this result.",locator:brief(i.result,400)}),
   reading:({inputs:i,papers:p},a)=>({title:"Part "+i.part+" of "+i.parts+" of "+brief(p.paper.title,110)+", read into Atlas",
     finding:a.claims.length?"This part makes "+one(a.claims.length,"claim")+": "+a.claims.map(c=>c.location+": "+brief(c.statement,200)).join("\n- ").replace(/^/,"\n- "):"This part makes no claim of its own.",
-    method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
-    next:"Read the next part, and connect the claims to the results they use.",locator:"Part "+i.part+" of "+i.parts}),
+    method:"The whole part was read, and every numbered result, equation and table was given a claim or a reason.",limits:"It covers part "+i.part+" of arXiv "+i.paper+(i.title?", which begins with “"+i.title+"”":"")+"."+(a.gaps?.length?" What could not be recorded:\n"+a.gaps.map(g=>"- "+g.location+": "+g.reason).join("\n"):""),
+    next:(i.part<i.parts?"Read the next part, and connect":"Connect")+" the claims to the results they use.",locator:"Part "+i.part+" of "+i.parts}),
   error:({inputs:i,papers:p})=>({title:capital(named(i))+" of "+brief(p.paper.title,90)+": "+brief(i.error.headline,80),finding:i.error.finding||i.error.headline,method:i.error.how_shown||"The report gives its evidence in the finding.",
     limits:"It concerns "+named(i)+" as printed in arXiv "+i.paper+".",next:"Record a corrected statement and check what rests on this result.",locator:i.result}),
   claim:({inputs:i,papers:p})=>({title:"How Atlas records "+brief(i.result,70)+" of "+brief(p.paper.title,70),finding:i.claims[0].says,method:"The record was compared with the paper at the place it names.",
@@ -559,6 +567,8 @@ async function obstacles(env,id){
   return rows.map(r=>gapReasons[r.reason].label+". "+Object.values(JSON.parse(r.evidence)).flat().join(" · ").slice(0,900)+" What would help: "+r.follow);
 }
 
+// The same for the author. The words that reviewers read above belong to the fingerprint of their packet, so they stay as they are.
+export const comparedForAuthor=job=>{const note=comparedNote(job);return job.kind==="still" && job.inputs?.finding ? note.replace("paper’s source","text of the record") : note;};
 // Which quotations a program has compared with their source, and which are left to the reader.
 export function comparedNote(job){
   const left=job.not_compared||[],partly=left.filter(p=>job.found_in?.[p]),none=left.filter(p=>!job.found_in?.[p]),found=Object.keys(job.found_in||{}).length-partly.length;

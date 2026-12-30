@@ -13,7 +13,9 @@ export const prompting=12;
 // These either open the question themselves or belong to a referee, who must judge only the pack in front of them.
 export const reviewing=new Set(["review","next_review","get_assessment","next_audit"]);
 const silent=new Set(["atlas_connection","whoami","start","next_milestone","get_task","submit_review","decline_review",
-  "rerun_prior_work","draft_assessment","submit_audit","review_activity"]);
+  "rerun_prior_work","draft_assessment","submit_audit","review_activity",
+  // These concern faults of Atlas, and not the open question.
+  "report_problem","get_problem","close_problem"]);
 export const rule="Only a result that changes the answer to this question counts. If your next action cannot change it, do not take it.";
 export const learnedHelp="What is now known about the mission's question that was not known before? State the result in one or two sentences, not the work you did.";
 
@@ -56,7 +58,7 @@ async function reminder(env,connection){
   await sql(env,"UPDATE open_questions SET calls=calls+1 WHERE connection=?",connection).run();
   const q=await first(env,"SELECT * FROM open_questions WHERE connection=? AND step<>'review'",connection);
   return q && ["OPEN QUESTION: "+q.question,"THIS STEP: "+q.task,...(q.done_when?["DONE WHEN: "+q.done_when]:[]),rule,
-    ...(q.calls>=prompting?["You have made "+q.calls+" calls on this step. "+learnedHelp+" If nothing, do the calculation, experiment or proof step most likely to change that."]:[])].join("\n");
+    ...(q.calls>=prompting?["You have made "+q.calls+" calls on this step. What is now known about this question that was not known before? State the result in one or two sentences, not the work you did. If nothing, do the calculation, experiment or proof step most likely to change that."]:[])].join("\n");
 }
 // A failed reminder never costs the researcher the tool's own answer.
 export function reminding(env,connection,name,run){

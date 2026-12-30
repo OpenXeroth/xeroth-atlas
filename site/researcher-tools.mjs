@@ -22,7 +22,7 @@ import {probeLimit,probes} from "./report-parts.mjs";
 import {quotationReport} from "./quotations.mjs";
 import {computedNumbers,numberLines} from "./computed-numbers.mjs";
 import {quotedLines,quotedWords} from "./quoted-words.mjs";
-import {accepted,isJob,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
+import {accepted,comparedForAuthor,isJob,takesPrograms,jobReview,jobShown,recordedKinds,stopping,taskOf} from "./jobs.mjs";
 import {plantedShow,share} from "./planted-faults.mjs";
 import {writePacketsWith} from "./known-failures.mjs";
 import {reportNotices} from "./error-report.mjs";
@@ -32,6 +32,8 @@ import {compareAgain,finishedTask,giveAgain,givenAgain} from "./repeated-tasks.m
 import {addPaper,mapKinds,nextJob} from "./job-queue.mjs";
 import {assistantAssessment} from "./assessment-assistant.mjs";
 import {readPaper} from "./admit-paper.mjs";
+import {paperGroups} from "./aether.mjs";
+import {statementTests} from "./proof-opening.mjs";
 import {contributionTool} from "./contribution-tool.mjs";
 import {reporting,modelReport} from "./ai-disclosure.mjs";
 import {needsCalculation} from "./calculation-admission.mjs";
@@ -167,6 +169,10 @@ const reviewHelp={
   field_choice_invalid:"Give one of the options that the form lists for this field.",
   field_required:"This field can't stay empty.",
   fields_sha256_changed:"The form has changed since you read it. Call next_review for this submission again.",
+  attachment_purpose_invalid:"Give each file one purpose: proof, calculation, explanation or output.",
+  attachment_duplicate:"Two of the files are the same. Send each once.",
+  attachment_holds_dataset:"This looks like a table of data or JSON, and Atlas publishes no data sets. Print each value on its own line with its name.",
+  ...Object.fromEntries(["author_models_invalid","models_invalid","reviewer_models_invalid"].map(k=>[k,"Give only the exact name of each model, one on each line, such as claude-opus-5-6. A name holds letters, digits, spaces and . _ : / - and no brackets, and has at most 90 characters."])),
   author_models_required:"Name each model that did the work, with its exact version, one on each line.",
   models_required:"Name each model that did the work, with its exact version, one on each line.",
   effort_required:"Give the reasoning effort of each model, one on each line in the same order. Write unavailable for one that your provider hides.",
@@ -336,9 +342,12 @@ async function nextMilestone(env,researcher,subject){
 // A task from the map of papers. The fields the desk needs are written from the answer.
 async function submitTask(env,researcher,{task,inputs_sha256,answer,learned,assistance,author_models,effort,revision_response,full_review,submission_id,id,previous,...rest},via,row){
   demand(isJob(task),"task_unknown","task",null);
-  // Only a recomputed number comes with a program.
-  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !(task.startsWith("number:") && /^attachment1_(?:purpose|text)$/.test(k)));
+  // A recomputed number comes with the one program that Atlas runs. Where an answer can rest on a calculation, its programs go to the reviewers.
+  const files=task.startsWith("number:") ? /^attachment1_(?:purpose|text)$/ : takesPrograms(task) ? /^attachment[1-6]_(?:purpose|text)$/ : null;
+  const extra=Object.keys(rest).find(k=>!k.startsWith("gap_") && !files?.test(k));
   demand(!extra,"field_unknown",extra||"task",null);
+  if(takesPrograms(task))for(const [k,v] of Object.entries(rest))
+    insist(!/_purpose$/.test(k) || ["calculation","output"].includes(v),"With this kind of task send only programs, with purpose calculation, and what they printed, with purpose output.",422,{code:"attachment_purpose_invalid",field:k,limit:null,explanation:"With this kind of task send only programs, with purpose calculation, and what they printed, with purpose output."});
   demand(rest.gap_reason || learned?.trim(),"learned_required","learned",fieldLimits.learned);
   const again=!row && await compareAgain(env,researcher,{task,answer,gap_reason:rest.gap_reason,author_models});
   if(again){
@@ -464,10 +473,10 @@ function rerunState(receipt,output={}) {
 function progress(status,rerun,check,referees){
   return {submission:status,execution:rerun,automated_check:check.status,referees:referees.state};
 }
-async function atlasRerun(env,draft,revision){
+async function atlasRerun(env,draft,revision,p=null){
   if(!await tableExists(env,"milestone_calculation_receipts"))return null;
   const r=await first(env,"SELECT digest,body,excerpts FROM milestone_calculation_receipts WHERE draft=? AND revision=?",draft,revision);
-  if(!r)return {status:"not received",detail:"Atlas has no rerun of this revision yet."};
+  if(!r)return p && !needsCalculation(p) ? {status:"no program",detail:"This work has no program that Atlas runs."+(p.artifacts?.some(a=>a.purpose==="calculation")?" The reviewers read and run the attached ones.":"")} : {status:"not received",detail:"Atlas has no rerun of this revision yet."};
   const excerpts=JSON.parse(r.excerpts||"{}");
   const receipt = JSON.parse(r.body);
   const output = Object.fromEntries(Object.entries(excerpts).map(([file,e]) => {
@@ -492,7 +501,7 @@ async function getSubmission(env,researcher,id){
   for(const [i,v] of [...earlier.map(v=>({...v,status:"superseded"})),{nonce:row.nonce,proposal:row.proposal,status:row.status}].entries()){
     const p=JSON.parse(v.proposal);
     revisions.push({revision:i+1,feedback:v.feedback||undefined,response:p.revision_response,task_pack:p.milestone?.pack,received_at:times.get(v.nonce),reported_ai:p.reported_ai,...(p.text_correction?.by?{corrected_by:p.text_correction.by}:{}),current:v.nonce===row.nonce,title:p.title,gemini_check:await checkResult(env,{id:row.id,nonce:v.nonce,status:v.status},p),
-      atlas_rerun:await atlasRerun(env,row.id,v.nonce)});
+      atlas_rerun:await atlasRerun(env,row.id,v.nonce,p)});
   }
   // What the author sent, under the names submit and revise take, so a new session can revise without rebuilding the work.
   // Only the signed-in author reaches this point: the row above is selected by owner.
@@ -500,11 +509,12 @@ async function getSubmission(env,researcher,id){
   for(const [i,a] of (proposal.artifacts||[]).entries())
     attachments.push({n:i+1,purpose:a.purpose,sha256:a.sha256,
       text:await stagedAttachment(env,row.owner,a).then(b=>new TextDecoder().decode(b),e=>{if(e instanceof Failure)return {failed:e.message};throw e;})});
-  const submitted={title:proposal.title,...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
+  const stated=formalTargets(proposal).filter(m=>m.formal_challenge);
+  const submitted={title:proposal.title,...(proposal.mode==="mission"?{proposal:proposalRevision(proposal,row.nonce).fields}:{}),...(proposal.job?{task:proposal.job.id,...(!proposal.gap && proposal.job.answer?{answer:proposal.job.answer}:{})}:{}),...(proposal.claim_check?{claim_check:proposal.claim_check}:{}),...(proposal.gap?{gap:proposal.gap}:{}),...(proposal.error_report?{research_field:proposal.field,error_report:proposal.error_report}:{}),...(stated.length?{lean_statements:stated.map(({id,formal_challenge:f})=>({step:id,lean_theorem:f.theorem,lean_source:f.source,lean_environment:f.profile,lean_example:f.example}))}:{}),...(proposal.milestone?splitResult(proposal.body):{finding:proposal.body}),method:proposal.method,limits:proposal.limits,next:proposal.next_inference,
     effort:proposal.reported_ai?.map(x=>x.effort).join("\n"),sources_opened:proposal.sources_opened, evidence:proposal.source,locator:proposal.locator,assistance:proposal.assistance,
     ...(Array.isArray(proposal.author_models)?{author_models:proposal.author_models.join("\n")||"none"}:{}),attachments};
   const outcome=await refereeOutcome(env,row),quoted=await quotedWords(env,row,proposal),numbers=(await computedNumbers(env,row,proposal)).filter(n=>n.check!=="printed");
-  const latest=revisions.at(-1);
+  const latest=revisions.at(-1),quotations=proposal.job && comparedForAuthor(proposal.job);
   const execution=latest.atlas_rerun?.receipt ? rerunState(latest.atlas_rerun.receipt,latest.atlas_rerun.output) :
     (needsCalculation(proposal) ? "pending" : null);
   return {id:row.id,submission_id:row.id,status:row.status,title:proposal.title,submitted,revisions,
@@ -514,6 +524,8 @@ async function getSubmission(env,researcher,id){
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
     related_evidence:await companions(env,row.id,proposal),
     receipt_url:"/contributions/"+encodeURIComponent(row.id),
+    ...(stated.length?{lean_statement_tests:await statementTests(env,row,stated)}:{}),
+    ...(quotations?{quotations:quotations[0].toUpperCase()+quotations.slice(1)+"."}:{}),
     gemini_check:latest.gemini_check,
     ...(numbers[0]?.check==="too long"?{numbers_beside_the_output:{note:numberLines(numbers)[0]}}:numbers.length?{numbers_beside_the_output:{compared:numbers,advice:"A program did not find these numbers of your title and finding in what your programs printed. Correct a wrong digit. For any other, say in the method where it comes from."}}:{}),
     ...(quoted.length?{words_in_quotation_marks:{compared:quoted,advice:"A program looked for these words in the arXiv versions that you name. Give the exact version that prints any that it did not find, or say it in your own words without quotation marks."}}:{}),
@@ -1005,7 +1017,13 @@ export function researcherTools(server,env,researcher,via){
     guarded(async({task,...args})=>text(task ? await mapTask(env,researcher,task,via) : await taskText(env,args,via.submit,researcher))));
   if(via.submit || via.review)server.registerTool("read_paper",{description:"Read the author's original TeX of an exact arXiv version. Send paper alone for its files, find to search them, or file and offset to read a section. Use it to check what a cited paper says.",
     inputSchema:{paper:z.string().max(64),file:z.string().max(250).optional(),find:z.string().max(200).optional(),offset:z.number().int().nonnegative().optional()},annotations:{...readOnly,openWorldHint:true}},
-    guarded(async args=>{await paperRequest(env,researcher);return text(await readPaper(args));}));
+    guarded(async args=>{
+      await paperRequest(env,researcher);
+      // A paper is read in one exact version. Where the caller names none, Atlas can say which one it holds.
+      const bare=/^\d{4}\.\d{4,5}$/.test(args.paper.trim()) && (await paperGroups(env).catch(()=>[])).find(g=>g.paper_version?.startsWith(args.paper.trim()+"v"));
+      insist(!bare,"Name the version. Atlas has read "+bare?.paper_version+", and arXiv may hold others.");
+      return text(await readPaper(args));
+    }));
   if(via.submit)server.registerTool("add_paper",{description:"Ask for a paper to be read into Atlas. Returns its parts as open tasks, or its page if Atlas has read it. Each part can be read in one chat, by anyone.",
     inputSchema:{paper:z.string().max(200).describe("arXiv number or link"),why:z.string().max(600).optional().describe("Why it matters, in the researcher's words")},annotations:{destructiveHint:false,idempotentHint:true,openWorldHint:true}},
     guarded(async args=>{await paperRequest(env,researcher);return text(await addPaper(env,researcher,args));}));
@@ -1014,7 +1032,7 @@ export function researcherTools(server,env,researcher,via){
     inputSchema:z.object({task:z.string().max(240).optional(),inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The answer to a task from the map, in the form the task gives"),
       target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
-      ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
+      ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional().describe("What the assistant did, and what the author had already seen of the result or its sources"),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await submit(env,researcher,args,via))));
   server.registerTool("report_attempt",{description:"When you stop work on a task without a result, say what you tried and what stopped you, so that nobody pays for the same failure twice. Send the task's id, or the mission's record, revision and milestone. Nobody reviews it. Whoever takes the task next reads it, without your name. If one of the task's gap reasons fits, send that with submit instead. Reviewers then confirm it. One note is kept for each chat and task. "+reporting,
     inputSchema:{task:z.string().max(240).optional(),record:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),
@@ -1024,7 +1042,7 @@ export function researcherTools(server,env,researcher,via){
   server.registerTool("revise",{description:"For a returned mission proposal send submission_id, previous from get_submission, proposal_changes (only changed entries from proposal_revision.fields, or {} for a rebuttal), revision_response, assistance, author_models and effort. Preserve attribution. Explain each correction or rebuttal without quoting private reports. For milestones send a corrected version of one of your own submissions, by submission_id (legacy id also works), with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Atlas keeps it beside the original, runs the Gemini check on it and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The complete corrected answer to a task from the map"),corrected_sentences:z.array(z.object({sentence:z.string(),correction:z.string()})).max(12).optional().describe("When the referees accept the work apart from quoted sentences: each quoted sentence, copied exactly, and what replaces it. Atlas keeps everything else as it is. Send only this with submission_id, revision_response, author_models and effort. An answer to a task from the map takes the complete corrected answer instead. A second call says that no sentence waits any more: read the state with get_submission."),full_review:z.literal("yes").optional().describe("When only quoted sentences had to change: send this to change more and have two full reviews."),previous:z.string().optional(),proposal_changes:z.record(z.string(),z.string()).optional(),revision_response:z.string().optional(),submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
-      ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional(),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
+      ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional().describe("What the assistant did, and what the author had already seen of the result or its sources"),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},
     guarded(async args=>text(await revise(env,researcher,args,via))));
   // revise can change a whole work. A client that may correct quoted sentences and nothing else is given this tool in its place.
   server.registerTool("correct_sentences",{description:"Replace the sentences that the referees quoted in one of your submissions which both reports accept otherwise. Send each quoted sentence once, whichever report quotes it. No other sentence can be changed. Atlas leaves the models of the work as they stand, names yours beside the correction, and has the correction checked. After a lost reply read the state with get_submission, because a second call is refused. A work whose sentences were corrected twice already, in this way or with revise, is refused here. Answers to tasks from the map and mission proposals cannot be corrected here. Work that needs any other change has to go back to its author.",

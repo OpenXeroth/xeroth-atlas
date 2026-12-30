@@ -76,6 +76,7 @@ export function contributionTool(server,env,via,{guarded,text,model,effort,numbe
         if_you_cannot:blocked,
         fields:fields.filter(f=>!/^milestone([2-9]|10)_/.test(f.name)).map(f=>({name:f.name,label:f.label,required:f.required,...(f.options?{options:f.options}:{}),...(fieldLimits[f.name]?{limit:fieldLimits[f.name]}:{})})),
         ...(k.page?{milestones:"Give two to ten. Repeat the milestone1 fields as milestone2, milestone3 and so on."}:{attachments:"Optional: attachment1_purpose ("+attachmentLimits.purposes.join(", ")+") and attachment1_text, up to "+attachmentLimits.count}),
+        ...(kind==="lean_statement"?{testing:"Atlas tests the statement and the example after you send them, so you need no Lean of your own. It takes no quotation mark and no backtick anywhere in lean_source, comments included. The versions of Lean and Mathlib are in https://github.com/OpenXeroth/xeroth-atlas/tree/main/scripts/lean-replay. get_submission shows the result, and what Lean said if it could not read the statement."}:{}),
         next:"Call contribute again with the same kind and record, plus fields, author_models and effort."});
       for(const name of Object.keys(sent))
         demand(fields.some(f=>f.name===name) || !k.page && /^attachment[1-6]_(purpose|text)$/.test(name) || k.page && /^milestone(?:[1-9]|10)_[a-z_]+$/.test(name),"field_unknown",name,null);

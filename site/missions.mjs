@@ -609,7 +609,7 @@ export async function sourceNotices(env,mission,requireAvailable=false){
     const versions=new Set(groups.map(g=>g.paper_version)),named=JSON.stringify(mission.job?.inputs||"");
     for(const paper of papers){
       if(!/v[1-9]\d*$/.test(paper))notices.push("Unversioned arXiv citation "+paper+". Check the version and passage used.");
-      else if(!versions.has(paper) && !named.includes(paper))notices.push("arXiv "+paper+" is outside the indexed versions. Check the original paper directly.");
+      else if(!versions.has(paper) && !named.includes(paper))notices.push("arXiv "+paper+" is not a version that Atlas has read. Reviewers open the original.");
     }
   }
   if(!pins.size)return notices;

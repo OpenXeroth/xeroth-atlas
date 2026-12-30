@@ -137,7 +137,7 @@ export async function collection(env, params, slug) {
   const value = await corpus(env, params, slug);
   if (value.record?.kind !== "claim" || value.group.family !== "Papers") return value;
   const pin = params.get("snapshot");
-  value.record.claim = await claimRecord(env, await paperRows(env, slug, pin), params.get("record"), pin);
+  value.record.claim = await claimRecord(env, await paperRows(env, value.group.slug, pin), params.get("record"), pin);
   return value;
 }
 

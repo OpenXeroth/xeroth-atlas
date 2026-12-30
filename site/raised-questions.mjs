@@ -36,13 +36,18 @@ async function missionsOn(env){
     found.set(question,[...(found.get(question)||[]),m]);
   return found;
 }
+// The questions on which a proposed mission waits for its reviews, or for its author's correction.
+async function proposedOn(env){
+  if(!env.DB || !await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='drafts'"))return new Set();
+  return new Set((await all(env,"SELECT DISTINCT json_extract(proposal,'$.raised_by.question') AS question FROM drafts WHERE status IN ('received','screening','review','revision requested') AND json_extract(proposal,'$.mode')='mission' AND json_type(proposal,'$.raised_by')='object'")).map(r=>r.question));
+}
 // Every question that is open on the map, the most depended on first. subject keeps those whose paper or field holds all of its words.
 export async function raised(env,{kind,subject,paper}={}){
-  const {groups,jobs}=await published(env),missions=await missionsOn(env),words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
+  const {groups,jobs}=await published(env),missions=await missionsOn(env),waiting=await proposedOn(env),words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
   return (kind?[kind]:raisedKinds).flatMap(k=>(jobs.questions?.[k]||[]).map(e=>{
     const g=groups.get(slugOf(e.paper)),id=idOf[k](e).join(":"),q={id,kind:k,paper:e.paper,title:paperText(g?.title)||e.paper,...(k==="open"?{asks:paperText(e.asks),place:e.place}:e.result?{result:e.result}:{condition:e.condition,needed:e.of}),
       ...(k==="departure" || k==="open"?{}:{rests:e.weight}),...(e.confirmed?{confirmed:true}:{}),field:fieldName(g?.category),subject:paperField(g?.category)};
-    return {...q,question:RAISED[k].ask(q),missions:missions.get(id)||[],entry:e};
+    return {...q,question:RAISED[k].ask(q),missions:missions.get(id)||[],...(waiting.has(id)?{proposed:"A proposed mission on this question waits for its reviews or a correction."}:{}),entry:e};
   })).filter(q=>(!only || slugOf(q.paper)===only) && words.every(w=>[q.title,q.field,q.subject,q.paper].join(" ").toLowerCase().includes(w)));
 }
 
@@ -125,12 +130,12 @@ export async function raisedApi(env,id,params){
   const list=await raised(env,{kind,subject:params.get("q")||undefined,paper:params.get("paper")||undefined});
   return {total:list.length,results:list.slice(offset,offset+limit).map(q=>({...shown(q),...about(q)})),next:offset+limit<list.length?String(offset+limit):null};
 }
-const onMissions=q=>q.missions.length?"<br><span class=dim>Mission: "+q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+"</span>":"";
+const onMissions=q=>q.missions.length?"<br><span class=dim>Mission: "+q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+"</span>":q.proposed?"<br><span class=dim>"+esc(q.proposed)+"</span>":"";
 export async function raisedPage(env,id,params){
   if(id){
     const q=await raisedQuestion(env,id);
     return page(RAISED[q.kind].title,"<p class=dim>"+link("/missions/questions","Questions that the map raises")+" · "+esc(q.field)+"</p>"+heading(q.question)+
-      "<p>"+(q.missions.length?q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+" works on this.":"No mission works on this yet. "+link("/missions/propose?question="+url(id),"Propose one")+".")+"</p><h2>What Atlas holds</h2><pre class=task>"+esc(q.text)+"</pre><p>"+
+      "<p>"+(q.missions.length?q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+" works on this.":(q.proposed?q.proposed:"No mission works on this yet.")+" "+link("/missions/propose?question="+url(id),"Propose one")+".")+"</p><h2>What Atlas holds</h2><pre class=task>"+esc(q.text)+"</pre><p>"+
       q.papers.map(v=>link("/papers/"+url(slugOf(v)),"arXiv "+v)).join(" · ")+" · "+link("/api/v1/raised-questions/"+url(id),"This question as data")+"</p>");
   }
   const kind=raisedKinds.includes(params.get("kind"))?params.get("kind"):null,q=(params.get("q")||"").trim().slice(0,120),list=await raised(env,{subject:q||undefined,...(kind?{kind}:{})});
