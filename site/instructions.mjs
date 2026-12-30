@@ -33,7 +33,7 @@ import {catalogue,object} from "./aether.mjs";
 import {reviewedAgainSQL} from "./founding-review.mjs";
 import {packs} from "./job-form.mjs";
 import {reviewText} from "./review-instructions.mjs";
-import {all,canonical,demand,first,hex,insist,now,sha,sql} from "./record.mjs";
+import {all,canonical,demand,first,insist,now,sha,sql} from "./record.mjs";
 import {esc,heading,link,page,url} from "./views.mjs";
 
 const REVIEWS={"proposal-review":proposalReview,"milestone-review":milestoneReview,"error-review":errorReview,"reading-review":readingReview,"calculation-review":calculationReview,"fidelity-review":fidelityReview,"senior-review":seniorReview,"random-audit":randomAudit,"archive-audit":archiveAudit};
@@ -94,37 +94,17 @@ export async function markWeak(env,{set,version,because}){
   return {set,version:v.version,because:because.trim(),reviewed_again:made.length-rest.length,not_reviewed_again:rest.map(r=>({title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision})),
     next:"All of these results carry a note. Those counted under reviewed_again go through two new reviews, one at a time. Those listed under not_reviewed_again are kinds that Atlas cannot put through review a second time, such as statements and error reports. Read them yourself, and report what is wrong with one from its page."};
 }
-// One sealed report behind an accepted result that must not count, such as one by the chat that did the work. The result keeps its
-// place, gets a note and goes through two new reviews by other chats, as it does where the instructions were weak.
-export async function setAsideReport(env,{report,because}){
-  demand(because?.trim().length>=20 && because.length<=600,"reason_required","because",600);
-  const made=hex(report) ? await all(env,`SELECT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again,${settledSQL("r","t.x")} AS settled FROM (SELECT ? AS x) t JOIN revisions r ON r.kind='investigation' AND ${reportSQL("r","t.x")}
-    JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1`,report) : [];
-  demand(made.length===1,"report_unknown","report",null);
-  const [r]=made;
-  demand(r.again && !r.settled,"report_settles_nothing","report",null,409);
-  // A revision is offered once.
-  demand(!await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='offered_evidence'") || !await first(env,"SELECT 1 FROM offered_evidence WHERE record=? AND revision=?",r.id,r.revision),"result_offered_already","report",null,409);
-  await sql(env,weakTable).run();
-  await sql(env,"INSERT INTO weak_instructions VALUES(?,'report',?,?) ON CONFLICT(sha256) DO UPDATE SET because=excluded.because",report,because.trim(),now()).run();
-  return {report,because:because.trim(),result:{title:r.title,url:"https://atlas.xeroth.ai/records/"+url(r.id)+"/revisions/"+r.revision},next:"Its page carries a note with this reason, and it goes through two new reviews by other chats. Until it is offered you can correct the reason with a second call. Afterwards the reason is part of the public record."};
-}
-// Whether the two reports that accepted a result include this one. A result that a ruling settled is left out: the chat of a
-// ruling is only in the private log, and the rule that keeps chats out of new pairs of reports does not read it.
-const reportSQL=(r,x)=>`EXISTS(SELECT 1 FROM revisions v WHERE v.seq=${r}.seq AND v.kind='review_decision' AND json_extract(v.body,'$.content.target.id')=${r}.id AND json_extract(v.body,'$.content.target.revision')=${r}.revision
-  AND json_extract(v.body,'$.content.referee_round.senior_commitment') IS NULL AND EXISTS(SELECT 1 FROM json_each(v.body,'$.content.referee_round.commitments') c WHERE c.value=${x}))`;
 // Whether a result was made or judged under one exact text. Two new reviews that were told of the weakness settle it: the
 // revision they accept names the text in its reason, and that is no sign that it was made under it.
 const underSQL=(r,x)=>`(instr(${r}.body,${x})>0 AND instr(json_remove(${r}.body,'$.content.supersedes'),${x})>0 OR EXISTS(SELECT 1 FROM revisions v WHERE v.seq=${r}.seq AND v.kind='review_decision' AND instr(v.body,${x})>0))`;
 const settledSQL=(r,x)=>`EXISTS(SELECT 1 FROM json_each(${r}.body,'$.content.supersedes') s WHERE instr(json_extract(s.value,'$.reason'),${x})>0)`;
-// w is a row of weak_instructions: a version of the instructions, or a report that was set aside.
-export const weakSQL=(r,w)=>`(CASE ${w}.kind WHEN 'report' THEN ${reportSQL(r,w+".sha256")} ELSE ${underSQL(r,w+".sha256")} END AND NOT ${settledSQL(r,w+".sha256")})`;
+export const weakSQL=(r,x)=>`(${underSQL(r,x)} AND NOT ${settledSQL(r,x)})`;
 // Every current result that was made or judged under one exact text.
 const under=(env,sha256)=>all(env,`SELECT DISTINCT r.id,r.revision,r.title,${reviewedAgainSQL("r")} AS again,${settledSQL("r","t.x")} AS settled FROM (SELECT ? AS x) t JOIN revisions r JOIN heads h ON h.id=r.id AND h.revision=r.revision JOIN publications p ON p.seq=r.seq AND p.archived=1
   WHERE r.kind='investigation' AND ${underSQL("r","t.x")} ORDER BY r.seq DESC LIMIT 200`,sha256);
 // The reason why a result is examined again, for its page and for its new reviewers.
 export const weakFor=async(env,id,revision)=>await first(env,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='weak_instructions'") ? first(env,`SELECT w.kind,w.because,w.found,w.sha256,${reviewedAgainSQL("r")} AS again FROM weak_instructions w JOIN revisions r ON r.id=? AND r.revision=?
-  WHERE ${weakSQL("r","w")} ORDER BY w.kind='report' DESC,w.found LIMIT 1`,id,revision) : null;
+  WHERE ${weakSQL("r","w.sha256")} LIMIT 1`,id,revision) : null;
 
 // ---- The pages and the data ----
 

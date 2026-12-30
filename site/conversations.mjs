@@ -77,15 +77,12 @@ export async function recordWork(env,a,draft){
 }
 
 // A reviewer comes to the work with no stake in it. A chat that has worked on the mission, or that reported on an
-// earlier version, does not review this one. That holds for a published result that is reviewed again, and for an earlier offer of it
-// that ended without a decision. When only quoted sentences have changed, the chats that reported on the version before may check the change. A chat that has read one answer to a task does not judge another. No chat reads a piece of work and a copy of it with a planted fault.
+// earlier version, does not review this one. When only quoted sentences have changed, the chats that reported on the
+// version before may check the change. A chat that has read one answer to a task does not judge another. No chat reads a piece of work and a copy of it with a planted fault.
 export const workedOn=(chat,draft)=>`EXISTS(WITH me(id) AS (SELECT ${chat}) SELECT 1 FROM me WHERE
   EXISTS(SELECT 1 FROM conversation_work w JOIN drafts x ON x.id=w.draft WHERE w.conversation=me.id
     AND (x.id=${draft}.id OR json_extract(x.proposal,'$.target.id')=json_extract(${draft}.proposal,'$.target.id')))
   OR EXISTS(SELECT 1 FROM seat_conversations h WHERE h.draft=${draft}.id AND h.revision<>${draft}.nonce AND h.conversation=me.id
     AND h.revision IS NOT json_extract(${draft}.proposal,'$.text_correction.previous'))
-  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft WHERE h.conversation=me.id AND x.id<>${draft}.id AND (json_extract(x.proposal,'$.job.id')=json_extract(${draft}.proposal,'$.job.id')
-    OR json_extract(x.proposal,'$.republishes.id')=json_extract(${draft}.proposal,'$.republishes.id')))
-  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft JOIN publications u ON u.id=x.publication JOIN revisions v ON v.seq=u.seq
-    WHERE h.conversation=me.id AND v.id=json_extract(${draft}.proposal,'$.republishes.id'))
+  OR EXISTS(SELECT 1 FROM seat_conversations h JOIN drafts x ON x.id=h.draft WHERE h.conversation=me.id AND x.id<>${draft}.id AND json_extract(x.proposal,'$.job.id')=json_extract(${draft}.proposal,'$.job.id'))
   OR EXISTS(SELECT 1 FROM seat_conversations h JOIN planted_faults p ON (p.draft=h.draft AND p.source=${draft}.id) OR (p.source=h.draft AND p.draft=${draft}.id) WHERE h.conversation=me.id))`;

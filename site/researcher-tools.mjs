@@ -97,9 +97,6 @@ const reviewHelp={
   conversation_unknown:"This is not a number Atlas gave to this account. Call review to get this chat's number.",
   assistant_on_hold:"This assistant accepted work with a known fault in it, so it reviews nothing more in that subject until it has passed the assessment again. Ask it in a new chat to do your Atlas assessment. Your other assistants can go on.",
   report_first:"This chat has a review open, or has not said which chat it is while one is open on this connection. A reviewer judges the work on its packet alone. Seal the report first, or use another chat: call start there for its number and send that as conversation.",
-  report_unknown:"No current result was accepted by two reports of which one has this SHA-256. The decision of a result lists its reports, each with its commitment. A result that a ruling settled cannot be put through this.",
-  result_offered_already:"The result that this report accepted has been offered for new reviews already. The admin page of reviews shows where that stands.",
-  report_settles_nothing:"The result that this report accepted has been reviewed again since, or is of a kind that Atlas cannot put through review a second time.",
   instructions_unknown:"There is no such set of instructions, or no such version of it. The sets and their versions are at https://atlas.xeroth.ai/instructions.",
   instructions_in_use:"This is the version in use. Release a better one first, so that the work can be reviewed under it.",
   new_chat_needed:"This chat has already worked on this mission, read another answer to the same task or reported on an earlier version, so it cannot review this submission. Ask for the review in a new chat.",
@@ -554,7 +551,7 @@ export async function reviewPack(env,row,p,notices=null,before=false,records={})
   const lines=["REVIEW OF SUBMISSION "+row.id+", revision "+row.nonce,"Your assignment is this one submission. Another referee reads it separately; you cannot see their verdict.","",
     "SUBMISSION: "+p.title];
   if(p.quotations)lines.push(...quotationReport(p.quotations));
-  if(p.republishes)lines.push(p.republishes.set_aside ? "This result is already on the public record. One of the reports behind it does not count: "+p.republishes.weak+" Hold it to the same test as new work." : p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
+  if(p.republishes)lines.push(p.republishes.weak ? "This result is already on the public record. It was made or reviewed under instructions that were later found weak: "+p.republishes.weak+" Hold it to the same test as new work." :
     earlierVersion(p.republishes).pack);
   if(p.text_correction)lines.push("",correctionNote(p.text_correction),"");
   if(p.revision_response)lines.push("Author response (check independently): "+p.revision_response);
