@@ -122,7 +122,7 @@ export async function mcp(req, env, researcher, via) {
       "library",
     ],
     search_atlas: [{ q, kind: q, field: q, ...cataloguePage }, "records"],
-    find_questions: [{ q, disposition: q, raised:z.string().max(240).optional().describe("The id of a question that the map raises"), ...cataloguePage }, "questions"],
+    find_questions: [{ q, disposition: q.describe("Such as open or answered, or raised for the questions that no mission has taken up"), raised:z.string().max(240).optional().describe("The id of a question that the map raises"), ...cataloguePage }, "questions"],
     get_record: [{id, revision:fingerprint.optional(), corpus_snapshot:fingerprint.optional(), import_snapshot:z.string().regex(/^[a-f0-9]{40}$/).optional()}, "records/:id"],
     list_confirmed_error_impacts: [{record:id,revision:fingerprint,snapshot:position,after:fingerprint.optional()}, "confirmed-error-impacts"],
     list_scientific_corrections: [{record:id,revision:fingerprint,snapshot:position,before:position}, "scientific-corrections"],
@@ -221,8 +221,8 @@ export async function mcp(req, env, researcher, via) {
                       new URLSearchParams(args),
                     );
         if (value.record?.file) value.record.file = filePart(value.record.file, args.offset);
-        if (name === "find_questions" && !args.raised && !args.after && !args.disposition)
-          value.raised = (await raised(env, { subject: args.q })).filter((x) => !x.missions.length).slice(0, 12).map(({ id, question, field }) => ({ id, question, field }));
+        if (name === "find_questions" && !args.raised && !args.after && (!args.disposition || args.disposition==="raised"))
+          value.raised = (await raised(env, { subject: args.q })).filter((x) => !x.missions.length).slice(0, args.disposition==="raised" ? args.limit || 50 : 12).map(({ id, question, field, proposed }) => ({ id, question, field, ...(proposed ? { proposed } : {}) }));
         // Native record IDs, Formalpedia row numbers and corpus fingerprints have independent cursors.
         // Add cross-catalogue suggestions only on the initial native page.
         if (name==="search_atlas" && !args.after) {

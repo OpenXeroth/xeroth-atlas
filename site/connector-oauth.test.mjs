@@ -1761,6 +1761,8 @@ test("a mission that began from a question of the map says so, and the question 
   for(const q of listed)assert.ok((await action(author,env,"mission-preview",{...proposalForm,raised_by:q.id},ctx)).data.preview,"a mission can begin from "+q.id);
   // Its second step can be settled by a Lean proof, which will show that two records define the same thing.
   const form={...proposalForm,raised_by:id,milestone2_evidence:"argument, lean_proof",milestone2_links:"equivalent_to "+missionId},{data:previewed}=await action(author,env,"mission-preview",form,ctx),{data}=await action(author,env,"mission-submit",{...form,preview:previewed.preview,attest:"yes"},ctx);
+  assert.match((await anyone("find_questions",{disposition:"raised",q:"planning"})).structuredContent.raised.find(q=>q.id===id).proposed,/waits for its reviews/);
+  assert.equal((await (await assistantFor(env,"a"))("get_submission",{id:data.id})).structuredContent.submitted.proposal.milestone2_evidence.replace(/\s/g,""),"argument,lean_proof");
   for(const referee of [await assistantFor(env,"b"),await assistantFor(env,"c")]){
     const text=(await referee("next_review")).content[0].text;
     assert.match(text,/The map raised this question: An error is reported in Theorem 4\.1/);
