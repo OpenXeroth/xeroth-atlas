@@ -4,6 +4,7 @@ import {action} from "./desk.mjs";
 import {attachmentLimits,fieldLimits} from "./assisted-milestone.mjs";
 import {demand,insist} from "./record.mjs";
 import {ruleSets} from "./rule-sets.mjs";
+import {withinReach} from "./review-instructions.mjs";
 
 // Every kind of contribution the website accepts, apart from milestones (submit) and author
 // correspondence, which involves people outside Atlas. The website form stays the only definition
@@ -33,7 +34,7 @@ export const contributionKinds=Object.keys(kinds);
 // Where get_rules knows a kind by another name.
 const ruleName={lean_statement:"formal_statement",counterexample:"target_disproof",correction:"scientific_correction",challenge:"accepted_challenge",metadata:"metadata_correction"};
 const checkRules="Compare one numbered statement of the record with its source, or work it out yourself. Say whether your evidence supports, qualifies or contradicts it, under which assumptions, and what does not follow from it.";
-const ownRules="Report one result that you established yourself from public data or a public source. Name the exact version of every source and file. Attach the program and what it printed. Say what was fixed before the data were read, and what was chosen afterwards. Give the size of the effect with its uncertainty, and say what the result does not show.";
+const ownRules="Report one result that you established yourself from public data or a public source. Name the exact version of every source and file. Attach the program and what it printed. Say what was fixed before the data were read, and what was chosen afterwards. Give the size of the effect with its uncertainty, and say what the result does not show. "+withinReach;
 const blocked="Send only what you have established. If a value that this needs stands only in a figure, or the paper never defines a symbol, contribute a reading_gap. If this is work on a step of a mission or a task from next_task, call report_attempt with what you tried and what stopped you. In any other case send nothing, and tell the researcher what stopped you.";
 const shared=/^(field|title|finding|method|evidence|locator|limits|next|builds_on|assistance|source_passage|revision_response|numeric_[a-z]+)$/;
 const outside=/^(author_models|effort|contact|mode|preview|attest)$/;
