@@ -23,7 +23,7 @@ const requests=`CREATE TABLE IF NOT EXISTS paper_requests(paper TEXT PRIMARY KEY
 
 export async function published(env){
   const c=await catalogue(env).catch(()=>null);
-  return {groups:new Map((c?.m.groups||[]).map(g=>[g.slug,g])),jobs:c?.m.jobs?await object(env,c.m.jobs,true):{}};
+  return {cat:c,groups:new Map((c?.m.groups||[]).map(g=>[g.slug,g])),jobs:c?.m.jobs?await object(env,c.m.jobs,true):{}};
 }
 const label=id=>spoken(id.split(":")[2]?.replace("-"," "));
 const TITLES={connection:j=>"How "+j.title+" uses "+j.other_title,argument:j=>"Check the argument for "+label(j.id)+" of "+j.title,still:j=>j.paper?"Does "+label(j.id)+" of "+j.title+" survive an error it relied on?":"Does this result survive an error it relied on? "+j.title,

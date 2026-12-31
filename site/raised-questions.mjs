@@ -1,5 +1,6 @@
 // The questions that the map raises. Each one starts from something Atlas has recorded and is too large for a single task,
 // so it needs a mission. Atlas's scout looks into them, and anybody can propose a mission on one.
+import {openQuestionSource} from "./aether.mjs";
 import {paperText} from "./atlas-copy.mjs";
 import {linksOf, paperLinks, wholeMap} from "./connections.mjs";
 import {fieldName} from "./fields.mjs";
@@ -8,6 +9,7 @@ import {published} from "./job-queue.mjs";
 import {claim, claimLines, correctionOf, errorLines, held, recordsOf, reported} from "./jobs.mjs";
 import {all, demand, first, insist} from "./record.mjs";
 import {paperField} from "./referee-fields.mjs";
+import {versionedPaper} from "./source-authority.mjs";
 import {esc, heading, link, page, url} from "./views.mjs";
 
 const CONDITIONS={exact:"something known, measured or solved exactly",uniform:"something that is the same everywhere or at all times",independent:"independent data",gaussian:"a Gaussian distribution",
@@ -28,12 +30,32 @@ export const RAISED={
 export const raisedKinds=Object.keys(RAISED);
 const idOf={open:e=>["open",e.paper,e.record],stands:e=>["stands",e.error],software:e=>["software",e.error],departure:e=>["departure",e.paper,e.condition],strongest:e=>["strongest",e.paper,e.result.replace(/\s+/g,"-")]};
 
+// Older proposals copied the starting record's source but did not name the map question.
+async function originOf(env,{cat,groups,jobs},relations,sources){
+  const starts=relations.filter(r=>r.type==="explores" && r.role==="record the mission starts from");
+  if(starts.length!==1 || sources.length!==1)return;
+  const [source]=sources,[,slug,record]=/^(?:aether2\/records\/)?([^/]+)\/claims\/(q\d+)(?:\.txt)?$/.exec(source.locator)||[];
+  const g=groups.get(slug);
+  if(!g || g.family!=="Papers" || !versionedPaper.test(g.paper_version) || slugOf(g.paper_version)!==slug)return;
+  const matches=(jobs.questions?.open||[]).filter(e=>e.paper===g.paper_version && e.record===record);
+  if(matches.length!==1)return;
+  const claim=await openQuestionSource(env,cat,g,"claims/"+record);
+  if(!claim || claim.id!==starts[0].id || claim.revision!==starts[0].revision)return;
+  const [ref]=claim.content.sources;
+  if(ref.locator!==source.locator || ref.version!==source.version || ref.url!==source.url)return;
+  return {question:idOf.open(matches[0]).join(":"),derived_from:{id:claim.id,revision:claim.revision}};
+}
+
 // The missions that began from a question of the map, with where each stands.
-async function missionsOn(env){
+async function missionsOn(env,map){
   const found=new Map();
-  for(const {question,...m} of env.DB ? await all(env,`SELECT json_extract(v.body,'$.content.mission.raised_by.question') AS question,v.id,v.title,json_extract(v.status,'$.question_disposition') AS state
-    FROM heads h JOIN revisions v ON v.id=h.id AND v.revision=h.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE v.kind='question' AND json_type(v.body,'$.content.mission.raised_by')='object' ORDER BY v.seq`) : [])
-    found.set(question,[...(found.get(question)||[]),m]);
+  for(const {question,relations,sources,...m} of env.DB ? await all(env,`SELECT json_extract(v.body,'$.content.mission.raised_by.question') AS question,v.id,v.title,json_extract(v.status,'$.question_disposition') AS state,
+    json_extract(v.body,'$.content.relations') AS relations,json_extract(v.body,'$.content.sources') AS sources
+    FROM heads h JOIN revisions v ON v.id=h.id AND v.revision=h.revision JOIN publications p ON p.seq=v.seq AND p.archived=1 WHERE v.kind='question' AND json_type(v.body,'$.content.mission')='object' ORDER BY v.seq`) : []){
+    const origin=question?null:await originOf(env,map,JSON.parse(relations||"[]"),JSON.parse(sources||"[]"));
+    const id=question||origin?.question;
+    if(id)found.set(id,[...(found.get(id)||[]),origin?{...m,derived_from:origin.derived_from}:m]);
+  }
   return found;
 }
 // The questions on which a proposed mission waits for its reviews, or for its author's correction.
@@ -43,7 +65,7 @@ async function proposedOn(env){
 }
 // Every question that is open on the map, the most depended on first. subject keeps those whose paper or field holds all of its words.
 export async function raised(env,{kind,subject,paper}={}){
-  const {groups,jobs}=await published(env),missions=await missionsOn(env),waiting=await proposedOn(env),words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
+  const map=await published(env),{groups,jobs}=map,missions=await missionsOn(env,map),waiting=await proposedOn(env),words=String(subject||"").toLowerCase().split(/\s+/).filter(Boolean),only=paper && slugOf(paper.replace(/^arXiv:/i,""));
   return (kind?[kind]:raisedKinds).flatMap(k=>(jobs.questions?.[k]||[]).map(e=>{
     const g=groups.get(slugOf(e.paper)),id=idOf[k](e).join(":"),q={id,kind:k,paper:e.paper,title:paperText(g?.title)||e.paper,...(k==="open"?{asks:paperText(e.asks),place:e.place}:e.result?{result:e.result}:{condition:e.condition,needed:e.of}),
       ...(k==="departure" || k==="open"?{}:{rests:e.weight}),...(e.confirmed?{confirmed:true}:{}),field:fieldName(g?.category),subject:paperField(g?.category)};
@@ -130,12 +152,13 @@ export async function raisedApi(env,id,params){
   const list=await raised(env,{kind,subject:params.get("q")||undefined,paper:params.get("paper")||undefined});
   return {total:list.length,results:list.slice(offset,offset+limit).map(q=>({...shown(q),...about(q)})),next:offset+limit<list.length?String(offset+limit):null};
 }
-const onMissions=q=>q.missions.length?"<br><span class=dim>Mission: "+q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+"</span>":q.proposed?"<br><span class=dim>"+esc(q.proposed)+"</span>":"";
+const missionLink=m=>link("/missions/"+url(m.id),m.title)+(m.derived_from?" (linked by its starting record)":"");
+const onMissions=q=>q.missions.length?"<br><span class=dim>Mission: "+q.missions.map(missionLink).join(" · ")+"</span>":q.proposed?"<br><span class=dim>"+esc(q.proposed)+"</span>":"";
 export async function raisedPage(env,id,params){
   if(id){
     const q=await raisedQuestion(env,id);
     return page(RAISED[q.kind].title,"<p class=dim>"+link("/missions/questions","Questions that the map raises")+" · "+esc(q.field)+"</p>"+heading(q.question)+
-      "<p>"+(q.missions.length?q.missions.map(m=>link("/missions/"+url(m.id),m.title)).join(" · ")+" works on this.":(q.proposed?q.proposed:"No mission works on this yet.")+" "+link("/missions/propose?question="+url(id),q.proposed?"Propose another":"Propose one")+".")+"</p><h2>What Atlas holds</h2><pre class=task>"+esc(q.text)+"</pre><p>"+
+      "<p>"+(q.missions.length?q.missions.map(missionLink).join(" · ")+" works on this.":(q.proposed?q.proposed:"No mission works on this yet.")+" "+link("/missions/propose?question="+url(id),q.proposed?"Propose another":"Propose one")+".")+"</p><h2>What Atlas holds</h2><pre class=task>"+esc(q.text)+"</pre><p>"+
       q.papers.map(v=>link("/papers/"+url(slugOf(v)),"arXiv "+v)).join(" · ")+" · "+link("/api/v1/raised-questions/"+url(id),"This question as data")+"</p>");
   }
   const kind=raisedKinds.includes(params.get("kind"))?params.get("kind"):null,q=(params.get("q")||"").trim().slice(0,120),list=await raised(env,{subject:q||undefined,...(kind?{kind}:{})});
