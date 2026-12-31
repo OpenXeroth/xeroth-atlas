@@ -128,6 +128,18 @@ class AcceptedWork(unittest.TestCase):
         links = {slug: objects[g["links"]] if g.get("links") else [] for slug, g in groups.items()}
         return rows, links, objects[manifest["jobs"]], {e["id"]: e for e in objects[manifest["findings"]]}, manifest, objects
 
+    def test_mission_checks_stay_in_the_accepted_answers_without_becoming_paper_checks(self):
+        for verdict in ("not used", "falls"):
+            with self.subTest(verdict=verdict):
+                check = answer("still", None, revision="b", result="Theorem 2", inputs=dict(
+                    finding=dict(id="mission-result", revision="a" * 64), error=dict(id="report", result="Theorem 1")),
+                    given=dict(verdict=verdict, because="I checked the argument."))
+                del check["job"]["paper"], check["job"]["inputs"]["paper"]
+                rows, _, _, findings, manifest, objects = self.project([check])
+                self.assertEqual(objects[manifest["accepted"][0]], [check])
+                self.assertFalse(findings)
+                self.assertFalse(any("checks/bbbbbbbbbb" in paper for paper in rows.values()))
+
     def test_a_failed_argument_becomes_an_error_that_its_results_know_of(self):
         wrong = answer("argument", A + "v1", revision="a", result="Theorem 1", inputs=dict(claims=named("c001")), given=dict(
             verdict="fails", steps=[dict(says="First step.", check="I repeated it.")], corrected="It holds for n > 1.",

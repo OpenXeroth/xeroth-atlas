@@ -198,7 +198,7 @@ def found_wrong(answers, title_of):
         ), names(job), dict(fails_at=f"“{f['quote']}”\n\n{f['why']}\n\n{f['case']}", **({"corrected_statement": answer["corrected"]} if answer.get("corrected") else {}))
     for a in done(answers, "still"):
         job, answer = a["job"], a["job"]["answer"]
-        if answer["verdict"] not in ("falls", "stands in part"):
+        if not job.get("paper") or answer["verdict"] not in ("falls", "stands in part"):
             continue
         cause = job["inputs"]["error"]
         origin, result = spoken(cause["result"]), spoken(job["result"])
@@ -369,7 +369,7 @@ def place(rows, record, slug, answers):
     prefix = slug + "/claims/"
     for a in answers:
         job = a["job"]
-        if job["kind"] not in KINDS and not (a.get("gap") and job["kind"] == "repair") or claim_record.paper_slug(job["paper"]) != slug:
+        if job["kind"] not in KINDS and not (a.get("gap") and job["kind"] == "repair") or claim_record.paper_slug(job.get("paper")) != slug:
             continue
         now = [record.current(prefix + c) if c.startswith("c") else prefix + c for c in names(job)]
         keys = [k.split("/", 1)[1] for k in dict.fromkeys(now) if k and k.split("/", 1)[1] in rows]
