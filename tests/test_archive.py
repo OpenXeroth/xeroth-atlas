@@ -45,6 +45,32 @@ class ArchiveTests(unittest.TestCase):
         self.store = archive.Local(self.root / "r2")
         self.source = ROOT / "examples/optics"
 
+    def test_number_job_can_report_a_difference_against_a_source_in_the_same_release(self):
+        from atlas.printed_number import verify_reproduction
+        paper = "1234.56789v1"
+        sources = [{"url": "https://arxiv.org/abs/" + paper}]
+        pin = {"id": "source", "revision": "v1"}
+        source = {**pin, "kind": "source", "content": {"sources": sources}}
+        inputs = {"paper": paper, "claims": [{"record": "c001"}]}
+        fields = dict(quantity="speed", unit="m/s", printed="3.1", conditions="still air", inputs="table 1")
+        job = dict(protocol="atlas.job/1", kind="number", id=f"number:{paper}:c001", paper=paper,
+                   instructions=parse((ROOT/"schemas/instructions.json").read_bytes())["number"][0]["sha256"],
+                   inputs=inputs, inputs_sha256=digest(canonical(inputs)),
+                   answer=dict(fields, computed="3.0", verdict="holds as a bound", quote="at most 3.1"))
+        spec = dict(fields, expected="differs", file="abc", pack_sha256=job["instructions"], claim_sha256=job["inputs_sha256"])
+        result = dict(printed_number=spec, job=job, sources=sources)
+        raw = b"speed\t3.0\tm/s\n"
+        check = dict(file="abc", stdout_bytes=len(raw), stdout_sha256=digest(raw))
+        replay = dict(target=pin, comparison=dict(outcome="differs", value="3.0"), checks=[check])
+        verify_reproduction(self.db, result, replay, [source])
+        with self.assertRaises(ValueError):
+            verify_reproduction(self.db, result, replay, [{**source, "revision": "v2"}])
+        with self.assertRaises(ValueError):
+            verify_reproduction(self.db, result, {**replay, "comparison": dict(outcome="matches", value="3.0")}, [source])
+        inputs["claims"][0]["record"] = "c002"
+        with self.assertRaises(ValueError):
+            verify_reproduction(self.db, result, replay, [source])
+
     def test_archived_audit_needs_the_original_acceptance_and_an_unchanged_report(self):
         from atlas.random_audit import ARCHIVED_PACK, verify_archived_audit
         result = {"id": "result", "revision": "a"*64}
