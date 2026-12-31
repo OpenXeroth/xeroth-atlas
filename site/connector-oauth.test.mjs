@@ -3378,6 +3378,11 @@ test("work with one report and no second reviewer in a week goes back to its aut
   assert.equal(refused?.message,"The submission changed");
   assert.equal(row().status,"review");
   db.exec("ROLLBACK TO drawn;RELEASE drawn");
+  // The place of a referee who stepped down waits a week as well.
+  db.exec("INSERT INTO review_recusals(draft,revision,reviewer,reason,seat,assigned_at) SELECT draft,revision,'c','I know the author.','1',assigned_at FROM referee_assignments");
+  await pass();
+  assert.equal(row().status,"review");
+  db.exec("UPDATE review_recusals SET recused_at='2026-12-01T00:00:00.000Z'");
   await pass();
   assert.equal(row().status,"revision requested");
   assert.match(row().feedback,/^One reviewer has reported, and in a week no second one could be found, so there is no decision\. Send the work again/);
