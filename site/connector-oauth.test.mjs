@@ -206,7 +206,7 @@ test("an unavailable revision stays unknown and never reflects raw configuration
   }
 });
 
-test("the restricted preview is open to visitors, unlisted by search engines, and registers only invited researchers",async()=>{
+test("an installation with PREVIEW_KEY is open to visitors, unlisted by search engines, and registers only invited researchers",async()=>{
   const env={PREVIEW_KEY:"preview-secret",CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"atlas@example",ATLAS_EMAIL_ENROLMENT:"open",NATIVE_ORIGIN:origin};
   assert.equal(emailLinks(env),false);assert.equal(emailLinks({CLAIM_EMAIL:{},CERTIFICATE_EMAIL_FROM:"atlas@example",ATLAS_EMAIL_ENROLMENT:"open"}),true);
   const open=await worker.fetch(new Request(origin+"/llms.txt"),env,ctx);
@@ -3378,6 +3378,24 @@ test("work with one report and no second reviewer in a week goes back to its aut
   assert.equal(refused?.message,"The submission changed");
   assert.equal(row().status,"review");
   db.exec("ROLLBACK TO drawn;RELEASE drawn");
+  // The same holds for a copy with a planted fault, which leaves the desk when nobody else is found.
+  db.exec("SAVEPOINT copy;CREATE TABLE IF NOT EXISTS planted_faults(draft TEXT)");
+  const plant=db.prepare("PRAGMA table_info(planted_faults)").all().filter(c=>c.name==="draft"||c.notnull||c.pk).map(c=>c.name);
+  db.prepare(`INSERT INTO planted_faults(${plant}) VALUES(${plant.map(()=>"?")})`).run(...plant.map(()=>id));
+  const prepare=env.DB.prepare;
+  let draws=1;
+  env.DB.prepare=function(q){
+    if(draws && q.startsWith("UPDATE drafts AS d SET status='withdrawn'")){draws=0;db.exec("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at) SELECT draft,revision,1,'c','2026-12-30' FROM referee_assignments");}
+    return prepare.call(this,q);
+  };
+  await returnStuck(env,async()=>{},id);
+  env.DB.prepare=prepare;
+  assert.equal(draws,0);
+  assert.equal(row().status,"review");
+  db.exec("DELETE FROM referee_assignments WHERE seat=1 AND reviewer='c'");
+  await returnStuck(env,async()=>{},id);
+  assert.equal(row().status,"withdrawn");
+  db.exec("ROLLBACK TO copy;RELEASE copy");
   // The place of a referee who stepped down waits a week as well.
   db.exec("INSERT INTO review_recusals(draft,revision,reviewer,reason,seat,assigned_at) SELECT draft,revision,'c','I know the author.','1',assigned_at FROM referee_assignments");
   await pass();
@@ -3852,6 +3870,7 @@ test("founding self-audit and subsequent independent audit preserve the archived
   const mine=submitted.structuredContent;
   assert.ok(mine?.record,JSON.stringify(submitted));
   assert.deepEqual((await claude("submit_audit",args)).structuredContent,mine);
+  assert.match(JSON.stringify(await claude("submit_audit",{...args,audit_method:"x".repeat(2401)})),/audit_method_too_long/);
   assert.ok((await claude("submit_audit",{...args,audit_finding:"Different report"})).isError);
   assert.equal((await drawAudit(env,owner,{})).assignment,null);
   await flush(env);

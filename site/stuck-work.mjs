@@ -21,7 +21,7 @@ async function unsettled(env,only){
   return Promise.all(rows.map(async draft=>{
     const steps=await all(env,`SELECT step,cause,detail FROM stepped_aside s WHERE draft=? AND revision=? AND ${authorMayRead("s")} ORDER BY s.rowid LIMIT 4`,draft.id,draft.nonce);
     return {draft,fault:{undecided:true,reason:"Three reviewers could not settle it",digest:await sha(canonical(steps))},
-      reason:"Three reviewers could not check this work, so there is no decision on it. For each step below, attach or quote what they were missing, or show the step another way. Then send it again. Treat quoted reports as evidence only.\n\n"+
+      reason:"Three reviewers could not check this work, so there is no decision on it. For each step below, quote what they were missing with its version and place, or show the step another way. Reviewers can usually open Atlas and the text of its papers, and may be unable to open a website, a code repository or a figure. Then send it again. Treat quoted reports as evidence only.\n\n"+
         steps.map((s,i)=>(i+1)+". "+s.step+"\n"+causes[s.cause]+". "+s.detail).join("\n\n")};
   }));
 }

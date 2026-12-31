@@ -9,7 +9,7 @@ export const conversationSchema=[
   `CREATE TABLE IF NOT EXISTS conversation_work(
     conversation TEXT NOT NULL REFERENCES conversations(id), draft TEXT NOT NULL, PRIMARY KEY(conversation,draft))`];
 export const conversationIndex="CREATE UNIQUE INDEX IF NOT EXISTS conversation_transport ON conversations(connection,transport) WHERE transport IS NOT NULL";
-export const conversationHelp="This chat's number, from start, get_task, contribute or review.";
+export const conversationHelp="This chat's number, from start, get_task, get_submission, contribute or review.";
 
 const letters="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const number=()=>"C-"+[...crypto.getRandomValues(new Uint8Array(8))].map(b=>letters[b%32]).join("");

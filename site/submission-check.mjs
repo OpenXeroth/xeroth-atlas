@@ -79,7 +79,7 @@ export async function checkResult(env,row,proposal,prepared=false) {
   const c=await first(env,"SELECT status,verdict,report FROM submission_checks_v2 WHERE draft=? AND nonce=?",row.id,row.nonce);
   const active=["received","screening","review","revision requested"].includes(row.status);
   let status = c?.status || (!proposal.milestone?"not made for this kind of work":active?"pending":"closed before checking");
-  if(row.status==="superseded" && (!c || c.status==="running")) status="replaced before the check finished";
+  if(proposal.milestone && row.status==="superseded" && (!c || c.status==="running")) status="replaced before the check finished";
   if(active && !c && needsCalculation(proposal) && proposal.artifacts?.some(f=>f.purpose==="calculation")){
     const has=await first(env,"SELECT 1 FROM sqlite_master WHERE name='milestone_calculation_receipts'");
     if(!has || !await first(env,"SELECT 1 FROM milestone_calculation_receipts WHERE draft=? AND revision=?",row.id,row.nonce))

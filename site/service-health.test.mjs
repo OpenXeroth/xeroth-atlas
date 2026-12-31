@@ -67,11 +67,12 @@ test("a paper that its authors changed is listed once with every finding that ju
 
 test("work in a subject without a referee is listed, and an author's own label is not repeated",async()=>{
   const db=new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE drafts(id,status,proposal);CREATE TABLE reviewer_fields(reviewer,field,mode);CREATE TABLE desk_accounts(id,disabled);INSERT INTO desk_accounts VALUES('a',0),('gone',1);CREATE TABLE revisions(id,revision,body);INSERT INTO reviewer_fields VALUES('a','Statistics','human'),('gone','Mathematics','human')");
-  const add=(field,status="received",more={})=>db.prepare("INSERT INTO drafts VALUES('x',?,?)").run(status,JSON.stringify({field,target:{id:"new"},...more}));
+  db.exec("CREATE TABLE drafts(id,status,proposal,nonce);CREATE TABLE referee_assignments(draft,revision,reviewer);INSERT INTO referee_assignments VALUES('drawn','n','a'),('x','n','gone');CREATE TABLE reviewer_fields(reviewer,field,mode);CREATE TABLE desk_accounts(id,disabled);INSERT INTO desk_accounts VALUES('a',0),('gone',1);CREATE TABLE revisions(id,revision,body);INSERT INTO reviewer_fields VALUES('a','Statistics','human'),('gone','Mathematics','human')");
+  const add=(field,status="received",more={})=>db.prepare("INSERT INTO drafts VALUES('x',?,?,'n')").run(status,JSON.stringify({field,target:{id:"new"},...more}));
   for(const f of ["Statistics: betting","Mathematics","Mathematics: graphs","My private idea"])add(f);
   const clock={target:{id:"urn:xeroth-atlas:source:4a2dd91a-e03e-5870-05c8-3b978a6789b9"}};
   add("Statistics","received",clock);add("Source references","received",clock);
+  db.exec("INSERT INTO drafts VALUES('drawn','received','{}','n')");
   add("Physics","accepted");
   add("Physics","received",{milestone:{evidence_kind:"lean_proof",pack:{body:{fixed_theorem:{}}}}});
   const statement=(q,args=[])=>({bind:(...a)=>statement(q,a),first:async()=>db.prepare(q).get(...args)||null,all:async()=>({results:db.prepare(q).all(...args)})});
