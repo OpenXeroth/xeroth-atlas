@@ -76,7 +76,7 @@ export async function offerPublishedEvidence(env,prepared){
     WHERE ${reviewedAgainSQL("r")}
       AND (json_type(r.body,'$.content.milestone') IS NULL OR EXISTS(SELECT 1 FROM (${completionsSQL}) c WHERE c.id=r.id AND c.revision=r.revision))
       AND NOT ${offeredBefore}
-      AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.milestone=COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AND d.status IN ('received','screening','review'))
+      AND NOT EXISTS(SELECT 1 FROM offered_evidence o JOIN drafts d ON d.id=o.draft WHERE o.mission=e.target AND o.milestone=COALESCE(json_extract(r.body,'$.content.milestone.id'),'') AND d.status IN ('received','screening','review'))
     ORDER BY r.seq,r.id`);
   for(const weak of weakened){
     const step=weak.step ? milestonesOf(JSON.parse(weak.question)).find(m=>m.id===weak.step) : null;
