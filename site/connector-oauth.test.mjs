@@ -1145,6 +1145,20 @@ test("a fault in published evidence reopens the question and keeps the earlier d
   assert.match(listed,/Fault confirmed/);
 });
 
+test("another mission using the same step name does not block a fresh review",async()=>{
+  const {db,open,pass,decide}=await answeredSession(),{weakTable}=await import("./instructions.mjs");
+  await pass();await decide("accept");await pass();
+  const [waiting]=open();
+  db.exec(weakTable);db.exec("INSERT INTO weak_instructions VALUES('holds by direct substitution','review','A condition was missed.','2026-12-26')");
+  // Simulate an outstanding offer of m1, first in this mission and then in another.
+  db.prepare("UPDATE offered_evidence SET milestone='m1' WHERE draft=?").run(waiting.id);
+  await pass();
+  assert.equal(open().length,1,"the same step in this mission must wait");
+  db.prepare("UPDATE offered_evidence SET mission=? WHERE draft=?").run("urn:xeroth-atlas:question:"+crypto.randomUUID(),waiting.id);
+  await pass();
+  assert.equal(open().find(d=>d.id!==waiting.id)?.proposal.milestone.id,"m1");
+});
+
 test("a fault in one step of a finished mission ends the answer read from its steps and leaves what an editor recorded",async()=>{
   const {db,disposition,pass,decide}=await answeredSession(),{weakTable}=await import("./instructions.mjs");
   db.prepare("UPDATE revisions SET body=json_remove(body,'$.content.mission.milestones[2]') WHERE id=?").run(missionId);
