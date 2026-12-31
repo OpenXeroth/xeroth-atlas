@@ -284,6 +284,12 @@ export async function recordNow(env, g, row, snapshot, states, cat) {
   const { title, body } = shown.record.content;
   return { ...shown, record: (await sourceView(g, await rowIn(env, row.suffix, first, cat), first[1])).record, today: { title, body } };
 }
+// Resolve the author's question in the same collection snapshot as the map.
+export async function openQuestionSource(env, cat, g, key) {
+  const row = await rowAt(env, g, (await sha(key)).slice(0, 8), cat);
+  if (row?.key !== key || row.kind !== "open question" || row.fields.answer || row.fields.withdrawal || row.fields.paper !== g.paper_version) return null;
+  return (await recordNow(env, g, row, cat.snapshot, undefined, cat)).record;
+}
 // One record of a paper. With a revision, the record as it stood at that revision, also when it has changed since.
 // The last argument is a snapshot, or a catalogue that the caller has read.
 export async function aetherRecord(env, id, revision, pin) {

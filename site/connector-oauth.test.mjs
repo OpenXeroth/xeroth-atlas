@@ -1771,6 +1771,51 @@ test("a published mission that misquotes its source says beside its text what th
   assert.doesNotMatch(await page(missionId),/The paper prints/);
 });
 
+test("the map recognises only an exact current author question as a mission's unlabelled origin",async()=>{
+  const {env,tool}=await researcherSession(),{aetherRecord}=await import("./aether.mjs");
+  const paper="2606.27014v2",raised="open:"+paper+":q002",entry={paper,record:"q002",asks:"Is the horizon finite?",place:"Section 7"};
+  const claim=row("claims/q002","open question",{paper,type:"open question",statement:entry.asks},{path:"aether2/records/2606.27014/claims/q002.txt",blob:"c".repeat(40)});
+  const collection=(open=[entry],r=claim)=>published({},{},put=>({jobs:put({questions:{open}})}),[r]).ARCHIVE;
+  env.ARCHIVE=collection();
+  const id="urn:xeroth-atlas:source:aaaaaaaa-aaaa-aaaa-aaaa-aaaa"+claim.suffix;
+  const {record:{revision,content:{sources}}}=await aetherRecord(env,id);
+  const start={id,revision,type:"explores",role:"record the mission starts from"},related={...start,type:"related_to"};
+  const original=JSON.parse(env.db.prepare("SELECT body FROM revisions WHERE id=?").get(missionId).body);
+  const seed=(relations,refs=sources,pin=null)=>{
+    const mission={...original.content.mission,...(pin?{raised_by:{question:pin}}:{})};
+    const body={...original,content:{...original.content,mission,relations,sources:refs}};
+    env.db.prepare("UPDATE revisions SET body=? WHERE id=?").run(JSON.stringify(body),missionId);
+  };
+  const missions=async()=> (await tool("find_questions",{raised})).structuredContent.missions;
+  seed([start,related]);
+  assert.deepEqual(await missions(),[{id:missionId,title:"A sample mission",state:"available",derived_from:{id,revision}}]);
+  assert.deepEqual((await tool("find_questions",{disposition:"raised"})).structuredContent.raised,[]);
+  const page=await worker.fetch(new Request(origin+"/missions/questions/"+encodeURIComponent(raised)),env,ctx);
+  assert.match(await page.text(),/A sample mission.*linked by its starting record/);
+  for(const edges of [[related],[{...start,role:"other"}],[{...start,revision:"0".repeat(64)}],
+    [{...start,id:id.slice(0,-8)+"12345678"}],[start,{...start,id:missionId}]]){
+    seed(edges);
+    assert.deepEqual(await missions(),[]);
+  }
+  for(const refs of [[{...sources[0],version:"old"}],[{...sources[0],locator:"2606.27014/claims/q001"}],[...sources,...sources]]){
+    seed([start],refs);
+    assert.deepEqual(await missions(),[]);
+  }
+  seed([start]);
+  env.ARCHIVE=collection([entry,entry]);
+  assert.deepEqual(await missions(),[]);
+  env.ARCHIVE=collection([entry],{...claim,blob:"d".repeat(40)});
+  assert.deepEqual(await missions(),[]);
+  env.ARCHIVE=collection([entry],{...claim,fields:{...claim.fields,paper:"2606.27014v1"}});
+  seed([{...start,revision:(await aetherRecord(env,id)).record.revision}]);
+  assert.deepEqual(await missions(),[],"the pinned source itself names a different paper version");
+  env.ARCHIVE=collection();
+  seed([start],sources,"open:"+paper+":q001");
+  assert.deepEqual(await missions(),[]);
+  seed([start],sources,raised);
+  assert.deepEqual(await missions(),[{id:missionId,title:"A sample mission",state:"available"}]);
+});
+
 test("a mission that began from a question of the map says so, and the question names the mission",async t=>{
   const {env}=await proposalSession(),held=published(),id="stands:M-1";
   env.db.prepare("DELETE FROM drafts").run();
