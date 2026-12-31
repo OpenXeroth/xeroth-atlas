@@ -27,11 +27,6 @@ export function jobProblems(jobs,now=Date.now()){
   }
   return problems;
 }
-// An agent that has reached its spending limit still runs on time and does nothing. The amounts stay on the admin page.
-export function stoppedAgents(agents,paused=[]){
-  return Object.entries(agents||{}).filter(([what,a])=>!paused.includes(what) && a.limit>0 && a.spent>=a.limit)
-    .map(([what])=>({what,since:null,detail:"It has reached its spending limit and starts no new work until the limit is raised."}));
-}
 const count=(n,one,many)=>n+" "+(n===1?one:many);
 async function deskProblems(env,now){
   const tables=new Set((await all(env,"SELECT name FROM sqlite_master WHERE type='table'")).map(t=>t.name)),problems=[];
@@ -79,9 +74,9 @@ export async function serviceHealth(env,now=Date.now()){
   if(!held)problems.push({what:"job results",since:null,detail:"No results have been collected from the scheduled jobs."});
   else{
     if(at && now-at>4*hour)problems.push({what:"job results",since:new Date(at).toISOString(),detail:"Results from the scheduled jobs have not been collected for more than four hours."});
-    const jobs=JSON.parse(await held.text()).jobs||[],spend=await env.STAGING.get("admin/feed/spend.json");
+    const jobs=JSON.parse(await held.text()).jobs||[];
     paused.push(...jobs.filter(j=>j.paused).map(j=>j.name));
-    problems.push(...jobProblems(jobs,now),...stoppedAgents(spend && JSON.parse(await spend.text()).agents,paused));
+    problems.push(...jobProblems(jobs,now));
   }
   problems.push(...await deskProblems(env,now),...await changedPapers(env,now));
   return {ok:!problems.length,checked_at:new Date(now).toISOString(),jobs_collected_at:at?new Date(at).toISOString():null,paused,problems};

@@ -590,7 +590,11 @@ export async function action(req, env, path, d, ctx) {
     const founding=(fields.error_report || fields.prior_work) && await founderActive(env,a.id);
     const errorGuard=fields.error_report && !founding ? ` AND (SELECT COUNT(*) FROM ${refusalTable} WHERE owner=?)<2` : "";
     const searchGuard=fields.prior_work && !founding ? " AND (SELECT COUNT(*) FROM prior_work_misses m JOIN prior_work_searches s ON s.identity=m.search WHERE s.owner=?)<2" : "";
-    const guard=(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
+    // A referee may have been drawn since the author read the unassigned proposal.
+    const unassigned=proposing && prior?.status==="received";
+    if(unassigned)await prepareRounds(env);
+    const seatGuard=unassigned ? ` AND NOT EXISTS(SELECT 1 FROM ${reviewSeats} s WHERE s.draft=drafts.id AND s.revision=drafts.nonce)` : "";
+    const guard=seatGuard+(a.agentKey ? " AND "+agentGrant : "")+errorGuard+searchGuard;
     const grantArgs=[...(a.agentKey ? [a.agentKey,a.id,d.target] : []),...(errorGuard ? [a.id] : []),...(searchGuard ? [a.id] : [])];
     const registration=await registerExperiment(env,prior?.id||id,preview,fields.experiment);
     if(report || a.agentKey)registration.push(...stamp(env,"drafts",prior?.id||id,preview));

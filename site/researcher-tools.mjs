@@ -3,6 +3,7 @@ import {formalTargets,linked,statementReport,statementsOf} from "./formal-statem
 import {drawAudit,submitAudit,auditPack} from "./random-audit.mjs";
 import {activeFounder,extraKinds,foundingRuling,offerRulings,phaseField,plainResult} from "./founding-review.mjs";
 import {ownerTools} from "./owner-tools.mjs";
+import {broadField,broadFields} from "./referee-fields.mjs";
 import {missionInputs} from "./mission-revision.mjs";
 import {missionProposalPack} from "./mission-proposal-pack.mjs";
 import {milestoneReservations} from "./revision-loop.mjs";
@@ -15,7 +16,7 @@ import {missionReviewPack} from "./mission-review.mjs";
 import {recuse} from "./review-recusal.mjs";
 import {rerunPriorWork} from "./prior-work-search.mjs";
 import {closeProblem,problemHelp,softwareProblem} from "./software-problems.mjs";
-import {appName,onHold,workingAssistant,declineSide,canRenew,keepRecords,keptRecords,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
+import {reviewSeats,appName,onHold,workingAssistant,declineSide,canRenew,keepRecords,keptRecords,lane,leave,renewPair,reservePair,pairCandidate,pairStates,pendingPair,sideTable,takeSide,heldBy,causes,openSteps} from "./paired-review.mjs";
 import {author,holder,numberForWork,otherChat,recordWork,reviewer,startConversation,workedOn,yourNumber} from "./conversations.mjs";
 import {correctionNote,readProbes} from "./review-report.mjs";
 import {probeLimit,probes} from "./report-parts.mjs";
@@ -392,6 +393,11 @@ function proposalRevision(p,previous){
   for(const key of ["target","revision","origin","proposer_kind","source","locator","lens","raised_by","assistance","author_models","effort"])delete fields[key];
   return {previous,target:p.target,fields};
 }
+async function needsProposalField(env,row,p){
+  if(row.status!=="received" || p.mode!=="mission" || broadFields.includes(broadField(p.field)))return false;
+  await prepareRounds(env);
+  return !await first(env,`SELECT 1 FROM ${reviewSeats} WHERE draft=? AND revision=?`,row.id,row.nonce);
+}
 async function reviseProposal(env,via,row,args){
   const {previous,proposal_changes:changes,revision_response,assistance,author_models,effort,...extra}=args;
   demand(hex64.test(previous||""),"previous_required","previous",64);
@@ -399,10 +405,13 @@ async function reviseProposal(env,via,row,args){
   demand(revision_response?.trim(),"revision_response_required","revision_response",4000);
   const replay=previous!==row.nonce;
   const source=replay?await first(env,"SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?",row.id,previous):row;
-  demand(source && (replay || row.status==="revision requested"),"revision_changed","previous",null,409);
+  const current=JSON.parse(row.proposal),routing=!replay && await needsProposalField(env,row,current);
+  if(routing)demand(Object.keys(changes).length===1 && broadFields.includes(broadField(changes.field)),"listed_field_required","proposal_changes",null);
+  demand(source && (replay || routing || row.status==="revision requested"),"revision_changed","previous",null,409);
   const p=JSON.parse(source.proposal),allowed=proposalRevision(p,previous).fields;
   for(const key of Object.keys(changes))demand(Object.hasOwn(allowed,key),"revision_pin_changed",key,null);
-  const d={...missionInputs(p),...changes,previous,revise:row.id,revision_response,assistance,author_models,effort,
+  const keepInvitation=p.invite_source && (routing || replay && current.invite_source);
+  const d={...missionInputs(p),...(keepInvitation?{invite_source:"yes"}:{}),...changes,previous,revise:row.id,revision_response,assistance,author_models,effort,
     proposal_pack_sha256:(await missionProposalPack(p.target)).sha256};
   const checked=await action(via.request,env,"mission-preview",d,via.ctx);
   if(replay)demand(checked.data.preview===row.nonce,"revision_changed","previous",null,409);
@@ -520,6 +529,8 @@ async function getSubmission(env,researcher,id){
     (needsCalculation(proposal) ? "pending" : null);
   return {id:row.id,submission_id:row.id,status:row.status,title:proposal.title,submitted,revisions,
     ...(proposal.mode==="mission" && row.status==="revision requested"?{proposal_revision:proposalRevision(proposal,row.nonce)}:{}),
+    ...(await needsProposalField(env,row,proposal)?{proposal_revision:{previous:row.nonce,fields:{field:proposal.field},listed_fields:broadFields,
+      instruction:"Use revise with only field in proposal_changes. Choose a listed subject and put detail after a colon. Explain the correction in revision_response."}}:{}),
     progress:progress(row.status,execution,latest.gemini_check,outcome),
     atlas_rerun:revisions.at(-1).atlas_rerun, referee_state:outcome.state,
     mission:proposal.milestone ? {record:proposal.target.id,revision:proposal.target.revision,milestone:proposal.milestone.id,evidence_kind:proposal.milestone.evidence_kind} : null,
@@ -1041,7 +1052,7 @@ export function researcherTools(server,env,researcher,via){
       tried:z.string().describe("What you tried, in enough detail that the next person need not try it again, in at most "+noteLimits.tried+" characters. Plain words. Name a paper by its arXiv number or DOI, without a web address."),
       stopped:z.string().describe("What stopped you: the step that fails, the bound that is too weak, the search that came back empty. At most "+noteLimits.stopped+" characters."),models:model,effort},
     annotations:{destructiveHint:false,idempotentHint:true}},guarded(async args=>text(await attempt(env,researcher,args))));
-  server.registerTool("revise",{description:"For a returned mission proposal send submission_id, previous from get_submission, proposal_changes (only changed entries from proposal_revision.fields, or {} for a rebuttal), revision_response, assistance, author_models and effort. Preserve attribution. Explain each correction or rebuttal without quoting private reports. For milestones send a corrected version of one of your own submissions, by submission_id (legacy id also works), with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Error reports, results of your own and the other kinds made with contribute, apart from mission proposals, go back through contribute, with kind, submission_id and the complete fields. Atlas keeps it beside the original, runs the Gemini check on a milestone and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
+  server.registerTool("revise",{description:"For a returned mission proposal or an unassigned proposal with an unlisted field, send submission_id, previous from get_submission, proposal_changes (only changed entries from proposal_revision.fields, or {} for a rebuttal), revision_response, assistance, author_models and effort. Preserve attribution. Explain each correction or rebuttal without quoting private reports. For milestones send a corrected version of one of your own submissions, by submission_id (legacy id also works), with the same fields as submit. The mission target, revision, milestone, evidence kind and pack_sha256 are taken from the submission, so you need not send them; if you do, they must match. Error reports, results of your own and the other kinds made with contribute, apart from mission proposals, go back through contribute, with kind, submission_id and the complete fields. Atlas keeps it beside the original, runs the Gemini check on a milestone and returns the new receipt. Sending the same revision again returns the same receipt. Every refusal gives a code, the field and the limit.",
     inputSchema:z.object({inputs_sha256:z.string().optional(),answer:z.union([z.record(z.string(),z.any()),z.string()]).optional().describe("The complete corrected answer to a task from the map"),corrected_sentences:z.array(z.object({sentence:z.string(),correction:z.string()})).max(12).optional().describe("When the referees accept the work apart from quoted sentences: each quoted sentence, copied exactly, and what replaces it. Atlas keeps everything else as it is. Send only this with submission_id, revision_response, author_models and effort. An answer to a task from the map takes the complete corrected answer instead. A second call says that no sentence waits any more: read the state with get_submission."),full_review:z.literal("yes").optional().describe("When only quoted sentences had to change: send this to change more and have two full reviews."),previous:z.string().optional(),proposal_changes:z.record(z.string(),z.string()).optional(),revision_response:z.string().optional(),submission_id:z.string().optional(),id:z.string().optional(),target:z.string().optional(),revision:z.string().optional(),milestone:z.string().optional(),evidence_kind:z.string().optional(),pack_sha256:z.string().optional(),
       learned:z.string().optional().describe(learnedHelp),title:z.string().optional(),finding:z.string().optional(),method:z.string().optional(),limits:z.string().optional(),next:z.string().optional(),evidence:z.string().optional(),locator:z.string().optional(),
       ...files,...gapFields,sources_opened:z.string().optional(),assistance:z.string().optional().describe("What the assistant did, and what the author had already seen of the result or its sources"),author_models:model,effort}).catchall(z.string()),annotations:{destructiveHint:false,idempotentHint:true}},

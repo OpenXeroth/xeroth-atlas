@@ -2632,6 +2632,33 @@ test("Codex can seal first. Pausing hides the pair, an unresolved split returns 
   assert.equal(db.prepare("SELECT count(*) n FROM pending_science_decisions").get().n,0);
 });
 
+test("the author can correct an unlisted field before a mission gets a referee",async()=>{
+  const {db,env,author}=await pairedSession();
+  db.exec("DELETE FROM drafts");
+  const owner=new Request(origin,{headers:{cookie:await signedIn(env,0,"a")}});
+  const form={...proposalForm,field:"An invented subject",invite_source:"yes"};
+  const {data:{preview}}=await action(owner,env,"mission-preview",form,ctx);
+  const {data:{id}}=await action(owner,env,"mission-submit",{...form,preview,attest:"yes"},ctx);
+  const read=async()=> (await author("get_submission",{id})).structuredContent;
+  assert.equal((await read()).proposal_revision?.previous,preview);
+  const args={id,previous:preview,revision_response:"Use the listed subject.",proposal_changes:{field:"Mathematics: induction"},
+    assistance:form.assistance,author_models:form.author_models,effort:form.effort};
+  for(const change of [{field:"Another unknown"},{...args.proposal_changes,title:"Different question"}])
+    assert.ok((await author("revise",{...args,proposal_changes:change})).isError);
+  db.prepare("INSERT INTO referee_assignments(draft,revision,seat,reviewer,assigned_at) VALUES(?,?,0,'b','now')").run(id,preview);
+  assert.ok(!(await read()).proposal_revision);
+  assert.ok((await author("revise",args)).isError);
+  db.prepare("DELETE FROM referee_assignments WHERE draft=?").run(id);
+  const sent=await author("revise",args);
+  assert.equal(sent.structuredContent?.submission_id,id,JSON.stringify(sent).slice(0,450));
+  const current=await read();
+  assert.equal(current.submitted.proposal.field,args.proposal_changes.field);
+  assert.equal(JSON.parse(db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal).invite_source,true);
+  assert.ok(!current.proposal_revision);
+  assert.equal(JSON.parse(db.prepare("SELECT proposal FROM draft_versions WHERE draft=? AND nonce=?").get(id,preview).proposal).field,form.field);
+  assert.equal((await author("revise",args)).structuredContent?.receipt_fingerprint,sent.structuredContent.receipt_fingerprint);
+});
+
 test("owner assistant answers a paired proposal split and both fresh reviewers see the response",async()=>{
   const {db,env,author,claude,codex,pack,input,bea}=await pairedSession();
   db.exec("DELETE FROM drafts");

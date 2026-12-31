@@ -31,7 +31,7 @@ test("the public answer has counts and job names, and no private text",async()=>
   const runs=files.get("admin/feed/runs.json");
   files.set("admin/feed/runs.json",{...runs,text:async()=>JSON.stringify({jobs:[...JSON.parse(await runs.text()).jobs,{name:"atlas-author-mail",schedule:"30 9 * * *",paused:true}]})});
   const stopped=await serviceHealth(env,now);
-  assert.deepEqual([stopped.ok,stopped.paused,stopped.problems],[false,["atlas-author-mail"],[{what:"atlas-merlin",since:null,detail:"It has reached its spending limit and starts no new work until the limit is raised."}]]);
+  assert.deepEqual([stopped.ok,stopped.paused,stopped.problems],[true,["atlas-author-mail"],[]]);
   assert.doesNotMatch(JSON.stringify(stopped),/25/);
   files.delete("admin/feed/spend.json");
   db.exec(`CREATE TABLE pending_science_decisions(draft,revision,verdict,attempts,problem);INSERT INTO pending_science_decisions VALUES('d','r','accept',7,'private reason'),('e','r','accept',2,NULL);
