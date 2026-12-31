@@ -464,6 +464,13 @@ class AcceptedWork(unittest.TestCase):
         search = answer("earlier", A, revision="e", given=dict(verdict="not found", works=[], searches=[]))
         del search["job"]["paper"], search["job"]["inputs"]["paper"]
         self.assertEqual([self.project([search])[0][A]["claims/c001"].get(k) for k in ("history", "errors")], [self.project()[0][A]["claims/c001"].get(k) for k in ("history", "errors")])
+        for verdict in ("stands", "falls"):
+            # The task has no paper: it follows an error in one result of Atlas to another.
+            still = answer("still", A, revision="f", result="No cutoff-uniform readout", given=dict(verdict=verdict, because="b", quote="q"))
+            del still["job"]["paper"]
+            still["job"]["inputs"] = dict(finding="f", error=dict(id="J-1", result="r"))
+            rows, _, jobs, findings, *_ = self.project([still])
+            self.assertEqual((rows, jobs, findings), (self.project()[0], self.project()[2], self.project()[3]))
 
     def test_the_reading_list_follows_what_held_papers_cite(self):
         tables = dict(queue=TABLES["queue"] + f"2501.00001\tqueued\tMaths\t\t\t\n{A}\tread\tMaths\t\t\t\nzenodo-12\tqueued\tMaths\t\t\t\n2501.00003\trerun\tMaths\t\t\t\n",
