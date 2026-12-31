@@ -562,7 +562,7 @@ async function assistantFor(env,account,permissions={submit:true,review:true}){
   return chatOn(env,issued.access_token);
 }
 async function refereeSession(extra={}){
-  const {env,tool}=await researcherSession();
+  const {env,tool,token}=await researcherSession();
   Object.assign(env,{STRIPE_IDENTITY_MODE:"test",PREVIEW_KEY:"fixture",SOFTWARE_COMMIT:"a".repeat(40)});
   const pin={record:missionId,revision:missionRevision,milestone:"m1"};
   const digest=/pack_sha256: ([a-f0-9]{64})/.exec((await tool("get_task",pin)).content[0].text)[1];
@@ -576,7 +576,7 @@ async function refereeSession(extra={}){
       env.db.prepare("INSERT INTO reviewer_fields VALUES(?,'Mathematics','test','fixture','2000-01-01T00:00:00.000Z')").run(account);
     }
   }
-  return {env,id,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
+  return {env,id,token,author:tool,digest,bea:await assistantFor(env,"b"),cal:await assistantFor(env,"c"),dee:await assistantFor(env,"d")};
 }
 const verdict=(pack,change={})=>({id:pack.id,revision:pack.revision,pack_sha256:pack.digest,verdict:"accept",reason:"Opened https://example.org/paper section 2, substituted n=1 on both sides and compared them: both agree and the step is justified.",
   models:"Gemini 3 Pro",effort:"medium",...change});
@@ -4482,6 +4482,7 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.deepEqual(stored.reported_ai.map(x=>x.model),["claude-opus-5-6"]);
 
   const offered=(await tool("contribute",{kind:"mission_proposal",...pin})).structuredContent;
+  assert.equal(offered.question,undefined);
   assert.ok(offered.fields.some(f=>f.name==="milestone1_done") && !offered.fields.some(f=>f.name==="milestone2_done"));
   assert.deepEqual([offered.rules.title,offered.rules.target],["Propose a research mission",{id:missionId,revision:missionRevision}]);
   assert.match(offered.fields.find(f=>f.name==="field").label,/A referee can qualify in Statistics; .*Add detail after a colon/,"the assistant learns which fields can have referees");
@@ -4491,7 +4492,9 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.match(collection.structuredContent.message,/Name the research field/);
   const proposed=await tool("contribute",{kind:"mission_proposal",...pin,...who,fields:proposal});
   assert.ok(!proposed.isError,JSON.stringify(proposed));
-  assert.equal(JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(proposed.structuredContent.submission_id).proposal).mode,"mission");
+  const ordinary=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(proposed.structuredContent.submission_id).proposal);
+  assert.equal(ordinary.mode,"mission");
+  assert.equal(ordinary.raised_by,undefined);
   const {mode,...one}={...base,claim_outcome:"supports"};
   const check=await tool("contribute",{kind:"claim_check",...pin,claim_number:1,...who,fields:one});
   assert.ok(!check.isError,JSON.stringify(check));
@@ -4527,6 +4530,54 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.equal(corrected.structuredContent.submission_id,submission_id);
   const after=env.db.prepare("SELECT status,proposal FROM drafts WHERE id=?").get(submission_id);
   assert.deepEqual([after.status,/12 of 12 weeks/.test(after.proposal)],["received",true]);
+});
+
+test("an assistant pins a map question through submission, revision and publication",async t=>{
+  const {env,token,author,bea,cal}=await refereeSession();
+  env.db.exec("DELETE FROM drafts");
+  env.ARCHIVE=published().ARCHIVE;
+  arxiv(t);
+  const [q,other]=(await author("find_questions",{q:"planning"})).structuredContent.raised;
+  assert.equal(q.id,"open:2606.27014v2:q001");
+  const pin={kind:"mission_proposal",question:q.id};
+  const contribute=async args=>(await (await worker.fetch(new Request(origin+"/mcp",{method:"POST",
+    headers:{"content-type":"application/json",accept:"application/json, text/event-stream",authorization:"Bearer "+token},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"contribute",arguments:args}})}),env,ctx)).json()).result;
+  const offer=(await contribute(pin)).structuredContent;
+  assert.equal(offer.question,q.id);
+  assert.ok(!offer.fields.some(f=>f.name==="raised_by"));
+  const conversation=/number is (C-\w{8})/.exec(offer.chat)[1];
+  const {target,revision,author_models,effort,...rest}=proposalForm;
+  const fields={...rest,source:"https://arxiv.org/abs/"+q.paper,locator:"arXiv "+q.paper};
+  const send=args=>contribute({...pin,record:offer.record,conversation,author_models,effort,fields,...args});
+  const closed="open:missing:q001";
+  assert.equal((await contribute({...pin,question:closed})).structuredContent.code,"not_found");
+  assert.equal((await send({question:closed})).structuredContent.code,"not_found");
+  assert.ok((await contribute({...pin,kind:"result"})).isError);
+  assert.ok((await contribute({...pin,record:missionId,revision:"0".repeat(64)})).isError);
+  assert.equal((await send({question:undefined,fields:{...fields,raised_by:q.id}})).structuredContent.code,"field_unknown");
+  for(const forged of [{raised_by:other.id},{origin:"scout"}])
+    assert.equal((await send({fields:{...fields,...forged}})).structuredContent.code,"field_unknown");
+  assert.equal(env.db.prepare("SELECT count(*) n FROM drafts").get().n,0);
+  const linked=await send({});
+  assert.ok(!linked.isError,JSON.stringify(linked));
+  assert.deepEqual((await send({})).structuredContent,linked.structuredContent);
+  const {submission_id:id,receipt_fingerprint:previous}=linked.structuredContent;
+  const saved=()=>JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(id).proposal);
+  assert.deepEqual(saved().raised_by,{question:q.id,text:q.question});
+  env.db.prepare("UPDATE drafts SET status='revision requested' WHERE id=?").run(id);
+  const revise=proposal_changes=>author("revise",{id,previous,proposal_changes,author_models,effort,assistance:fields.assistance,revision_response:"Clarified the first step."});
+  assert.equal((await revise({raised_by:other.id})).structuredContent.code,"revision_pin_changed");
+  assert.equal((await revise({milestone1_done:"Check the base case by direct substitution."})).structuredContent.submission_id,id);
+  assert.deepEqual(saved().raised_by,{question:q.id,text:q.question});
+  for(const reviewer of [bea,cal]){
+    const task=(await reviewer("next_review")).content[0].text;
+    assert.ok((await reviewer("submit_review",proposalVerdict(pinOf(task)))).structuredContent?.sealed);
+  }
+  await (await import("./desk.mjs")).processScienceDecisions(env,ctx);
+  env.db.exec("UPDATE publications SET archived=1");
+  const found=await author("find_questions",{raised:q.id});
+  assert.deepEqual(found.structuredContent.missions.map(m=>m.title),[fields.title]);
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{

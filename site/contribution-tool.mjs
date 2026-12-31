@@ -40,13 +40,17 @@ const shared=/^(field|title|finding|method|evidence|locator|limits|next|builds_o
 const outside=/^(author_models|effort|contact|mode|preview|attest)$/;
 
 // The form as the signed-in researcher would see it, read with this assistant's own key.
-async function formFor(via,kind,{record,revision,submission_id,claim_number}){
+async function formFor(via,kind,{record,revision,question,submission_id,claim_number}){
   const k=kinds[kind];
   demand(!submission_id || !k.page,"use_revise","submission_id",null);
   const u=new URL(k.page||"/contribute",via.origin);
+  if(question){
+    demand(kind==="mission_proposal","field_unknown","question",null);
+    u.searchParams.set("question",question);
+  }
   if(submission_id)u.searchParams.set("revise",submission_id);
   else {
-    if(record)u.searchParams.set("record",record);
+    if(record && !(k.page && record==="new"))u.searchParams.set("record",record);
     else if(!k.page)u.searchParams.set("record","new");
     if(revision)u.searchParams.set("revision",revision);
     if(claim_number)u.searchParams.set("claim_number",claim_number);
@@ -60,6 +64,7 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')) && !(k.only && record && record!=="new" && !k.only.test(record)),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
   insist(offered,explanation,409,{code:"kind_unavailable_for_record",field:"kind",limit:null,explanation});
   const {pins,fields}=formFields(html.slice(at,html.indexOf("</form>",at)));
+  demand(pins.raised_by===question,"question_changed","question",null,409);
   const belongs=n=>!outside.test(n) && !/^attachment\d_/.test(n) && (k.page || shared.test(n) || k.own.test(n));
   const fixed=Object.fromEntries(Object.entries(pins).filter(([n])=>k.page || k.own.test(n) || ["target","revision","revise","previous"].includes(n)));
   return {fixed,fields:fields.filter(f=>belongs(f.name))};
@@ -67,18 +72,20 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
 
 export function contributionTool(server,env,via,{guarded,text,model,effort,number,receipt}){
   server.registerTool("contribute",{description:"Make any contribution other than milestone work: propose a mission, report a result of your own, report or challenge an error, state a claim or a mission step in Lean, disprove a statement and so on. Call it with kind and record to get the exact fields for that record. Call it again with fields to submit. Atlas fills in its own fingerprints. For a returned submission send submission_id and the complete corrected fields. For a returned mission proposal use revise.",
-    inputSchema:{kind:z.enum(contributionKinds),record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    inputSchema:{kind:z.enum(contributionKinds),
+      question:z.string().min(1).max(240).optional().describe("For a mission from the map, pass the raised question ID from find_questions on both calls. Put the mission text in fields.question."),
+      record:z.string().max(230).optional().describe("Atlas record ID. Omit to start from a new public source."),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
       submission_id:z.string().uuid().optional(),claim_number:z.number().int().positive().optional().describe("For claim_check, the number from get_claim_checks."),full_review:z.literal("yes").optional().describe("For a returned submission whose quoted sentences are not all that changes: asks for two full reviews."),fields:z.record(z.string(),z.string()).optional(),author_models:model.optional(),effort:effort.optional()},
     annotations:{destructiveHint:false,idempotentHint:true}},
-    guarded(async({kind,record,revision,submission_id,claim_number,full_review,fields:sent,author_models,effort})=>{
-      const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,submission_id,claim_number});
-      if(!sent)return text({chat:await number(),kind,title:k.title,record:fixed.target||record||"new",revision:fixed.revision||null,
+    guarded(async({kind,record,revision,question,submission_id,claim_number,full_review,fields:sent,author_models,effort})=>{
+      const k=kinds[kind],{fixed,fields}=await formFor(via,kind,{record,revision,question,submission_id,claim_number});
+      if(!sent)return text({chat:await number(),kind,title:k.title,...(fixed.raised_by?{question:fixed.raised_by}:{}),record:fixed.target||record||"new",revision:fixed.revision||null,
         rules:kind==="claim_check" ? checkRules : kind==="result" ? ownRules : (await ruleSets(env)[ruleName[kind]||kind](kind==="mission_proposal" && fixed.target && fixed.target!=="new" ? {record:fixed.target,revision:fixed.revision} : {})).body,
         if_you_cannot:blocked,
         fields:fields.filter(f=>!/^milestone([2-9]|10)_/.test(f.name)).map(f=>({name:f.name,label:f.label,required:f.required,...(f.options?{options:f.options}:{}),...(fieldLimits[f.name]?{limit:fieldLimits[f.name]}:{})})),
         ...(k.page?{milestones:"Give two to ten. Repeat the milestone1 fields as milestone2, milestone3 and so on."}:{attachments:"Optional: attachment1_purpose ("+attachmentLimits.purposes.join(", ")+") and attachment1_text, up to "+attachmentLimits.count}),
         ...(kind==="lean_statement"?{testing:"Atlas tests the statement and the example after you send them, so you need no Lean of your own. It takes no quotation mark and no backtick anywhere in lean_source, comments included. The versions of Lean and Mathlib are in https://github.com/OpenXeroth/xeroth-atlas/tree/main/scripts/lean-replay. get_submission shows the result, and what Lean said if it could not read the statement."}:{}),
-        next:"Call contribute again with the same kind and record, plus fields, author_models and effort."});
+        next:"Call contribute again with the same kind and record"+(question?" and question ID":"")+", plus fields, author_models and effort."});
       for(const name of Object.keys(sent))
         demand(fields.some(f=>f.name===name) || !k.page && /^attachment[1-6]_(purpose|text)$/.test(name) || k.page && /^milestone(?:[1-9]|10)_[a-z_]+$/.test(name),"field_unknown",name,null);
       for(const f of fields)demand(!f.options || !sent[f.name] || f.options.includes(sent[f.name]),"field_choice_invalid",f.name,null);
