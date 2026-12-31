@@ -226,8 +226,8 @@ export async function drawAudit(env,a,d){
 
 function auditFields(d){
   insist(["supported","challenge_warranted","insufficient_evidence"].includes(d.outcome),"Choose the result of the audit",422);
-  return {evidence:words(d.audit_evidence,"exact source or artefact inspected",2400),method:words(d.audit_method,"check performed",2400),
-    outcome:d.outcome,finding:words(d.audit_finding,"observed result",3000),limits:words(d.audit_limits,"limits of this audit",2000),disclosure:words(d.disclosure,"assistance and independence",1200)};
+  return {evidence:words(d.audit_evidence,"exact source or artefact inspected",2400,"audit_evidence"),method:words(d.audit_method,"check performed",2400,"audit_method"),
+    outcome:d.outcome,finding:words(d.audit_finding,"observed result",3000,"audit_finding"),limits:words(d.audit_limits,"limits of this audit",2000,"audit_limits"),disclosure:words(d.disclosure,"assistance and independence",1200)};
 }
 async function auditRecord(row,audit,protocol){
   const content={title:(audit.self_audit?"Self-audit":"Audit")+" of an accepted "+row.field+" contribution",body:audit.finding,method:audit.method,limits:audit.limits,outcome:audit.outcome,

@@ -716,7 +716,6 @@ const AGENTS = {
   "atlas-mission-taker": "Works open milestones with Gemini and submits the work to the submission desk.",
   "atlas-author-mail": "Chooses machine-checked errors to email to their papers' authors, checks the paper is on its latest arXiv version and that the error is not already reported, takes author addresses from the paper's LaTeX, and answers authors' replies with Gemini.",
   "atlas-milestones": "The milestone checker: tests each new Lean statement, reruns submitted calculations and runs both proof checkers, in isolation.",
-  "atlas-milestones-preview": "The milestone checker pointed at the preview site.",
   "atlas-merlin": "Decides which paper errors and discoveries found in Atlas's records are real, and admits them.",
   "atlas-mission-advice": "Writes advice on submitted mission proposals for the editor.",
   "atlas-certificate-recorder": "Records owed certificates on the blockchain ledger.",

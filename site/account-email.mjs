@@ -6,7 +6,7 @@ const identities=`CREATE TABLE IF NOT EXISTS account_email_identities(
 const pending=`CREATE TABLE IF NOT EXISTS email_enrolments(digest TEXT PRIMARY KEY,subject TEXT NOT NULL,email TEXT NOT NULL,
   account_id TEXT NOT NULL,credit TEXT NOT NULL,expires INTEGER NOT NULL)`;
 // Atlas sends its own sign-in link. Open sign-up needs ATLAS_EMAIL_ENROLMENT=open, set when the owner opens Atlas to the public;
-// the restricted preview opens accounts by invitation only.
+// an installation with PREVIEW_KEY, such as the local rehearsal, opens accounts by invitation only.
 export const emailLinks=env=>Boolean(env.CLAIM_EMAIL && env.CERTIFICATE_EMAIL_FROM && env.ATLAS_EMAIL_ENROLMENT==="open" && !env.PREVIEW_KEY);
 const random=()=>[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const headers={"cache-control":"private,no-store","referrer-policy":"no-referrer"};

@@ -19,12 +19,6 @@ def call(config, operation, payload=None):
         "Content-Type": "application/json",
         "Authorization": "Bearer " + token,
     }
-    # Restricted previews require their separate outer access credential.
-    secrets_file = cfg.with_name(cfg.stem + "-secrets.json")
-    if secrets_file.exists():
-        preview = json.loads(secrets_file.read_bytes()).get("PREVIEW_KEY")
-        if preview:
-            headers["x-atlas-preview"] = preview
     if isinstance(payload, bytes):
         headers["Content-Type"] = "application/octet-stream"
     req = Request(

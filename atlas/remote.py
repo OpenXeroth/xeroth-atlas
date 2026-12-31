@@ -2,7 +2,6 @@
 
 import base64
 import json
-import os
 from pathlib import Path
 from urllib.request import Request
 from urllib.parse import urlsplit
@@ -41,12 +40,6 @@ def publish(directory, url, credential):
             "Authorization": "Bearer " + token,
         },
     )
-    if (
-        origin.hostname
-        and origin.hostname.startswith("xeroth-atlas-preview.")
-        and os.environ.get("ATLAS_PREVIEW_KEY")
-    ):
-        req.add_header("x-atlas-preview", os.environ["ATLAS_PREVIEW_KEY"])
     import urllib.request
 
     class SameOrigin(urllib.request.HTTPRedirectHandler):

@@ -1296,7 +1296,7 @@ async function site(req, env, ctx, viaConnector = false) {
   }
   throw new Failure(404, "Unknown public resource");
 }
-// The restricted preview is open to visitors but must stay out of search results.
+// An installation with PREVIEW_KEY, such as the local rehearsal, is open to visitors but must stay out of search results.
 function unlisted(env, res) {
   if (!env.PREVIEW_KEY) return res;
   const marked = new Response(res.body, res);
