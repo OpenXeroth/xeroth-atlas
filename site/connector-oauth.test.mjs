@@ -4527,6 +4527,17 @@ test("an assistant proposes a mission and reports an error through the website's
   assert.equal(corrected.structuredContent.submission_id,submission_id);
   const after=env.db.prepare("SELECT status,proposal FROM drafts WHERE id=?").get(submission_id);
   assert.deepEqual([after.status,/12 of 12 weeks/.test(after.proposal)],["received",true]);
+
+  env.ARCHIVE=published().ARCHIVE;
+  const [question]=(await tool("find_questions",{q:"planning"})).structuredContent.raised;
+  const fromMap=raised_by=>tool("contribute",{kind:"mission_proposal",...pin,...who,fields:{...proposal,raised_by}});
+  const linked=await fromMap(question.id);
+  assert.ok(!linked.isError,JSON.stringify(linked));
+  assert.ok(offered.fields.some(f=>f.name==="raised_by" && !f.required));
+  const saved=JSON.parse(env.db.prepare("SELECT proposal FROM drafts WHERE id=?").get(linked.structuredContent.submission_id).proposal);
+  assert.deepEqual(saved.raised_by,{question:question.id,text:question.question});
+  assert.deepEqual((await fromMap(question.id)).structuredContent,linked.structuredContent);
+  assert.equal((await fromMap("open:missing:q001")).structuredContent.code,"question_closed");
 });
 
 test("submission constraints appear before the work and before a review is sealed",async()=>{

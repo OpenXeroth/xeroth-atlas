@@ -60,6 +60,9 @@ async function formFor(via,kind,{record,revision,submission_id,claim_number}){
   const offered=at>=0 && (!k.task || html.includes('name="task_type" value="'+k.task+'"')) && !(k.only && record && record!=="new" && !k.only.test(record)),explanation=k.title+": this starts from "+(k.needs||"a published record")+". Send its id as record. search_atlas and read_collection give the ids.";
   insist(offered,explanation,409,{code:"kind_unavailable_for_record",field:"kind",limit:null,explanation});
   const {pins,fields}=formFields(html.slice(at,html.indexOf("</form>",at)));
+  // The website passes this id through the link from the map. The desk resolves it to the recorded question.
+  if(kind==="mission_proposal" && !pins.raised_by)
+    fields.push({name:"raised_by",label:"If this mission starts from a question on the map, give its exact id from find_questions under raised.",required:false});
   const belongs=n=>!outside.test(n) && !/^attachment\d_/.test(n) && (k.page || shared.test(n) || k.own.test(n));
   const fixed=Object.fromEntries(Object.entries(pins).filter(([n])=>k.page || k.own.test(n) || ["target","revision","revise","previous"].includes(n)));
   return {fixed,fields:fields.filter(f=>belongs(f.name))};
