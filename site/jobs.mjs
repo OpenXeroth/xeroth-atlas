@@ -258,7 +258,7 @@ export async function taskOf(env,id,{number="",canSubmit=true,notes=[]}={}){
     ...(known.length?["WHAT ATLAS KNOWS ALREADY",...known.map(k=>"- "+k),""]:[]),...(notes.length?[...notes,""]:[]),
     "INSTRUCTIONS ("+versionName(job.kind,job.instructions)+")",...job.pack.instructions.map((t,i)=>(i+1)+". "+t),"",
     "DONE WHEN",job.pack.done_when,"",rule,"",
-    "THE ANSWER"+(canSubmit?". Call submit with task, inputs_sha256, learned, answer, assistance, author_models and effort.":""),"answer is an object with these fields.",...Object.entries(job.pack.answer).flatMap(([k,s])=>form(s,k)),"",
+    "THE ANSWER"+(canSubmit?". Call submit with task, inputs_sha256, learned (at most 600 characters), answer, assistance, author_models and effort.":""),"answer is an object with these fields.",...Object.entries(job.pack.answer).flatMap(([k,s])=>form(s,k)),"",
     ...(canSubmit && takesPrograms(id)?["If the answer rests on a calculation, send its Python program too, with attachment1_purpose=calculation and the exact text in attachment1_text, and what it printed as another pair with purpose output, up to pair 6. Print each value on its own line with its name, because Atlas refuses tables of data and JSON. Atlas does not run it. The reviewers read it and may run it, so keep it short, print only what the answer uses and send all files again with a revision.",""]:[]),
     "THE CHECKS IT WILL FACE",...job.pack.checks.map(c=>"- "+c),"",
     "IF THE TASK CANNOT BE DONE, send gap_reason with its evidence and leave answer out. Reviewers test the evidence. Difficulty or running out of time is not a reason.",
