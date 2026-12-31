@@ -3780,6 +3780,25 @@ async function foundingSession(){
   return {...x,id,revision,open,seal,phase,finish};
 }
 
+test("Signal processing routes to the appointed pair without rewriting the submission",async()=>{
+  const {broadField,draftField,subject}=await import("./referee-fields.mjs");
+  const {db,id,phase,claude,codex}=await foundingSession();
+  const label="Signal processing",field="Signals, optics and imaging";
+  db.prepare("UPDATE drafts SET proposal=json_set(proposal,'$.field',?) WHERE id=?").run(label,id);
+  db.prepare("INSERT INTO reviewer_fields VALUES('b',?,'human','fixture','2002')").run(field);
+  await phase("on");
+  const read=()=>db.prepare("SELECT "+draftField+" AS routed,json_extract(d.proposal,'$.field') AS stored FROM drafts d WHERE d.id=?").get(id);
+  const results=[];
+  for(const tool of [claude,codex]){
+    const pack=await tool("next_review",{id,paired_only:true,models:"unavailable",effort:"unavailable"});
+    results.push(pack.isError?pack.structuredContent.code:pinOf(pack.content[0].text).id);
+  }
+  assert.deepEqual([broadField(subject(label)),read().routed,...results],[field,field,id,id]);
+  assert.equal(read().stored,label);
+  assert.equal(broadField("Signal processing equipment"),"Signal processing equipment");
+  assert.equal(db.prepare("SELECT count(DISTINCT side) n FROM seat_conversations WHERE draft=?").get(id).n,2);
+});
+
 test("founding pair can check its author's revision without a certificate and only while active",async()=>{
   const {env,id,db,claude,codex,bea,phase,seal,open,finish}=await foundingSession();
   assert.ok((await open(claude)).isError);
