@@ -34,6 +34,7 @@ const table = {
   "Integral equations for electromagnetic scattering": "Signals, optics and imaging",
   "Dispersion relations and dielectric response of heterogeneous media": "Signals, optics and imaging",
   "Mathematical signal processing": "Signals, optics and imaging",
+  "Signal processing": "Signals, optics and imaging",
   "Polarimetric radar remote sensing": "Signals, optics and imaging",
   "Seismic interferometry": "Signals, optics and imaging",
   "Ultrasonic scattering and inverse problems": "Signals, optics and imaging",
