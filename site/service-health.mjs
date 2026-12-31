@@ -52,7 +52,7 @@ async function deskProblems(env,now){
   if(["drafts","reviewer_fields","revisions","referee_assignments"].every(t=>tables.has(t)) && tables.has("desk_accounts")){
     // Nobody is appointed for this work and nobody was drawn, however long it waits. A referee on hold still counts as one. A label of the author's own is not repeated on a public page.
     const waiting=await all(env,`SELECT ${draftField} AS field,COUNT(*) AS n FROM drafts d WHERE d.status IN ('received','screening','review') AND NOT ${byCheckersSQL("d")}
-      AND NOT EXISTS(SELECT 1 FROM referee_assignments r WHERE r.draft=d.id AND r.revision=d.nonce)
+      AND NOT EXISTS(SELECT 1 FROM referee_assignments r JOIN desk_accounts a ON a.id=r.reviewer AND a.disabled=0 WHERE r.draft=d.id AND r.revision=d.nonce)
       AND NOT EXISTS(SELECT 1 FROM reviewer_fields f JOIN desk_accounts a ON a.id=f.reviewer AND a.disabled=0 WHERE f.field=${draftField}) GROUP BY 1 ORDER BY 1`),other=waiting.filter(w=>!broadFields.includes(w.field)).reduce((n,w)=>n+w.n,0);
     for(const {field,n} of [...waiting.filter(w=>broadFields.includes(w.field)),...(other?[{n:other}]:[])])
       problems.push({what:"review desk",since:null,detail:count(n,"submission waits","submissions wait")+(field?" for a referee in "+field+". Nobody":" under a subject that is not on Atlas's list. Nobody")+" is appointed there."});
